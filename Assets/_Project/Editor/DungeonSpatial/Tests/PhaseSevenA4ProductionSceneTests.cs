@@ -2105,6 +2105,7 @@ namespace DungeonBuilder.M0.Tests
             var other = floor.Layout.Rooms.Single(r => r.RoomInstanceId != room.RoomInstanceId);
             var entrance = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.Entrance);
             var terminal = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.CompletionTerminal);
+            var activity = ui.Q<Label>("foregroundActivity");
             var before = root.SaveService.CanonicalSession.GetCurrentBytes();
             var mouse = InputSystem.AddDevice<Mouse>();
             var touch = InputSystem.AddDevice<Touchscreen>();
@@ -2113,11 +2114,18 @@ namespace DungeonBuilder.M0.Tests
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
                 controller.SelectFloor(floor.FloorInstanceId);
                 yield return WaitForViewportGeometry();
+                CheckActivity(controller.SafeRoot, true);
                 Capture("normal");
                 yield return ClickButton("edit");
                 yield return WaitForViewportGeometry();
                 var map = controller.Viewport.ScreenRect;
                 CheckLandscape();
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
                 Capture("idle");
 
                 var roomGrab = new Vector2(3.4f, 6.7f);
@@ -2230,10 +2238,13 @@ namespace DungeonBuilder.M0.Tests
                 CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
                 var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
                 Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
                 yield return ClickButton("save");
                 Capture("settlement");
                 yield return ClickButton("confirm");
                 Assert.That(controller.IsEditing, Is.False);
+                CheckActivity(controller.SafeRoot, true);
                 Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
                 var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
@@ -2247,6 +2258,7 @@ namespace DungeonBuilder.M0.Tests
                     reopened.RoomContents.Assignments.Select(a => a.AssignmentId));
 
                 yield return ClickButton("edit");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
                 controller.SetTextSize(DungeonTextSize.Large);
                 yield return WaitForViewportGeometry();
                 CheckLandscape();
@@ -2270,12 +2282,27 @@ namespace DungeonBuilder.M0.Tests
                 CheckLandscape();
                 Capture("inset-landscape");
                 yield return null; yield return null;
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720, 1280);
                 yield return WaitForViewportGeometry();
                 Assert.That(controller.SafeRoot.ClassListContains("working-sheet"), Is.False);
                 Assert.That(controller.Viewport.ScreenRect.height, Is.GreaterThan(0));
+                CheckActivity(ui.Q<ScrollView>("topChrome").contentContainer, true);
                 Capture("portrait");
                 yield return null; yield return null;
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                yield return WaitForViewportGeometry();
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                Assert.That(controller.Discard(), Is.True);
+                yield return null; yield return null;
+                CheckActivity(controller.SafeRoot, true);
+                yield return ClickButton("edit");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
                 Assert.That(controller.Discard(), Is.True);
 
                 UnityEngine.Object.Destroy(controller.gameObject);
@@ -2297,6 +2324,26 @@ namespace DungeonBuilder.M0.Tests
             SavedSpatialFloor DraftFloor() => controller.Draft.ReadModel.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
             TileCoordinate FixedAnchor(SavedFixedSpatialStructure structure) => DraftFloor().FixedStructures
                 .Single(s => s.FixedStructureInstanceId == structure.FixedStructureInstanceId).Anchor;
+
+            void CheckActivity(VisualElement host, bool visible)
+            {
+                Assert.That(ui.Q<Label>("foregroundActivity"), Is.SameAs(activity));
+                Assert.That(activity.panel, Is.SameAs(ui.panel));
+                Assert.That(activity.parent, Is.SameAs(host));
+                Assert.That(activity.resolvedStyle.display, Is.EqualTo(visible ? DisplayStyle.Flex : DisplayStyle.None));
+                if (!visible) return;
+                var view = root.ForegroundActivity.ForFloor(controller.SelectedFloorInstanceId);
+                Assert.That(view, Is.Not.Null);
+                if (view.RunId == null && controller.IsEditing)
+                    Assert.That(activity.text, Does.Contain(root.Content.GetString(view.StateKey, string.Empty)));
+                else
+                    Assert.That(activity.text, Is.Not.Empty);
+                if (view.RunId != null)
+                {
+                    string editingNote = root.Content.GetString("ui.living.editing", string.Empty);
+                    Assert.That(activity.text.Contains(editingNote), Is.EqualTo(controller.IsEditing));
+                }
+            }
 
             void CheckLandscape()
             {

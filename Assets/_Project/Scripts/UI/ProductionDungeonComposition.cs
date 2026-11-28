@@ -45,8 +45,9 @@ namespace DungeonBuilder.M0
                 {
                     foreach (var child in landscapeContext.Children().Where(child => child.name != "foregroundActivity").ToArray())
                         bottom.Insert(bottom.IndexOf(landscapeContext), child);
-                    landscapeContext.RemoveFromHierarchy();
                     editActivityExpanded = false;
+                    PlaceForegroundActivity(safe.ClassListContains("compact-hud"), false);
+                    landscapeContext.RemoveFromHierarchy();
                 }
                 if (map.parent != safe)
                 {

@@ -124,6 +124,7 @@ namespace DungeonBuilder.M0
             var ui = document.rootVisualElement;
             ui.pickingMode = PickingMode.Ignore;
             safe = ui.Q("safeRoot"); top = ui.Q("topChrome"); bottom = ui.Q("bottomChrome");
+            foregroundActivityLabel = ui.Q<Label>("foregroundActivity");
             viewportElement = ui.Q("viewport"); sheet = ui.Q("contextSheet"); modal = ui.Q("modal"); status = ui.Q<Label>("status");
             // Overlay containers and empty ScrollView space are transparent to world input.
             // Individual floor buttons (and a visible scroll bar) retain normal UI picking.

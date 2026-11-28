@@ -9,11 +9,43 @@ namespace DungeonBuilder.M0
         private LivingDungeonForegroundInspection presentedForeground;
         private bool foregroundWasEditing, foregroundWasReplay, foregroundWasCompact, foregroundWasRouting, foregroundWasSide, foregroundWasExpanded;
         private ScrollView foregroundActivityScroll;
+        private Label foregroundActivityLabel;
         private string foregroundPresentedFloor;
         private RunOutcomeRecord foregroundLatest;
         private Label foregroundPartyLabel;
         private Vector2 foregroundLabelSize;
         private float foregroundLabelFont;
+        private void PlaceForegroundActivity(bool compact, bool resetScroll)
+        {
+            var label = foregroundActivityLabel;
+            if (label == null) return;
+            if (LandscapeEditing && landscapeContext != null)
+            {
+                if (label.parent != landscapeContext.contentContainer)
+                    landscapeContext.Insert(1, label);
+            }
+            else if (IsEditing)
+            {
+                var scroll = (ScrollView)top;
+                if (label.parent != scroll.contentContainer) scroll.Add(label);
+            }
+            else if (compact)
+            {
+                if (foregroundActivityScroll == null)
+                {
+                    foregroundActivityScroll = new ScrollView(ScrollViewMode.Vertical) { name = "foregroundActivityScroll" };
+                    foregroundActivityScroll.AddToClassList("foreground-activity-scroll");
+                    safe.Insert(safe.IndexOf(top) + 1, foregroundActivityScroll);
+                }
+                if (label.parent != foregroundActivityScroll.contentContainer) foregroundActivityScroll.Add(label);
+                if (resetScroll) foregroundActivityScroll.scrollOffset = Vector2.zero;
+            }
+            else if (label.parent != safe)
+            {
+                safe.Insert(safe.IndexOf(top) + 1, label);
+            }
+        }
+
         private void PresentForegroundActivity()
         {
             var view = root?.ForegroundActivity?.ForFloor(selectedFloor);
@@ -32,25 +64,9 @@ namespace DungeonBuilder.M0
                 foregroundPresentedFloor = selectedFloor; foregroundLatest = latest; foregroundWasCompact = compact;
                 safe.EnableInClassList("foreground-visible", view != null && !IsEditing && !observingReplay);
                 if (renderState != null) PresentFloorRail();
-                var label = document.rootVisualElement.Q<Label>("foregroundActivity");
+                var label = foregroundActivityLabel;
                 if (label != null) {
-                    var scroll = (ScrollView)top;
-                    if (LandscapeEditing && landscapeContext != null)
-                    {
-                        if (label.parent != landscapeContext.contentContainer)
-                            landscapeContext.Insert(1, label);
-                    }
-                    else if (IsEditing && label.parent != scroll.contentContainer) scroll.Add(label);
-                    else if (!IsEditing && compact) {
-                        if (foregroundActivityScroll == null) {
-                            foregroundActivityScroll = new ScrollView(ScrollViewMode.Vertical) { name = "foregroundActivityScroll" };
-                            foregroundActivityScroll.AddToClassList("foreground-activity-scroll");
-                            safe.Insert(safe.IndexOf(top) + 1, foregroundActivityScroll);
-                        }
-                        if (label.parent != foregroundActivityScroll.contentContainer) foregroundActivityScroll.Add(label);
-                        if (resetScroll) foregroundActivityScroll.scrollOffset = Vector2.zero;
-                    }
-                    else if (!IsEditing && label.parent != safe) safe.Insert(safe.IndexOf(top) + 1, label);
+                    PlaceForegroundActivity(compact, resetScroll);
                     if (foregroundActivityScroll != null)
                         foregroundActivityScroll.style.display = !IsEditing && compact && view != null && !observingReplay ? DisplayStyle.Flex : DisplayStyle.None;
                     label.style.display = view == null || observingReplay || (LandscapeEditing ? !editActivityExpanded : IsAuthoringRoute)
