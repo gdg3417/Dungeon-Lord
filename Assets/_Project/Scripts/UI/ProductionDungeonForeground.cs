@@ -21,13 +21,13 @@ namespace DungeonBuilder.M0
             if (label == null) return;
             if (LandscapeEditing && landscapeContext != null)
             {
-                if (label.parent != landscapeContext.contentContainer)
+                if (label.hierarchy.parent != landscapeContext.contentContainer)
                     landscapeContext.Insert(1, label);
             }
             else if (IsEditing)
             {
                 var scroll = (ScrollView)top;
-                if (label.parent != scroll.contentContainer) scroll.Add(label);
+                if (label.hierarchy.parent != scroll.contentContainer) scroll.Add(label);
             }
             else if (compact)
             {
@@ -37,10 +37,10 @@ namespace DungeonBuilder.M0
                     foregroundActivityScroll.AddToClassList("foreground-activity-scroll");
                     safe.Insert(safe.IndexOf(top) + 1, foregroundActivityScroll);
                 }
-                if (label.parent != foregroundActivityScroll.contentContainer) foregroundActivityScroll.Add(label);
+                if (label.hierarchy.parent != foregroundActivityScroll.contentContainer) foregroundActivityScroll.Add(label);
                 if (resetScroll) foregroundActivityScroll.scrollOffset = Vector2.zero;
             }
-            else if (label.parent != safe)
+            else if (label.hierarchy.parent != safe)
             {
                 safe.Insert(safe.IndexOf(top) + 1, label);
             }

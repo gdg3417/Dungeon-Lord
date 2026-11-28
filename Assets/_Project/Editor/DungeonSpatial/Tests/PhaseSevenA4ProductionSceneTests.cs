@@ -2329,7 +2329,7 @@ namespace DungeonBuilder.M0.Tests
             {
                 Assert.That(ui.Q<Label>("foregroundActivity"), Is.SameAs(activity));
                 Assert.That(activity.panel, Is.SameAs(ui.panel));
-                Assert.That(activity.parent, Is.SameAs(host));
+                Assert.That(activity.hierarchy.parent, Is.SameAs(host));
                 Assert.That(activity.resolvedStyle.display, Is.EqualTo(visible ? DisplayStyle.Flex : DisplayStyle.None));
                 if (!visible) return;
                 var view = root.ForegroundActivity.ForFloor(controller.SelectedFloorInstanceId);
