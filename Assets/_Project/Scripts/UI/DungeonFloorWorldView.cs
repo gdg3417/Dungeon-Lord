@@ -472,6 +472,16 @@ namespace DungeonBuilder.M0
             var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == roomId);
             SelectFootprint(Footprint(room.RoomDefinitionId,room.Anchor,room.Orientation),roomId);
         }
+        internal void SelectFixedStructureFootprint(string id)
+        {
+            selectedRoom.ClearAllTiles();
+            if (!TryRouteLocationBounds(id, out var bounds)) return;
+            var cells = from x in Enumerable.Range(Mathf.RoundToInt(bounds.xMin), Mathf.RoundToInt(bounds.width))
+                        from y in Enumerable.Range(Mathf.RoundToInt(bounds.yMin), Mathf.RoundToInt(bounds.height))
+                        select new TileCoordinate(x, y);
+            SelectFootprint(cells, id);
+        }
+
         public void SelectCorridorFootprint(string edgeId)
         {
             selectedRoom.ClearAllTiles();

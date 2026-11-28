@@ -32,7 +32,7 @@
         </ui:VisualElement>
         <ui:VisualElement name="bottomChrome" class="bottom-chrome">
             <ui:VisualElement class="sheet-top">
-            <ui:VisualElement class="sheet-header row"><ui:Label name="sheetTitle" class="mode" /><ui:Button name="openAnalysis" tooltip="ui.analysis.title"><ui:Label name="performanceSummary" class="performance-summary" /></ui:Button><ui:Button name="collapseDetails" tooltip="ui.dungeon.details.collapse" /></ui:VisualElement>
+            <ui:VisualElement class="sheet-header row"><ui:Label name="sheetTitle" class="mode" /><ui:Button name="openAnalysis" tooltip="ui.analysis.title"><ui:Label name="performanceSummary" class="performance-summary" /></ui:Button><ui:Button name="editActivity" tooltip="ui.dungeon.edit_activity" /><ui:Button name="collapseDetails" tooltip="ui.dungeon.details.collapse" /></ui:VisualElement>
             <ui:VisualElement name="constructionCategories" class="category-row">
                 <ui:ScrollView mode="Horizontal" class="category-strip"><ui:VisualElement class="category-row">
                     <ui:Button name="roomsCategory" class="selected-floor" tooltip="ui.dungeon.construction.rooms" />

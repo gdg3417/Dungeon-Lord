@@ -111,7 +111,8 @@ namespace DungeonBuilder.M0.Tests
             if (TestContext.CurrentContext.Test.Name == nameof(NativeConstructionReachesUninvestedMiddleDoorway) ||
                 TestContext.CurrentContext.Test.Name == nameof(NativeConstructionAuthorsMiddleInsertionAndReopens) ||
                 TestContext.CurrentContext.Test.Name == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
-                TestContext.CurrentContext.Test.Name == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection))
+                TestContext.CurrentContext.Test.Name == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
+                TestContext.CurrentContext.Test.Name == nameof(MovesExistingStructuresWithProductionPointers))
             {
                 controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
                 for (int i = 0; i < 30 && controller.World == null; i++) yield return null;
@@ -167,7 +168,8 @@ namespace DungeonBuilder.M0.Tests
             byte[] one = null, two = null;
             string test = TestContext.CurrentContext.Test.Name;
             if (isolationCallbacks == 1 && (test == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
-                test == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection)))
+                test == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
+                test == nameof(MovesExistingStructuresWithProductionPointers)))
             {
                 string path = Path.Combine(Application.persistentDataPath, filename);
                 Assert.That(File.Exists(path), Is.False);
@@ -2088,6 +2090,204 @@ namespace DungeonBuilder.M0.Tests
                     AssertReachable(ui.Q<Button>("cancelPlacement"));
                     Assert.That(controller.Discard(),Is.True); yield return null;
                 }
+            }
+        }
+
+
+        [UnityTest]
+        public IEnumerator MovesExistingStructuresWithProductionPointers()
+        {
+            var root = GameRoot.Instance;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var camera = GameObject.Find("ProductionDungeonCamera").GetComponent<Camera>();
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 1);
+            var room = floor.Layout.Rooms.Single(r => r.Anchor.Equals(new TileCoordinate(2, 5)));
+            var other = floor.Layout.Rooms.Single(r => r.RoomInstanceId != room.RoomInstanceId);
+            var entrance = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.Entrance);
+            var terminal = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.CompletionTerminal);
+            var before = root.SaveService.CanonicalSession.GetCurrentBytes();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var touch = InputSystem.AddDevice<Touchscreen>();
+            try
+            {
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                controller.SelectFloor(floor.FloorInstanceId);
+                yield return WaitForViewportGeometry();
+                Capture("normal");
+                yield return ClickButton("edit");
+                yield return WaitForViewportGeometry();
+                var map = controller.Viewport.ScreenRect;
+                CheckLandscape();
+                Capture("idle");
+
+                var roomGrab = new Vector2(3.4f, 6.7f);
+                yield return Tap(roomGrab);
+                Assert.That(ui.Q<Button>("move").enabledSelf, Is.True);
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+                Capture("room-selected");
+                yield return Hold(roomGrab);
+                yield return Hold(roomGrab + Vector2.up);
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                Assert.That(ui.Q<Label>("routeDetail").text, Does.Contain("Links to reconnect"));
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
+                Capture("room-move");
+                yield return Release(roomGrab + Vector2.up);
+                Assert.That(DraftFloor().Layout.Rooms.Single(r => r.RoomInstanceId == room.RoomInstanceId).Anchor,
+                    Is.EqualTo(new TileCoordinate(2, 6)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1));
+                var roomNode = floor.Layout.Nodes.Single(n => n.RoomInstanceId == room.RoomInstanceId).NodeId;
+                CollectionAssert.AreEquivalent(floor.Layout.Edges.Where(e => e.SourceNodeId != roomNode && e.DestinationNodeId != roomNode)
+                    .Select(e => e.EdgeId), DraftFloor().Layout.Edges.Select(e => e.EdgeId));
+
+                var entranceGrab = new Vector2(entrance.Anchor.X + 1.3f, entrance.Anchor.Y + .65f);
+                yield return Hold(entranceGrab);
+                yield return Hold(entranceGrab + Vector2.right);
+                Capture("entrance-move");
+                yield return Release(entranceGrab + Vector2.right);
+                Assert.That(FixedAnchor(entrance), Is.EqualTo(new TileCoordinate(entrance.Anchor.X + 1, entrance.Anchor.Y)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
+
+                var terminalGrab = new Vector2(terminal.Anchor.X + 1.2f, terminal.Anchor.Y + .7f);
+                yield return Hold(terminalGrab);
+                yield return Hold(terminalGrab + Vector2.left);
+                yield return Release(terminalGrab + Vector2.left);
+                Assert.That(FixedAnchor(terminal), Is.EqualTo(new TileCoordinate(terminal.Anchor.X - 1, terminal.Anchor.Y)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+
+                var movedGrab = roomGrab + Vector2.up;
+                var overlap = movedGrab + new Vector2(other.Anchor.X - 2, other.Anchor.Y - 6);
+                yield return Hold(movedGrab);
+                yield return Hold(overlap);
+                yield return Release(overlap);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+                Assert.That(ui.Q<Label>("routeState").text, Does.Contain("overlap"));
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
+                Capture("invalid-drop");
+
+                var touchStart = MapPixel(movedGrab);
+                var touchMove = MapPixel(movedGrab + Vector2.up);
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Began, position = touchStart });
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Moved, position = touchMove });
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Canceled, position = touchMove });
+                yield return null; yield return null;
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+
+                yield return ClickButton("cancelRoute");
+                var terminalMovedGrab = terminalGrab + Vector2.left;
+                yield return Tap(terminalMovedGrab);
+                Assert.That(ui.Q<Label>("selectedName").text, Does.Contain("Completion Terminal"));
+                yield return ClickButton("move");
+                yield return Tap(new Vector2(terminal.Anchor.X + .5f, terminal.Anchor.Y + .5f));
+                yield return ClickButton("confirmStructureMove");
+                Assert.That(FixedAnchor(terminal), Is.EqualTo(terminal.Anchor));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(4));
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+
+                var entranceMoved = FixedAnchor(entrance);
+                yield return Reconnect(new Vector2(entranceMoved.X + 1.4f, entranceMoved.Y + .65f), movedGrab);
+                yield return Reconnect(movedGrab, new Vector2(other.Anchor.X + 1.4f, other.Anchor.Y + 1.6f));
+                yield return Reconnect(new Vector2(other.Anchor.X + 1.4f, other.Anchor.Y + 1.6f), terminalGrab);
+                yield return ClickButton("cancelRoute");
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
+                var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+                Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+                yield return ClickButton("save");
+                Capture("settlement");
+                yield return ClickButton("confirm");
+                Assert.That(controller.IsEditing, Is.False);
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
+                var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
+                var parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(File.ReadAllBytes(root.SaveService.SavePath), context);
+                Assert.That(parsed.CurrentTargetValidated, Is.True, parsed.Reason);
+                var reopened = parsed.State.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
+                Assert.That(reopened.Layout.Rooms.Single(r => r.RoomInstanceId == room.RoomInstanceId).Anchor, Is.EqualTo(new TileCoordinate(2, 6)));
+                Assert.That(reopened.FixedStructures.Single(s => s.FixedStructureInstanceId == entrance.FixedStructureInstanceId).Anchor,
+                    Is.EqualTo(entranceMoved));
+                CollectionAssert.AreEquivalent(floor.RoomContents.Assignments.Select(a => a.AssignmentId),
+                    reopened.RoomContents.Assignments.Select(a => a.AssignmentId));
+
+                yield return ClickButton("edit");
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1024, 600);
+                controller.SetTextSize(DungeonTextSize.Small);
+                yield return WaitForViewportGeometry();
+                CheckLandscape();
+                Capture("small-landscape");
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720, 1280);
+                yield return WaitForViewportGeometry();
+                Assert.That(controller.SafeRoot.ClassListContains("working-sheet"), Is.False);
+                Assert.That(controller.Viewport.ScreenRect.height, Is.GreaterThan(0));
+                Assert.That(controller.Discard(), Is.True);
+            }
+            finally { InputSystem.RemoveDevice(touch); InputSystem.RemoveDevice(mouse); }
+
+            SavedSpatialFloor DraftFloor() => controller.Draft.ReadModel.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
+            TileCoordinate FixedAnchor(SavedFixedSpatialStructure structure) => DraftFloor().FixedStructures
+                .Single(s => s.FixedStructureInstanceId == structure.FixedStructureInstanceId).Anchor;
+
+            void CheckLandscape()
+            {
+                Assert.That(controller.SafeRoot.ClassListContains("working-sheet"), Is.True);
+                var mapArea = ui.Q("mapArea").worldBound;
+                var sidebar = ui.Q("bottomChrome").worldBound;
+                Assert.That(sidebar.xMin, Is.GreaterThanOrEqualTo(mapArea.xMax - 1));
+                Assert.That(mapArea.width, Is.GreaterThan(sidebar.width));
+                Assert.That(controller.Viewport.ScreenRect.height, Is.GreaterThan(Screen.height - controller.Viewport.ScreenRect.height));
+                Assert.That(ui.Q<Button>("save").worldBound.yMax, Is.LessThanOrEqualTo(sidebar.yMax + 1));
+                TestContext.WriteLine($"Editing viewport at {Screen.width}x{Screen.height}: {controller.Viewport.ScreenRect}");
+            }
+            void Capture(string label) => DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("pr278-workspace-" + label + ".png");
+
+            IEnumerator Reconnect(Vector2 from, Vector2 to)
+            {
+                yield return Tap(from);
+                yield return Tap(to);
+                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
+                Capture("corridor-" + controller.Draft.CommandCount);
+                yield return ClickButton("acceptRoute");
+            }
+            IEnumerator Tap(Vector2 point)
+            {
+                yield return Hold(point);
+                yield return Release(point);
+            }
+            IEnumerator Hold(Vector2 point)
+            {
+                yield return WaitForViewportGeometry();
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = MapPixel(point) }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+            }
+            IEnumerator Release(Vector2 point)
+            {
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = MapPixel(point) });
+                yield return null; yield return null;
+            }
+            Vector2 MapPixel(Vector2 point)
+            {
+                Vector2 pixel = camera.WorldToScreenPoint(point);
+                Assert.That(controller.Viewport.ScreenRect.Contains(pixel) && !controller.IsChrome(pixel, mouse.deviceId),
+                    Is.True, $"World target {point} should be reachable in {controller.Viewport.ScreenRect}");
+                return pixel;
+            }
+            IEnumerator ClickButton(string name)
+            {
+                var button = ui.Q<Button>(name);
+                var scroll = ui.Q<ScrollView>("landscapeContext");
+                if (scroll?.Contains(button) == true) scroll.ScrollTo(button);
+                yield return WaitForViewportGeometry();
+                Vector2 pixel = button.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+                var panel = RuntimePanelUtils.ScreenToPanel(ui.panel, pixel);
+                Assert.That(ui.panel.Pick(panel) == button || button.Contains(ui.panel.Pick(panel)), Is.True, name);
+                pixel.y = Screen.height - pixel.y;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });
+                yield return null; yield return null;
             }
         }
 

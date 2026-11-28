@@ -7,7 +7,7 @@ namespace DungeonBuilder.M0
     public sealed partial class ProductionDungeonController
     {
         private LivingDungeonForegroundInspection presentedForeground;
-        private bool foregroundWasEditing, foregroundWasReplay, foregroundWasCompact, foregroundWasRouting;
+        private bool foregroundWasEditing, foregroundWasReplay, foregroundWasCompact, foregroundWasRouting, foregroundWasSide, foregroundWasExpanded;
         private ScrollView foregroundActivityScroll;
         private string foregroundPresentedFloor;
         private RunOutcomeRecord foregroundLatest;
@@ -21,10 +21,13 @@ namespace DungeonBuilder.M0
             bool compact = safe.ClassListContains("compact-hud");
             var latest = root?.Save?.runHistory?.LatestOutcome;
             if (IsAuthoringRoute != foregroundWasRouting || view != presentedForeground || IsEditing != foregroundWasEditing || observingReplay != foregroundWasReplay ||
-                foregroundPresentedFloor != selectedFloor || latest != foregroundLatest || compact != foregroundWasCompact) {
+                foregroundPresentedFloor != selectedFloor || latest != foregroundLatest || compact != foregroundWasCompact ||
+                LandscapeEditing != foregroundWasSide || editActivityExpanded != foregroundWasExpanded) {
                 bool resetScroll = foregroundPresentedFloor != selectedFloor || view?.RunId != presentedForeground?.RunId ||
                     view?.Waiting != presentedForeground?.Waiting;
                 foregroundWasRouting = IsAuthoringRoute;
+                foregroundWasSide = LandscapeEditing;
+                foregroundWasExpanded = editActivityExpanded;
                 presentedForeground = view; foregroundWasEditing = IsEditing; foregroundWasReplay = observingReplay;
                 foregroundPresentedFloor = selectedFloor; foregroundLatest = latest; foregroundWasCompact = compact;
                 safe.EnableInClassList("foreground-visible", view != null && !IsEditing && !observingReplay);
@@ -32,7 +35,12 @@ namespace DungeonBuilder.M0
                 var label = document.rootVisualElement.Q<Label>("foregroundActivity");
                 if (label != null) {
                     var scroll = (ScrollView)top;
-                    if (IsEditing && label.parent != scroll.contentContainer) scroll.Add(label);
+                    if (LandscapeEditing && landscapeContext != null)
+                    {
+                        if (label.parent != landscapeContext.contentContainer)
+                            landscapeContext.Insert(1, label);
+                    }
+                    else if (IsEditing && label.parent != scroll.contentContainer) scroll.Add(label);
                     else if (!IsEditing && compact) {
                         if (foregroundActivityScroll == null) {
                             foregroundActivityScroll = new ScrollView(ScrollViewMode.Vertical) { name = "foregroundActivityScroll" };
@@ -45,7 +53,8 @@ namespace DungeonBuilder.M0
                     else if (!IsEditing && label.parent != safe) safe.Insert(safe.IndexOf(top) + 1, label);
                     if (foregroundActivityScroll != null)
                         foregroundActivityScroll.style.display = !IsEditing && compact && view != null && !observingReplay ? DisplayStyle.Flex : DisplayStyle.None;
-                    label.style.display = view == null || observingReplay || IsAuthoringRoute ? DisplayStyle.None : DisplayStyle.Flex;
+                    label.style.display = view == null || observingReplay || (LandscapeEditing ? !editActivityExpanded : IsAuthoringRoute)
+                        ? DisplayStyle.None : DisplayStyle.Flex;
                     if (view != null) {
                         label.text = view.RunId == null ? Text(view.StateKey) : Format("ui.living.active_format", view.RunId,
                             view.Step?.FloorIndex + 1 ?? 1, Text("ui.living.pending." + (view.AnnouncedAction?.ToString() ?? "RoomEntry")));

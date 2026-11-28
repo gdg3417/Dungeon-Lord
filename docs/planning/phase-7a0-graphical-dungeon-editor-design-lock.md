@@ -1228,6 +1228,14 @@ Decisions 79 and 96 remain portrait-first and permit effective use of wider scre
 
 The owner passed Editor UAT and all requested Windows standalone usability checks at **1280×720 with Large text**. This is owner observation, separate from the automated resolution/text matrix, and makes no physical-touch or additional-device claim. See the [final PR #242 qualification closeout](../../Docs/testing/evidence/pr242-usability/final-closeout.md), [Editor approval record](../../Docs/testing/evidence/pr242-usability/owner-editor-uat-passed.md) and [directional UI reference clarification](production-dungeon-mobile-ui-vision.md#owner-approved-responsive-editing-clarification--pr-242-2026-10-18). PR #242 remains Draft for independent final merge review; this addendum does not claim a merge.
 
+## Landscape construction and direct movement — PR #278 (2026-11-28)
+
+Owner UAT at 1280×720 passed corridor editing and found that construction controls and adventurer details compressed the map. Room moves required extra steps, and the Entrance Hall and Completion Terminal were difficult to discover as movable structures. Overall acceptance is pending renewed UAT.
+
+This clarification extends PR #242 from active placement and content states to the complete landscape Edit Mode workspace. The map stays beside the scrollable right contextual panel, with a compact HUD and activity detail on demand. Portrait editing retains bottom controls. Decisions 79 and 90 continue to govern orientation support and continuity. Landscape is preferred for construction when available. Normal Dungeon, Research and analysis retain their existing layouts.
+
+For Decision 27, grab and drag an existing room, Entrance Hall or Completion Terminal from the map. The preview preserves the grab offset and shows the snapped footprint. A valid drop acknowledges a movement in the draft. A tap exposes the same movement authority through Move and a destination selection. Cancelling and invalid drops retain the accepted draft. A move identifies its affected connections so the player can rejoin them with the existing corridor editor. Orientation, contents, identities, investment, durable recovery and atomic Save Changes follow the approved renovation rules.
+
 ## Amendment A — Construction and route authoring (2026-11-21)
 
 Apply the [owner decisions v0.6](decisions/gameplay-decision-log.md) and amended [Spec 38 §§4.1 and 5–9](../../Docs/38%20-%20Dungeon_Floor_Spatial_Capacity_and_Route_Graph.md) to Decisions 2, 11–21, 31–37 and 82–84. These dated clauses supersede any dependency on fixed central room doors, single straight corridors or automatically choosing the terminal edge for new construction. Existing gesture, draft, commit and presentation authorities still apply.

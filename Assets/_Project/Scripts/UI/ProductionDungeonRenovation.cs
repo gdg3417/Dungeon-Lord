@@ -13,6 +13,13 @@ namespace DungeonBuilder.M0
         private bool renovating, pickingMove, pickingBranch, pickingContentDestination;
         private string renovationNode, movingStructure, branchPointId, selectedCorridorContent;
         private CardinalOrientation moveOrientation;
+        private string selectedFixedId, draggedNode, dragFloor;
+        private Vector2 dragOrigin, grabOffset, dragCenter;
+        private Rect dragViewport;
+        private float dragSize;
+        private bool dragIsTouch, structureDragging, structureMoveValid;
+        private string affectedMoveLinks;
+        private FloorRouteEdge[] affectedMoveEdges = Array.Empty<FloorRouteEdge>();
         private StructuralRouteRenovation renovationIntent;
         private StructuralRouteRenovation branchDraft, structureMoveDraft;
         private StructuralEconomyPreview renovationQuote;
@@ -29,19 +36,27 @@ namespace DungeonBuilder.M0
         private StructuralRouteRenovation ActiveCorridorDisposition => draft?.CorridorDispositions()
             .FirstOrDefault(intent => intent.TargetId == ActiveDisplacedContent?.AssignmentId);
 
+        private bool CanRelocateStructures => IsEditing && draft.Durability == DraftDurability.Acknowledged &&
+            DraftSelectedFloor()?.ActivationState == FloorActivationState.Active;
+
         private void OpenRenovation()
         {
-            if (!IsEditing || DraftSelectedFloor()?.ActivationState != FloorActivationState.Active) return;
+            if (!CanRelocateStructures) return;
+            EnterRenovation();
+            ShowRenovationMap();
+        }
+
+        private void EnterRenovation()
+        {
             CloseSheet();
             renovating = true;
             detailsCollapsed = false;
             autoFit = false;
             interactionFocus = null;
-            viewport.Configure(RouteInteractionBounds, viewport.ScreenRect, false);
+            if (draggedNode == null)
+                viewport.Configure(RouteInteractionBounds, viewport.ScreenRect, false);
             feedback = null;
             RefreshCorridorRenovationConsequences();
-            PresentRouteMap();
-            Present();
         }
 
         private void ClearRenovationSelection()
@@ -52,6 +67,9 @@ namespace DungeonBuilder.M0
             branchPointId = null;
             branchDraft = null;
             structureMoveDraft = null;
+            structureMoveValid = false;
+            affectedMoveLinks = null;
+            affectedMoveEdges = Array.Empty<FloorRouteEdge>();
             renovationQuote = null;
             pickingMove = pickingBranch = pickingContentDestination = false;
         }
@@ -79,8 +97,11 @@ namespace DungeonBuilder.M0
                 Present();
                 return;
             }
+            string links = command.Kind == StructuralRouteRenovationKind.MoveStructure ? affectedMoveLinks : null;
             ResetRenovationSelection();
-            feedback = command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
+            affectedMoveLinks = links;
+            feedback = command.Kind == StructuralRouteRenovationKind.MoveStructure
+                ? "ui.dungeon.route.structure_moved" : command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
                 ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.connection_accepted";
             RebuildFloor(false);
             Present();
@@ -92,9 +113,7 @@ namespace DungeonBuilder.M0
             if (draft.Durability != DraftDurability.Acknowledged || floor == null) return true;
             if (pickingMove && movingStructure != null)
             {
-                structureMoveDraft = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.MoveStructure,
-                    FloorInstanceId = selectedFloor, TargetId = movingStructure, Anchor = cell, Orientation = moveOrientation };
-                PreviewStructureMove();
+                SetStructureDestination(cell);
                 return true;
             }
             if (pickingContentDestination && ActiveDisplacedContent != null)
@@ -137,6 +156,7 @@ namespace DungeonBuilder.M0
 
             var node = floor.Layout.Nodes.FirstOrDefault(value => TryRouteNodeBounds(floor, value, out var bounds) && bounds.Contains(point));
             if (node == null) return true;
+            affectedMoveLinks = null;
             feedback = null;
             if (routeStart != null && node.NodeId != routeStart && node.Kind != FloorRouteNodeKind.Entrance)
             {
@@ -199,21 +219,171 @@ namespace DungeonBuilder.M0
                 UsedFloorSpace = result.UsedFloorSpace, FloorCapacity = result.FloorCapacity };
         }
 
+        private string StructureName(SavedFixedSpatialStructure structure) => SpatialName(
+            root.ProductionSpatialContent.Catalog.FixedStructures.Single(value =>
+                value.StructureDefinitionId == structure.FixedStructureDefinitionId).LocalizationKey);
+
+        private static SavedFixedSpatialStructure FixedStructureFor(SavedSpatialFloor floor, FloorRouteNode node)
+        {
+            if (node.Kind != FloorRouteNodeKind.Entrance && node.Kind != FloorRouteNodeKind.Completion) return null;
+            var kind = node.Kind == FloorRouteNodeKind.Entrance
+                ? FixedSpatialStructureKind.Entrance : FixedSpatialStructureKind.CompletionTerminal;
+            return floor.FixedStructures.SingleOrDefault(value => value.Kind == kind);
+        }
+
+        private string RouteStructureName(SavedSpatialFloor floor, string nodeId)
+        {
+            var node = floor.Layout.Nodes.Single(value => value.NodeId == nodeId);
+            var structure = FixedStructureFor(floor, node);
+            if (structure != null) return StructureName(structure);
+            if (node.Kind != FloorRouteNodeKind.Room) return Text("ui.dungeon.route.branch_end_label");
+            var rooms = floor.Layout.Rooms.OrderBy(value => value.RoomInstanceId, StringComparer.Ordinal).ToArray();
+            var room = rooms.Single(value => value.RoomInstanceId == node.RoomInstanceId);
+            return Format("ui.dungeon.room_selected", RoomName(root.ProductionSpatialContent.Catalog.Rooms.Single(value =>
+                value.RoomDefinitionId == room.RoomDefinitionId)), Array.IndexOf(rooms, room) + 1);
+        }
+
+        private void BeginContextualMove()
+        {
+            if (!CanRelocateStructures || selected != null || draft.InvalidMovements.Any(value => value.RoomInstanceId == selectedRoomId))
+            {
+                BeginMove();
+                return;
+            }
+            var floor = DraftSelectedFloor();
+            var node = floor.Layout.Nodes.FirstOrDefault(value => value.Kind == FloorRouteNodeKind.Room
+                ? value.RoomInstanceId == selectedRoomId
+                : selectedFixedId != null && FixedStructureFor(floor, value)?.FixedStructureInstanceId == selectedFixedId);
+            if (node == null) return;
+            EnterRenovation();
+            renovationNode = node.NodeId;
+            BeginStructureRelocation();
+        }
+
         private void BeginStructureRelocation()
         {
             var floor = DraftSelectedFloor();
-            var node = floor.Layout.Nodes.SingleOrDefault(value => value.NodeId == renovationNode);
+            var node = floor?.Layout.Nodes.SingleOrDefault(value => value.NodeId == renovationNode);
             if (node == null) return;
             var room = floor.Layout.Rooms.SingleOrDefault(value => value.RoomInstanceId == node.RoomInstanceId);
-            var fixedStructure = room == null ? floor.FixedStructures.SingleOrDefault(value =>
-                value.Kind == (node.Kind == FloorRouteNodeKind.Entrance ? FixedSpatialStructureKind.Entrance :
-                    FixedSpatialStructureKind.CompletionTerminal)) : null;
-            movingStructure = room?.RoomInstanceId ?? fixedStructure?.FixedStructureInstanceId;
+            var structure = FixedStructureFor(floor, node);
+            movingStructure = room?.RoomInstanceId ?? structure?.FixedStructureInstanceId;
             if (movingStructure == null) return;
-            moveOrientation = room?.Orientation ?? fixedStructure.Orientation;
+            moveOrientation = room?.Orientation ?? structure.Orientation;
+            affectedMoveEdges = floor.Layout.Edges.Where(edge => edge.SourceNodeId == node.NodeId ||
+                edge.DestinationNodeId == node.NodeId).ToArray();
+            affectedMoveLinks = affectedMoveEdges.Length == 0 ? null : Format("ui.dungeon.route.move_affected_links",
+                string.Join("\n", affectedMoveEdges.Select(edge => Format("ui.dungeon.route.move_link",
+                    RouteStructureName(floor, edge.SourceNodeId), RouteStructureName(floor, edge.DestinationNodeId)))));
             pickingMove = true;
             routeStart = null;
             feedback = null;
+            if (LandscapeEditing && landscapeContext != null) landscapeContext.scrollOffset = Vector2.zero;
+            ShowRenovationMap();
+        }
+
+        private void SetStructureDestination(TileCoordinate anchor)
+        {
+            if (structureMoveDraft?.Anchor.Equals(anchor) == true) return;
+            structureMoveDraft = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.MoveStructure,
+                FloorInstanceId = selectedFloor, TargetId = movingStructure, Anchor = anchor, Orientation = moveOrientation };
+            PreviewStructureMove();
+        }
+
+        private bool TryBeginStructureDrag(Vector2 point, bool touch)
+        {
+            if (!CanRelocateStructures || constructionRequest != null || IsPlacingContent || reassigning != null ||
+                moveMode || contentCategory != null || routeRoom != null || routeRequest != null ||
+                pickingMove || pickingBranch || pickingContentDestination)
+                return false;
+            var floor = DraftSelectedFloor();
+            var position = viewport.ScreenToWorld(point);
+            var node = floor.Layout.Nodes.FirstOrDefault(value =>
+                TryRouteNodeBounds(floor, value, out var bounds) && bounds.Contains(position));
+            if (node == null) return false;
+            var room = floor.Layout.Rooms.SingleOrDefault(value => value.RoomInstanceId == node.RoomInstanceId);
+            var structure = FixedStructureFor(floor, node);
+            if (room == null && structure == null) return false;
+            var anchor = room?.Anchor ?? structure.Anchor;
+            draggedNode = node.NodeId;
+            dragFloor = selectedFloor;
+            dragIsTouch = touch;
+            dragOrigin = point;
+            grabOffset = position - new Vector2(anchor.X, anchor.Y);
+            dragViewport = viewport.ScreenRect;
+            dragCenter = viewport.Center;
+            dragSize = viewport.Size;
+            return true;
+        }
+
+        private bool ReadStructureDrag(Vector2 point, bool pressed, Vector2? second, int id, Vector2? touchRelease, bool cancelled)
+        {
+            if (cancelled || !CanRelocateStructures || dragFloor != selectedFloor || dragViewport != viewport.ScreenRect ||
+                dragCenter != viewport.Center || dragSize != viewport.Size || modal.style.display == DisplayStyle.Flex ||
+                (structureDragging && !pickingMove))
+            {
+                CancelStructureDrag();
+                gesture.Cancel();
+                return true;
+            }
+            if (second.HasValue && pressed)
+            {
+                CancelStructureDrag();
+                gesture.Begin(point, IsChrome(point, id));
+                return false;
+            }
+            float slop = presentationPolicy.TapSlopPhysicalUnits * pixelsPerPhysicalUnit;
+            if (pressed && id == primaryTouchId)
+            {
+                if (!structureDragging && (point - dragOrigin).sqrMagnitude > slop * slop)
+                {
+                    if (!renovating) EnterRenovation();
+                    renovationNode = draggedNode;
+                    structureDragging = true;
+                    BeginStructureRelocation();
+                }
+                if (structureDragging && viewport.ScreenRect.Contains(point) && !IsChrome(point, id))
+                    SetStructureDestination(DragAnchor(point));
+                return true;
+            }
+            bool moved = structureDragging;
+            Vector2? release = dragIsTouch ? touchRelease : point;
+            if (!release.HasValue || pressed || !viewport.ScreenRect.Contains(release.Value) || IsChrome(release.Value, primaryTouchId))
+                CancelStructureDrag();
+            else
+            {
+                draggedNode = null;
+                structureDragging = false;
+                if (!moved) TapWorld(viewport.ScreenToWorld(dragOrigin));
+                else
+                {
+                    SetStructureDestination(DragAnchor(release.Value));
+                    if (structureMoveValid) ApplyRenovation(structureMoveDraft);
+                    else FinishMovePreview(feedback);
+                }
+            }
+            pointerDown = false;
+            return true;
+        }
+
+        private TileCoordinate DragAnchor(Vector2 point)
+        {
+            var anchor = viewport.ScreenToWorld(point) - grabOffset;
+            return new TileCoordinate(Mathf.RoundToInt(anchor.x), Mathf.RoundToInt(anchor.y));
+        }
+
+        private void CancelStructureDrag()
+        {
+            bool previewing = structureDragging && pickingMove;
+            draggedNode = null;
+            structureDragging = false;
+            if (previewing) FinishMovePreview(null);
+        }
+
+        private void FinishMovePreview(string reason)
+        {
+            ResetRenovationSelection();
+            feedback = reason;
             ShowRenovationMap();
         }
 
@@ -246,7 +416,9 @@ namespace DungeonBuilder.M0
                 : catalog.FixedStructures.Single(value => value.StructureDefinitionId == structure.FixedStructureDefinitionId).GrossFootprint;
             var workload = new SpatialValidationWorkloadLimits(draftContext.Limits.Canonical.Spatial.MaximumMaterializedTiles);
             var preview = root.SaveService.PreviewRenovation(root.Save, draft, structureMoveDraft, out renovationQuote);
-            feedback = preview.Reason;
+            structureMoveValid = preview.IsValid;
+            feedback = preview.Reason == StructuralEditService.CorridorOverlapReason
+                ? "ui.dungeon.route.structure_overlap" : preview.Reason;
             if (TileFootprintResolver.TryResolveRectangle(footprint, structureMoveDraft.Anchor, structureMoveDraft.Orientation,
                 workload, out var tiles))
                 world.PresentRoutePreview(tiles.OccupiedTiles, preview.IsValid, null);
@@ -357,6 +529,10 @@ namespace DungeonBuilder.M0
             foreach (var disconnected in floor.Layout.Nodes.Where(value => !visited.Contains(value.NodeId)))
                 if (TryRouteNodeBounds(floor, disconnected, out var bounds))
                     world.AddRouteMarker(bounds.center, "+", disconnected.NodeId == renovationNode, .65f);
+            if (pickingMove)
+                foreach (var visual in world.ConnectionVisuals.Where(visual =>
+                    affectedMoveEdges.Any(edge => edge.EdgeId == visual.EdgeId)))
+                    world.AddRouteMarker(visual.Center, "×", true, .6f);
             if (routeRequest != null)
             {
                 world.PresentRoutePreview(routeRequest.Incoming.Passage, routePreview?.IsValid == true, null);
@@ -444,8 +620,8 @@ namespace DungeonBuilder.M0
             var item = ActiveDisplacedContent;
             ShowRouteAction(moveStructureAction, renovationNode != null && renovationIntent == null && !pickingBranch && !pickingMove);
             ShowRouteAction(rotateStructureAction, pickingMove);
-            ShowRouteAction(confirmStructureMove, pickingMove && structureMoveDraft != null);
-            confirmStructureMove.SetEnabled(structureMoveDraft != null && feedback == null &&
+            ShowRouteAction(confirmStructureMove, pickingMove && !structureDragging && structureMoveDraft != null);
+            confirmStructureMove.SetEnabled(structureMoveValid &&
                 draft.Durability == DraftDurability.Acknowledged);
             ShowRouteAction(disconnectAction, renovationIntent?.TargetId != null);
             var original = CommittedSelectedFloor()?.Layout.Edges.SingleOrDefault(value => value.EdgeId == renovationIntent?.TargetId);
@@ -466,10 +642,10 @@ namespace DungeonBuilder.M0
                 pickingBranch ? renovationNode == null ? "ui.dungeon.route.branch_room" :
                     branchPointId == null ? "ui.dungeon.route.branch_opening" : "ui.dungeon.route.branch_end" :
                 routeStart == null ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.rebuild_next";
-            routeInstruction.text = Text(instruction);
+            routeInstruction.text = Text(structureDragging ? "ui.dungeon.route.structure_drag_destination" : instruction);
             string status = feedback ?? (draft.Durability == DraftDurability.Acknowledged ? null : draft.Reason);
             routeState.text = status == null ? string.Empty : Text(ConstructionReason(status));
-            routeState.EnableInClassList("route-problem", feedback != null && feedback != "ui.dungeon.route.connection_accepted");
+            routeState.EnableInClassList("route-problem", feedback != null && feedback != "ui.dungeon.route.connection_accepted" && feedback != "ui.dungeon.route.structure_moved");
             routeMetrics.text = feedback == null && renovationQuote != null
                 ? StructuralEconomyPresenter.Present(renovationQuote, Text, root.PassiveManaPerHourForPresentation)
                 : string.Empty;
@@ -480,6 +656,8 @@ namespace DungeonBuilder.M0
                         ? "ui.dungeon.route.disposition_move" : "ui.dungeon.route.affected_content",
                     MvpDungeonPlacementPresenter.ResolveOptionName(item.OptionId,
                     (key, fallback) => root.Content.GetString(key, fallback)));
+            if (affectedMoveLinks != null)
+                routeDetail.text = string.IsNullOrEmpty(routeDetail.text) ? affectedMoveLinks : routeDetail.text + "\n" + affectedMoveLinks;
             routeDetail.style.visibility = Visibility.Visible;
             acceptRoute.style.visibility = Visibility.Hidden;
             ShowRouteAction(chooseRouteRoomsAgain, routeStart != null || pickingMove || pickingBranch || pickingContentDestination);
