@@ -21,8 +21,7 @@ namespace DungeonBuilder.M0
             document.rootVisualElement.Q<ScrollView>("analysisScroll").verticalScrollerVisibility = ScrollerVisibility.Auto;
         }
 
-        private bool CanSaveForNavigation => draft?.CanSave == true &&
-            draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState) == draft.BaselineFingerprint;
+        private bool CanSaveForNavigation => CanPublishDraft;
 
         public void OpenAnalysis() => OpenDungeonDestination(ShowAnalysis, "ui.analysis.leave_edit", "ui.analysis.leave_invalid");
 
@@ -39,10 +38,9 @@ namespace DungeonBuilder.M0
             // Keep Save visible but disabled for temporarily unavailable saves; invalid drafts omit it.
             if (draft.IsStructurallyValid)
             {
-                ReviewSave();
-                if (modal.style.display != DisplayStyle.Flex)
-                    ShowModal(leaveKey, null, "ui.dungeon.save");
-                else document.rootVisualElement.Q<Label>("modalText").text = Text(leaveKey) + "\n" +
+                RefreshEconomy();
+                ShowDraftSaveReview();
+                document.rootVisualElement.Q<Label>("modalText").text = Text(leaveKey) + "\n" +
                     document.rootVisualElement.Q<Label>("modalText").text;
                 confirm = () => { if (CanSaveForNavigation && Commit()) navigate(); };
                 discardForNavigation = discard;

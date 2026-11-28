@@ -219,7 +219,9 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("newContent").EnableInClassList("selected-floor", !contentBrowserOwned);
             ui.Q<Button>("ownedContent").EnableInClassList("selected-floor", contentBrowserOwned);
             ui.Q("contentBrowserSelector").style.display = reassigning == null && contentIntent == null ? DisplayStyle.Flex : DisplayStyle.None;
-            var choices = ui.Q("contentChoices"); choices.Clear();
+            var choices = ui.Q("contentChoices");
+            ArrangeCatalog(choices.GetFirstAncestorOfType<ScrollView>());
+            choices.Clear();
             void Choice(string name, string badge, string identity, string category, string option, Action action)
             {
                 var button = new Button(action) { userData = identity }; button.AddToClassList("content-card");

@@ -869,7 +869,11 @@ After reset, the editor identifies disconnected rooms and offers available next 
 
 The editor must **not select the actual encounter order, install multiple route connections, or rebuild an entire floor automatically**. UI room numbers/order labels are derived from the actual draft graph, not independent permanent identity. The fixed entrance and completion remain canonical endpoints of a legal active-floor required route; no generalized MVP loops, mazes or alternate completion routes are authorized. Invalid intermediate drafts remain editable but uncommittable.
 
-### 27.2 Validation
+### 27.2 Direct editing clarification (2026-11-28, PR #278)
+
+The owner supersedes the per-link confirmation in §27.1. Select the Entrance Hall and each subsequent structure in encounter order. Each valid suggested connection becomes one durable draft edit, and the latest connected structure remains the start for the next link. Valid completed adjustments and placements update the draft directly. Incomplete and rejected attempts preserve the previous valid geometry. Inspecting a connection has no write effect. Save Changes is final canonical publication. Consequential destructive, retirement, forfeiture and ownership decisions retain their separate safeguards.
+
+### 27.3 Validation
 
 Test a three-room reorder and complete entrance-to-completion rebuild, an attempted disconnected or overlength connection, multiple candidates with manual override, exact desired encounter order in subsequent runs, room identity preservation, draft interruption/reopen, atomic Save Changes and discard, and touch-friendly selecting/editing on mobile screen sizes.
 

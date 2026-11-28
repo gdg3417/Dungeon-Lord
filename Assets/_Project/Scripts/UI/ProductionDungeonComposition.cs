@@ -58,6 +58,13 @@ namespace DungeonBuilder.M0
             }
             ui.Q<Button>("editActivity").style.display = side ? DisplayStyle.Flex : DisplayStyle.None;
         }
+        private void ArrangeCatalog(ScrollView catalog)
+        {
+            catalog.mode = LandscapeEditing ? ScrollViewMode.Vertical : ScrollViewMode.Horizontal;
+            catalog.horizontalScrollerVisibility = LandscapeEditing ? ScrollerVisibility.Hidden : ScrollerVisibility.Auto;
+            catalog.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+        }
+
         public bool DetailsCollapsed => detailsCollapsed;
         public bool FloorRailCollapsed => railCollapsed;
         public string SelectedFloorInstanceId => selectedFloor;

@@ -1236,6 +1236,10 @@ This clarification extends PR #242 from active placement and content states to t
 
 For Decision 27, grab and drag an existing room, Entrance Hall or Completion Terminal from the map. The preview preserves the grab offset and shows the snapped footprint. A valid drop acknowledges a movement in the draft. A tap exposes the same movement authority through Move and a destination selection. Cancelling and invalid drops retain the accepted draft. A move identifies its affected connections so the player can rejoin them with the existing corridor editor. Orientation, contents, identities, investment, durable recovery and atomic Save Changes follow the approved renovation rules.
 
+### PR #278 direct construction interaction clarification (2026-11-28)
+
+The owner supersedes earlier ordinary placement and corridor acceptance buttons. A valid tap or completed drag acknowledges one draft edit. Sequential reconstruction follows the player’s chosen room order and advances from the last connected structure. Corridor inspection is read-only. A complete legal endpoint or passage adjustment updates the draft and remains editable. Incomplete combined adjustments stay transient. Save Changes is the single ordinary final publication action. Consequential destructive and ownership actions keep their existing safeguards. In landscape, the construction and content catalogs flow down the existing right panel.
+
 ## Amendment A — Construction and route authoring (2026-11-21)
 
 Apply the [owner decisions v0.6](decisions/gameplay-decision-log.md) and amended [Spec 38 §§4.1 and 5–9](../../Docs/38%20-%20Dungeon_Floor_Spatial_Capacity_and_Route_Graph.md) to Decisions 2, 11–21, 31–37 and 82–84. These dated clauses supersede any dependency on fixed central room doors, single straight corridors or automatically choosing the terminal edge for new construction. Existing gesture, draft, commit and presentation authorities still apply.

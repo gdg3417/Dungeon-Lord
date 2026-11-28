@@ -44,7 +44,7 @@ namespace DungeonBuilder.M0
         private DoorwayIntent attemptedDoorways;
         private StructuralRouteInsertionRequest manualRoute;
         private string manualReason;
-        private Button beginManualRoute, finishManualRoute;
+        private Button beginManualRoute;
         private DoorwayIntent PendingDoorways => doorwayIntents.Count == 0 ? null : doorwayIntents[doorwayIntents.Count - 1];
         private Vector2 routeDragStart, routeDragEnd, routeDragCameraCenter;
         private Rect routeDragViewport;
@@ -241,9 +241,9 @@ namespace DungeonBuilder.M0
                 return;
             }
             if (routeUndo.Count == 0 || routeSelection != null) return;
-            routeRequest = routeUndo[routeUndo.Count - 1];
-            routeUndo.RemoveAt(routeUndo.Count - 1);
-            UpdateRouteProposal();
+            var preceding = routeUndo[routeUndo.Count - 1];
+            if (ApplyRouteAdjustment(preceding, false)) routeUndo.RemoveAt(routeUndo.Count - 1);
+            PresentAdjustment();
         }
 
         private bool CanSelectRouteTarget(RouteTarget target) => manualRoute == null && target != null &&
@@ -310,30 +310,52 @@ namespace DungeonBuilder.M0
             }
         }
 
+        private static bool SameGeometry(AuthoredRouteGeometry before, AuthoredRouteGeometry after) =>
+            before.SourcePointId == after.SourcePointId && before.DestinationPointId == after.DestinationPointId &&
+            before.Passage.SequenceEqual(after.Passage);
+
+        private bool ApplyRouteAdjustment(StructuralRouteInsertionRequest request, bool rememberUndo)
+        {
+            if (!renovating)
+            {
+                var preview = root.SaveService.PreviewRouteInsertion(root.Save, draft, request, out _);
+                if (!preview.IsValid) { attemptReason = preview.Reason; return false; }
+                if (!root.SaveService.AcceptRouteInsertion(root.Save, draft, request))
+                { attemptReason = draft.Reason; return false; }
+                ClearRouteAuthoring();
+                world.ClearPreview();
+                RebuildFloor(false);
+                feedback = "ui.dungeon.route.connection_accepted";
+                Present();
+                return true;
+            }
+
+            var preceding = routeRequest;
+            if (!SameGeometry(preceding.Incoming, request.Incoming))
+            {
+                if (!root.SaveService.AcceptRenovation(root.Save, draft, RenovationIntentFor(request.Incoming), out var reason))
+                { attemptReason = reason; return false; }
+                if (rememberUndo)
+                {
+                    if (routeUndo.Count == RouteUndoDepth) routeUndo.RemoveAt(0);
+                    routeUndo.Add(preceding);
+                }
+                routeRequest = request;
+                ClearRouteAdjustment();
+                RebuildFloor(false);
+                Present();
+            }
+            else
+            {
+                ClearRouteAdjustment();
+                PresentAdjustment();
+            }
+            return true;
+        }
+
         private void CompleteRouteAdjustment()
         {
-            if (attemptReason == null && attemptedRoute != null)
-            {
-                StructuralEconomyPreview quote;
-                var preview = renovating ? PreviewRenovationRoute(attemptedRoute, out quote) :
-                    root.SaveService.PreviewRouteInsertion(root.Save, draft, attemptedRoute, out quote);
-                if (preview.IsValid)
-                {
-                    var before = RouteLink(routeSelection.Incoming);
-                    var after = routeSelection.Incoming ? attemptedRoute.Incoming : attemptedRoute.Outgoing;
-                    if (before.SourcePointId != after.SourcePointId || before.DestinationPointId != after.DestinationPointId ||
-                        !before.Passage.SequenceEqual(after.Passage))
-                    {
-                        if (routeUndo.Count == RouteUndoDepth) routeUndo.RemoveAt(0);
-                        routeUndo.Add(routeRequest);
-                    }
-                    routeRequest = attemptedRoute;
-                    routePreview = preview;
-                    routeQuote = quote;
-                    ClearRouteAdjustment();
-                }
-                else attemptReason = preview.Reason;
-            }
+            if (attemptReason == null && attemptedRoute != null && ApplyRouteAdjustment(attemptedRoute, true)) return;
             if (attemptedDoorways != null && attemptReason != null)
             {
                 attemptedDoorways.Reason = attemptReason;
@@ -356,7 +378,8 @@ namespace DungeonBuilder.M0
             manualRoute.Incoming.Passage = Array.Empty<TileCoordinate>();
             routeSelection = null;
             ClearRouteAttempt();
-            RefreshManualRoute();
+            manualReason = draft.PreviewRenovation(RenovationIntentFor(manualRoute.Incoming)).Reason;
+            PresentAdjustment();
         }
 
         private void MarkManualRouteTile(TileCoordinate cell)
@@ -384,24 +407,7 @@ namespace DungeonBuilder.M0
         private void RefreshManualRoute()
         {
             manualReason = draft.PreviewRenovation(RenovationIntentFor(manualRoute.Incoming)).Reason;
-            PresentAdjustment();
-        }
-
-        private void FinishManualRoute()
-        {
-            var preview = PreviewRenovationRoute(manualRoute, out var quote);
-            if (!preview.IsValid)
-            {
-                manualReason = preview.Reason;
-                PresentAdjustment();
-                return;
-            }
-            if (routeUndo.Count == RouteUndoDepth) routeUndo.RemoveAt(0);
-            routeUndo.Add(routeRequest);
-            routeRequest = manualRoute;
-            routePreview = preview;
-            routeQuote = quote;
-            ClearRouteAdjustment();
+            if (manualReason == null && ApplyRouteAdjustment(manualRoute, true)) return;
             PresentAdjustment();
         }
 
@@ -423,6 +429,12 @@ namespace DungeonBuilder.M0
                 return true;
             }
 
+            if (draft.Durability != DraftDurability.Acknowledged)
+            {
+                feedback = draft.Reason;
+                Present();
+                return true;
+            }
             if (manualRoute != null)
             {
                 MarkManualRouteTile(cell);
@@ -473,6 +485,8 @@ namespace DungeonBuilder.M0
                 routeStart = null;
                 routeMiddleSelected = false;
                 SelectRouteEdge(selectedEdge.EdgeId);
+                if (routePreview?.IsValid == true && !ApplyRouteAdjustment(routeRequest, false))
+                    PresentAdjustment();
                 return true;
             }
             else if (eligible.Any(edge => edge.SourceNodeId == selectedNode.NodeId))
@@ -667,30 +681,8 @@ namespace DungeonBuilder.M0
                 root.SaveService.PreviewRouteInsertion(root.Save, draft, routeRequest, out routeQuote);
         }
 
-        private void AcceptRoute()
-        {
-            if (renovating)
-            {
-                if (manualRoute == null && routeSelection == null && PendingDoorways == null && routePreview?.IsValid == true)
-                    ApplyRenovation(RenovationIntentFor(routeRequest.Incoming));
-                return;
-            }
-            if (routeSelection != null || PendingDoorways != null || routePreview?.IsValid != true ||
-                !root.SaveService.AcceptRouteInsertion(root.Save, draft, routeRequest))
-            {
-                feedback = draft.Reason;
-                Present();
-                return;
-            }
-            ClearRouteAuthoring();
-            world.ClearPreview();
-            RebuildFloor(false);
-            feedback = "ui.dungeon.route.connection_accepted";
-            Present();
-        }
-
         private Label routeInstruction, routeState, routeMetrics, routeDetail;
-        private Button acceptRoute, chooseRouteRoomsAgain, moveRouteRoom, cancelRouteAdjustment, undoRouteAdjustment;
+        private Button chooseRouteRoomsAgain, moveRouteRoom, cancelRouteAdjustment, undoRouteAdjustment;
 
         private void BindRouteDock(VisualElement panel)
         {
@@ -708,7 +700,6 @@ namespace DungeonBuilder.M0
             var main = new VisualElement();
             main.AddToClassList("route-action-row");
             actions.Add(main);
-            acceptRoute = RouteAction(main, "acceptRoute", "accept", AcceptRoute);
             RouteAction(main, "cancelRoute", "map_cancel", () =>
             {
                 ClearRouteAuthoring();
@@ -735,7 +726,6 @@ namespace DungeonBuilder.M0
             cancelRouteAdjustment = RouteAction(adjustments, "cancelRouteAdjustment", "cancel_adjustment", CancelRouteAdjustment);
             undoRouteAdjustment = RouteAction(adjustments, "undoRouteAdjustment", "undo_adjustment", UndoRouteAdjustment);
             beginManualRoute = RouteAction(adjustments, "beginManualRoute", "manual_draw", StartManualRoute);
-            finishManualRoute = RouteAction(adjustments, "finishManualRoute", "manual_use", FinishManualRoute);
             BindRenovationDock(panel);
         }
 
@@ -751,7 +741,7 @@ namespace DungeonBuilder.M0
             safe.EnableInClassList("routing", IsAuthoringRoute);
             panel.style.display = IsAuthoringRoute ? DisplayStyle.Flex : DisplayStyle.None;
             if (!IsAuthoringRoute) return;
-            if (acceptRoute == null) BindRouteDock(panel);
+            if (routeInstruction == null) BindRouteDock(panel);
             renovationActions.style.display = renovating ? DisplayStyle.Flex : DisplayStyle.None;
             if (renovating && routeRequest == null)
             {
@@ -762,8 +752,6 @@ namespace DungeonBuilder.M0
             bool valid = routePreview?.IsValid == true;
             bool proposal = routeRequest != null;
             ShowRouteAction(beginManualRoute, renovating && proposal && manualRoute == null && (!valid || PendingDoorways != null));
-            ShowRouteAction(finishManualRoute, manualRoute != null);
-            finishManualRoute.SetEnabled(manualRoute != null && manualReason == null);
             string instruction = manualRoute != null ? "ui.dungeon.route.manual_hint"
                 : PendingDoorways != null && routeSelection == null
                 ? "ui.dungeon.route.finish_doorways"
@@ -788,16 +776,11 @@ namespace DungeonBuilder.M0
                     ? StructuralRouteInsertionService.RetirementUnavailable : null;
             routeState.EnableInClassList("route-problem", problem != null);
             routeState.text = Text(problem == null ? valid ? routeSelection != null ? "ui.dungeon.route.adjusting" :
-                "ui.dungeon.route.proposal_ready" : "ui.dungeon.route.waiting"
+                "ui.dungeon.route.direct_edit_ready" : "ui.dungeon.route.waiting"
                 : ConstructionReason(problem));
-            bool saveBlockedByEditor = draft.CanSave;
-            routeDetail.text = Text(saveBlockedByEditor ? "ui.dungeon.route.save_after_edit" :
-                (routeSelection != null || PendingDoorways != null) && valid ? "ui.dungeon.route.previous_kept" :
-                valid ? "ui.dungeon.route.preview_only" : "ui.dungeon.route.order_on_map");
-            routeDetail.style.visibility = detailsCollapsed && !saveBlockedByEditor ? Visibility.Hidden : Visibility.Visible;
-            acceptRoute.style.visibility = proposal ? Visibility.Visible : Visibility.Hidden;
-            acceptRoute.SetEnabled(valid && manualRoute == null && routeSelection == null && PendingDoorways == null &&
-                draft.Durability == DraftDurability.Acknowledged);
+            routeDetail.text = Text(UnfinishedGeometry ? "ui.dungeon.route.finish_edit_first" :
+                valid ? "ui.dungeon.route.direct_edit" : "ui.dungeon.route.order_on_map");
+            routeDetail.style.visibility = detailsCollapsed && !UnfinishedGeometry ? Visibility.Hidden : Visibility.Visible;
             ShowRouteAction(chooseRouteRoomsAgain, proposal);
             ShowRouteAction(moveRouteRoom, !renovating && draft.DisconnectedRoomIds.Contains(routeRoom));
             cancelRouteAdjustment.style.visibility = manualRoute != null || routeSelection != null || PendingDoorways != null
@@ -805,6 +788,7 @@ namespace DungeonBuilder.M0
             undoRouteAdjustment.style.visibility = manualRoute != null || PendingDoorways != null || (routeUndo.Count > 0 && routeSelection == null)
                 ? Visibility.Visible : Visibility.Hidden;
             PresentRouteBalance();
+            PresentSaveAvailability();
         }
 
         private static void ShowRouteAction(Button action, bool visible) =>

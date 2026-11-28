@@ -76,6 +76,7 @@ namespace DungeonBuilder.M0
                 // Wallet ticks update informative balances without replaying geometry or
                 // normalization. Edit/recovery/review boundaries recalculate configured cost.
                 PresentHud(); PresentEconomy();
+                PresentSaveAvailability();
                 PresentResearch();
                 if (IsConstructing) PresentConstructionInformation();
                 if (IsAuthoringRoute) PresentRouteBalance();
@@ -263,7 +264,7 @@ namespace DungeonBuilder.M0
             if (!initialized || !HasCanonicalRuntime() || legacy || IsAnalysis || IsResearch || modal.style.display == DisplayStyle.Flex) return;
             if (IsEditing && reassigning != null) { SelectContentDestinationAt(cell); return; }
             if (IsPlacingContent) { PreviewRoomContent(cell); return; }
-            if (constructionRequest != null && IsEditing) { PreviewConstruction(cell); return; }
+            if (constructionRequest != null && IsEditing) { PlaceConstructionAt(cell); return; }
             if (IsAuthoringRoute && TryRouteMap(point)) return;
             if (IsEditing && TrySelectInvalidConstruction(cell)) return;
             if (moveMode && selectedRoomId != null && IsEditing)
@@ -347,11 +348,29 @@ namespace DungeonBuilder.M0
             else document.rootVisualElement.Q<Label>("selectedName").text = MvpDungeonPlacementPresenter.ResolveOptionName(
                 selected.OptionId, (key, fallback) => root.Content.GetString(key, fallback));
         }
+        private bool UnfinishedGeometry => structureDragging || routeDragging && routeDrag != null ||
+            draggingIndependentPlacement || PendingDoorways != null || manualRoute != null || attemptReason != null;
+
+        private bool CanPublishDraft => draft?.CanSave == true && !UnfinishedGeometry && corridorRenovationBlocker == null &&
+            economicPreview?.IsAffordable == true &&
+            draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState) == draft.BaselineFingerprint;
+
+        private void PresentSaveAvailability() =>
+            document.rootVisualElement.Q<Button>("save").SetEnabled(CanPublishDraft);
+
         private void ReviewSave()
         {
             if (!HasCanonicalRuntime()) return;
-            if (IsAuthoringRoute || draft?.CanSave != true || corridorRenovationBlocker != null) return;
             RefreshEconomy();
+            if (!CanPublishDraft) { Present(); return; }
+            bool consequential = economicPreview.ForfeitedInvestment > 0 || economicPreview.RefundBasis > 0 ||
+                draft.ExplicitStructuralRetirements.Length != 0 || draft.CorridorDispositions().Any();
+            if (consequential) ShowDraftSaveReview();
+            else Commit();
+        }
+
+        private void ShowDraftSaveReview()
+        {
             ShowModal("ui.dungeon.commit_review", () => Commit(), "ui.dungeon.save");
             if (economicPreview != null) document.rootVisualElement.Q<Label>("modalText").text += "\n" +
                 StructuralEconomyPresenter.Present(economicPreview, Text, root.PassiveManaPerHourForPresentation);
@@ -364,7 +383,7 @@ namespace DungeonBuilder.M0
         }
         public bool Commit()
         {
-            if (!HasCanonicalRuntime() || IsAuthoringRoute || corridorRenovationBlocker != null) return false;
+            if (!HasCanonicalRuntime() || UnfinishedGeometry || corridorRenovationBlocker != null) return false;
             var result = root.CommitProductionDungeonDraft(draft);
             if (!result.IsSuccess) { feedback = result.Reason; Present(); return false; }
             feedback = draft.Reason ?? "ui.dungeon.committed"; draft = null; CloseSheet(); detailsCollapsed=false;
@@ -509,8 +528,7 @@ namespace DungeonBuilder.M0
             renovate.style.display = IsEditing && !IsAuthoringRoute ? DisplayStyle.Flex : DisplayStyle.None;
             renovate.SetEnabled(IsEditing && draft.Durability == DraftDurability.Acknowledged &&
                 DraftSelectedFloor()?.ActivationState == FloorActivationState.Active);
-            ui.Q<Button>("save").SetEnabled(!IsAuthoringRoute && corridorRenovationBlocker == null &&
-                draft?.CanSave == true && draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState) == draft.BaselineFingerprint);
+            PresentSaveAvailability();
             ui.Q<Button>("discard").SetEnabled(IsEditing);
             ui.Q<Button>("retry").style.display = IsEditing && draft.Durability == DraftDurability.Failed ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("move").SetEnabled(IsEditing && (selected != null || selectedRoomId != null || selectedFixedId != null) && draft.Durability != DraftDurability.Unknown);
@@ -582,6 +600,8 @@ namespace DungeonBuilder.M0
             summary.text = economicPreview == null ? Text("ui.dungeon.construction.draft_empty") : Format("ui.dungeon.construction.draft_quote",
                 StructuralEconomyPresenter.FormatTransactionAmount(economicPreview.Cost - economicPreview.CreditedRefund),
                 StructuralEconomyPresenter.FormatTransactionAmount(economicPreview.ResultingMana));
+            if (economicPreview?.IsAffordable == false && economicPreview.Reason != null)
+                summary.text += "\n" + Text(economicPreview.Reason);
         }
         public void SetTextSize(DungeonTextSize size)
         {
@@ -736,7 +756,7 @@ namespace DungeonBuilder.M0
                 if (viewport.ScreenRect.Contains(placementDragPoint) && !IsChrome(placementDragPoint, primaryTouchId))
                 {
                     var cell = ScreenCell(placementDragPoint);
-                    PreviewConstruction(new TileCoordinate(cell.X + dragAnchorOffset.X, cell.Y + dragAnchorOffset.Y));
+                    PlaceConstructionAt(new TileCoordinate(cell.X + dragAnchorOffset.X, cell.Y + dragAnchorOffset.Y));
                 }
                 return;
             }

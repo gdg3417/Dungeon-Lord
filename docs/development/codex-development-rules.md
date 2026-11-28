@@ -129,6 +129,8 @@ Required evidence:
 - Use focused implementation checks, independent UAT-readiness review, consolidated owner gameplay UAT, remaining mandatory final qualification, and independent final merge review in that order where applicable. Owner UAT defaults to newly introduced or materially changed player-facing interactions. Previously accepted gameplay is replayed only when human observation is specifically required. Automated evidence owns routine correctness, economics, persistence, lifecycle and regression checks. Apply the existing [qualification governance](../../Docs/testing/qualification-supervisor.md#readiness-stages).
 - Keep production UI functional, accessible and localization-backed. Prioritize the five-floor MVP and demonstrated development or player blockers. H2 hybrid persistence is paused. Comprehensive UI modernization and full onboarding follow gameplay maturity. Use the [active product milestones](../planning/post-gd60-mvp-execution-plan.md#active-product-milestones-2026-11-27).
 
+- Let deliberate valid ordinary interactions execute directly. Internal validation and durable acknowledgement safeguard the edit. Use one final Save Changes action to publish a construction draft. Keep separate authorization for consequential destructive or ownership decisions.
+
 ## Codex pre-code checklist
 Before coding, Codex must summarize:
 1. Active ticket or issue ID.

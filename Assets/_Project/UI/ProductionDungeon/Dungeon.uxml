@@ -61,7 +61,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement class="placement-controls">
                 <ui:ScrollView mode="Horizontal" class="placement-options"><ui:VisualElement name="constructionOptions" class="category-row" /></ui:ScrollView>
-                <ui:VisualElement name="placementActions" class="row placement-actions"><ui:Button name="cancelPlacement" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="confirmPlacement" tooltip="ui.dungeon.construction.confirm" /></ui:VisualElement>
+                <ui:VisualElement name="placementActions" class="row placement-actions"><ui:Button name="cancelPlacement" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="keepInvalidPlacement" tooltip="ui.dungeon.construction.keep_invalid" /></ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement name="routeAuthoring" class="route-dock" />

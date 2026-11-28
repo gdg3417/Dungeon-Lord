@@ -22,7 +22,7 @@ namespace DungeonBuilder.M0
         private void InitializeConstruction()
         {
             Button("roomsCategory", OpenRooms);
-            Button("confirmPlacement", () => ConfirmConstructionPlacement());
+            Button("keepInvalidPlacement", () => ConfirmConstructionPlacement());
             Button("cancelPlacement", CancelConstructionSelection);
             Button("collapseDetails", () => { detailsCollapsed = !detailsCollapsed; Present(); });
             document.rootVisualElement.Q("roomChoices").RegisterCallback<GeometryChangedEvent>(_ => PresentRoomBrowseHint());
@@ -149,9 +149,22 @@ namespace DungeonBuilder.M0
             Present();
         }
 
+        private void PlaceConstructionAt(TileCoordinate cell)
+        {
+            if (draft.Durability != DraftDurability.Acknowledged)
+            {
+                feedback = draft.Reason;
+                Present();
+                return;
+            }
+            PreviewConstruction(cell);
+            if (constructionPreview.IsValid) ConfirmConstructionPlacement();
+        }
+
         public bool ConfirmConstructionPlacement()
         {
-            if (!HasCanonicalRuntime() || !IsConstructing || constructionPreview == null || draft.Durability == DraftDurability.Unknown) return false;
+            if (!HasCanonicalRuntime() || !IsConstructing || constructionPreview == null ||
+                draft.Durability != DraftDurability.Acknowledged) return false;
             if (independentRoomPlacement) return ConfirmIndependentRoomPlacement();
             if (!draft.ConstructRoom(constructionIntentId, constructionRequest)) { feedback = draft.Reason; Present(); return false; }
             string intentId = constructionIntentId;
@@ -276,6 +289,7 @@ namespace DungeonBuilder.M0
             ui.Q("roomChoicesScroll").style.display = constructionRequest == null && !IsAuthoringRoute
                 ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q("roomChoicesHint").style.display = DisplayStyle.None;
+            ArrangeCatalog(ui.Q<ScrollView>("roomChoicesScroll"));
             var availableRooms = ConstructionRooms();
             var floor = IsEditing ? DraftSelectedFloor() : null;
             bool canInsertRoom = CanAuthorRoutes && !IsAuthoringRoute && constructionRequest == null &&
@@ -310,20 +324,13 @@ namespace DungeonBuilder.M0
                     button.tooltip = Format("ui.dungeon.construction.card", RoomName(room), room.GrossFootprint.Width, room.GrossFootprint.Height,
                         root.SaveService.TryRoomConstructionBaseCost(id, out double tooltipCost) ? PlayerManaPresentationFormatter.FormatDiscreteAmount(tooltipCost, Culture) : Text("ui.dungeon.unavailable"));
                     button.AddToClassList("room-card"); choices.Add(button);
-                    if (canInsertRoom)
-                    {
-                        button.tooltip = Format("ui.dungeon.route.place_room", RoomName(room));
-                        var append = ButtonFor(choices, Format("ui.dungeon.route.append_room", RoomName(room)),
-                            () => SelectConstructionRoom(id, false));
-                        append.name = "appendRoomAtEnd";
-                        append.userData = id;
-                    }
+                    if (canInsertRoom) button.tooltip = Format("ui.dungeon.route.place_room", RoomName(room));
                 }
             var options = ui.Q("constructionOptions"); options.Clear();
-            ui.Q<Button>("confirmPlacement").style.display = constructionPreview == null ? DisplayStyle.None : DisplayStyle.Flex;
-            ui.Q<Button>("confirmPlacement").SetEnabled(IsConstructing && draft.Durability != DraftDurability.Unknown &&
-                (!independentRoomPlacement || constructionPreview?.IsValid == true));
-            ui.Q<Button>("confirmPlacement").text = Text(constructionPreview?.IsValid == false ? "ui.dungeon.construction.keep_invalid" : "ui.dungeon.construction.confirm");
+            var keepInvalid = ui.Q<Button>("keepInvalidPlacement");
+            keepInvalid.style.display = !independentRoomPlacement && constructionPreview?.IsValid == false
+                ? DisplayStyle.Flex : DisplayStyle.None;
+            keepInvalid.SetEnabled(draft?.Durability == DraftDurability.Acknowledged);
             ui.Q<Button>("cancelPlacement").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
             PresentConstructionInformation();
             ui.Q("constructionInfo").style.display = string.IsNullOrEmpty(ui.Q<Label>("constructionInfo").text) ? DisplayStyle.None : DisplayStyle.Flex;

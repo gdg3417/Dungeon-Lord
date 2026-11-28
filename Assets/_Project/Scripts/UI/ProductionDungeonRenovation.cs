@@ -28,7 +28,7 @@ namespace DungeonBuilder.M0
         private CorridorContentAssignment[] displacedCorridorContents = Array.Empty<CorridorContentAssignment>();
         private string corridorRenovationBlocker;
         private VisualElement renovationActions;
-        private Button moveStructureAction, rotateStructureAction, confirmStructureMove, disconnectAction, retireAction, confirmBranchAction;
+        private Button moveStructureAction, rotateStructureAction, disconnectAction, retireAction;
         private Button returnCorridorContentAction, moveCorridorContentAction, cancelCorridorDispositionAction, nextCorridorContentAction;
 
         private CorridorContentAssignment ActiveDisplacedContent => displacedCorridorContents
@@ -93,7 +93,7 @@ namespace DungeonBuilder.M0
             displacedCorridorContents = root.SaveService.DisplacedCorridorContents(root.Save, draft, out corridorRenovationBlocker);
         }
 
-        private void ApplyRenovation(StructuralRouteRenovation command)
+        private void ApplyRenovation(StructuralRouteRenovation command, string nextNode = null)
         {
             if (!root.SaveService.AcceptRenovation(root.Save, draft, command, out var reason))
             {
@@ -104,6 +104,12 @@ namespace DungeonBuilder.M0
             string links = command.Kind == StructuralRouteRenovationKind.MoveStructure ? affectedMoveLinks : null;
             ResetRenovationSelection();
             affectedMoveLinks = links;
+            if (nextNode != null)
+            {
+                renovationNode = nextNode;
+                if (DraftSelectedFloor().Layout.Nodes.Single(node => node.NodeId == nextNode).Kind != FloorRouteNodeKind.Completion)
+                    routeStart = nextNode;
+            }
             feedback = command.Kind == StructuralRouteRenovationKind.MoveStructure
                 ? "ui.dungeon.route.structure_moved" : command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
                 ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.connection_accepted";
@@ -114,10 +120,11 @@ namespace DungeonBuilder.M0
         private bool TryRenovationMap(Vector2 point, TileCoordinate cell)
         {
             var floor = DraftSelectedFloor();
-            if (draft.Durability != DraftDurability.Acknowledged || floor == null) return true;
+            if (floor == null) return true;
             if (pickingMove && movingStructure != null)
             {
                 SetStructureDestination(cell);
+                if (structureMoveValid) ApplyRenovation(structureMoveDraft);
                 return true;
             }
             if (pickingContentDestination && ActiveDisplacedContent != null)
@@ -137,7 +144,7 @@ namespace DungeonBuilder.M0
                 .OrderBy(visual => ((Vector2)visual.Center - point).sqrMagnitude)
                 .Select(visual => visual.EdgeId).FirstOrDefault();
             var connected = floor.Layout.Edges.SingleOrDefault(edge => edge.EdgeId == hit);
-            if (connected != null && routeStart == null)
+            if (connected != null)
             {
                 if (connected.Classification == RouteClassification.Optional)
                 {
@@ -164,15 +171,35 @@ namespace DungeonBuilder.M0
             feedback = null;
             if (routeStart != null && node.NodeId != routeStart && node.Kind != FloorRouteNodeKind.Entrance)
             {
-                OpenRenovationLink(routeStart, node.NodeId, floor.Layout.Edges.SingleOrDefault(edge =>
+                var existing = floor.Layout.Edges.SingleOrDefault(edge =>
                     edge.Classification == RouteClassification.Required && edge.SourceNodeId == routeStart &&
-                    edge.DestinationNodeId == node.NodeId));
-                return true;
+                    edge.DestinationNodeId == node.NodeId);
+                if (existing == null)
+                {
+                    ConnectSuggestedRoute(routeStart, node.NodeId);
+                    return true;
+                }
+                // Following an unchanged link advances the selection without writing a command.
             }
             renovationNode = node.NodeId;
             routeStart = node.Kind == FloorRouteNodeKind.Completion ? null : node.NodeId;
             ShowRenovationMap();
             return true;
+        }
+
+        private void ConnectSuggestedRoute(string from, string to)
+        {
+            var intent = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
+                FloorInstanceId = selectedFloor, SourceNodeId = from, DestinationNodeId = to };
+            var geometry = root.SaveService.SuggestRenovation(root.Save, draft, intent);
+            if (geometry == null)
+            {
+                feedback = StructuralEditService.ConnectionUnavailableReason;
+                ShowRenovationMap();
+                return;
+            }
+            intent.Connections = new[] { geometry };
+            ApplyRenovation(intent, to);
         }
 
         private void OpenRenovationLink(string from, string to, FloorRouteEdge existing)
@@ -469,7 +496,7 @@ namespace DungeonBuilder.M0
             int trim = Array.IndexOf(passage, cell);
             if (trim >= 0)
             {
-                PreviewBranch(new AuthoredRouteGeometry { SourcePointId = opening.Id, DestinationPointId = string.Empty,
+                ApplyBranchGeometry(new AuthoredRouteGeometry { SourcePointId = opening.Id, DestinationPointId = string.Empty,
                     Passage = passage.Take(trim + 1).ToArray() });
                 return;
             }
@@ -498,7 +525,21 @@ namespace DungeonBuilder.M0
             }
             var path = passage.Concat(Enumerable.Range(1, (int)length)
                 .Select(step => new TileCoordinate(from.X + step * horizontal, from.Y + step * vertical))).ToArray();
-            PreviewBranch(new AuthoredRouteGeometry { SourcePointId = opening.Id, DestinationPointId = string.Empty, Passage = path });
+            ApplyBranchGeometry(new AuthoredRouteGeometry { SourcePointId = opening.Id, DestinationPointId = string.Empty, Passage = path });
+        }
+
+        private void ApplyBranchGeometry(AuthoredRouteGeometry geometry)
+        {
+            if (branchDraft != null && SameGeometry(branchDraft.Connection, geometry)) { feedback = null; return; }
+            var command = RenovationIntentFor(geometry);
+            var preview = root.SaveService.PreviewRenovation(root.Save, draft, command, out var quote);
+            feedback = preview.Reason;
+            if (!preview.IsValid) return;
+            if (!root.SaveService.AcceptRenovation(root.Save, draft, command, out var reason)) { feedback = reason; return; }
+            renovationIntent.TargetId = preview.ConnectionId;
+            branchDraft = RenovationIntentFor(geometry);
+            renovationQuote = quote;
+            RebuildFloor(false);
         }
 
         private void PreviewBranch(AuthoredRouteGeometry geometry)
@@ -571,14 +612,12 @@ namespace DungeonBuilder.M0
             });
             moveStructureAction = RouteAction(rows[0], "moveStructure", "move_structure", BeginStructureRelocation);
             rotateStructureAction = RouteAction(rows[0], "rotateStructure", "rotate_structure", RotateRenovationStructure);
-            confirmStructureMove = RouteAction(rows[1], "confirmStructureMove", "confirm_move", () => ApplyRenovation(structureMoveDraft));
             RouteAction(rows[0], "startOptionalBranch", "add_branch", () =>
             {
                 ResetRenovationSelection(); pickingBranch = true; feedback = null; ShowRenovationMap();
             });
             disconnectAction = RouteAction(rows[1], "disconnectRoute", "disconnect", () => RemoveRenovationLink(false));
             retireAction = RouteAction(rows[1], "retireRoute", "retire", () => RemoveRenovationLink(true));
-            confirmBranchAction = RouteAction(rows[1], "acceptOptionalBranch", "accept", () => ApplyRenovation(branchDraft));
             returnCorridorContentAction = RouteAction(rows[2], "returnCorridorContent", "return_displaced", () =>
             {
                 var item = ActiveDisplacedContent;
@@ -628,14 +667,9 @@ namespace DungeonBuilder.M0
             var item = ActiveDisplacedContent;
             ShowRouteAction(moveStructureAction, renovationNode != null && renovationIntent == null && !pickingBranch && !pickingMove);
             ShowRouteAction(rotateStructureAction, pickingMove);
-            ShowRouteAction(confirmStructureMove, pickingMove && !structureDragging && structureMoveDraft != null);
-            confirmStructureMove.SetEnabled(structureMoveValid &&
-                draft.Durability == DraftDurability.Acknowledged);
             ShowRouteAction(disconnectAction, renovationIntent?.TargetId != null);
             var original = CommittedSelectedFloor()?.Layout.Edges.SingleOrDefault(value => value.EdgeId == renovationIntent?.TargetId);
             ShowRouteAction(retireAction, original?.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
-            ShowRouteAction(confirmBranchAction, branchDraft != null);
-            confirmBranchAction.SetEnabled(branchDraft != null && feedback == null && draft.Durability == DraftDurability.Acknowledged);
             ShowRouteAction(returnCorridorContentAction, root.SaveService.CanReturnDisplacedCorridorContent(item));
             ShowRouteAction(moveCorridorContentAction, item != null);
             ShowRouteAction(cancelCorridorDispositionAction, ActiveCorridorDisposition != null);
@@ -651,7 +685,7 @@ namespace DungeonBuilder.M0
                     branchPointId == null ? "ui.dungeon.route.branch_opening" : "ui.dungeon.route.branch_end" :
                 routeStart == null ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.rebuild_next";
             routeInstruction.text = Text(structureDragging ? "ui.dungeon.route.structure_drag_destination" : instruction);
-            string status = feedback ?? (draft.Durability == DraftDurability.Acknowledged ? null : draft.Reason);
+            string status = draft.Durability == DraftDurability.Acknowledged ? feedback : draft.Reason;
             routeState.text = status == null ? string.Empty : Text(ConstructionReason(status));
             routeState.EnableInClassList("route-problem", feedback != null && feedback != "ui.dungeon.route.connection_accepted" && feedback != "ui.dungeon.route.structure_moved");
             routeMetrics.text = feedback == null && renovationQuote != null
@@ -667,13 +701,11 @@ namespace DungeonBuilder.M0
             if (affectedMoveLinks != null)
                 routeDetail.text = string.IsNullOrEmpty(routeDetail.text) ? affectedMoveLinks : routeDetail.text + "\n" + affectedMoveLinks;
             routeDetail.style.visibility = Visibility.Visible;
-            acceptRoute.style.visibility = Visibility.Hidden;
             ShowRouteAction(chooseRouteRoomsAgain, routeStart != null || pickingMove || pickingBranch || pickingContentDestination);
             ShowRouteAction(moveRouteRoom, false);
             cancelRouteAdjustment.style.visibility = Visibility.Hidden;
             undoRouteAdjustment.style.visibility = Visibility.Hidden;
             ShowRouteAction(beginManualRoute, false);
-            ShowRouteAction(finishManualRoute, false);
         }
     }
 }
