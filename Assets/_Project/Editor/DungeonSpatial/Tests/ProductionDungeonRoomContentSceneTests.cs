@@ -813,8 +813,15 @@ namespace DungeonBuilder.M0.Tests
                     AssertReachable(ui.Q<Button>("save")); AssertReachable(ui.Q<Button>("discard"));
                     AssertReachable(ui.Q<Button>("monstersCategory")); AssertReachable(ui.Q<Button>("lootCategory"));
                     Assert.That(ui.Q<ScrollView>("contextDetails").worldBound.height,Is.GreaterThan(0));
+                    if (size.x > size.y && text == DungeonTextSize.Default)
+                    {
+                        Assert.That(ui.Q("contentChoices").GetFirstAncestorOfType<ScrollView>().mode, Is.EqualTo(ScrollViewMode.Vertical));
+                        yield return RoomContentCapture("room-content-landscape-catalog.png");
+                    }
                     controller.SelectNewContent("placement.option.trap.snare"); controller.TapWorld(Cell(3,2)); yield return null; yield return null;
                     AssertReachable(ui.Q<Button>("cancelContent")); AssertReachable(ui.Q<Button>("confirmContent"));
+                    if (size.x > size.y && text == DungeonTextSize.Large)
+                        yield return RoomContentCapture("room-content-landscape-placement-actions.png");
                     controller.CancelContentPlacement();
                 }
             }
