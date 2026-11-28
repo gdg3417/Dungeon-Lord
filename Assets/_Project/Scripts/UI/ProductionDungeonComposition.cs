@@ -135,7 +135,7 @@ namespace DungeonBuilder.M0
             safe.EnableInClassList("normal-mode",!IsEditing);
             safe.EnableInClassList("details-collapsed",detailsCollapsed);
             safe.EnableInClassList("blocked-state",IsEditing && (!draft.IsStructurallyValid || draft.Durability!=DraftDurability.Acknowledged));
-            ui.Q<Label>("sheetTitle").text=Text(IsEditing && contentCategory != null && ContextRoomId != null ? ContentHeadingKey :
+            ui.Q<Label>("sheetTitle").text=pickingMove && movingStructureLabel != null ? movingStructureLabel : Text(IsEditing && contentCategory != null && ContextRoomId != null ? ContentHeadingKey :
                 IsAuthoringRoute ? "ui.dungeon.route.dock_title" :
                 IsConstructing ? "ui.dungeon.sheet.placement" : inspecting ? "ui.dungeon.sheet.inspection" :
                 IsEditing ? "ui.dungeon.sheet.edit" : "ui.dungeon.floor_summary");

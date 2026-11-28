@@ -2191,6 +2191,16 @@ namespace DungeonBuilder.M0.Tests
                 CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
                 Capture("invalid-drop");
 
+                yield return Hold(movedGrab);
+                yield return Hold(movedGrab + Vector2.up);
+                Vector2 chrome = ui.Q<Button>("discard").worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+                chrome.y = Screen.height - chrome.y;
+                Assert.That(controller.IsChrome(chrome, mouse.deviceId), Is.True);
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = chrome });
+                yield return null; yield return null;
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+
                 var touchStart = MapPixel(movedGrab);
                 var touchMove = MapPixel(movedGrab + Vector2.up);
                 InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Began, position = touchStart });
@@ -2237,16 +2247,49 @@ namespace DungeonBuilder.M0.Tests
                     reopened.RoomContents.Assignments.Select(a => a.AssignmentId));
 
                 yield return ClickButton("edit");
+                controller.SetTextSize(DungeonTextSize.Large);
+                yield return WaitForViewportGeometry();
+                CheckLandscape();
+                Capture("large-landscape");
+                yield return null; yield return null;
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1024, 600);
                 controller.SetTextSize(DungeonTextSize.Small);
                 yield return WaitForViewportGeometry();
                 CheckLandscape();
+                Assert.That(Screen.width, Is.EqualTo(1024));
+                Assert.That(Screen.height, Is.EqualTo(600));
                 Capture("small-landscape");
+                yield return null; yield return null;
+                var safeArea = new Rect(24, 16, Screen.width - 48, Screen.height - 32);
+                controller.ApplySafeArea(safeArea, new Vector2(Screen.width, Screen.height));
+                yield return WaitForViewportGeometry();
+                Assert.That(controller.Viewport.ScreenRect.xMin, Is.GreaterThanOrEqualTo(safeArea.xMin));
+                Assert.That(controller.Viewport.ScreenRect.yMin, Is.GreaterThanOrEqualTo(safeArea.yMin));
+                Assert.That(controller.Viewport.ScreenRect.xMax, Is.LessThanOrEqualTo(safeArea.xMax));
+                CheckLandscape();
+                Capture("inset-landscape");
+                yield return null; yield return null;
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720, 1280);
                 yield return WaitForViewportGeometry();
                 Assert.That(controller.SafeRoot.ClassListContains("working-sheet"), Is.False);
                 Assert.That(controller.Viewport.ScreenRect.height, Is.GreaterThan(0));
+                Capture("portrait");
+                yield return null; yield return null;
                 Assert.That(controller.Discard(), Is.True);
+
+                UnityEngine.Object.Destroy(controller.gameObject);
+                UnityEngine.Object.Destroy(root.gameObject);
+                yield return null;
+                yield return SceneManager.LoadSceneAsync("Assets/_Project/Scenes/Bootstrap.unity");
+                for (int i = 0; i < 120 && GameRoot.Instance?.Save == null; i++) yield return null;
+                root = GameRoot.Instance;
+                controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
+                Assert.That(Path.GetFileName(root.SaveService.SavePath), Is.EqualTo(filename));
+                var actualFloor = root.Save.validatedCanonicalSpatialState.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
+                Assert.That(JsonUtility.ToJson(actualFloor.Layout), Is.EqualTo(JsonUtility.ToJson(reopened.Layout)));
+                Assert.That(actualFloor.FixedStructures.Select(value => (value.FixedStructureInstanceId, value.Anchor)),
+                    Is.EqualTo(reopened.FixedStructures.Select(value => (value.FixedStructureInstanceId, value.Anchor))));
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
             }
             finally { InputSystem.RemoveDevice(touch); InputSystem.RemoveDevice(mouse); }
 

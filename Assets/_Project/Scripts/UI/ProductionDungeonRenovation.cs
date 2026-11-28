@@ -18,7 +18,9 @@ namespace DungeonBuilder.M0
         private Rect dragViewport;
         private float dragSize;
         private bool dragIsTouch, structureDragging, structureMoveValid;
-        private string affectedMoveLinks;
+        private string affectedMoveLinks, movingStructureLabel;
+        private TileCoordinate startingStructureAnchor;
+        private CardinalOrientation startingStructureOrientation;
         private FloorRouteEdge[] affectedMoveEdges = Array.Empty<FloorRouteEdge>();
         private StructuralRouteRenovation renovationIntent;
         private StructuralRouteRenovation branchDraft, structureMoveDraft;
@@ -68,6 +70,7 @@ namespace DungeonBuilder.M0
             branchPointId = null;
             branchDraft = null;
             structureMoveDraft = null;
+            movingStructureLabel = null;
             structureMoveValid = false;
             affectedMoveLinks = null;
             affectedMoveEdges = Array.Empty<FloorRouteEdge>();
@@ -270,7 +273,9 @@ namespace DungeonBuilder.M0
             var structure = FixedStructureFor(floor, node);
             movingStructure = room?.RoomInstanceId ?? structure?.FixedStructureInstanceId;
             if (movingStructure == null) return;
-            moveOrientation = room?.Orientation ?? structure.Orientation;
+            moveOrientation = startingStructureOrientation = room?.Orientation ?? structure.Orientation;
+            startingStructureAnchor = room?.Anchor ?? structure.Anchor;
+            movingStructureLabel = RouteStructureName(floor, node.NodeId);
             affectedMoveEdges = floor.Layout.Edges.Where(edge => edge.SourceNodeId == node.NodeId ||
                 edge.DestinationNodeId == node.NodeId).ToArray();
             affectedMoveLinks = affectedMoveEdges.Length == 0 ? null : Format("ui.dungeon.route.move_affected_links",
@@ -418,8 +423,10 @@ namespace DungeonBuilder.M0
             var workload = new SpatialValidationWorkloadLimits(draftContext.Limits.Canonical.Spatial.MaximumMaterializedTiles);
             var preview = root.SaveService.PreviewRenovation(root.Save, draft, structureMoveDraft, out renovationQuote);
             structureMoveValid = preview.IsValid;
-            feedback = preview.Reason == StructuralEditService.CorridorOverlapReason
-                ? "ui.dungeon.route.structure_overlap" : preview.Reason;
+            feedback = structureMoveDraft.Anchor.Equals(startingStructureAnchor) && moveOrientation == startingStructureOrientation
+                ? "ui.dungeon.route.structure_same_anchor"
+                : preview.Reason == StructuralEditService.CorridorOverlapReason
+                    ? "ui.dungeon.route.structure_overlap" : preview.Reason;
             if (TileFootprintResolver.TryResolveRectangle(footprint, structureMoveDraft.Anchor, structureMoveDraft.Orientation,
                 workload, out var tiles))
                 world.PresentRoutePreview(tiles.OccupiedTiles, preview.IsValid, null);
