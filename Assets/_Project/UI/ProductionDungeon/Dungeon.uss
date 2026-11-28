@@ -240,7 +240,8 @@ Button:disabled { color: rgb(141,150,151); -unity-background-image-tint-color: r
 .landscape-edit-context #inspectionActions { flex-wrap: wrap; }
 .landscape.working-sheet .top-chrome { max-height: 22%; padding-top: 0; padding-bottom: 0; }
 .landscape.working-sheet .top-content { flex-direction: row; align-items: center; }
-.landscape.working-sheet #navigation { flex-basis: 36%; }
+.landscape.working-sheet #navigation { flex-basis: 36%; justify-content: flex-end; }
+.landscape.working-sheet #mode { display: none; }
 .landscape.working-sheet #openResearch { flex-shrink: 0; white-space: nowrap; }
 .landscape.working-sheet .metric-icon { display: none; }
 .landscape.working-sheet .metric-card, .landscape.working-sheet .capacity-bar { padding-top: 0; padding-bottom: 0; }

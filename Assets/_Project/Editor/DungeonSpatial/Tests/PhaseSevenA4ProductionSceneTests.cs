@@ -2250,6 +2250,7 @@ namespace DungeonBuilder.M0.Tests
                 controller.SetTextSize(DungeonTextSize.Large);
                 yield return WaitForViewportGeometry();
                 CheckLandscape();
+                yield return ClickButton("reset");
                 Capture("large-landscape");
                 yield return null; yield return null;
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1024, 600);
