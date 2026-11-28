@@ -25,7 +25,7 @@ namespace DungeonBuilder.M0.Tests
             var root = GameRoot.Instance;
             controller.SelectFloor(root.Save.validatedCanonicalSpatialState.Floors[1].FloorInstanceId);
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
-            controller.TapWorld(new TileCoordinate(1, 2)); Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
+            controller.TapWorld(new TileCoordinate(1, 2)); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null; Assert.That(controller.Commit(), Is.True);
             var update = typeof(ProductionDungeonController).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
             int lifecycleCalls = 0, constructionCalls = 0;
@@ -87,7 +87,7 @@ namespace DungeonBuilder.M0.Tests
             controller.SelectFloor(second);
             Assert.That(((FloorLifecyclePreview)FloorReviewField("floorLifecycle")).FloorInstanceId, Is.EqualTo(second));
             controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic"); controller.TapWorld(new TileCoordinate(1, 2));
-            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0)); yield return null; yield return null;
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             Assert.That(controller.Commit(), Is.True);
             var shell = root.Save.validatedCanonicalSpatialState.Floors[1];
             var deployed = root.SaveService.ExecuteCanonicalMutation(root.Save, DetachedCanonicalMutationRequest.Place(
@@ -146,7 +146,7 @@ namespace DungeonBuilder.M0.Tests
             var root = GameRoot.Instance; var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             string second = root.Save.validatedCanonicalSpatialState.Floors[1].FloorInstanceId;
             controller.SelectFloor(second); controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-            controller.TapWorld(new TileCoordinate(1, 2)); Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
+            controller.TapWorld(new TileCoordinate(1, 2)); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null; Assert.That(controller.Commit(), Is.True);
             Assert.That(controller.ChangeFloorLifecycle(FloorLifecycleAction.Activate), Is.True);
             // Close the authorized activation's foreground publication before
@@ -257,7 +257,7 @@ namespace DungeonBuilder.M0.Tests
             CollectionAssert.AreEqual(before, File.ReadAllBytes(root.SaveService.SavePath));
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
             controller.TapWorld(new TileCoordinate(1, 2));
-            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0)); yield return null; yield return null;
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             Assert.That(controller.Commit(), Is.True);
             ExportFloorUatSave("phase7-floor-lifecycle-uat");
             Assert.That(ui.Q<Button>("activateFloor").enabledSelf, Is.True);

@@ -33,7 +33,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
             controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
-            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null;
             Assert.That(controller.Commit(), Is.True);
             root.Save.completedResearch = new CompletedResearchState { ProjectIds = new[] { "ac_100" } };
@@ -230,7 +230,7 @@ namespace DungeonBuilder.M0.Tests
             { PreviewConstructionAt(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==FloorRouteConnectionKind.PhysicalCorridor) break; }
             Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(FloorRouteConnectionKind.PhysicalCorridor));
             controller.TapWorld(controller.ConstructionPreview.Anchor);
-            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0)); yield return null; yield return null;
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             Assert.That(controller.Commit(),Is.True);
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             var room=root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms[0];
@@ -264,7 +264,7 @@ namespace DungeonBuilder.M0.Tests
                 { PreviewConstructionAt(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==kind) break; }
                 Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(kind));
                 controller.TapWorld(controller.ConstructionPreview.Anchor);
-                Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0)); yield return null; yield return null;
+                Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
                 var floor=controller.Draft.ReadModel.Floors[0];
                 var map=controller.World.transform.Find("StonePerimeter").GetComponent<UnityEngine.Tilemaps.Tilemap>();
                 var edge=floor.Layout.Edges.Single(e=>floor.Layout.Nodes.Single(n=>n.NodeId==e.SourceNodeId).Kind==FloorRouteNodeKind.Room &&
@@ -373,7 +373,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.ConstructionPreview.IsValid,Is.True);
             Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(FloorRouteConnectionKind.PhysicalCorridor));
             controller.TapWorld(controller.ConstructionPreview.Anchor);
-            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0)); yield return null; yield return null;
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             Assert.That(controller.Commit(),Is.True);
             for(int i=0;i<12;i++) yield return null;
             var floor=root.Save.validatedCanonicalSpatialState.Floors[0];

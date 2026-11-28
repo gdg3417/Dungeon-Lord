@@ -21,7 +21,7 @@ namespace DungeonBuilder.M0.Tests
             controller.EnterEdit(); controller.OpenRooms();
             Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
             controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
-            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null;
             Assert.That(controller.Draft.CanSave, Is.True);
         }

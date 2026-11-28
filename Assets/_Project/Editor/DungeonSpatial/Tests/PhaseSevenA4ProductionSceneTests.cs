@@ -756,7 +756,6 @@ namespace DungeonBuilder.M0.Tests
             try
             {
                 yield return ClickVisible(ui.Q<Button>("save"));
-                yield return ClickVisible(ui.Q<Button>("confirm"));
             }
             finally { InputSystem.RemoveDevice(pointer); }
             Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
@@ -905,11 +904,14 @@ namespace DungeonBuilder.M0.Tests
                 root.SaveService.DungeonDraftContext, store, out var reason);
             Assert.That(recovered, Is.Not.Null, reason);
             Assert.That(recovered.ReadModel.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
-            double charge = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).Cost;
+            var settlement = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            double charge = settlement.Cost;
             root.Save.structureRuntime.ManaReserve = mana = charge +
                 MonsterContinuity.RequiredReserve(root.Save.validatedCanonicalSpatialState, MonsterRecoveryRules.Capture(root.RunSimulationConfig));
+            bool requiresReview = settlement.ForfeitedInvestment > 0 || settlement.RefundBasis > 0;
             Click(ui.Q<Button>("save")); yield return null;
-            Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(DisplayStyle.None));
+            Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(requiresReview ? DisplayStyle.Flex : DisplayStyle.None));
+            if (requiresReview) { Click(ui.Q<Button>("confirm")); yield return null; }
             Assert.That(controller.IsEditing, Is.False);
             Assert.That(root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - charge));
@@ -2801,8 +2803,10 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(initial.Outgoing.Passage, Is.EqualTo(new[] { new TileCoordinate(6,11), new TileCoordinate(6,10),
                     new TileCoordinate(6,9), new TileCoordinate(7,9) }));
                 yield return Tap(new Vector2(6.5f, 11f));
+                Assert.That(ui.Q<Label>("routeInstruction").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.slide_column", null)));
                 yield return Tap(new Vector2(7.5f, 10.5f));
                 string movedSection = JsonUtility.ToJson(Preview());
+                TestContext.WriteLine("Section edit: " + movedSection + " / " + ui.Q<Label>("routeState").text + " / " + ui.Q<Label>("routeInstruction").text);
                 AssertMoved(new TileCoordinate(7,10));
                 Capture("section");
                 yield return ButtonTap("undoRouteAdjustment");
