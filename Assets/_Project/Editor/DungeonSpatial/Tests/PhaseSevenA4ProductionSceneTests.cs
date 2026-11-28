@@ -2121,6 +2121,32 @@ namespace DungeonBuilder.M0.Tests
                 Capture("idle");
 
                 var roomGrab = new Vector2(3.4f, 6.7f);
+                var initialZoom = controller.Viewport.Size;
+                var pinchStart = MapPixel(roomGrab);
+                var pinchOther = MapPixel(new Vector2(8.3f, 7.4f));
+                yield return Touch(90, InputTouchPhase.Began, pinchStart);
+                yield return Touch(91, InputTouchPhase.Began, pinchOther);
+                yield return Touch(91, InputTouchPhase.Moved, pinchOther + new Vector2(40, 0));
+                yield return Touch(90, InputTouchPhase.Ended, pinchStart);
+                yield return Touch(91, InputTouchPhase.Ended, pinchOther + new Vector2(40, 0));
+                Assert.That(controller.Viewport.Size, Is.LessThan(initialZoom));
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+
+                var empty = MapPixel(new Vector2(7.5f, 3.7f));
+                var oldCenter = controller.Viewport.Center;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = empty }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                var panned = empty + new Vector2(0, 65);
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = panned }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = panned });
+                yield return null; yield return null;
+                Assert.That(controller.Viewport.Center, Is.Not.EqualTo(oldCenter));
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                yield return ClickButton("reset");
+
                 yield return Tap(roomGrab);
                 Assert.That(ui.Q<Button>("move").enabledSelf, Is.True);
                 Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
@@ -2240,6 +2266,11 @@ namespace DungeonBuilder.M0.Tests
                 TestContext.WriteLine($"Editing viewport at {Screen.width}x{Screen.height}: {controller.Viewport.ScreenRect}");
             }
             void Capture(string label) => DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("pr278-workspace-" + label + ".png");
+            IEnumerator Touch(int id, InputTouchPhase phase, Vector2 position)
+            {
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = id, phase = phase, position = position });
+                yield return null; yield return null;
+            }
 
             IEnumerator Reconnect(Vector2 from, Vector2 to)
             {

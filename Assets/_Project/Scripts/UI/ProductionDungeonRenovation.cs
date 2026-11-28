@@ -37,7 +37,8 @@ namespace DungeonBuilder.M0
             .FirstOrDefault(intent => intent.TargetId == ActiveDisplacedContent?.AssignmentId);
 
         private bool CanRelocateStructures => IsEditing && draft.Durability == DraftDurability.Acknowledged &&
-            DraftSelectedFloor()?.ActivationState == FloorActivationState.Active;
+            renderState?.Floors.Any(floor => floor.FloorInstanceId == selectedFloor &&
+                floor.ActivationState == FloorActivationState.Active) == true;
 
         private void OpenRenovation()
         {
