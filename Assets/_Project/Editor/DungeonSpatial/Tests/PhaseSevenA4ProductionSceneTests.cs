@@ -2232,7 +2232,10 @@ namespace DungeonBuilder.M0.Tests
                 yield return Tap(new Vector2(entranceMoved.X + 1.4f, entranceMoved.Y + .65f));
                 yield return Tap(terminalGrab);
                 Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(4), "An unavailable suggestion preserves the draft");
+                AssertReachable(ui.Q<Button>("beginManualRoute"));
                 Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
+                yield return ClickButton("chooseRouteRoomsAgain");
+                yield return Tap(new Vector2(entranceMoved.X + 1.4f, entranceMoved.Y + .65f));
                 yield return Tap(movedGrab);
                 Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(5), ui.Q<Label>("routeState").text);
                 Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);

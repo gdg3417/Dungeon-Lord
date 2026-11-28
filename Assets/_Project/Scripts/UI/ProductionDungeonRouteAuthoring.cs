@@ -336,6 +336,14 @@ namespace DungeonBuilder.M0
             }
 
             var preceding = routeRequest;
+            if (renovationIntent.TargetId == null)
+            {
+                var command = RenovationIntentFor(request.Incoming);
+                if (!root.SaveService.AcceptRenovation(root.Save, draft, command, out var reason))
+                { attemptReason = reason; return false; }
+                FinishRenovation(command, command.DestinationNodeId);
+                return true;
+            }
             if (!SameGeometry(preceding.Incoming, request.Incoming))
             {
                 if (!root.SaveService.AcceptRenovation(root.Save, draft, RenovationIntentFor(request.Incoming), out var reason))

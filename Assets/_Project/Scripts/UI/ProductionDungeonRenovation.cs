@@ -101,6 +101,11 @@ namespace DungeonBuilder.M0
                 Present();
                 return;
             }
+            FinishRenovation(command, nextNode);
+        }
+
+        private void FinishRenovation(StructuralRouteRenovation command, string nextNode)
+        {
             string links = command.Kind == StructuralRouteRenovationKind.MoveStructure ? affectedMoveLinks : null;
             ResetRenovationSelection();
             affectedMoveLinks = links;
@@ -195,14 +200,14 @@ namespace DungeonBuilder.M0
             if (geometry == null)
             {
                 feedback = StructuralEditService.ConnectionUnavailableReason;
-                ShowRenovationMap();
+                OpenRenovationLink(from, to, null, suggest: false);
                 return;
             }
             intent.Connections = new[] { geometry };
             ApplyRenovation(intent, to);
         }
 
-        private void OpenRenovationLink(string from, string to, FloorRouteEdge existing)
+        private void OpenRenovationLink(string from, string to, FloorRouteEdge existing, bool suggest = true)
         {
             renovationIntent = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
                 FloorInstanceId = selectedFloor, SourceNodeId = from, DestinationNodeId = to, TargetId = existing?.EdgeId };
@@ -227,7 +232,7 @@ namespace DungeonBuilder.M0
                     Passage = (existing.CorridorTiles ?? Array.Empty<TileCoordinate>()).OrderBy(tile => Math.Abs((long)tile.X - start.World.X) +
                         Math.Abs((long)tile.Y - start.World.Y)).ToArray() };
             }
-            geometry ??= root.SaveService.SuggestRenovation(root.Save, draft, renovationIntent);
+            if (suggest) geometry ??= root.SaveService.SuggestRenovation(root.Save, draft, renovationIntent);
             routeRequest = new StructuralRouteInsertionRequest { FloorInstanceId = selectedFloor,
                 Incoming = geometry ?? new AuthoredRouteGeometry { SourcePointId = fromOpenings[0].Id,
                     DestinationPointId = toOpenings[0].Id }, Outgoing = new AuthoredRouteGeometry() };
