@@ -495,6 +495,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.GreaterThanOrEqualTo(fundedBudget));
             Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("status").text);
             Click(ui.Q<Button>("save"));
+            Click(ui.Q<Button>("confirm"));
             yield return null;
             Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
 
@@ -910,7 +911,7 @@ namespace DungeonBuilder.M0.Tests
                 MonsterContinuity.RequiredReserve(root.Save.validatedCanonicalSpatialState, MonsterRecoveryRules.Capture(root.RunSimulationConfig));
             bool requiresReview = settlement.ForfeitedInvestment > 0 || settlement.RefundBasis > 0;
             Click(ui.Q<Button>("save")); yield return null;
-            Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(requiresReview ? DisplayStyle.Flex : DisplayStyle.None));
+            Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(requiresReview ? DisplayStyle.Flex : DisplayStyle.None));
             if (requiresReview) { Click(ui.Q<Button>("confirm")); yield return null; }
             Assert.That(controller.IsEditing, Is.False);
             Assert.That(root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
