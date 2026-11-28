@@ -318,15 +318,20 @@ namespace DungeonBuilder.M0
         {
             if (!renovating)
             {
-                var preview = root.SaveService.PreviewRouteInsertion(root.Save, draft, request, out _);
-                if (!preview.IsValid) { attemptReason = preview.Reason; return false; }
-                if (!root.SaveService.AcceptRouteInsertion(root.Save, draft, request))
+                var accepted = draft.AcceptedRouteInsertion(request.RoomInstanceId);
+                bool unchanged = accepted != null && accepted.ReplacedEdgeId == request.ReplacedEdgeId &&
+                    SameGeometry(accepted.Incoming, request.Incoming) && SameGeometry(accepted.Outgoing, request.Outgoing);
+                if (!unchanged && !root.SaveService.AcceptRouteInsertion(root.Save, draft, request))
                 { attemptReason = draft.Reason; return false; }
-                ClearRouteAuthoring();
-                world.ClearPreview();
+                if (!unchanged && rememberUndo && accepted != null)
+                {
+                    if (routeUndo.Count == RouteUndoDepth) routeUndo.RemoveAt(0);
+                    routeUndo.Add(accepted);
+                }
+                routeRequest = request;
+                ClearRouteAdjustment();
                 RebuildFloor(false);
-                feedback = "ui.dungeon.route.connection_accepted";
-                Present();
+                UpdateRouteProposal();
                 return true;
             }
 
@@ -781,7 +786,7 @@ namespace DungeonBuilder.M0
             routeDetail.text = Text(UnfinishedGeometry ? "ui.dungeon.route.finish_edit_first" :
                 valid ? "ui.dungeon.route.direct_edit" : "ui.dungeon.route.order_on_map");
             routeDetail.style.visibility = detailsCollapsed && !UnfinishedGeometry ? Visibility.Hidden : Visibility.Visible;
-            ShowRouteAction(chooseRouteRoomsAgain, proposal);
+            ShowRouteAction(chooseRouteRoomsAgain, proposal && (renovating || draft.DisconnectedRoomIds.Contains(routeRoom)));
             ShowRouteAction(moveRouteRoom, !renovating && draft.DisconnectedRoomIds.Contains(routeRoom));
             cancelRouteAdjustment.style.visibility = manualRoute != null || routeSelection != null || PendingDoorways != null
                 ? Visibility.Visible : Visibility.Hidden;

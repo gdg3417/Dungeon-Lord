@@ -495,7 +495,6 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.GreaterThanOrEqualTo(fundedBudget));
             Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("status").text);
             Click(ui.Q<Button>("save"));
-            Click(ui.Q<Button>("confirm"));
             yield return null;
             Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
 
@@ -532,10 +531,8 @@ namespace DungeonBuilder.M0.Tests
             {
                 yield return MapTap(new Vector2(.5f, 2.5f));
                 Assert.That(controller.ConstructionPreview.ReasonCodes, Does.Contain(StructuralEditService.RoomOverlapReason));
-                Assert.That(ui.Q<Button>("confirmPlacement").enabledSelf, Is.False);
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
                 yield return MapTap(new Vector2(4.5f, 3.5f));
-                Assert.That(controller.ConstructionPreview.IsValid, Is.True, string.Join(",", controller.ConstructionPreview.ReasonCodes));
-                Click(ui.Q<Button>("confirmPlacement"));
                 yield return null;
                 Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
                 Assert.That(controller.Draft.DisconnectedRoomIds, Has.Length.EqualTo(1));
@@ -546,9 +543,7 @@ namespace DungeonBuilder.M0.Tests
                     root.SaveService.EligibleRouteInsertions(root.Save, controller.Draft, starter.FloorInstanceId).Contains(e.EdgeId));
                 yield return MapTap(NodeCenter(alternate.SourceNodeId));
                 yield return MapTap(new Vector2(6, 5));
-                yield return MapTap(NodeCenter(alternate.DestinationNodeId));
-                Assert.That(ui.Q<Button>("chooseRouteRoomsAgain"), Is.Not.Null,
-                    "Selecting an alternative eligible pair on the map opens its replacement preview");
+                Assert.That(ui.Q<Label>("routeInstruction").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.map_next", null)));
                 Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
                 Click(ui.Q<Button>("cancelRoute"));
                 Assert.That(controller.Draft.DisconnectedRoomIds, Has.Length.EqualTo(1));
@@ -556,8 +551,10 @@ namespace DungeonBuilder.M0.Tests
                 yield return MapTap(new Vector2(6, 5)); // Reopen from the disconnected room.
                 yield return MapTap(new Vector2(2, 4));
                 yield return MapTap(new Vector2(6, 5));
-                yield return MapTap(new Vector2(2, 8));
                 string placedId = controller.Draft.DisconnectedRoomIds.Single();
+                yield return MapTap(new Vector2(2, 8));
+                Assert.That(controller.Draft.DisconnectedRoomIds, Is.Empty);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
                 var documented = new StructuralRouteInsertionRequest {
                     FloorInstanceId = starter.FloorInstanceId, ReplacedEdgeId = middle.EdgeId, RoomInstanceId = placedId,
                     Incoming = new AuthoredRouteGeometry { SourcePointId = "east.2", DestinationPointId = "west" },
@@ -582,9 +579,12 @@ namespace DungeonBuilder.M0.Tests
                     documented.Outgoing, DoorOnNode, point => MapTap(point));
                 yield return SelectFixtureDoorways(true, middle.SourceNodeId, placedNode.NodeId,
                     documented.Incoming, DoorOnNode, point => MapTap(point));
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1), "Suggestions and map adjustments remain transient");
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q("routeAuthoring").Query<Label>().ToList()
-                    .Select(label => label.text).Aggregate(string.Empty, (left, right) => left + "\n" + right));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThanOrEqualTo(2));
+                Assert.That(ui.Q<Button>("acceptRoute"), Is.Null);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
+                var geometry = controller.Draft.AcceptedRouteInsertion(placedId);
+                Assert.That(JsonUtility.ToJson(geometry), Is.EqualTo(JsonUtility.ToJson(documented)));
+                int acceptedCommands = controller.Draft.CommandCount;
 
                     foreach (var size in new[] { new Vector2Int(1280, 720), new Vector2Int(720, 1280) })
                 foreach (var textSize in new[] { DungeonTextSize.Default, DungeonTextSize.Small })
@@ -596,20 +596,22 @@ namespace DungeonBuilder.M0.Tests
                     yield return WaitForViewportGeometry();
                     Assert.That(controller.DetailsCollapsed, Is.True);
                     var map = controller.Viewport.ScreenRect;
-                    var accept = ui.Q<Button>("acceptRoute");
+                    var accept = ui.Q<Button>("save");
                     string capture = $"route-dock-{size.x}x{size.y}-{textSize}";
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture(capture + "-collapsed.png");
                     yield return null;
-                    AssertRouteLayout(accept, ui.Q<Button>("chooseRouteRoomsAgain"), ui.Q<Button>("cancelRoute"), ui.Q<Button>("moveRouteRoom"));
-                    Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.proposal_ready", null)));
+                    AssertReachable(accept);
+                    AssertRouteLayout(ui.Q<Button>("cancelRoute"));
+                    Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.direct_edit_ready", null)));
                     Assert.That(ui.Q<Label>("status").text, Is.Empty);
                     Assert.That(ui.Q<Label>("routeMetrics").text, Does.Contain("110"));
                     yield return ClickVisible(ui.Q<Button>("collapseDetails"));
                     yield return WaitForViewportGeometry();
                     Assert.That(controller.DetailsCollapsed, Is.False);
                     Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
-                    Assert.That(ui.Q<Button>("acceptRoute"), Is.SameAs(accept));
-                    AssertRouteLayout(accept, ui.Q<Button>("chooseRouteRoomsAgain"), ui.Q<Button>("cancelRoute"), ui.Q<Button>("moveRouteRoom"));
+                    Assert.That(ui.Q<Button>("save"), Is.SameAs(accept));
+                    AssertReachable(accept);
+                    AssertRouteLayout(ui.Q<Button>("cancelRoute"));
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture(capture + "-expanded.png");
                     yield return null;
                     yield return MapTap(new Vector2(5f, 7.5f));
@@ -618,7 +620,7 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(
                         root.Content.GetString("ui.dungeon.route.no_connection", null)));
                     Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
-                    AssertRouteLayout(accept, ui.Q<Button>("cancelRouteAdjustment"));
+                    AssertRouteLayout(ui.Q<Button>("cancelRouteAdjustment"));
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture(capture + "-invalid.png");
                     yield return null;
                     yield return ClickVisible(ui.Q<Button>("cancelRouteAdjustment"));
@@ -633,22 +635,19 @@ namespace DungeonBuilder.M0.Tests
                 var openings = AuthoredRouteGeometry.Openings(starter, firstNode.NodeId, root.ProductionSpatialContent.Catalog);
                 yield return MapTap(Door(openings.Single(p => p.Id == "east.2")));
                 Assert.That(ui.Q<Label>("routeInstruction").text, Does.Contain("highlighted doorway"));
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(acceptedCommands));
                 yield return MapTap(Door(openings.Single(p => p.Id == "east")));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.False);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
                 yield return ClickVisible(ui.Q<Button>("cancelRouteAdjustment"));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
 
                 yield return MapTap(new Vector2(5f, 7.5f), new Vector2(1.5f, 8.5f));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.False, "The detour exceeds the floor capacity");
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False, "The detour exceeds the floor capacity");
                 Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString(StructuralEditService.CapacityReason, null)));
                 yield return ClickVisible(ui.Q<Button>("cancelRouteAdjustment"));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
-                if (!controller.DetailsCollapsed) yield return ClickVisible(ui.Q<Button>("collapseDetails"));
-                yield return ClickVisible(ui.Q<Button>("acceptRoute"));
-                yield return null;
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(2));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(acceptedCommands));
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
             }
             finally { InputSystem.RemoveDevice(pointer); }
 
@@ -862,6 +861,12 @@ namespace DungeonBuilder.M0.Tests
             Assert.Fail("The production scheduler did not settle the subsequent party within the test horizon");
         }
 
+        private void PreviewConstructionAt(TileCoordinate anchor)
+        {
+            typeof(ProductionDungeonController).GetMethod("PreviewConstruction", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic).Invoke(controller, new object[] { anchor });
+        }
+
         [UnityTest]
         public IEnumerator TransactionalRoomConstructionProductionPreviewConfirmSaveRecovery()
         {
@@ -875,7 +880,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
             var anchor = controller.World.MoveGuidanceAnchors.First();
-            controller.TapWorld(anchor);
+            PreviewConstructionAt(anchor);
             Assert.That(controller.ConstructionPreview.IsValid, Is.True);
             Assert.That(controller.World.ConstructionPreviewTileCount, Is.GreaterThan(0));
             Assert.That(controller.Draft.CommandCount, Is.Zero);
@@ -885,12 +890,12 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(ui.Q<Label>("draftSummary").text, Does.Contain("Current draft:"));
             root.Save.structureRuntime.ManaReserve = 0; root.Save.totalTicks++; yield return null; yield return null;
             Assert.That(ui.Q<Label>("constructionAffordability").text, Is.EqualTo(root.Content.GetString("ui.dungeon.construction.unaffordable_draft", null)));
-            Assert.That(ui.Q<Button>("confirmPlacement").enabledSelf, Is.True, "Affordability gates Save, not draft confirmation");
+            Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
             root.Save.structureRuntime.ManaReserve = mana; root.Save.totalTicks++; yield return null;
             Assert.That(ui.Q<Label>("constructionInfo").text, Does.Contain(root.Content.GetString("ui.structural.connection.direct", null))
                 .Or.Contain(root.Content.GetString("ui.structural.connection.corridor", null)));
             AssertCanonicalUnchanged(before, mana);
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            controller.TapWorld(anchor); yield return null;
             Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
             Assert.That(controller.Draft.Durability, Is.EqualTo(DraftDurability.Acknowledged));
             Assert.That(controller.Draft.ReadModel.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
@@ -903,8 +908,8 @@ namespace DungeonBuilder.M0.Tests
             double charge = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).Cost;
             root.Save.structureRuntime.ManaReserve = mana = charge +
                 MonsterContinuity.RequiredReserve(root.Save.validatedCanonicalSpatialState, MonsterRecoveryRules.Capture(root.RunSimulationConfig));
-            Click(ui.Q<Button>("save")); Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(DisplayStyle.Flex));
-            Click(ui.Q<Button>("confirm")); yield return null;
+            Click(ui.Q<Button>("save")); yield return null;
+            Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(DisplayStyle.None));
             Assert.That(controller.IsEditing, Is.False);
             Assert.That(root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - charge));
@@ -936,16 +941,16 @@ namespace DungeonBuilder.M0.Tests
             Click(ui.Q<Button>("collapseDetails")); for (int i = 0; i < 8; i++) yield return null;
             Assert.That(ui.Q("contextDetails").style.display.value, Is.EqualTo(DisplayStyle.Flex));
             Click(ui.Q<Button>("collapseDetails")); for (int i = 0; i < 8; i++) yield return null;
-            AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
-            Assert.That(ui.Q<Button>("confirmPlacement").text, Is.EqualTo(root.Content.GetString("ui.dungeon.construction.keep_invalid", null)));
+            AssertReachable(ui.Q<Button>("keepInvalidPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+            Assert.That(ui.Q<Button>("keepInvalidPlacement").text, Is.EqualTo(root.Content.GetString("ui.dungeon.construction.keep_invalid", null)));
             AssertReachable(ui.Q<Button>("save")); AssertReachable(ui.Q<Button>("discard"));
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-ui-invalid-long-720x1280.png");
             yield return null; yield return null;
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            Click(ui.Q<Button>("keepInvalidPlacement")); yield return null;
             Assert.That(controller.Draft.InvalidConstructions.Length, Is.EqualTo(1));
             Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
             int commandCount = controller.Draft.CommandCount;
-            controller.SelectConstructionRoom("spatial.room.basic"); controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+            controller.SelectConstructionRoom("spatial.room.basic"); PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
             Assert.That(ui.Q<Label>("constructionInfo").text, Does.Contain(root.Content.GetString("ui.dungeon.construction.cost_blocked", null)));
             Click(ui.Q<Button>("cancelPlacement")); Assert.That(controller.Draft.CommandCount, Is.EqualTo(commandCount));
             if (ui.Q("contextDetails").style.display.value != DisplayStyle.None) Click(ui.Q<Button>("collapseDetails"));
@@ -956,7 +961,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(ui.Q<Button>("discard").enabledSelf, Is.True);
             Click(ui.Q("constructionBlockers").Query<Button>().ToList().Single());
             controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            yield return null;
             Assert.That(controller.Draft.InvalidConstructions, Is.Empty);
             Assert.That(controller.Draft.CanSave, Is.True);
             AssertCanonicalUnchanged(before, mana);
@@ -975,7 +980,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
             var validAnchor = controller.World.MoveGuidanceAnchors.First();
-            controller.TapWorld(validAnchor);
+            PreviewConstructionAt(validAnchor);
             Assert.That(controller.ConstructionPreview.IsValid, Is.True);
             var setupQuote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft,
                 controller.ConstructionPreview.DetachedCandidate);
@@ -993,7 +998,7 @@ namespace DungeonBuilder.M0.Tests
                 {
                     if (x != minX && x != maxX - 1 && y != minY && y != maxY - 1) continue;
                     var candidate = new TileCoordinate(x, y);
-                    controller.TapWorld(candidate);
+                    PreviewConstructionAt(candidate);
                     if (controller.ConstructionPreview?.ReasonCodes.Contains(StructuralEditService.OutOfBoundsReason) != true) continue;
                     attemptedAnchor = candidate; foundOutOfBoundsEdgePlacement = true; break;
                 }
@@ -1004,7 +1009,7 @@ namespace DungeonBuilder.M0.Tests
             var attemptedCells = controller.ConstructionPreview.OccupiedTiles.ToArray();
             Assert.That(attemptedCells.Any(cell => cell.X < legalBounds.xMin || cell.Y < legalBounds.yMin ||
                 cell.X >= legalBounds.xMax || cell.Y >= legalBounds.yMax), Is.True);
-            Click(controller.GetComponent<UIDocument>().rootVisualElement.Q<Button>("confirmPlacement"));
+            Click(controller.GetComponent<UIDocument>().rootVisualElement.Q<Button>("keepInvalidPlacement"));
             yield return null;
             Assert.That(controller.Draft.InvalidConstructions.Length, Is.EqualTo(1));
             Assert.That(controller.Draft.Durability, Is.EqualTo(DraftDurability.Acknowledged));
@@ -1046,9 +1051,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.ConstructionPreview.IsValid, Is.False);
 
             Assert.That(controller.World.MoveGuidanceAnchors, Does.Contain(validAnchor));
-            controller.TapWorld(validAnchor);
-            Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            controller.TapWorld(validAnchor); yield return null;
             Assert.That(controller.Draft.InvalidConstructions, Is.Empty);
             Assert.That(controller.Draft.IsStructurallyValid, Is.True);
             Assert.That(controller.World.LegalBounds, Is.EqualTo(legalBounds));
@@ -1059,7 +1062,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(quote.Cost, Is.EqualTo(setupQuote.Cost));
             Assert.That(quote.IsAffordable, Is.True);
             AssertCanonicalUnchanged(canonicalBefore, manaBefore);
-            Click(ui.Q<Button>("save")); Click(ui.Q<Button>("confirm")); yield return null;
+            Click(ui.Q<Button>("save")); yield return null;
             Assert.That(controller.IsEditing, Is.False);
             Assert.That(root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.RequiredReserveAfter));
@@ -1080,7 +1083,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectTerminalConnection("north"), Is.True);
             if (controller.World.MoveGuidanceAnchors.Length == 0) Assert.That(controller.SelectConstructionOrientation(CardinalOrientation.Zero), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+            PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             foreach (var size in new[] { new Vector2Int(720, 1280), new Vector2Int(1280, 720), new Vector2Int(1080, 1920), new Vector2Int(1920, 1080) })
             {
@@ -1099,14 +1102,13 @@ namespace DungeonBuilder.M0.Tests
                         DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-layout-diagnostic-large.png");
                         yield return null; yield return null;
                     }
-                    foreach (string id in new[] { "roomsCategory", "collapseDetails", "save", "discard", "confirmPlacement", "cancelPlacement" })
+                    foreach (string id in new[] { "roomsCategory", "collapseDetails", "save", "discard", "cancelPlacement" })
                     {
                         var rect = ui.Q(id).worldBound;
                         Assert.That(rect.width, Is.GreaterThan(0), id); Assert.That(rect.height, Is.GreaterThan(0), id);
                         Assert.That(rect.yMax, Is.LessThanOrEqualTo(controller.SafeRoot.worldBound.yMax + 1), id);
                         AssertReachable(ui.Q<Button>(id));
                     }
-                    Assert.That(ui.Q<Button>("confirmPlacement").GetFirstAncestorOfType<ScrollView>(), Is.Null);
                     Assert.That(ui.Q<Button>("cancelPlacement").GetFirstAncestorOfType<ScrollView>(), Is.Null);
                     Assert.That(ui.Q("placementActions").worldBound.yMax, Is.LessThanOrEqualTo(ui.Q("draftSummary").worldBound.yMin + 1));
                     Assert.That(ui.Q<Label>("capacity").worldBound.yMax, Is.LessThanOrEqualTo(ui.Q("viewport").worldBound.yMin + 1));
@@ -1123,11 +1125,10 @@ namespace DungeonBuilder.M0.Tests
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-expanded-" + size.x + "x" + size.y + "-" + textSize + ".png");
                     yield return null; yield return null;
                     ui.Q<ScrollView>("contextDetails").scrollOffset = new Vector2(0, 10000); yield return null;
-                    Assert.That(ui.Q<Button>("confirmPlacement").worldBound.yMax, Is.LessThanOrEqualTo(controller.SafeRoot.worldBound.yMax + 1));
-                    AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+                    AssertReachable(ui.Q<Button>("cancelPlacement"));
                     Click(ui.Q<Button>("collapseDetails")); for (int i = 0; i < 8; i++) yield return null;
                     Assert.That(ui.Q("contextDetails").style.display.value, Is.EqualTo(DisplayStyle.None));
-                    AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+                    AssertReachable(ui.Q<Button>("cancelPlacement"));
                     Assert.That(ui.Q<Label>("constructionInfo").text, Does.Contain("建設"));
                     if(size.x>size.y)
                     {
@@ -1148,7 +1149,7 @@ namespace DungeonBuilder.M0.Tests
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-ui-corrected-large-" + size.x + "x" + size.y + ".png");
                 yield return null; yield return null;
             }
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); yield return null;
             int commands = controller.Draft.CommandCount;
             yield return RestartShell(); ui = controller.GetComponent<UIDocument>().rootVisualElement;
             Assert.That(ui.Q<Button>("confirm").text, Is.EqualTo(root.Content.GetString("ui.dungeon.resume", null)));
@@ -1546,7 +1547,7 @@ namespace DungeonBuilder.M0.Tests
 
         // Invoked by the PlayMode qualification adapter; EditMode coroutines do not
         // advance the MonoBehaviour device-read loop reliably.
-        public IEnumerator InputSystemConstructionTapPreviewsWithoutAcknowledgingUntilConfirm()
+        public IEnumerator InputSystemConstructionTapAcknowledgesOnlyOnRelease()
         {
             Assert.That(Application.isPlaying, Is.True);
             var root = GameRoot.Instance; var before = File.ReadAllBytes(root.SaveService.SavePath); double mana = root.Save.structureRuntime.ManaReserve;
@@ -1557,20 +1558,17 @@ namespace DungeonBuilder.M0.Tests
             var camera = controller.transform.Find("ProductionDungeonCamera").GetComponent<Camera>();
             Vector2 point = camera.WorldToScreenPoint(new Vector3(anchor.X + 0.5f, anchor.Y + 0.5f, 0));
             Assert.That(controller.IsChrome(point, 1), Is.False);
-            Touch(1, point, InputTouchPhase.Began); yield return null; yield return null;
-            Touch(1, point, InputTouchPhase.Ended); yield return null; yield return null;
-            Assert.That(controller.ConstructionPreview, Is.Not.Null); Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-            Assert.That(controller.ConstructionPreview.Anchor, Is.EqualTo(anchor)); Assert.That(controller.Draft.CommandCount, Is.Zero);
-            var options = controller.GetComponent<UIDocument>().rootVisualElement.Q("constructionOptions");
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var options = ui.Q("constructionOptions");
             var option = options.Query<Button>().ToList().First();
             root.Save.totalTicks++; yield return null; yield return null;
             Assert.That(options.Query<Button>().ToList().First(), Is.SameAs(option), "Wallet/HUD ticks preserve option input lifetime");
             AssertCanonicalUnchanged(before, mana);
-            var confirmButton = controller.GetComponent<UIDocument>().rootVisualElement.Q<Button>("confirmPlacement");
-            AssertReachable(confirmButton);
-            Vector2 confirmPoint = ScreenPoint(confirmButton.worldBound.center);
-            Touch(1, confirmPoint, InputTouchPhase.Began); yield return null; yield return null;
-            Touch(1, confirmPoint, InputTouchPhase.Ended); yield return null; yield return null;
+            Touch(1, point, InputTouchPhase.Began); yield return null; yield return null;
+            Assert.That(controller.Draft.CommandCount, Is.Zero);
+            Touch(1, point, InputTouchPhase.Ended); yield return null; yield return null;
+            Assert.That(ui.Q<Button>("confirmPlacement"), Is.Null);
+            Assert.That(controller.Draft.ReadModel.Floors[0].Layout.Rooms.Any(room => room.Anchor.Equals(anchor)), Is.True);
             Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1)); AssertCanonicalUnchanged(before, mana);
             Assert.That(controller.Discard(), Is.True);
         }
@@ -2057,7 +2055,7 @@ namespace DungeonBuilder.M0.Tests
                     controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
                     controller.SelectConstructionOrientation(CardinalOrientation.Ninety);
                     Assert.That(controller.World.MoveGuidanceAnchors,Is.Not.Empty);
-                    controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+                    PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
                     yield return WaitForViewportGeometry();
                     TestContext.WriteLine("Owner construction "+size+" "+text+" camera="+camera.pixelRect+" size="+camera.orthographicSize+
                         " tilePixels="+camera.pixelHeight/(camera.orthographicSize*2));
@@ -2075,7 +2073,7 @@ namespace DungeonBuilder.M0.Tests
                     }
                     if(options.worldBound.width>strip.contentViewport.worldBound.width+1)
                         Assert.That(strip.horizontalScroller.resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),"Overflow must expose a discoverable scroll control");
-                    AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+                    AssertReachable(ui.Q<Button>("cancelPlacement"));
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("owner-options-end-"+size.x+"x"+size.y+"-"+text+".png");
                     yield return null; yield return null;
                     Click(buttons.Last()); yield return null; yield return null;
@@ -2759,12 +2757,10 @@ namespace DungeonBuilder.M0.Tests
             try
             {
                 yield return Tap(new Vector2(2.5f, 10.5f));
-                Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-                Click(ui.Q<Button>("confirmPlacement"));
                 yield return Tap(new Vector2(4, 7));
                 yield return Tap(new Vector2(4, 12));
                 yield return Tap(new Vector2(8, 7));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
                 var a = floor.Layout.Nodes.Single(n => n.RoomInstanceId ==
                     floor.Layout.Rooms.Single(r => r.Anchor.Equals(new TileCoordinate(2,5))).RoomInstanceId).NodeId;
                 var b = floor.Layout.Nodes.Single(n => n.RoomInstanceId ==
@@ -2779,7 +2775,10 @@ namespace DungeonBuilder.M0.Tests
                 var initial = Preview();
                 string original = JsonUtility.ToJson(initial);
 
+
+                int initialCommands = controller.Draft.CommandCount;
                 yield return Tap(Door(a, initial.Incoming.SourcePointId));
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(initialCommands));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(original));
                 string otherNorth = initial.Incoming.SourcePointId == "north" ? "north.2" : "north";
                 yield return Tap(Door(a, otherNorth));
@@ -2839,12 +2838,12 @@ namespace DungeonBuilder.M0.Tests
 
                 yield return Tap(new Vector2(6.5f, 10.5f));
                 yield return Tap(new Vector2(4.5f, 11.5f));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.False);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
                 Assert.That(ui.Q<Label>("routeState").text, Does.Contain("overlaps"));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(original));
                 Capture("blocked");
                 yield return ButtonTap("cancelRouteAdjustment");
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 yield return Tap(new Vector2(8.5f, 11.5f));
                 var empty = (Vector2)camera.WorldToScreenPoint(new Vector2(8.5f, 11.5f));
                 InputSystem.QueueStateEvent(pointer, new MouseState { position = empty, scroll = new Vector2(0, 120) });
@@ -2854,47 +2853,37 @@ namespace DungeonBuilder.M0.Tests
                 yield return Tap(new Vector2(8.5f, 11.5f), new Vector2(10.5f, 11.5f));
                 Assert.That(controller.Viewport.Center, Is.Not.EqualTo(centerBeforePan));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(original));
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
+
                 CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
-                yield return ButtonTap("acceptRoute");
                 Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 var store = root.SaveService.CreateDungeonDraftStore();
                 byte[] acceptedBytes = store.Read();
                 Assert.That(acceptedBytes, Is.Not.Null.And.Not.Empty);
                 AssertAccepted(original);
                 yield return ButtonTap("reset");
-                yield return Tap(new Vector2(4, 12));
-                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
-                yield return Revise();
-                Assert.That(ui.Q<Label>("routeDetail").text,
-                    Is.EqualTo(root.Content.GetString("ui.dungeon.route.save_after_edit", null)));
-                yield return AssertPublicationBlocked();
-                Capture("save-blocked");
                 yield return ButtonTap("cancelRoute");
-                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                yield return Tap(new Vector2(4, 12));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, "Reopening a connection alone does not block Save");
                 AssertAccepted(original);
                 CollectionAssert.AreEqual(acceptedBytes, store.Read());
-                CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
 
-                yield return Tap(new Vector2(4, 12));
                 yield return Revise();
                 var modified = Preview();
+                AssertAccepted(JsonUtility.ToJson(modified));
+                byte[] modifiedBytes = store.Read();
+                Assert.That(modifiedBytes, Is.Not.EqualTo(acceptedBytes));
                 yield return Tap(new Vector2(7.5f, 10.5f));
                 yield return Tap(new Vector2(4.5f, 11.5f));
                 Assert.That(ui.Q<Label>("routeState").text, Does.Contain("overlaps"));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(JsonUtility.ToJson(modified)));
-                yield return AssertPublicationBlocked();
+                yield return AssertPublicationBlocked(JsonUtility.ToJson(modified), modifiedBytes);
+                Capture("save-blocked");
 
                 yield return ButtonTap("cancelRouteAdjustment");
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
-                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
-                yield return ButtonTap("acceptRoute");
                 AssertAccepted(JsonUtility.ToJson(modified));
                 Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
                 yield return ButtonTap("save");
-                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-                yield return ButtonTap("confirm");
                 Assert.That(controller.IsEditing, Is.False);
                 AssertCommitted(root.Save.validatedCanonicalSpatialState);
                 CollectionAssert.AreEqual(root.SaveService.CanonicalSession.GetCurrentBytes(),
@@ -2919,10 +2908,10 @@ namespace DungeonBuilder.M0.Tests
                     yield return Tap(new Vector2(7.5f, 10.5f));
                     Assert.That(Preview().Incoming.SourcePointId, Is.EqualTo(otherNorth));
                     Assert.That(Preview().Outgoing.Passage, Does.Contain(new TileCoordinate(7, 10)));
-                    Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
+                    Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 }
 
-                IEnumerator AssertPublicationBlocked()
+                IEnumerator AssertPublicationBlocked(string expected, byte[] expectedBytes)
                 {
                     var save = ui.Q<Button>("save");
                     Assert.That(save.enabledSelf, Is.False);
@@ -2935,8 +2924,8 @@ namespace DungeonBuilder.M0.Tests
                         System.Reflection.BindingFlags.NonPublic).Invoke(controller, null);
                     Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
                     Assert.That(controller.Commit(), Is.False);
-                    AssertAccepted(original);
-                    CollectionAssert.AreEqual(acceptedBytes, store.Read());
+                    AssertAccepted(expected);
+                    CollectionAssert.AreEqual(expectedBytes, store.Read());
                     CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
                 }
 
@@ -2955,7 +2944,7 @@ namespace DungeonBuilder.M0.Tests
                 void AssertMoved(TileCoordinate cell)
                 {
                     var after = Preview();
-                    Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
+                    Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
                     Assert.That(after.Outgoing.Passage, Does.Contain(cell));
                     Assert.That(after.Outgoing.Passage, Is.Not.EqualTo(initial.Outgoing.Passage));
                     Assert.That(after.Outgoing.SourcePointId, Is.EqualTo(initial.Outgoing.SourcePointId));

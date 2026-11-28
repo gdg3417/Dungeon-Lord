@@ -230,7 +230,7 @@ namespace DungeonBuilder.M0.Tests
             if (trace) TraceSceneState("construction.before-enter-edit");
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"),Is.True);
             if (trace) TraceSceneState("construction.after-enter-edit");
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(),Is.True);
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
             if (trace) TraceSceneState("construction.after-confirm");
             yield return SettleContentPanel(trace);
         }
@@ -474,7 +474,7 @@ namespace DungeonBuilder.M0.Tests
             yield return StabilizeReadOnlySceneBaseline(); var before=File.ReadAllBytes(root.SaveService.SavePath); double mana=root.Save.structureRuntime.ManaReserve;
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(),Is.True);
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
             var destination=controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r=>r.RoomInstanceId!=room.RoomInstanceId);
             yield return SettleContentPanel();
             Assert.That(controller.Commit(),Is.True,"Isolated second-room fixture: "+ui.Q<Label>("status").text);
@@ -551,7 +551,7 @@ namespace DungeonBuilder.M0.Tests
             var original = floor.RoomContents.Assignments.Single();
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(), Is.True);
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
             yield return null; yield return null;
             var destination = controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r => r.RoomInstanceId != source.RoomInstanceId);
             controller.TapWorld(ContentCell(source,0,0));
@@ -634,7 +634,7 @@ namespace DungeonBuilder.M0.Tests
             try
             {
                 controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-                controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(), Is.True);
+                controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0));
                 var otherRoom = controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r=>r.RoomInstanceId!=room.RoomInstanceId);
                 int commands = controller.Draft.CommandCount;
                 controller.TapWorld(ContentCell(room,1,1)); controller.OpenContentCategory("placement.category.trap");
@@ -847,8 +847,8 @@ namespace DungeonBuilder.M0.Tests
             yield return StabilizeReadOnlySceneBaseline(); var before=File.ReadAllBytes(root.SaveService.SavePath); double mana=root.Save.structureRuntime.ManaReserve;
             var floor=root.Save.validatedCanonicalSpatialState.Floors[0]; var original=floor.RoomContents.Assignments.Single();
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"),Is.True);
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConstructionPreview.IsValid,Is.True);
-            Assert.That(controller.ConfirmConstructionPlacement(),Is.True); yield return null; yield return null;
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+            Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThan(0)); yield return null; yield return null;
             var destination=controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r=>r.RoomInstanceId!=original.RoomInstanceId);
             var source=floor.Layout.Rooms.Single(r=>r.RoomInstanceId==original.RoomInstanceId);
             var definition=root.ProductionSpatialContent.Catalog.Rooms.Single(r=>r.RoomDefinitionId==source.RoomDefinitionId);

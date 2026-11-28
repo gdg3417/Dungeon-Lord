@@ -217,7 +217,7 @@ namespace DungeonBuilder.M0.Tests.PlayMode
         { yield return Invoke("TransactionalRoomConstructionLayoutsLocalizationAndResume"); }
         [UnityTest]
         public IEnumerator TransactionalRoomConstructionActualInput()
-        { yield return Invoke("InputSystemConstructionTapPreviewsWithoutAcknowledgingUntilConfirm"); }
+        { yield return Invoke("InputSystemConstructionTapAcknowledgesOnlyOnRelease"); }
 
         [UnityTest]
         public IEnumerator ProductionShellRuntimeThemeAndVisibleLocalizedText()
