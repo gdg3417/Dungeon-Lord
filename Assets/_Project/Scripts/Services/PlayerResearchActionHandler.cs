@@ -202,7 +202,8 @@ namespace DungeonBuilder.M0
                 SlotId = pending.SlotId,
                 ProjectId = pending.ProjectId,
                 RuleSourceIdUsed = rule?.Reference ?? _progressConfig.ruleSourceId,
-                StartClosedThrough = start
+                StartClosedThrough = start,
+                UsesOfflineTiming = rule?.AllowsOffline == true
             };
             PlayerResearchActionResult started = FromAuthority(ResolveAuthority(), true, true);
             started.FeedbackLocalizationKey = StartSucceededKey;

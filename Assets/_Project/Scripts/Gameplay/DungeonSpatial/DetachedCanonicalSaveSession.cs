@@ -19,7 +19,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     public sealed class DetachedRecognizedSaveStateSnapshot
     {
         internal static readonly string[] ResearchProgressMembers =
-            { "SlotId", "ProjectId", "ProgressUnits", "CompletionPending", "RuleSourceIdUsed", "StartClosedThrough" };
+            { "SlotId", "ProjectId", "ProgressUnits", "CompletionPending", "RuleSourceIdUsed", "StartClosedThrough",
+                "UsesOfflineTiming", "OfflineEligible100ns" };
         private readonly Dictionary<string, byte[]> values;
         internal bool HasPaidResearch { get; }
 
@@ -71,18 +72,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool paid = ResearchTimingRules.IsPaidReference(progress.RuleSourceIdUsed);
             if (paid && (!double.IsFinite(progress.ProgressUnits) || progress.ProgressUnits < 0 ||
                 progress.ProgressUnits > ResearchTimingRule.MaximumExactUnits ||
-                Math.Truncate(progress.ProgressUnits) != progress.ProgressUnits))
+                Math.Truncate(progress.ProgressUnits) != progress.ProgressUnits) ||
+                progress.UsesOfflineTiming && (!paid || progress.OfflineEligible100ns < 0) ||
+                !progress.UsesOfflineTiming && progress.OfflineEligible100ns != 0)
                 throw new ArgumentException(ResearchTimingRules.StateInvalid);
 
             writer.Node(); writer.Token("{");
-            for (int index = 0; index < ResearchProgressMembers.Length - (paid ? 0 : 1); index++) {
+            int memberCount = progress.UsesOfflineTiming ? ResearchProgressMembers.Length : paid ? 6 : 5;
+            for (int index = 0; index < memberCount; index++) {
                 string name = ResearchProgressMembers[index];
                 if (index != 0) writer.Token(",");
                 writer.String(name); writer.Token(":");
                 if (paid && name == "ProgressUnits") {
                     writer.Node(); writer.Token(((long)progress.ProgressUnits).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                } else if (name == "StartClosedThrough") {
-                    writer.Node(); writer.Token(progress.StartClosedThrough.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                } else if (name == "StartClosedThrough" || name == "OfflineEligible100ns") {
+                    long exact = name == "StartClosedThrough" ? progress.StartClosedThrough : progress.OfflineEligible100ns;
+                    writer.Node(); writer.Token(exact.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 } else DetachedCompleteSaveContract.WriteCanonicalNode(writer, node.Fields.Single(field => field.Key == name).Value);
             }
             writer.Token("}");
@@ -382,7 +387,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         recognizedState != null && (name == "researchPending" || name == "researchProgress") &&
                         TryFind(primary, name, out var priorResearch) && priorResearch.Kind == ContractJsonKind.Object)
                     {
-                        valueBytes = MergeResearchExtensions(name, priorResearch, valueBytes);
+                        valueBytes = MergeResearchExtensions(name, priorResearch, valueBytes, time?.Settles == true);
                         if (valueBytes == null) return Failure(ResearchTimingRules.StateInvalid);
                     }
                     if (CanonicalSaveSchemaVersions.HasPreciseTime(schema) && name == "lastSavedUtcUnix")
@@ -557,7 +562,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { return Failure(DetachedWholeSaveCandidateSerializer.UnknownMemberUnpreservableReason); }
         }
 
-        private byte[] MergeResearchExtensions(string name, ContractJsonNode prior, byte[] nextBytes)
+        private byte[] MergeResearchExtensions(string name, ContractJsonNode prior, byte[] nextBytes, bool settlesAbsence)
         {
             var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
             if (!ContractJson.TryParse(nextBytes, limits.Canonical.Serialized, issues, out var next) ||
@@ -568,7 +573,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool sameProject = SameMember("ProjectId") && SameMember("SlotId");
             if (name == "researchProgress" && TryFind(prior, "RuleSourceIdUsed", out var source) &&
                 ResearchTimingRules.IsPaidReference(source.Text) &&
-                (!sameProject || !SameMember("RuleSourceIdUsed") || !SameMember("StartClosedThrough")))
+                (!sameProject || !SameMember("RuleSourceIdUsed") || !SameMember("StartClosedThrough") ||
+                    TryFind(prior, "UsesOfflineTiming", out _) &&
+                    (!SameMember("UsesOfflineTiming") || !settlesAbsence && !SameMember("OfflineEligible100ns"))))
                 return null;
             if (!sameProject) return nextBytes;
 

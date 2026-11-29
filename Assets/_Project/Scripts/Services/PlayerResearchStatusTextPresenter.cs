@@ -11,10 +11,17 @@ namespace DungeonBuilder.M0
             long durationSeconds, long? observedThrough)
         {
             long committed = (long)progress.ProgressUnits;
-            long elapsed = observedThrough is long through && progress.StartClosedThrough >= 0 &&
-                through >= progress.StartClosedThrough
-                ? Math.Max(committed, through - progress.StartClosedThrough) : committed;
-            return Math.Min(durationSeconds, elapsed / unitsPerSecond);
+            if (!(observedThrough is long through) || progress.StartClosedThrough < 0 || through < progress.StartClosedThrough)
+                return Math.Min(durationSeconds, committed / unitsPerSecond);
+
+            long foreground = through - progress.StartClosedThrough;
+            long offline = progress.UsesOfflineTiming
+                ? progress.OfflineEligible100ns / (TimeSpan.TicksPerSecond / unitsPerSecond)
+                : 0;
+            long required = checked(durationSeconds * unitsPerSecond);
+            long elapsed = Math.Min(foreground, required);
+            elapsed += Math.Min(offline, required - elapsed);
+            return Math.Min(durationSeconds, Math.Max(committed, elapsed) / unitsPerSecond);
         }
 
         internal static string PresentCountdown(long elapsed, long duration, Func<string, string> localize,

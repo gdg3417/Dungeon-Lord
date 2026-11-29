@@ -122,7 +122,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var cut = wire.Fields.SingleOrDefault(field =>
                 string.Equals(field.Key, "StartClosedThrough", StringComparison.OrdinalIgnoreCase));
             if (cut.Value == null && progress.RuleSourceIdUsed == Bootstrap.researchProgressScaffold.ruleSourceId)
-                return ResearchValid(save) && (!progress.CompletionPending ||
+                return !progress.UsesOfflineTiming && progress.OfflineEligible100ns == 0 &&
+                    ResearchValid(save) && (!progress.CompletionPending ||
                     progress.ProgressUnits >= Bootstrap.researchCompletionEligibilityScaffold.requiredProgressUnits)
                     ? null : invalid;
 
@@ -135,7 +136,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return invalid;
             var known = wire.Fields.Where(field => DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers
                 .Any(member => string.Equals(field.Key, member, StringComparison.OrdinalIgnoreCase))).ToArray();
-            if (!known.Select(field => field.Key).SequenceEqual(DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers) ||
+            var expected = DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers.Take(rule.AllowsOffline ? 8 : 6);
+            if (!known.Select(field => field.Key).SequenceEqual(expected) ||
                 !RecoveryEpisode.TryInteger(known[2].Value, out long earned) ||
                 earned > ResearchTimingRule.MaximumExactUnits || progress.ProgressUnits != earned ||
                 !ContractJson.String(known[0].Value, out string slot) || slot != progress.SlotId ||
@@ -144,8 +146,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ContractJson.String(known[4].Value, out string reference) || reference != rule.Reference)
                 return invalid;
 
+            if (rule.AllowsOffline != progress.UsesOfflineTiming ||
+                rule.AllowsOffline && (known[6].Value.Kind != ContractJsonKind.Boolean || known[6].Value.Text != "true" ||
+                    !RecoveryEpisode.TryInteger(known[7].Value, out long offline) || offline != progress.OfflineEligible100ns ||
+                    offline > rule.MaximumOfflineEligible100ns) ||
+                !rule.AllowsOffline && progress.OfflineEligible100ns != 0)
+                return invalid;
             long tickWidth = (long)Bootstrap.tickSeconds * OneFloor.UnitsPerSecond;
-            return earned == rule.EarnedThrough(start, living.Scheduler.ClosedThrough, tickWidth) &&
+            return earned == rule.EarnedThrough(start, living.Scheduler.ClosedThrough, tickWidth, progress.OfflineEligible100ns) &&
                 progress.CompletionPending == (earned == rule.RequiredUnits) ? null : invalid;
         }
 

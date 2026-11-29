@@ -13,18 +13,38 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string SlotId { get; }
         internal long ManaCost { get; }
         internal long RequiredUnits { get; }
+        internal int OfflineUnitWidth100ns { get; }
+        internal bool AllowsOffline => OfflineUnitWidth100ns != 0;
+        internal long MaximumOfflineEligible100ns => !AllowsOffline ? 0 :
+            Math.Min(RequiredUnits, long.MaxValue / OfflineUnitWidth100ns) * OfflineUnitWidth100ns;
 
-        internal ResearchTimingRule(string reference, string projectId, string slotId, long manaCost, long requiredUnits)
+        internal long SettleOffline(long previous, long eligible100ns)
+        {
+            if (!AllowsOffline || previous < 0 || previous > MaximumOfflineEligible100ns || eligible100ns < 0)
+                throw new ArgumentException(ResearchTimingRules.StateInvalid);
+            return previous + Math.Min(eligible100ns, MaximumOfflineEligible100ns - previous);
+        }
+
+        internal ResearchTimingRule(string reference, string projectId, string slotId, long manaCost,
+            long requiredUnits, int offlineUnitWidth100ns)
         {
             Reference = reference;
             ProjectId = projectId;
             SlotId = slotId;
             ManaCost = manaCost;
             RequiredUnits = requiredUnits;
+            OfflineUnitWidth100ns = offlineUnitWidth100ns;
         }
 
-        internal long EarnedThrough(long start, long closed, long tickWidth) =>
-            Math.Min(RequiredUnits, Math.Max(0, closed / tickWidth * tickWidth - start));
+        internal long EarnedThrough(long start, long closed, long tickWidth, long offlineEligible100ns = 0)
+        {
+            if (offlineEligible100ns < 0 || !AllowsOffline && offlineEligible100ns != 0)
+                throw new ArgumentOutOfRangeException(nameof(offlineEligible100ns));
+            long foreground = Math.Min(RequiredUnits, Math.Max(0, closed / tickWidth * tickWidth - start));
+            return foreground + (AllowsOffline
+                ? Math.Min(RequiredUnits - foreground, offlineEligible100ns / OfflineUnitWidth100ns)
+                : 0);
+        }
     }
 
     // Release entries and enabled selections are independent. A saved reference
@@ -61,7 +81,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
                 if (!ContractJson.TryParse(bytes, limits, issues, out var node) ||
                     !ContractJson.ValidateShape(node, RuleFields, issues) ||
-                    !RecoveryEpisode.TryInteger(node.Fields[0].Value, out long format) || format != 1 ||
+                    !RecoveryEpisode.TryInteger(node.Fields[0].Value, out long format) ||
+                    format != 1 && format != 2 ||
+                    format == 2 && TimeSpan.TicksPerSecond % unitsPerSecond != 0 ||
                     !ContractJson.String(node.Fields[1].Value, out string key) || !ValidKey(key) ||
                     !ContractJson.String(node.Fields[2].Value, out string project) || string.IsNullOrWhiteSpace(project) ||
                     !ContractJson.String(node.Fields[3].Value, out string slot) || string.IsNullOrWhiteSpace(slot) ||
@@ -74,8 +96,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DetachedCompleteSaveContract.WriteCanonicalNode(writer, node);
                 if (!bytes.AsSpan().SequenceEqual(writer.Finish()) || archive.ContainsKey(key))
                     throw new ArgumentException(Invalid);
+                // A format-1 release always keeps its original foreground-only semantics.
+                // Format 2 combines the closed foreground prefix with settled eligible absence.
+                int offlineWidth = format == 2 ? (int)(TimeSpan.TicksPerSecond / unitsPerSecond) : 0;
                 archive.Add(key, new ResearchTimingRule(key + "." + SpatialContractSha256.Compute(bytes),
-                    project, slot, cost, seconds * unitsPerSecond));
+                    project, slot, cost, seconds * unitsPerSecond, offlineWidth));
             }
             foreach (string reference in enabledReferences) {
                 string reason = Resolve(reference, out var rule);

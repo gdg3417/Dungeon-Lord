@@ -382,7 +382,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             if (bound == null) return ResearchTimingRules.Missing;
                             string reason = bound.ResearchTiming.Resolve(progress.RuleSourceIdUsed, out paidRule);
                             if (reason != null) return reason;
-                            paidEarned = paidRule.EarnedThrough(progress.StartClosedThrough, time, tickUnits);
+                            paidEarned = paidRule.EarnedThrough(progress.StartClosedThrough, time, tickUnits,
+                                progress.OfflineEligible100ns);
                         }
                         runtime.totalTicks = checked(runtime.totalTicks + 1);
                         passiveTick(runtime, runtime.totalTicks);

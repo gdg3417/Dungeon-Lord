@@ -959,6 +959,8 @@ namespace DungeonBuilder.M0
         public bool CompletionPending = false;
         public string RuleSourceIdUsed;
         public long StartClosedThrough;
+        public bool UsesOfflineTiming;
+        public long OfflineEligible100ns;
     }
 
     [Serializable]

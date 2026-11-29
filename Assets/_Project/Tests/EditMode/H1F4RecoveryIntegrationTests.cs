@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal readonly SaveService Service;
             internal readonly CanonicalOfflinePassiveManaService Mana;
             internal SaveData Current;
-            internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false)
+            internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false, bool offlineResearch = false)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -43,7 +43,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     PhaseSixA4Tests.AddContent(F, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
                 }
                 if (native) F.FileSystem.DeleteFile(F.ActivePath);
-                Inputs = paidResearch ? PaidBundle(F) : Bundle(F);
+                Inputs = offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
                     Wall, () => Wall.Seconds - 100d + Wall.Fraction / 10000000d);
                 Time.BeginRecoveryForeground(Inputs.TwoFloor.UnitsPerSecond);
@@ -202,6 +202,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return WithResearchArchive(fixture, new[] { original, later }, enabled ? new[] { selected } : Array.Empty<string>());
         }
 
+        private static RecoveryRuntimeInputs OfflinePaidBundle(Fixture fixture)
+        {
+            byte[] prior = File.ReadAllBytes(ResearchRulePath);
+            byte[] successor = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(ResearchRulePath),
+                "adventurer_analysis_v2.json"));
+            string selected = ReleaseKey.Replace(".v1", ".v2") + "." + SpatialContractSha256.Compute(successor);
+            return WithResearchArchive(fixture, new[] { prior, successor }, new[] { selected });
+        }
+
         private static RecoveryRuntimeInputs WithResearchArchive(Fixture fixture, byte[][] archive, string[] selection) =>
             new RecoveryRuntimeInputs(Inputs(), fixture.Production,
                 ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
@@ -240,9 +249,39 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rule.EarnedThrough(start, ready + 10000, 10000), Is.EqualTo(120000));
         }
 
-        private static Harness PreparePaidStart(bool native = false, bool starterRoute = false)
+        [Test]
+        public void OfflineTimingReleaseKeepsOriginalTermsAndCarriesPartialUnits()
         {
-            var h = new Harness(paidResearch: true, native: native, starterRoute: starterRoute);
+            byte[] prior = File.ReadAllBytes(ResearchRulePath);
+            byte[] successor = File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(ResearchRulePath),
+                "adventurer_analysis_v2.json"));
+            const string project = "research.project.m7_a2_scaffold";
+            string pinned = ReleaseKey + "." + SpatialContractSha256.Compute(prior);
+            string selected = ReleaseKey.Replace(".v1", ".v2") + "." + SpatialContractSha256.Compute(successor);
+            var archive = new ResearchTimingRules(new[] { prior, successor }, new[] { selected }, 1000,
+                Fixture.Create(null).Profile.Canonical.Serialized);
+
+            Assert.That(pinned, Is.EqualTo(
+                "research.timing.adventurer_analysis.v1.be5800eea877ed2fd68adf3ee014ef7e66ca6eba2a4b5c819d0586847b60ee08"));
+            Assert.That(archive.Resolve(pinned, out var original), Is.Null);
+            Assert.That(archive.Select(project, out var offline), Is.Null);
+            Assert.That(original.AllowsOffline, Is.False);
+            Assert.That(original.EarnedThrough(7000, 10000, 10000), Is.EqualTo(3000));
+            Assert.Throws<ArgumentOutOfRangeException>(() => original.EarnedThrough(7000, 10000, 10000, 1));
+
+            Assert.That(offline.AllowsOffline, Is.True);
+            Assert.That(offline.ManaCost, Is.EqualTo(10));
+            Assert.That(offline.RequiredUnits, Is.EqualTo(120000));
+            Assert.That(offline.EarnedThrough(7000, 10000, 10000, 9999), Is.EqualTo(3000));
+            Assert.That(offline.EarnedThrough(7000, 10000, 10000, 10000), Is.EqualTo(3001));
+            Assert.That(offline.EarnedThrough(7000, 10000, 10000, 1169999999), Is.EqualTo(119999));
+            Assert.That(offline.EarnedThrough(7000, 10000, 10000, 1170000000), Is.EqualTo(120000));
+            Assert.That(offline.EarnedThrough(7000, 10000, 10000, long.MaxValue), Is.EqualTo(120000));
+        }
+
+        private static Harness PreparePaidStart(bool native = false, bool starterRoute = false, bool offlineResearch = false)
+        {
+            var h = new Harness(paidResearch: true, native: native, starterRoute: starterRoute, offlineResearch: offlineResearch);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
             // An explicit synthetic completed defeat supplies the test prerequisite.
             h.Current.runHistory.NextRunSequence = 2;
@@ -494,6 +533,48 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(h.Current.researchProgress.CompletionPending, Is.False);
             Assert.That(h.Current.livingDungeon.Scheduler.ClosedThrough, Is.EqualTo(10000));
             Assert.That(h.Current.timeProvenance.RecoveryContextSha256, Is.EqualTo(h.Inputs.Identity.Digest));
+        }
+
+        [Test]
+        public void OfflinePaidResearchSettlesOriginalAndResidualOnceAndReopensReady()
+        {
+            var h = PreparePaidStart(offlineResearch: true);
+            using var scope = new RootScope(h);
+            scope.Pulse(107);
+            Assert.That(scope.Root.StartConfiguredPaidResearch().Succeeded, Is.True);
+            scope.Pulse(110);
+            Assert.That(h.Current.researchProgress.ProgressUnits, Is.EqualTo(3000));
+            Assert.That(h.Current.researchProgress.OfflineEligible100ns, Is.Zero);
+
+            h.Wall.Seconds = 224;
+            h.Start();
+            h.Accept(224);
+            Assert.That(h.Current.researchProgress.ProgressUnits, Is.EqualTo(3000), "Entry is not settlement.");
+            h.Accept(226);
+            Assert.That(h.Current.timeProvenance.Episode.Phase, Is.EqualTo(RecoveryEpisode.ResidualPending));
+            Assert.That(h.Current.researchProgress.OfflineEligible100ns, Is.EqualTo(1140000000));
+            Assert.That(h.Current.researchProgress.ProgressUnits, Is.EqualTo(117000));
+            Assert.That(h.Current.researchProgress.CompletionPending, Is.False);
+            h.Accept(227);
+            Assert.That(h.Current.timeProvenance.Episode, Is.Null);
+            Assert.That(h.Current.researchProgress.OfflineEligible100ns, Is.EqualTo(1170000000));
+            Assert.That(h.Current.researchProgress.ProgressUnits, Is.EqualTo(120000));
+            Assert.That(h.Current.researchProgress.CompletionPending, Is.True);
+            Assert.That(h.Current.livingDungeon.Scheduler.ClosedThrough, Is.EqualTo(10000));
+
+            byte[] committed = h.Service.CanonicalSession.GetCurrentBytes();
+            var context = ResearchContext(h.F, h.Inputs);
+            var reopened = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(committed, context);
+            Assert.That(reopened.CurrentTargetValidated, Is.True);
+            Assert.That(CanonicalMvpRouteProjection.TryPublishValidated(reopened, h.F.Production,
+                out var restored, out _), Is.True);
+            Assert.That(restored.researchProgress.CompletionPending, Is.True);
+            Assert.That(restored.researchProgress.OfflineEligible100ns, Is.EqualTo(1170000000));
+
+            h.Current.researchProgress.OfflineEligible100ns++;
+            Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.False,
+                "Ordinary writes must not rewrite accepted absence, even when the ready flag stays true.");
+            CollectionAssert.AreEqual(committed, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 
         [Test]

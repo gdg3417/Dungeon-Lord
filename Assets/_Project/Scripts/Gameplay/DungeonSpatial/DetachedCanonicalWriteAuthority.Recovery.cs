@@ -37,6 +37,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         original && episode.OriginalMode == RecoveryEpisode.Legacy);
                     if (!grant.CalculationAccepted) return Failure(RecoveryEpisode.Invalid);
                     wallet = grant.WalletAfter;
+                    var research = current.researchProgress;
+                    if (research?.UsesOfflineTiming == true && !research.CompletionPending) {
+                        var inputs = context.RecoveryInputs;
+                        string reason = inputs.ResearchTiming.Resolve(research.RuleSourceIdUsed, out var rule);
+                        if (reason != null) return Failure(reason);
+                        research.OfflineEligible100ns = rule.SettleOffline(research.OfflineEligible100ns, duration);
+                        long tickWidth = (long)inputs.Bootstrap.tickSeconds * inputs.OneFloor.UnitsPerSecond;
+                        long earned = rule.EarnedThrough(research.StartClosedThrough,
+                            owned.LivingDungeon.Scheduler.ClosedThrough, tickWidth, research.OfflineEligible100ns);
+                        research.ProgressUnits = earned;
+                        research.CompletionPending = earned == rule.RequiredUnits;
+                    }
                     // Healing belongs to this same checked settlement, including
                     // original -> residualPending. An ordinary metadata rewrite
                     // of that intermediate open episode has no such capability.
