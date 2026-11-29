@@ -65,8 +65,8 @@
 .viewport { flex-grow: 1; min-width: 0; }
 .workspace { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .landscape.working-sheet .workspace { flex-direction: row; }
-.landscape.working-sheet .map-area { min-width: 0; min-height: 0; flex-basis: 40%; }
-.landscape.working-sheet .bottom-chrome { flex-basis: 60%; max-height: 100%; min-width: 0; align-self: flex-end; border-left-width: 2px; border-left-color: var(--gold); }
+.landscape.working-sheet .map-area { min-width: 0; min-height: 0; flex-basis: 0; flex-grow: 1; }
+.landscape.working-sheet .bottom-chrome { flex-basis: 38%; flex-shrink: 0; height: 100%; max-height: 100%; min-width: 0; min-height: 0; border-left-width: 2px; border-left-color: var(--gold); }
 .landscape.working-sheet .sheet-top { flex-direction: column; align-items: stretch; }
 .landscape.working-sheet .sheet-header, .landscape.working-sheet #constructionCategories { flex-basis: auto; }
 .landscape.working-sheet .placement-context { flex-direction: column; }
@@ -235,6 +235,23 @@ Button:disabled { color: rgb(141,150,151); -unity-background-image-tint-color: r
 .landscape .route-actions { flex-direction: row; }
 .routing .bottom-chrome { flex-shrink: 0; max-height: none; }
 
-.landscape.routing.working-sheet .map-area { flex-grow: 1; flex-basis: 0; }
-.landscape.routing.working-sheet .bottom-chrome { flex-basis: 480px; width: 480px; max-height: 100%; }
+.bottom-chrome .landscape-edit-context { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.landscape-edit-context .context-details { flex-shrink: 0; }
+.landscape.working-sheet #roomChoices, .landscape.working-sheet #contentChoices { flex-direction: column; align-items: stretch; }
+.landscape.working-sheet #roomChoicesScroll, .landscape.working-sheet .content-choices { flex-shrink: 0; }
+.landscape.working-sheet #roomChoices > Button, .landscape.working-sheet #contentChoices > Button {
+    width: auto; min-width: 0; white-space: normal;
+}
+.landscape.working-sheet #roomChoicesHint { display: none; }
+.landscape-edit-context #inspectionActions { flex-wrap: wrap; }
+.landscape.working-sheet .top-chrome { max-height: 22%; padding-top: 0; padding-bottom: 0; }
+.landscape.working-sheet .top-content { flex-direction: row; align-items: center; }
+.landscape.working-sheet #navigation { flex-basis: 36%; justify-content: flex-end; }
+.landscape.working-sheet #mode { display: none; }
+.landscape.working-sheet #openResearch { flex-shrink: 0; white-space: nowrap; }
+.landscape.working-sheet .metric-icon { display: none; }
+.landscape.working-sheet .metric-card, .landscape.working-sheet .capacity-bar { padding-top: 0; padding-bottom: 0; }
+.landscape.working-sheet .sheet-top { flex-direction: column; align-items: stretch; }
+.landscape.working-sheet .sheet-header, .landscape.working-sheet #constructionCategories { flex-basis: auto; }
+.landscape.working-sheet #editActions { flex-basis: 100%; }
 .landscape.routing.working-sheet .route-actions { flex-direction: column; }

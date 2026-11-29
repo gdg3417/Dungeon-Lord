@@ -76,6 +76,7 @@ namespace DungeonBuilder.M0
                 // Wallet ticks update informative balances without replaying geometry or
                 // normalization. Edit/recovery/review boundaries recalculate configured cost.
                 PresentHud(); PresentEconomy();
+                PresentSaveAvailability();
                 PresentResearch();
                 if (IsConstructing) PresentConstructionInformation();
                 if (IsAuthoringRoute) PresentRouteBalance();
@@ -124,6 +125,7 @@ namespace DungeonBuilder.M0
             var ui = document.rootVisualElement;
             ui.pickingMode = PickingMode.Ignore;
             safe = ui.Q("safeRoot"); top = ui.Q("topChrome"); bottom = ui.Q("bottomChrome");
+            foregroundActivityLabel = ui.Q<Label>("foregroundActivity");
             viewportElement = ui.Q("viewport"); sheet = ui.Q("contextSheet"); modal = ui.Q("modal"); status = ui.Q<Label>("status");
             // Overlay containers and empty ScrollView space are transparent to world input.
             // Individual floor buttons (and a visible scroll bar) retain normal UI picking.
@@ -150,8 +152,10 @@ namespace DungeonBuilder.M0
             initialized = true;
             pixelsPerPhysicalUnit = DungeonPhysicalUnits.PixelsPerUnit();
             Button("edit", EnterEdit); Button("save", ReviewSave); Button("discard", ReviewDiscard);
+            Button("renovateRoutes", OpenRenovation);
             Button("buildFirstRoom", ReviewFirstRoom);
-            Button("move", BeginMove); Button("closeSheet", () => { CloseSheet(); Present(); }); Button("reset", FitFloor);
+            Button("move", BeginContextualMove);
+            Button("editActivity", () => { editActivityExpanded = !editActivityExpanded; PresentForegroundActivity(); }); Button("closeSheet", () => { CloseSheet(); Present(); }); Button("reset", FitFloor);
             Button("focusRoom", FocusRoom);
             Button("collapseFloors", ToggleFloorRail);
             Button("displaySettings", () => ui.Q("displayPopover").style.display =
@@ -251,7 +255,7 @@ namespace DungeonBuilder.M0
             else feedback = "ui.dungeon.move_hint";
             Present();
         }
-        private void CloseSheet() { ClearContentSelection(); ClearConstructionSelection(); ClearRouteAuthoring(); selected = null; selectedRoomId = null; selectedEdgeId=null; moveMode = false; sheet.style.display = DisplayStyle.None; world?.ClearPreview(); world?.ClearMoveGuidance(); }
+        private void CloseSheet() { ClearContentSelection(); ClearConstructionSelection(); ClearRouteAuthoring(); selected = null; selectedRoomId = null; selectedFixedId = null; selectedEdgeId=null; moveMode = false; sheet.style.display = DisplayStyle.None; world?.ClearPreview(); world?.ClearMoveGuidance(); }
         public void TapWorld(TileCoordinate cell) => TapWorld(CellCenter(cell));
 
         private void TapWorld(Vector2 point)
@@ -260,7 +264,7 @@ namespace DungeonBuilder.M0
             if (!initialized || !HasCanonicalRuntime() || legacy || IsAnalysis || IsResearch || modal.style.display == DisplayStyle.Flex) return;
             if (IsEditing && reassigning != null) { SelectContentDestinationAt(cell); return; }
             if (IsPlacingContent) { PreviewRoomContent(cell); return; }
-            if (constructionRequest != null && IsEditing) { PreviewConstruction(cell); return; }
+            if (constructionRequest != null && IsEditing) { PlaceConstructionAt(cell); return; }
             if (IsAuthoringRoute && TryRouteMap(point)) return;
             if (IsEditing && TrySelectInvalidConstruction(cell)) return;
             if (moveMode && selectedRoomId != null && IsEditing)
@@ -294,17 +298,36 @@ namespace DungeonBuilder.M0
             world.ClearPreview();
             ClearContentSelection();
             feedback = null;
-            selected = world.Select(cell); selectedRoomId = selected == null ? world.SelectRoom(cell, IsEditing) : null;
-            selectedEdgeId=selected==null && selectedRoomId==null ? world.SelectCorridor(cell) : null;
+            selected = world.Select(cell);
+            selectedRoomId = selected == null ? world.SelectRoom(cell, IsEditing && !CanRelocateStructures) : null;
+            selectedFixedId = selected == null && selectedRoomId == null && CanRelocateStructures
+                ? DraftSelectedFloor().FixedStructures.FirstOrDefault(value =>
+                    world.TryRouteLocationBounds(value.FixedStructureInstanceId, out var bounds) && bounds.Contains(point))
+                    ?.FixedStructureInstanceId : null;
+            selectedEdgeId = selected == null && selectedRoomId == null && selectedFixedId == null ? world.SelectCorridor(cell) : null;
             world.ClearMoveGuidance();
-            if (selected == null && selectedRoomId == null && selectedEdgeId==null) CloseSheet();
-            else { OpenSheet(); if (selectedRoomId != null) world.SelectRoomFootprint(selectedRoomId); else if(selected!=null) world.SelectContent(selected); else world.SelectCorridorFootprint(selectedEdgeId); }
+            if (selected == null && selectedRoomId == null && selectedEdgeId == null && selectedFixedId == null) CloseSheet();
+            else
+            {
+                OpenSheet();
+                if (selectedFixedId != null) world.SelectFixedStructureFootprint(selectedFixedId);
+                else if (selectedRoomId != null) world.SelectRoomFootprint(selectedRoomId);
+                else if (selected != null) world.SelectContent(selected);
+                else world.SelectCorridorFootprint(selectedEdgeId);
+                if (LandscapeEditing) landscapeContext.scrollOffset = Vector2.zero;
+            }
             Present();
         }
         private void OpenSheet()
         {
             detailsCollapsed = false;
             sheet.style.display = DisplayStyle.Flex;
+            if (selectedFixedId != null)
+            {
+                var structure = DraftSelectedFloor().FixedStructures.Single(value => value.FixedStructureInstanceId == selectedFixedId);
+                document.rootVisualElement.Q<Label>("selectedName").text = StructureName(structure);
+                return;
+            }
             if(selectedEdgeId!=null)
             {
                 var edge=renderState.Floors.Single(f=>f.FloorInstanceId==selectedFloor).Layout.Edges.Single(e=>e.EdgeId==selectedEdgeId);
@@ -325,11 +348,29 @@ namespace DungeonBuilder.M0
             else document.rootVisualElement.Q<Label>("selectedName").text = MvpDungeonPlacementPresenter.ResolveOptionName(
                 selected.OptionId, (key, fallback) => root.Content.GetString(key, fallback));
         }
+        private bool UnfinishedGeometry => structureDragging || routeDragging && routeDrag != null ||
+            draggingIndependentPlacement || PendingDoorways != null || manualRoute != null || attemptReason != null;
+
+        private bool CanPublishDraft => draft?.CanSave == true && !UnfinishedGeometry && corridorRenovationBlocker == null &&
+            economicPreview?.IsAffordable == true &&
+            draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState) == draft.BaselineFingerprint;
+
+        private void PresentSaveAvailability() =>
+            document.rootVisualElement.Q<Button>("save").SetEnabled(CanPublishDraft);
+
         private void ReviewSave()
         {
             if (!HasCanonicalRuntime()) return;
-            if (IsAuthoringRoute || draft?.CanSave != true) return;
             RefreshEconomy();
+            if (!CanPublishDraft) { Present(); return; }
+            bool consequential = economicPreview.ForfeitedInvestment > 0 || economicPreview.RefundBasis > 0 ||
+                economicPreview.ContentAcquisitions > 0 || draft.ExplicitStructuralRetirements.Length != 0 || draft.CorridorDispositions().Any();
+            if (consequential) ShowDraftSaveReview();
+            else Commit();
+        }
+
+        private void ShowDraftSaveReview()
+        {
             ShowModal("ui.dungeon.commit_review", () => Commit(), "ui.dungeon.save");
             if (economicPreview != null) document.rootVisualElement.Q<Label>("modalText").text += "\n" +
                 StructuralEconomyPresenter.Present(economicPreview, Text, root.PassiveManaPerHourForPresentation);
@@ -342,7 +383,7 @@ namespace DungeonBuilder.M0
         }
         public bool Commit()
         {
-            if (!HasCanonicalRuntime() || IsAuthoringRoute) return false;
+            if (!HasCanonicalRuntime() || UnfinishedGeometry || corridorRenovationBlocker != null) return false;
             var result = root.CommitProductionDungeonDraft(draft);
             if (!result.IsSuccess) { feedback = result.Reason; Present(); return false; }
             feedback = draft.Reason ?? "ui.dungeon.committed"; draft = null; CloseSheet(); detailsCollapsed=false;
@@ -448,6 +489,7 @@ namespace DungeonBuilder.M0
             world.PresentRoomIntents(draft?.InvalidMovements);
             world.PresentConstructionIntents(draft?.InvalidConstructions);
             RefreshRouteProposal();
+            RefreshCorridorRenovationConsequences();
             PresentRouteMap();
             RefreshEconomy();
             viewport.Configure(RouteInteractionBounds, worldCamera.pixelRect.width > 0 ? worldCamera.pixelRect : new Rect(0, 0, Screen.width, Screen.height), reset);
@@ -467,7 +509,7 @@ namespace DungeonBuilder.M0
             PresentHud();
             ui.Q<Label>("mode").text = Text(IsEditing ? "ui.dungeon.edit_mode" : "ui.dungeon.normal");
             string statusKey = draft != null && draft.Durability != DraftDurability.Acknowledged ? draft.Reason :
-                feedback ?? ProductionDungeonPresenter.DraftStatus(draft);
+                feedback ?? corridorRenovationBlocker ?? ProductionDungeonPresenter.DraftStatus(draft);
             string structuralReason = draft?.StructuralReason;
             if (structuralReason == StructuralEditService.RequiredRouteReason && draft.DisconnectedRoomIds.Length > 0)
                 structuralReason = "ui.dungeon.route.waiting";
@@ -482,10 +524,14 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("edit").style.display = IsEditing || showFirstRoom ? DisplayStyle.None : DisplayStyle.Flex;
             ui.Q("editActions").style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("edit").SetEnabled(recoveryBytes == null && recoveryReason == null);
-            ui.Q<Button>("save").SetEnabled(!IsAuthoringRoute && draft?.CanSave == true && draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState) == draft.BaselineFingerprint);
+            var renovate = ui.Q<Button>("renovateRoutes");
+            renovate.style.display = IsEditing && !IsAuthoringRoute ? DisplayStyle.Flex : DisplayStyle.None;
+            renovate.SetEnabled(IsEditing && draft.Durability == DraftDurability.Acknowledged &&
+                DraftSelectedFloor()?.ActivationState == FloorActivationState.Active);
+            PresentSaveAvailability();
             ui.Q<Button>("discard").SetEnabled(IsEditing);
             ui.Q<Button>("retry").style.display = IsEditing && draft.Durability == DraftDurability.Failed ? DisplayStyle.Flex : DisplayStyle.None;
-            ui.Q<Button>("move").SetEnabled(IsEditing && (selected != null || selectedRoomId != null) && draft.Durability != DraftDurability.Unknown);
+            ui.Q<Button>("move").SetEnabled(IsEditing && (selected != null || selectedRoomId != null || selectedFixedId != null) && draft.Durability != DraftDurability.Unknown);
             PresentEconomy();
             var capacity = ui.Q<Label>("capacity"); capacity.style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;
             var floor = renderState.Floors.SingleOrDefault(f => f.FloorInstanceId == selectedFloor);
@@ -552,8 +598,10 @@ namespace DungeonBuilder.M0
             var summary = document.rootVisualElement.Q<Label>("draftSummary");
             summary.style.display = IsEditing && draft.IsStructurallyValid ? DisplayStyle.Flex : DisplayStyle.None;
             summary.text = economicPreview == null ? Text("ui.dungeon.construction.draft_empty") : Format("ui.dungeon.construction.draft_quote",
-                StructuralEconomyPresenter.FormatTransactionAmount(economicPreview.Cost),
+                StructuralEconomyPresenter.FormatTransactionAmount(economicPreview.Cost - economicPreview.CreditedRefund),
                 StructuralEconomyPresenter.FormatTransactionAmount(economicPreview.ResultingMana));
+            if (economicPreview?.IsAffordable == false && economicPreview.Reason != null)
+                summary.text += "\n" + Text(economicPreview.Reason);
         }
         public void SetTextSize(DungeonTextSize size)
         {
@@ -630,15 +678,24 @@ namespace DungeonBuilder.M0
         private void ReadInput()
         {
             var touchScreen = Touchscreen.current;
-            bool pressed = false; Vector2 point = default; Vector2? second = null; int id = 0, secondId = 0;
+            bool pressed = false, touchPressed = false, cancelled = false; Vector2 point = default; Vector2? second = null, touchRelease = null; int id = 0, secondId = 0;
             if (touchScreen != null)
             {
                 foreach (var touch in touchScreen.touches)
                 {
-                    if (!touch.press.isPressed) continue;
                     int touchId = touch.touchId.ReadValue();
+                    if (!touch.press.isPressed)
+                    {
+                        if (draggedNode != null && dragIsTouch && touchId == primaryTouchId)
+                        {
+                            var phase = touch.phase.ReadValue();
+                            cancelled = phase == UnityEngine.InputSystem.TouchPhase.Canceled;
+                            if (phase == UnityEngine.InputSystem.TouchPhase.Ended) touchRelease = touch.position.ReadValue();
+                        }
+                        continue;
+                    }
                     if (!pressed && (!pointerDown || primaryTouchId == touchId))
-                    { pressed = true; point = touch.position.ReadValue(); id = touchId; }
+                    { pressed = touchPressed = true; point = touch.position.ReadValue(); id = touchId; }
                     else if (!second.HasValue) { second = touch.position.ReadValue(); secondId = touchId; }
                 }
             }
@@ -648,7 +705,7 @@ namespace DungeonBuilder.M0
             {
                 gesture.Cancel(); pointerDown = false; draggingIndependentPlacement = false;
                 if (routeDrag != null && routeDragging) CancelRouteAdjustment();
-                routeDrag = null; suppressTouch = true; return;
+                routeDrag = null; CancelStructureDrag(); suppressTouch = true; return;
             }
             if (!pressed && !second.HasValue && Mouse.current != null)
             {
@@ -670,7 +727,7 @@ namespace DungeonBuilder.M0
                 if (!chrome && IsAuthoringRoute && !second.HasValue)
                 {
                     var handle = RouteHandleAt(viewport.ScreenToWorld(point));
-                    if (handle?.IsPassage == true)
+                    if (CanSelectRouteTarget(handle) && (handle.IsPassage || handle.Kind == RouteTargetKind.Doorway))
                     {
                         routeDrag = handle;
                         routeDragStart = routeDragEnd = point;
@@ -681,8 +738,10 @@ namespace DungeonBuilder.M0
                         return;
                     }
                 }
+                if (!chrome && !second.HasValue && TryBeginStructureDrag(point, touchPressed)) return;
                 gesture.Begin(point, chrome);
             }
+            if (draggedNode != null && ReadStructureDrag(point, pressed, second, id, touchRelease, cancelled)) return;
             if (draggingIndependentPlacement)
             {
                 if (second.HasValue)
@@ -697,7 +756,7 @@ namespace DungeonBuilder.M0
                 if (viewport.ScreenRect.Contains(placementDragPoint) && !IsChrome(placementDragPoint, primaryTouchId))
                 {
                     var cell = ScreenCell(placementDragPoint);
-                    PreviewConstruction(new TileCoordinate(cell.X + dragAnchorOffset.X, cell.Y + dragAnchorOffset.Y));
+                    PlaceConstructionAt(new TileCoordinate(cell.X + dragAnchorOffset.X, cell.Y + dragAnchorOffset.Y));
                 }
                 return;
             }
@@ -723,11 +782,29 @@ namespace DungeonBuilder.M0
                     }
                     if (routeDragging && viewport.ScreenRect.Contains(point) && !IsChrome(point, primaryTouchId))
                     {
-                        var destination = ScreenCell(point);
-                        if (!attemptedCell.Equals(destination))
+                        if (routeDrag.Kind == RouteTargetKind.Doorway)
                         {
-                            AdjustRoute(routeDrag, destination);
-                            PresentAdjustment();
+                            var handle = RouteHandleAt(viewport.ScreenToWorld(point));
+                            if (handle?.Kind == RouteTargetKind.Replacement &&
+                                (attemptedMarker == null || attemptedMarker.Value != handle.Position))
+                            {
+                                AdjustRoute(routeDrag, ScreenCell(point), handle);
+                                PresentAdjustment();
+                            }
+                            else if (handle?.Kind != RouteTargetKind.Replacement && attemptedMarker.HasValue)
+                            {
+                                ClearRouteAttempt();
+                                PresentAdjustment();
+                            }
+                        }
+                        else
+                        {
+                            var destination = ScreenCell(point);
+                            if (!attemptedCell.Equals(destination))
+                            {
+                                AdjustRoute(routeDrag, destination);
+                                PresentAdjustment();
+                            }
                         }
                     }
                     return;
@@ -742,7 +819,8 @@ namespace DungeonBuilder.M0
                 }
                 if (routeDragging)
                 {
-                    if (attemptedRoute == null && attemptReason == null) AdjustRoute(routeSelection, ScreenCell(routeDragEnd));
+                    if (routeSelection.IsPassage && attemptedRoute == null && attemptReason == null)
+                        AdjustRoute(routeSelection, ScreenCell(routeDragEnd));
                     CompleteRouteAdjustment();
                 }
                 else TryRouteMap(viewport.ScreenToWorld(routeDragStart));
@@ -787,7 +865,16 @@ namespace DungeonBuilder.M0
             document.rootVisualElement.Q("floorRail").style.display = value ? DisplayStyle.None : DisplayStyle.Flex;
             legacyButton.text = Text(value ? "ui.dungeon.return" : "ui.dungeon.legacy");
         }
-        private void OnApplicationPause(bool paused) { if (paused) Flush(); }
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && draggedNode != null) { CancelStructureDrag(); gesture.Cancel(); }
+        }
+        private void OnApplicationPause(bool paused)
+        {
+            if (!paused) return;
+            OnApplicationFocus(false);
+            Flush();
+        }
         private void OnApplicationQuit() { Flush(); }
         private void Flush()
         { if (!HasCanonicalRuntime()) return;

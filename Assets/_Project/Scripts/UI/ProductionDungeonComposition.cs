@@ -11,6 +11,65 @@ namespace DungeonBuilder.M0
         private bool railCollapsed;
         private string selectedEdgeId;
         private Rect? interactionFocus;
+        private ScrollView landscapeContext;
+        private bool editActivityExpanded;
+        private bool LandscapeEditing => IsEditing && Screen.width > Screen.height;
+
+        private void ArrangeEditWorkspace(VisualElement ui)
+        {
+            bool side = LandscapeEditing;
+            var workspace = ui.Q("workspace");
+            var map = ui.Q("mapArea");
+            var contentActions = ui.Q("contentPlacementActions");
+            var placementActions = ui.Q("placementActions");
+            safe.EnableInClassList("working-sheet", side);
+            workspace.style.display = side ? DisplayStyle.Flex : DisplayStyle.None;
+            if (side)
+            {
+                if (map.parent != workspace) { workspace.Add(map); workspace.Add(bottom); }
+                if (landscapeContext == null)
+                {
+                    landscapeContext = new ScrollView { name = "landscapeContext" };
+                    landscapeContext.AddToClassList("landscape-edit-context");
+                    landscapeContext.horizontalScrollerVisibility = ScrollerVisibility.Hidden;
+                }
+                if (landscapeContext.parent != bottom)
+                {
+                    var footer = ui.Q("sessionActions");
+                    foreach (var child in bottom.Children().Where(child => child != footer && child != contentActions).ToArray())
+                        landscapeContext.Add(child);
+                    bottom.Insert(0, landscapeContext);
+                    bottom.Insert(bottom.IndexOf(footer), placementActions);
+                }
+            }
+            else
+            {
+                if (landscapeContext?.parent == bottom)
+                {
+                    foreach (var child in landscapeContext.Children().Where(child => child.name != "foregroundActivity").ToArray())
+                        bottom.Insert(bottom.IndexOf(landscapeContext), child);
+                    bottom.Insert(bottom.IndexOf(ui.Q("inspectionActions")), contentActions);
+                    ui.Q("placementContext").Q(className: "placement-controls").Add(placementActions);
+                    editActivityExpanded = false;
+                    PlaceForegroundActivity(safe.ClassListContains("compact-hud"), false);
+                    landscapeContext.RemoveFromHierarchy();
+                }
+                if (map.parent != safe)
+                {
+                    int index = safe.IndexOf(workspace);
+                    safe.Insert(index, map);
+                    safe.Insert(index + 1, bottom);
+                }
+            }
+            ui.Q<Button>("editActivity").style.display = side ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+        private void ArrangeCatalog(ScrollView catalog)
+        {
+            catalog.mode = LandscapeEditing ? ScrollViewMode.Vertical : ScrollViewMode.Horizontal;
+            catalog.horizontalScrollerVisibility = LandscapeEditing ? ScrollerVisibility.Hidden : ScrollerVisibility.Auto;
+            catalog.verticalScrollerVisibility = ScrollerVisibility.Hidden;
+        }
+
         public bool DetailsCollapsed => detailsCollapsed;
         public bool FloorRailCollapsed => railCollapsed;
         public string SelectedFloorInstanceId => selectedFloor;
@@ -76,7 +135,7 @@ namespace DungeonBuilder.M0
         private void PresentComposition()
         {
             var ui=document.rootVisualElement;
-            bool inspecting=selected!=null || selectedRoomId!=null || selectedEdgeId!=null;
+            bool inspecting=selected!=null || selectedRoomId!=null || selectedEdgeId!=null || selectedFixedId!=null;
             safe.EnableInClassList("editing",IsEditing);
             bool landscape = Screen.width > Screen.height;
             bool managingRoomContent = contentCategory != null && ContextRoomId != null;
@@ -85,27 +144,16 @@ namespace DungeonBuilder.M0
             bool compactRoomContent = IsEditing && shortLandscape &&
                 (managingRoomContent || selected != null && draft.HasContentIntent);
             safe.EnableInClassList("compact-content-hud", IsPlacingContent || reassigning != null || compactRoomContent);
-            bool wideRoute = IsAuthoringRoute && Screen.safeArea.width / document.panelSettings.scale >=
-                presentationPolicy.ReferenceShortSide * 1.5f;
-            bool working = landscape && IsEditing && (IsConstructing || managingRoomContent || compactRoomContent || wideRoute);
-            safe.EnableInClassList("working-sheet",working);
-            var workspace=ui.Q("workspace"); var map=ui.Q("mapArea");
-            workspace.style.display=working ? DisplayStyle.Flex : DisplayStyle.None;
-            if(working && map.parent!=workspace) { workspace.Add(map); workspace.Add(bottom); }
-            else if(!working && map.parent!=safe)
-            {
-                int index=safe.IndexOf(workspace);
-                safe.Insert(index,map); safe.Insert(index+1,bottom);
-            }
+            ArrangeEditWorkspace(ui);
             safe.EnableInClassList("normal-mode",!IsEditing);
             safe.EnableInClassList("details-collapsed",detailsCollapsed);
             safe.EnableInClassList("blocked-state",IsEditing && (!draft.IsStructurallyValid || draft.Durability!=DraftDurability.Acknowledged));
-            ui.Q<Label>("sheetTitle").text=Text(IsEditing && contentCategory != null && ContextRoomId != null ? ContentHeadingKey :
+            ui.Q<Label>("sheetTitle").text=pickingMove && movingStructureLabel != null ? movingStructureLabel : Text(IsEditing && contentCategory != null && ContextRoomId != null ? ContentHeadingKey :
                 IsAuthoringRoute ? "ui.dungeon.route.dock_title" :
                 IsConstructing ? "ui.dungeon.sheet.placement" : inspecting ? "ui.dungeon.sheet.inspection" :
                 IsEditing ? "ui.dungeon.sheet.edit" : "ui.dungeon.floor_summary");
             ui.Q("floorSummary").style.display=!IsEditing && !inspecting ? DisplayStyle.Flex : DisplayStyle.None;
-            ui.Q("inspectionActions").style.display=inspecting && !moveMode && !IsPlacingContent && reassigning == null ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q("inspectionActions").style.display=inspecting && !IsAuthoringRoute && !moveMode && !IsPlacingContent && reassigning == null ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("move").style.display=IsEditing && selectedEdgeId==null && contentCategory==null ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("focusRoom").SetEnabled(world.TryRoomBounds(selectedRoomId ?? selected?.RoomInstanceId,out _));
             foreach(string id in new[] {"monstersCategory","trapsCategory","lootCategory"})
@@ -136,6 +184,11 @@ namespace DungeonBuilder.M0
                 var edge=floor.Layout.Edges.Single(e=>e.EdgeId==selectedEdgeId);
                 ui.Q<Label>("inspectionInfo").text=Format("ui.dungeon.corridor.info",edge.CorridorTiles.Length,
                     Text(edge.Classification==RouteClassification.Required ? "ui.dungeon.route.required" : "ui.dungeon.route.optional"));
+                return;
+            }
+            if (selectedFixedId != null)
+            {
+                ui.Q<Label>("inspectionInfo").text = Text("ui.dungeon.route.structure_move_hint");
                 return;
             }
             var room=floor.Layout.Rooms.Single(r=>r.RoomInstanceId==(selectedRoomId ?? selected.RoomInstanceId));

@@ -32,7 +32,7 @@
         </ui:VisualElement>
         <ui:VisualElement name="bottomChrome" class="bottom-chrome">
             <ui:VisualElement class="sheet-top">
-            <ui:VisualElement class="sheet-header row"><ui:Label name="sheetTitle" class="mode" /><ui:Button name="openAnalysis" tooltip="ui.analysis.title"><ui:Label name="performanceSummary" class="performance-summary" /></ui:Button><ui:Button name="collapseDetails" tooltip="ui.dungeon.details.collapse" /></ui:VisualElement>
+            <ui:VisualElement class="sheet-header row"><ui:Label name="sheetTitle" class="mode" /><ui:Button name="openAnalysis" tooltip="ui.analysis.title"><ui:Label name="performanceSummary" class="performance-summary" /></ui:Button><ui:Button name="editActivity" tooltip="ui.dungeon.edit_activity" /><ui:Button name="collapseDetails" tooltip="ui.dungeon.details.collapse" /></ui:VisualElement>
             <ui:VisualElement name="constructionCategories" class="category-row">
                 <ui:ScrollView mode="Horizontal" class="category-strip"><ui:VisualElement class="category-row">
                     <ui:Button name="roomsCategory" class="selected-floor" tooltip="ui.dungeon.construction.rooms" />
@@ -61,7 +61,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement class="placement-controls">
                 <ui:ScrollView mode="Horizontal" class="placement-options"><ui:VisualElement name="constructionOptions" class="category-row" /></ui:ScrollView>
-                <ui:VisualElement name="placementActions" class="row placement-actions"><ui:Button name="cancelPlacement" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="confirmPlacement" tooltip="ui.dungeon.construction.confirm" /></ui:VisualElement>
+                <ui:VisualElement name="placementActions" class="row placement-actions"><ui:Button name="cancelPlacement" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="keepInvalidPlacement" tooltip="ui.dungeon.construction.keep_invalid" /></ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement name="routeAuthoring" class="route-dock" />
@@ -105,6 +105,7 @@
                 <ui:Button name="replayRun" tooltip="ui.dungeon.replay.start" />
                 <ui:Label name="draftSummary" />
                 <ui:VisualElement name="editActions" class="row">
+                    <ui:Button name="renovateRoutes" tooltip="ui.dungeon.route.renovate" />
                     <ui:Button name="save" tooltip="ui.dungeon.save" />
                     <ui:Button name="discard" tooltip="ui.dungeon.discard" />
                     <ui:Button name="retry" tooltip="ui.dungeon.retry" />

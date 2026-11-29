@@ -485,7 +485,9 @@ namespace DungeonBuilder.M0
                     if (controller.SelectConstructionRoom("spatial.room.basic") && controller.World.MoveGuidanceAnchors.Any())
                     {
                         controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
-                        if (controller.ConfirmConstructionPlacement()) yield break;
+                        for (int frame = 0; controller.Draft.Durability == DraftDurability.Pending && frame < 60; frame++)
+                            yield return null;
+                        if (controller.Draft.AcknowledgedSequence > 0 && controller.Draft.Durability == DraftDurability.Acknowledged) yield break;
                     }
                 }
             }

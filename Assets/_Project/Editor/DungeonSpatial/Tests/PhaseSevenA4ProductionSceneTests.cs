@@ -110,7 +110,10 @@ namespace DungeonBuilder.M0.Tests
             PumpSceneToClosed(establishForeground: true);
             if (TestContext.CurrentContext.Test.Name == nameof(NativeConstructionReachesUninvestedMiddleDoorway) ||
                 TestContext.CurrentContext.Test.Name == nameof(NativeConstructionAuthorsMiddleInsertionAndReopens) ||
-                TestContext.CurrentContext.Test.Name == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles))
+                TestContext.CurrentContext.Test.Name == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
+                TestContext.CurrentContext.Test.Name == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
+                TestContext.CurrentContext.Test.Name == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
+                TestContext.CurrentContext.Test.Name == nameof(MovesExistingStructuresWithProductionPointers))
             {
                 controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
                 for (int i = 0; i < 30 && controller.World == null; i++) yield return null;
@@ -165,12 +168,33 @@ namespace DungeonBuilder.M0.Tests
             config.save.fileName = filename;
             byte[] one = null, two = null;
             string test = TestContext.CurrentContext.Test.Name;
-            if (isolationCallbacks == 1 && test == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles))
+            if (isolationCallbacks == 1 && (test == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
+                test == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
+                test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
+                test == nameof(MovesExistingStructuresWithProductionPointers)))
             {
                 string path = Path.Combine(Application.persistentDataPath, filename);
                 Assert.That(File.Exists(path), Is.False);
                 Directory.CreateDirectory(Application.persistentDataPath);
                 var fixture = EditMode.LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(sceneClock.UtcNowUnixSeconds());
+                if (test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction))
+                {
+                    // Keep the baseline legal under the test's six-tile minimum before entering Edit Mode.
+                    var floor = fixture.State.Floors.Single(value => value.FloorIndex == 1);
+                    var entrance = floor.Layout.Nodes.Single(value => value.Kind == FloorRouteNodeKind.Entrance);
+                    var link = floor.Layout.Edges.Single(value => value.SourceNodeId == entrance.NodeId);
+                    var draft = TransactionalDungeonDraft.Create(fixture.State, EditMode.PhaseSevenA4TransactionalEditorTests.Context(fixture),
+                        new FileDungeonDraftStore(fixture.ActivePath + ".editor-draft", fixture.FileSystem, fixture.Profile));
+                    var corridor = link.AuthoredGeometry.Copy();
+                    corridor.Passage = new[] { new TileCoordinate(2, 2), new TileCoordinate(1, 2),
+                        new TileCoordinate(1, 3), new TileCoordinate(2, 3), new TileCoordinate(3, 3), new TileCoordinate(3, 4) };
+                    Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
+                        FloorInstanceId = floor.FloorInstanceId, TargetId = link.EdgeId, SourceNodeId = link.SourceNodeId,
+                        DestinationNodeId = link.DestinationNodeId, Connections = new[] { corridor } }), Is.True, draft.Reason);
+                    Assert.That(draft.FlushNext(), Is.True, draft.Reason);
+                    fixture.Accept(EditMode.PhaseSixA4Tests.Writer(fixture).CommitDungeonDraft(fixture.ActivePath, fixture.FileSystem,
+                        fixture.Session, fixture.Runtime, draft));
+                }
                 using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
                 {
                     byte[] bytes = fixture.Session.GetCurrentBytes();
@@ -409,17 +433,14 @@ namespace DungeonBuilder.M0.Tests
             var anchor = new TileCoordinate(0, 6);
             Assert.That(controller.World.MoveGuidanceAnchors, Does.Contain(anchor));
             controller.TapWorld(anchor);
-            Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-            var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft, controller.ConstructionPreview.DetachedCandidate);
+            yield return null;
+            var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
             Assert.That(quote.IsAffordable, Is.True, quote.Reason);
             Assert.That(quote.Cost, Is.EqualTo(roomCost));
-            Click(ui.Q<Button>("confirmPlacement"));
-            yield return null;
             Assert.That(controller.Draft.Durability, Is.EqualTo(DraftDurability.Acknowledged), controller.Draft.Reason);
             Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("status").text);
             Click(ui.Q<Button>("save"));
-            Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(DisplayStyle.Flex));
-            Click(ui.Q<Button>("confirm"));
+            Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(DisplayStyle.None));
             yield return null;
 
             Assert.That(controller.IsEditing, Is.False);
@@ -531,10 +552,8 @@ namespace DungeonBuilder.M0.Tests
             {
                 yield return MapTap(new Vector2(.5f, 2.5f));
                 Assert.That(controller.ConstructionPreview.ReasonCodes, Does.Contain(StructuralEditService.RoomOverlapReason));
-                Assert.That(ui.Q<Button>("confirmPlacement").enabledSelf, Is.False);
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
                 yield return MapTap(new Vector2(4.5f, 3.5f));
-                Assert.That(controller.ConstructionPreview.IsValid, Is.True, string.Join(",", controller.ConstructionPreview.ReasonCodes));
-                Click(ui.Q<Button>("confirmPlacement"));
                 yield return null;
                 Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
                 Assert.That(controller.Draft.DisconnectedRoomIds, Has.Length.EqualTo(1));
@@ -545,9 +564,7 @@ namespace DungeonBuilder.M0.Tests
                     root.SaveService.EligibleRouteInsertions(root.Save, controller.Draft, starter.FloorInstanceId).Contains(e.EdgeId));
                 yield return MapTap(NodeCenter(alternate.SourceNodeId));
                 yield return MapTap(new Vector2(6, 5));
-                yield return MapTap(NodeCenter(alternate.DestinationNodeId));
-                Assert.That(ui.Q<Button>("chooseRouteRoomsAgain"), Is.Not.Null,
-                    "Selecting an alternative eligible pair on the map opens its replacement preview");
+                Assert.That(ui.Q<Label>("routeInstruction").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.map_next", null)));
                 Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
                 Click(ui.Q<Button>("cancelRoute"));
                 Assert.That(controller.Draft.DisconnectedRoomIds, Has.Length.EqualTo(1));
@@ -555,8 +572,10 @@ namespace DungeonBuilder.M0.Tests
                 yield return MapTap(new Vector2(6, 5)); // Reopen from the disconnected room.
                 yield return MapTap(new Vector2(2, 4));
                 yield return MapTap(new Vector2(6, 5));
-                yield return MapTap(new Vector2(2, 8));
                 string placedId = controller.Draft.DisconnectedRoomIds.Single();
+                yield return MapTap(new Vector2(2, 8));
+                Assert.That(controller.Draft.DisconnectedRoomIds, Is.Empty);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
                 var documented = new StructuralRouteInsertionRequest {
                     FloorInstanceId = starter.FloorInstanceId, ReplacedEdgeId = middle.EdgeId, RoomInstanceId = placedId,
                     Incoming = new AuthoredRouteGeometry { SourcePointId = "east.2", DestinationPointId = "west" },
@@ -568,10 +587,25 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(documentedQuote.Cost, Is.EqualTo(expectedCost));
                 Assert.That(documentedQuote.IsAffordable, Is.True, documentedQuote.Reason);
                 Assert.That(root.SaveService.SuggestRouteInsertion(root.Save, controller.Draft, starter.FloorInstanceId,
-                    middle.EdgeId, placedId), Is.Not.Null, "The documented geometry must be discoverable by the production suggestion authority");
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1), "Automatic suggestion remains transient");
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q("routeAuthoring").Query<Label>().ToList()
-                    .Select(label => label.text).Aggregate(string.Empty, (left, right) => left + "\n" + right));
+                    middle.EdgeId, placedId), Is.Not.Null, "Production must suggest a valid insertion before manual adjustment");
+                var placementFloor = controller.Draft.ReadModel.Floors.Single();
+                var placedNode = placementFloor.Layout.Nodes.Single(node => node.RoomInstanceId == placedId);
+                var placementCatalog = root.ProductionSpatialContent.Catalog;
+                Vector2 DoorOnNode(string node, string id) => Door(AuthoredRouteGeometry.Openings(placementFloor,
+                    node, placementCatalog).Single(value => value.Id == id));
+
+                // The expanded perimeter can suggest a cheaper two-doorway insertion.
+                // Explicitly choose the physical passage used by the travel and capacity assertions.
+                yield return SelectFixtureDoorways(false, placedNode.NodeId, middle.DestinationNodeId,
+                    documented.Outgoing, DoorOnNode, point => MapTap(point));
+                yield return SelectFixtureDoorways(true, middle.SourceNodeId, placedNode.NodeId,
+                    documented.Incoming, DoorOnNode, point => MapTap(point));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.GreaterThanOrEqualTo(2));
+                Assert.That(ui.Q<Button>("acceptRoute"), Is.Null);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
+                var geometry = controller.Draft.AcceptedRouteInsertion(placedId);
+                Assert.That(JsonUtility.ToJson(geometry), Is.EqualTo(JsonUtility.ToJson(documented)));
+                int acceptedCommands = controller.Draft.CommandCount;
 
                     foreach (var size in new[] { new Vector2Int(1280, 720), new Vector2Int(720, 1280) })
                 foreach (var textSize in new[] { DungeonTextSize.Default, DungeonTextSize.Small })
@@ -583,20 +617,22 @@ namespace DungeonBuilder.M0.Tests
                     yield return WaitForViewportGeometry();
                     Assert.That(controller.DetailsCollapsed, Is.True);
                     var map = controller.Viewport.ScreenRect;
-                    var accept = ui.Q<Button>("acceptRoute");
+                    var accept = ui.Q<Button>("save");
                     string capture = $"route-dock-{size.x}x{size.y}-{textSize}";
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture(capture + "-collapsed.png");
                     yield return null;
-                    AssertRouteLayout(accept, ui.Q<Button>("chooseRouteRoomsAgain"), ui.Q<Button>("cancelRoute"), ui.Q<Button>("moveRouteRoom"));
-                    Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.proposal_ready", null)));
+                    AssertReachable(accept);
+                    AssertRouteLayout(ui.Q<Button>("cancelRoute"));
+                    Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.direct_edit_ready", null)));
                     Assert.That(ui.Q<Label>("status").text, Is.Empty);
                     Assert.That(ui.Q<Label>("routeMetrics").text, Does.Contain("110"));
                     yield return ClickVisible(ui.Q<Button>("collapseDetails"));
                     yield return WaitForViewportGeometry();
                     Assert.That(controller.DetailsCollapsed, Is.False);
                     Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
-                    Assert.That(ui.Q<Button>("acceptRoute"), Is.SameAs(accept));
-                    AssertRouteLayout(accept, ui.Q<Button>("chooseRouteRoomsAgain"), ui.Q<Button>("cancelRoute"), ui.Q<Button>("moveRouteRoom"));
+                    Assert.That(ui.Q<Button>("save"), Is.SameAs(accept));
+                    AssertReachable(accept);
+                    AssertRouteLayout(ui.Q<Button>("cancelRoute"));
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture(capture + "-expanded.png");
                     yield return null;
                     yield return MapTap(new Vector2(5f, 7.5f));
@@ -605,7 +641,7 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(
                         root.Content.GetString("ui.dungeon.route.no_connection", null)));
                     Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
-                    AssertRouteLayout(accept, ui.Q<Button>("cancelRouteAdjustment"));
+                    AssertRouteLayout(ui.Q<Button>("cancelRouteAdjustment"));
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture(capture + "-invalid.png");
                     yield return null;
                     yield return ClickVisible(ui.Q<Button>("cancelRouteAdjustment"));
@@ -620,22 +656,19 @@ namespace DungeonBuilder.M0.Tests
                 var openings = AuthoredRouteGeometry.Openings(starter, firstNode.NodeId, root.ProductionSpatialContent.Catalog);
                 yield return MapTap(Door(openings.Single(p => p.Id == "east.2")));
                 Assert.That(ui.Q<Label>("routeInstruction").text, Does.Contain("highlighted doorway"));
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(acceptedCommands));
                 yield return MapTap(Door(openings.Single(p => p.Id == "east")));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.False);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
                 yield return ClickVisible(ui.Q<Button>("cancelRouteAdjustment"));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
 
                 yield return MapTap(new Vector2(5f, 7.5f), new Vector2(1.5f, 8.5f));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.False, "The detour exceeds the floor capacity");
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False, "The detour exceeds the floor capacity");
                 Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString(StructuralEditService.CapacityReason, null)));
                 yield return ClickVisible(ui.Q<Button>("cancelRouteAdjustment"));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
-                if (!controller.DetailsCollapsed) yield return ClickVisible(ui.Q<Button>("collapseDetails"));
-                yield return ClickVisible(ui.Q<Button>("acceptRoute"));
-                yield return null;
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(2));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(acceptedCommands));
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
             }
             finally { InputSystem.RemoveDevice(pointer); }
 
@@ -744,7 +777,6 @@ namespace DungeonBuilder.M0.Tests
             try
             {
                 yield return ClickVisible(ui.Q<Button>("save"));
-                yield return ClickVisible(ui.Q<Button>("confirm"));
             }
             finally { InputSystem.RemoveDevice(pointer); }
             Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
@@ -760,6 +792,26 @@ namespace DungeonBuilder.M0.Tests
                 committed.FixedStructures, catalog.FixedStructures);
             Assert.That(capacity.IsValid, Is.True);
             Assert.That(capacity.Capacity.UsedFloorSpaceCapacity, Is.EqualTo(60));
+            CollectionAssert.AreEqual(oldCheckpoint, root.Save.livingDungeon.Parties.Single().Checkpoint);
+
+            var replaced = committed.Layout.Edges.Single(edge => edge.AuthoredGeometry?.Passage.Length > 0);
+            var redesign = new AuthoredRouteGeometry
+            {
+                SourcePointId = "perimeter.north.0", DestinationPointId = "east.2",
+                Passage = new[] { new TileCoordinate(4, 7), new TileCoordinate(4, 8) }
+            };
+            controller.EnterEdit();
+            Assert.That(root.SaveService.AcceptRenovation(root.Save, controller.Draft, new StructuralRouteRenovation
+            {
+                Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = committed.FloorInstanceId,
+                TargetId = replaced.EdgeId, SourceNodeId = replaced.SourceNodeId, DestinationNodeId = replaced.DestinationNodeId,
+                Connections = new[] { redesign }
+            }, out var redesignReason), Is.True, redesignReason);
+            for (int frame = 0; frame < 10 && controller.Draft.Durability == DraftDurability.Pending; frame++) yield return null;
+            Assert.That(controller.Commit(), Is.True);
+            committed = root.Save.validatedCanonicalSpatialState.Floors.Single();
+            var redesigned = committed.Layout.Edges.Single(edge => edge.EdgeId == replaced.EdgeId);
+            Assert.That(JsonUtility.ToJson(redesigned.AuthoredGeometry), Is.EqualTo(JsonUtility.ToJson(redesign)));
             CollectionAssert.AreEqual(oldCheckpoint, root.Save.livingDungeon.Parties.Single().Checkpoint);
 
             string fingerprint = root.SaveService.DungeonDraftContext.Fingerprint(root.Save.validatedCanonicalSpatialState);
@@ -791,9 +843,11 @@ namespace DungeonBuilder.M0.Tests
                         var captured = execution.Snapshot.Floors.Single();
                         CollectionAssert.AreEqual(new[] { first.RoomInstanceId, added, second.RoomInstanceId },
                             captured.MaterializePlan().RequiredRooms.Select(entry => entry.Room.RoomInstanceId));
-                        var passage = captured.InspectSpatialInputs().Layout.Edges.Single(edge =>
-                            edge.AuthoredGeometry?.Passage.Length > 0).AuthoredGeometry.Passage;
-                        CollectionAssert.AreEqual(proposal.Outgoing.Passage, passage);
+                        var link = captured.InspectSpatialInputs().Layout.Edges.Single(edge =>
+                            edge.EdgeId == outgoingId).AuthoredGeometry;
+                        Assert.That(link.SourcePointId, Is.EqualTo(redesign.SourcePointId));
+                        Assert.That(link.DestinationPointId, Is.EqualTo(redesign.DestinationPointId));
+                        CollectionAssert.AreEqual(redesign.Passage, link.Passage);
                         nextRunId = execution.Inspect().RunId;
                     }
                     finally { execution.Abandon(); }
@@ -807,7 +861,7 @@ namespace DungeonBuilder.M0.Tests
                         steps.Where(step => step.Kind == RunStepKind.RoomEntry).Select(step => step.RoomId));
                     var traversed = steps.Where(step => step.Kind == RunStepKind.Movement &&
                         step.PositionSpace == RunPositionSpace.Floor && step.AssignmentId == outgoingId).ToArray();
-                    CollectionAssert.AreEqual(proposal.Outgoing.Passage.Append(new TileCoordinate(3, 7)),
+                    CollectionAssert.AreEqual(redesign.Passage.Append(new TileCoordinate(3, 8)),
                         traversed.Select(step => step.Position));
                     Assert.That(traversed.All(step => step.Distance == 1 && step.Encounter == null &&
                         step.CombatEvents?.Count is null or 0 && step.CarriedLootValueAfter == 0), Is.True);
@@ -827,6 +881,12 @@ namespace DungeonBuilder.M0.Tests
             Assert.Fail("The production scheduler did not settle the subsequent party within the test horizon");
         }
 
+        private void PreviewConstructionAt(TileCoordinate anchor)
+        {
+            typeof(ProductionDungeonController).GetMethod("PreviewConstruction", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic).Invoke(controller, new object[] { anchor });
+        }
+
         [UnityTest]
         public IEnumerator TransactionalRoomConstructionProductionPreviewConfirmSaveRecovery()
         {
@@ -840,7 +900,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
             var anchor = controller.World.MoveGuidanceAnchors.First();
-            controller.TapWorld(anchor);
+            PreviewConstructionAt(anchor);
             Assert.That(controller.ConstructionPreview.IsValid, Is.True);
             Assert.That(controller.World.ConstructionPreviewTileCount, Is.GreaterThan(0));
             Assert.That(controller.Draft.CommandCount, Is.Zero);
@@ -850,12 +910,12 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(ui.Q<Label>("draftSummary").text, Does.Contain("Current draft:"));
             root.Save.structureRuntime.ManaReserve = 0; root.Save.totalTicks++; yield return null; yield return null;
             Assert.That(ui.Q<Label>("constructionAffordability").text, Is.EqualTo(root.Content.GetString("ui.dungeon.construction.unaffordable_draft", null)));
-            Assert.That(ui.Q<Button>("confirmPlacement").enabledSelf, Is.True, "Affordability gates Save, not draft confirmation");
+            Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
             root.Save.structureRuntime.ManaReserve = mana; root.Save.totalTicks++; yield return null;
             Assert.That(ui.Q<Label>("constructionInfo").text, Does.Contain(root.Content.GetString("ui.structural.connection.direct", null))
                 .Or.Contain(root.Content.GetString("ui.structural.connection.corridor", null)));
             AssertCanonicalUnchanged(before, mana);
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            controller.TapWorld(anchor); yield return null;
             Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
             Assert.That(controller.Draft.Durability, Is.EqualTo(DraftDurability.Acknowledged));
             Assert.That(controller.Draft.ReadModel.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
@@ -865,11 +925,14 @@ namespace DungeonBuilder.M0.Tests
                 root.SaveService.DungeonDraftContext, store, out var reason);
             Assert.That(recovered, Is.Not.Null, reason);
             Assert.That(recovered.ReadModel.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
-            double charge = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).Cost;
+            var settlement = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            double charge = settlement.Cost;
             root.Save.structureRuntime.ManaReserve = mana = charge +
                 MonsterContinuity.RequiredReserve(root.Save.validatedCanonicalSpatialState, MonsterRecoveryRules.Capture(root.RunSimulationConfig));
-            Click(ui.Q<Button>("save")); Assert.That(ui.Q("modal").style.display.value, Is.EqualTo(DisplayStyle.Flex));
-            Click(ui.Q<Button>("confirm")); yield return null;
+            bool requiresReview = settlement.ForfeitedInvestment > 0 || settlement.RefundBasis > 0;
+            Click(ui.Q<Button>("save")); yield return null;
+            Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(requiresReview ? DisplayStyle.Flex : DisplayStyle.None));
+            if (requiresReview) { Click(ui.Q<Button>("confirm")); yield return null; }
             Assert.That(controller.IsEditing, Is.False);
             Assert.That(root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - charge));
@@ -901,16 +964,16 @@ namespace DungeonBuilder.M0.Tests
             Click(ui.Q<Button>("collapseDetails")); for (int i = 0; i < 8; i++) yield return null;
             Assert.That(ui.Q("contextDetails").style.display.value, Is.EqualTo(DisplayStyle.Flex));
             Click(ui.Q<Button>("collapseDetails")); for (int i = 0; i < 8; i++) yield return null;
-            AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
-            Assert.That(ui.Q<Button>("confirmPlacement").text, Is.EqualTo(root.Content.GetString("ui.dungeon.construction.keep_invalid", null)));
+            AssertReachable(ui.Q<Button>("keepInvalidPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+            Assert.That(ui.Q<Button>("keepInvalidPlacement").text, Is.EqualTo(root.Content.GetString("ui.dungeon.construction.keep_invalid", null)));
             AssertReachable(ui.Q<Button>("save")); AssertReachable(ui.Q<Button>("discard"));
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-ui-invalid-long-720x1280.png");
             yield return null; yield return null;
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            Click(ui.Q<Button>("keepInvalidPlacement")); yield return null;
             Assert.That(controller.Draft.InvalidConstructions.Length, Is.EqualTo(1));
             Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
             int commandCount = controller.Draft.CommandCount;
-            controller.SelectConstructionRoom("spatial.room.basic"); controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+            controller.SelectConstructionRoom("spatial.room.basic"); PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
             Assert.That(ui.Q<Label>("constructionInfo").text, Does.Contain(root.Content.GetString("ui.dungeon.construction.cost_blocked", null)));
             Click(ui.Q<Button>("cancelPlacement")); Assert.That(controller.Draft.CommandCount, Is.EqualTo(commandCount));
             if (ui.Q("contextDetails").style.display.value != DisplayStyle.None) Click(ui.Q<Button>("collapseDetails"));
@@ -921,7 +984,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(ui.Q<Button>("discard").enabledSelf, Is.True);
             Click(ui.Q("constructionBlockers").Query<Button>().ToList().Single());
             controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            yield return null;
             Assert.That(controller.Draft.InvalidConstructions, Is.Empty);
             Assert.That(controller.Draft.CanSave, Is.True);
             AssertCanonicalUnchanged(before, mana);
@@ -940,7 +1003,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
             var validAnchor = controller.World.MoveGuidanceAnchors.First();
-            controller.TapWorld(validAnchor);
+            PreviewConstructionAt(validAnchor);
             Assert.That(controller.ConstructionPreview.IsValid, Is.True);
             var setupQuote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft,
                 controller.ConstructionPreview.DetachedCandidate);
@@ -958,7 +1021,7 @@ namespace DungeonBuilder.M0.Tests
                 {
                     if (x != minX && x != maxX - 1 && y != minY && y != maxY - 1) continue;
                     var candidate = new TileCoordinate(x, y);
-                    controller.TapWorld(candidate);
+                    PreviewConstructionAt(candidate);
                     if (controller.ConstructionPreview?.ReasonCodes.Contains(StructuralEditService.OutOfBoundsReason) != true) continue;
                     attemptedAnchor = candidate; foundOutOfBoundsEdgePlacement = true; break;
                 }
@@ -969,7 +1032,7 @@ namespace DungeonBuilder.M0.Tests
             var attemptedCells = controller.ConstructionPreview.OccupiedTiles.ToArray();
             Assert.That(attemptedCells.Any(cell => cell.X < legalBounds.xMin || cell.Y < legalBounds.yMin ||
                 cell.X >= legalBounds.xMax || cell.Y >= legalBounds.yMax), Is.True);
-            Click(controller.GetComponent<UIDocument>().rootVisualElement.Q<Button>("confirmPlacement"));
+            Click(controller.GetComponent<UIDocument>().rootVisualElement.Q<Button>("keepInvalidPlacement"));
             yield return null;
             Assert.That(controller.Draft.InvalidConstructions.Length, Is.EqualTo(1));
             Assert.That(controller.Draft.Durability, Is.EqualTo(DraftDurability.Acknowledged));
@@ -1011,9 +1074,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.ConstructionPreview.IsValid, Is.False);
 
             Assert.That(controller.World.MoveGuidanceAnchors, Does.Contain(validAnchor));
-            controller.TapWorld(validAnchor);
-            Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            controller.TapWorld(validAnchor); yield return null;
             Assert.That(controller.Draft.InvalidConstructions, Is.Empty);
             Assert.That(controller.Draft.IsStructurallyValid, Is.True);
             Assert.That(controller.World.LegalBounds, Is.EqualTo(legalBounds));
@@ -1024,7 +1085,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(quote.Cost, Is.EqualTo(setupQuote.Cost));
             Assert.That(quote.IsAffordable, Is.True);
             AssertCanonicalUnchanged(canonicalBefore, manaBefore);
-            Click(ui.Q<Button>("save")); Click(ui.Q<Button>("confirm")); yield return null;
+            Click(ui.Q<Button>("save")); yield return null;
             Assert.That(controller.IsEditing, Is.False);
             Assert.That(root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms.Length, Is.EqualTo(2));
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.RequiredReserveAfter));
@@ -1045,7 +1106,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectTerminalConnection("north"), Is.True);
             if (controller.World.MoveGuidanceAnchors.Length == 0) Assert.That(controller.SelectConstructionOrientation(CardinalOrientation.Zero), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+            PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             foreach (var size in new[] { new Vector2Int(720, 1280), new Vector2Int(1280, 720), new Vector2Int(1080, 1920), new Vector2Int(1920, 1080) })
             {
@@ -1064,14 +1125,13 @@ namespace DungeonBuilder.M0.Tests
                         DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-layout-diagnostic-large.png");
                         yield return null; yield return null;
                     }
-                    foreach (string id in new[] { "roomsCategory", "collapseDetails", "save", "discard", "confirmPlacement", "cancelPlacement" })
+                    foreach (string id in new[] { "roomsCategory", "collapseDetails", "save", "discard", "cancelPlacement" })
                     {
                         var rect = ui.Q(id).worldBound;
                         Assert.That(rect.width, Is.GreaterThan(0), id); Assert.That(rect.height, Is.GreaterThan(0), id);
                         Assert.That(rect.yMax, Is.LessThanOrEqualTo(controller.SafeRoot.worldBound.yMax + 1), id);
                         AssertReachable(ui.Q<Button>(id));
                     }
-                    Assert.That(ui.Q<Button>("confirmPlacement").GetFirstAncestorOfType<ScrollView>(), Is.Null);
                     Assert.That(ui.Q<Button>("cancelPlacement").GetFirstAncestorOfType<ScrollView>(), Is.Null);
                     Assert.That(ui.Q("placementActions").worldBound.yMax, Is.LessThanOrEqualTo(ui.Q("draftSummary").worldBound.yMin + 1));
                     Assert.That(ui.Q<Label>("capacity").worldBound.yMax, Is.LessThanOrEqualTo(ui.Q("viewport").worldBound.yMin + 1));
@@ -1083,16 +1143,16 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(ui.Q("contextDetails").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(ui.Q("viewport").worldBound.height, Is.GreaterThan(controller.SafeRoot.worldBound.height * 0.25f), "Expanded construction details retain usable map");
                     float informationLineHeight=ui.Q<Label>("constructionInfo").MeasureTextSize("Ag建",0,VisualElement.MeasureMode.Undefined,0,VisualElement.MeasureMode.Undefined).y;
-                    Assert.That(ui.Q<ScrollView>("contextDetails").contentViewport.worldBound.height, Is.GreaterThanOrEqualTo(informationLineHeight), "Expanded information retains at least one complete text line");
+                    var contextViewport = (ui.Q<ScrollView>("landscapeContext") ?? ui.Q<ScrollView>("contextDetails")).contentViewport;
+                    Assert.That(contextViewport.worldBound.height, Is.GreaterThanOrEqualTo(informationLineHeight), "Expanded information retains at least one complete text line");
                     TestContext.WriteLine("Construction expanded " + size + " " + textSize + " viewport=" + ui.Q("viewport").worldBound + " details=" + ui.Q<ScrollView>("contextDetails").contentViewport.worldBound);
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-expanded-" + size.x + "x" + size.y + "-" + textSize + ".png");
                     yield return null; yield return null;
                     ui.Q<ScrollView>("contextDetails").scrollOffset = new Vector2(0, 10000); yield return null;
-                    Assert.That(ui.Q<Button>("confirmPlacement").worldBound.yMax, Is.LessThanOrEqualTo(controller.SafeRoot.worldBound.yMax + 1));
-                    AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+                    AssertReachable(ui.Q<Button>("cancelPlacement"));
                     Click(ui.Q<Button>("collapseDetails")); for (int i = 0; i < 8; i++) yield return null;
                     Assert.That(ui.Q("contextDetails").style.display.value, Is.EqualTo(DisplayStyle.None));
-                    AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+                    AssertReachable(ui.Q<Button>("cancelPlacement"));
                     Assert.That(ui.Q<Label>("constructionInfo").text, Does.Contain("建設"));
                     if(size.x>size.y)
                     {
@@ -1113,7 +1173,7 @@ namespace DungeonBuilder.M0.Tests
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-ui-corrected-large-" + size.x + "x" + size.y + ".png");
                 yield return null; yield return null;
             }
-            Click(ui.Q<Button>("confirmPlacement")); yield return null;
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); yield return null;
             int commands = controller.Draft.CommandCount;
             yield return RestartShell(); ui = controller.GetComponent<UIDocument>().rootVisualElement;
             Assert.That(ui.Q<Button>("confirm").text, Is.EqualTo(root.Content.GetString("ui.dungeon.resume", null)));
@@ -1511,7 +1571,7 @@ namespace DungeonBuilder.M0.Tests
 
         // Invoked by the PlayMode qualification adapter; EditMode coroutines do not
         // advance the MonoBehaviour device-read loop reliably.
-        public IEnumerator InputSystemConstructionTapPreviewsWithoutAcknowledgingUntilConfirm()
+        public IEnumerator InputSystemConstructionTapAcknowledgesOnlyOnRelease()
         {
             Assert.That(Application.isPlaying, Is.True);
             var root = GameRoot.Instance; var before = File.ReadAllBytes(root.SaveService.SavePath); double mana = root.Save.structureRuntime.ManaReserve;
@@ -1522,20 +1582,17 @@ namespace DungeonBuilder.M0.Tests
             var camera = controller.transform.Find("ProductionDungeonCamera").GetComponent<Camera>();
             Vector2 point = camera.WorldToScreenPoint(new Vector3(anchor.X + 0.5f, anchor.Y + 0.5f, 0));
             Assert.That(controller.IsChrome(point, 1), Is.False);
-            Touch(1, point, InputTouchPhase.Began); yield return null; yield return null;
-            Touch(1, point, InputTouchPhase.Ended); yield return null; yield return null;
-            Assert.That(controller.ConstructionPreview, Is.Not.Null); Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-            Assert.That(controller.ConstructionPreview.Anchor, Is.EqualTo(anchor)); Assert.That(controller.Draft.CommandCount, Is.Zero);
-            var options = controller.GetComponent<UIDocument>().rootVisualElement.Q("constructionOptions");
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var options = ui.Q("constructionOptions");
             var option = options.Query<Button>().ToList().First();
             root.Save.totalTicks++; yield return null; yield return null;
             Assert.That(options.Query<Button>().ToList().First(), Is.SameAs(option), "Wallet/HUD ticks preserve option input lifetime");
             AssertCanonicalUnchanged(before, mana);
-            var confirmButton = controller.GetComponent<UIDocument>().rootVisualElement.Q<Button>("confirmPlacement");
-            AssertReachable(confirmButton);
-            Vector2 confirmPoint = ScreenPoint(confirmButton.worldBound.center);
-            Touch(1, confirmPoint, InputTouchPhase.Began); yield return null; yield return null;
-            Touch(1, confirmPoint, InputTouchPhase.Ended); yield return null; yield return null;
+            Touch(1, point, InputTouchPhase.Began); yield return null; yield return null;
+            Assert.That(controller.Draft.CommandCount, Is.Zero);
+            Touch(1, point, InputTouchPhase.Ended); yield return null; yield return null;
+            Assert.That(ui.Q<Button>("confirmPlacement"), Is.Null);
+            Assert.That(controller.Draft.ReadModel.Floors[0].Layout.Rooms.Any(room => room.Anchor.Equals(anchor)), Is.True);
             Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1)); AssertCanonicalUnchanged(before, mana);
             Assert.That(controller.Discard(), Is.True);
         }
@@ -1977,6 +2034,14 @@ namespace DungeonBuilder.M0.Tests
                     var details = ui.Q<ScrollView>("contextDetails");
                     card.GetFirstAncestorOfType<ScrollView>().ScrollTo(card); yield return null; yield return null;
                     details.ScrollTo(card); yield return null; yield return null;
+                    var landscape = ui.Q<ScrollView>("landscapeContext");
+                    if (landscape != null)
+                    {
+                        landscape.ScrollTo(card);
+                        yield return null; yield return null;
+                        Assert.That(landscape.contentViewport.worldBound.Contains(card.worldBound.center), Is.True);
+                        Assert.That(card.worldBound.yMax, Is.LessThanOrEqualTo(landscape.contentViewport.worldBound.yMax + 1));
+                    }
                     TestContext.WriteLine("Owner browser "+size+" "+text+" card="+card.worldBound+" details="+details.contentViewport.worldBound);
                     AssertReachable(card);
                     Assert.That(details.contentViewport.worldBound.yMax,Is.GreaterThanOrEqualTo(card.worldBound.yMax-1),"Whole card is visible, not just its center");
@@ -2022,7 +2087,7 @@ namespace DungeonBuilder.M0.Tests
                     controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
                     controller.SelectConstructionOrientation(CardinalOrientation.Ninety);
                     Assert.That(controller.World.MoveGuidanceAnchors,Is.Not.Empty);
-                    controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+                    PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
                     yield return WaitForViewportGeometry();
                     TestContext.WriteLine("Owner construction "+size+" "+text+" camera="+camera.pixelRect+" size="+camera.orthographicSize+
                         " tilePixels="+camera.pixelHeight/(camera.orthographicSize*2));
@@ -2040,7 +2105,7 @@ namespace DungeonBuilder.M0.Tests
                     }
                     if(options.worldBound.width>strip.contentViewport.worldBound.width+1)
                         Assert.That(strip.horizontalScroller.resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),"Overflow must expose a discoverable scroll control");
-                    AssertReachable(ui.Q<Button>("confirmPlacement")); AssertReachable(ui.Q<Button>("cancelPlacement"));
+                    AssertReachable(ui.Q<Button>("cancelPlacement"));
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("owner-options-end-"+size.x+"x"+size.y+"-"+text+".png");
                     yield return null; yield return null;
                     Click(buttons.Last()); yield return null; yield return null;
@@ -2053,6 +2118,809 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(controller.Discard(),Is.True); yield return null;
                 }
             }
+        }
+
+
+        [UnityTest]
+        public IEnumerator MovesExistingStructuresWithProductionPointers()
+        {
+            var root = GameRoot.Instance;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var camera = GameObject.Find("ProductionDungeonCamera").GetComponent<Camera>();
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 1);
+            var room = floor.Layout.Rooms.Single(r => r.Anchor.Equals(new TileCoordinate(2, 5)));
+            var other = floor.Layout.Rooms.Single(r => r.RoomInstanceId != room.RoomInstanceId);
+            var entrance = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.Entrance);
+            var terminal = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.CompletionTerminal);
+            var activity = ui.Q<Label>("foregroundActivity");
+            var before = root.SaveService.CanonicalSession.GetCurrentBytes();
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var touch = InputSystem.AddDevice<Touchscreen>();
+            try
+            {
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                controller.SelectFloor(floor.FloorInstanceId);
+                yield return WaitForViewportGeometry();
+                CheckActivity(controller.SafeRoot, true);
+                Capture("normal");
+                yield return ClickButton("edit");
+                yield return WaitForViewportGeometry();
+                var map = controller.Viewport.ScreenRect;
+                CheckLandscape();
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+                Capture("idle");
+
+                var roomGrab = new Vector2(3.4f, 6.7f);
+                var initialZoom = controller.Viewport.Size;
+                var pinchStart = MapPixel(roomGrab);
+                var pinchOther = MapPixel(new Vector2(8.3f, 7.4f));
+                yield return Touch(90, InputTouchPhase.Began, pinchStart);
+                yield return Touch(91, InputTouchPhase.Began, pinchOther);
+                yield return Touch(91, InputTouchPhase.Moved, pinchOther + new Vector2(40, 0));
+                yield return Touch(90, InputTouchPhase.Ended, pinchStart);
+                yield return Touch(91, InputTouchPhase.Ended, pinchOther + new Vector2(40, 0));
+                Assert.That(controller.Viewport.Size, Is.LessThan(initialZoom));
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+
+                var empty = MapPixel(new Vector2(7.5f, 3.7f));
+                var oldCenter = controller.Viewport.Center;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = empty }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                var panned = empty + new Vector2(0, 65);
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = panned }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = panned });
+                yield return null; yield return null;
+                Assert.That(controller.Viewport.Center, Is.Not.EqualTo(oldCenter));
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                yield return ClickButton("reset");
+
+                yield return Tap(roomGrab);
+                Assert.That(ui.Q<Button>("move").enabledSelf, Is.True);
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+                Capture("room-selected");
+                yield return Hold(roomGrab);
+                yield return Hold(roomGrab + Vector2.up);
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                Assert.That(ui.Q<Label>("routeDetail").text, Does.Contain("Links to reconnect"));
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
+                Capture("room-move");
+                yield return Release(roomGrab + Vector2.up);
+                Assert.That(DraftFloor().Layout.Rooms.Single(r => r.RoomInstanceId == room.RoomInstanceId).Anchor,
+                    Is.EqualTo(new TileCoordinate(2, 6)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1));
+                var roomNode = floor.Layout.Nodes.Single(n => n.RoomInstanceId == room.RoomInstanceId).NodeId;
+                CollectionAssert.AreEquivalent(floor.Layout.Edges.Where(e => e.SourceNodeId != roomNode && e.DestinationNodeId != roomNode)
+                    .Select(e => e.EdgeId), DraftFloor().Layout.Edges.Select(e => e.EdgeId));
+
+                var entranceGrab = new Vector2(entrance.Anchor.X + 1.3f, entrance.Anchor.Y + .65f);
+                yield return Hold(entranceGrab);
+                yield return Hold(entranceGrab + Vector2.right);
+                Capture("entrance-move");
+                yield return Release(entranceGrab + Vector2.right);
+                Assert.That(FixedAnchor(entrance), Is.EqualTo(new TileCoordinate(entrance.Anchor.X + 1, entrance.Anchor.Y)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
+
+                var terminalGrab = new Vector2(terminal.Anchor.X + 1.2f, terminal.Anchor.Y + .7f);
+                yield return Hold(terminalGrab);
+                yield return Hold(terminalGrab + Vector2.left);
+                yield return Release(terminalGrab + Vector2.left);
+                Assert.That(FixedAnchor(terminal), Is.EqualTo(new TileCoordinate(terminal.Anchor.X - 1, terminal.Anchor.Y)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+
+                var movedGrab = roomGrab + Vector2.up;
+                var overlap = movedGrab + new Vector2(other.Anchor.X - 2, other.Anchor.Y - 6);
+                yield return Hold(movedGrab);
+                yield return Hold(overlap);
+                yield return Release(overlap);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+                Assert.That(ui.Q<Label>("routeState").text, Does.Contain("overlap"));
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
+                Capture("invalid-drop");
+
+                yield return Hold(movedGrab);
+                yield return Hold(movedGrab + Vector2.up);
+                Vector2 chrome = ui.Q<Button>("discard").worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+                chrome.y = Screen.height - chrome.y;
+                Assert.That(controller.IsChrome(chrome, mouse.deviceId), Is.True);
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = chrome });
+                yield return null; yield return null;
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+
+                var touchStart = MapPixel(movedGrab);
+                var touchMove = MapPixel(movedGrab + Vector2.up);
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Began, position = touchStart });
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Moved, position = touchMove });
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = 101, phase = InputTouchPhase.Canceled, position = touchMove });
+                yield return null; yield return null;
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+
+                yield return ClickButton("cancelRoute");
+                var terminalMovedGrab = terminalGrab + Vector2.left;
+                yield return Tap(terminalMovedGrab);
+                Assert.That(ui.Q<Label>("selectedName").text, Does.Contain("Completion Terminal"));
+                yield return ClickButton("move");
+                yield return Tap(new Vector2(terminal.Anchor.X + .5f, terminal.Anchor.Y + .5f));
+                Assert.That(ui.Q<Button>("confirmStructureMove"), Is.Null);
+                Assert.That(FixedAnchor(terminal), Is.EqualTo(terminal.Anchor));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(4));
+                Assert.That(controller.Viewport.ScreenRect, Is.EqualTo(map));
+
+                var entranceMoved = FixedAnchor(entrance);
+                yield return Tap(new Vector2(entranceMoved.X + 1.4f, entranceMoved.Y + .65f));
+                yield return Tap(terminalGrab);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(4), "An unavailable suggestion preserves the draft");
+                AssertReachable(ui.Q<Button>("beginManualRoute"));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
+                yield return ClickButton("chooseRouteRoomsAgain");
+                yield return Tap(new Vector2(entranceMoved.X + 1.4f, entranceMoved.Y + .65f));
+                yield return Tap(movedGrab);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(5), ui.Q<Label>("routeState").text);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
+                yield return Tap(new Vector2(other.Anchor.X + 1.4f, other.Anchor.Y + 1.6f));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(6), ui.Q<Label>("routeState").text);
+                yield return Tap(terminalGrab);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(7), ui.Q<Label>("routeState").text);
+                Assert.That(controller.Draft.IsStructurallyValid, Is.True, controller.Draft.StructuralReason);
+                Assert.That(ui.Q<Button>("acceptRoute"), Is.Null);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
+                var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+                Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                Assert.That(quote.ForfeitedInvestment, Is.Zero);
+                Capture("settlement");
+                yield return ClickButton("save");
+                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                Assert.That(controller.IsEditing, Is.False);
+                CheckActivity(controller.SafeRoot, true);
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
+                var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
+                var parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(File.ReadAllBytes(root.SaveService.SavePath), context);
+                Assert.That(parsed.CurrentTargetValidated, Is.True, parsed.Reason);
+                var reopened = parsed.State.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
+                Assert.That(reopened.Layout.Rooms.Single(r => r.RoomInstanceId == room.RoomInstanceId).Anchor, Is.EqualTo(new TileCoordinate(2, 6)));
+                Assert.That(reopened.FixedStructures.Single(s => s.FixedStructureInstanceId == entrance.FixedStructureInstanceId).Anchor,
+                    Is.EqualTo(entranceMoved));
+                CollectionAssert.AreEquivalent(floor.RoomContents.Assignments.Select(a => a.AssignmentId),
+                    reopened.RoomContents.Assignments.Select(a => a.AssignmentId));
+
+                yield return ClickButton("edit");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                controller.SetTextSize(DungeonTextSize.Large);
+                yield return WaitForViewportGeometry();
+                CheckLandscape();
+                yield return ClickButton("reset");
+                Capture("large-landscape");
+                yield return null; yield return null;
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1024, 600);
+                controller.SetTextSize(DungeonTextSize.Small);
+                yield return WaitForViewportGeometry();
+                CheckLandscape();
+                Assert.That(Screen.width, Is.EqualTo(1024));
+                Assert.That(Screen.height, Is.EqualTo(600));
+                Capture("small-landscape");
+                yield return null; yield return null;
+                var safeArea = new Rect(24, 16, Screen.width - 48, Screen.height - 32);
+                controller.ApplySafeArea(safeArea, new Vector2(Screen.width, Screen.height));
+                yield return WaitForViewportGeometry();
+                Assert.That(controller.Viewport.ScreenRect.xMin, Is.GreaterThanOrEqualTo(safeArea.xMin));
+                Assert.That(controller.Viewport.ScreenRect.yMin, Is.GreaterThanOrEqualTo(safeArea.yMin));
+                Assert.That(controller.Viewport.ScreenRect.xMax, Is.LessThanOrEqualTo(safeArea.xMax));
+                CheckLandscape();
+                Capture("inset-landscape");
+                yield return null; yield return null;
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720, 1280);
+                yield return WaitForViewportGeometry();
+                Assert.That(controller.SafeRoot.ClassListContains("working-sheet"), Is.False);
+                Assert.That(controller.Viewport.ScreenRect.height, Is.GreaterThan(0));
+                CheckActivity(ui.Q<ScrollView>("topChrome").contentContainer, true);
+                Capture("portrait");
+                yield return null; yield return null;
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                yield return WaitForViewportGeometry();
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                Assert.That(controller.Discard(), Is.True);
+                yield return null; yield return null;
+                CheckActivity(controller.SafeRoot, true);
+                yield return ClickButton("edit");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, false);
+                yield return ClickButton("editActivity");
+                CheckActivity(ui.Q<ScrollView>("landscapeContext").contentContainer, true);
+                Assert.That(controller.Discard(), Is.True);
+
+                UnityEngine.Object.Destroy(controller.gameObject);
+                UnityEngine.Object.Destroy(root.gameObject);
+                yield return null;
+                yield return SceneManager.LoadSceneAsync("Assets/_Project/Scenes/Bootstrap.unity");
+                for (int i = 0; i < 120 && GameRoot.Instance?.Save == null; i++) yield return null;
+                root = GameRoot.Instance;
+                controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
+                Assert.That(Path.GetFileName(root.SaveService.SavePath), Is.EqualTo(filename));
+                var actualFloor = root.Save.validatedCanonicalSpatialState.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
+                Assert.That(JsonUtility.ToJson(actualFloor.Layout), Is.EqualTo(JsonUtility.ToJson(reopened.Layout)));
+                Assert.That(actualFloor.FixedStructures.Select(value => (value.FixedStructureInstanceId, value.Anchor)),
+                    Is.EqualTo(reopened.FixedStructures.Select(value => (value.FixedStructureInstanceId, value.Anchor))));
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
+            }
+            finally { InputSystem.RemoveDevice(touch); InputSystem.RemoveDevice(mouse); }
+
+            SavedSpatialFloor DraftFloor() => controller.Draft.ReadModel.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId);
+            TileCoordinate FixedAnchor(SavedFixedSpatialStructure structure) => DraftFloor().FixedStructures
+                .Single(s => s.FixedStructureInstanceId == structure.FixedStructureInstanceId).Anchor;
+
+            void CheckActivity(VisualElement host, bool visible)
+            {
+                Assert.That(ui.Q<Label>("foregroundActivity"), Is.SameAs(activity));
+                Assert.That(activity.panel, Is.SameAs(ui.panel));
+                Assert.That(activity.hierarchy.parent, Is.SameAs(host));
+                Assert.That(activity.resolvedStyle.display, Is.EqualTo(visible ? DisplayStyle.Flex : DisplayStyle.None));
+                if (!visible) return;
+                var view = root.ForegroundActivity.ForFloor(controller.SelectedFloorInstanceId);
+                Assert.That(view, Is.Not.Null);
+                if (view.RunId == null && controller.IsEditing)
+                    Assert.That(activity.text, Does.Contain(root.Content.GetString(view.StateKey, string.Empty)));
+                else
+                    Assert.That(activity.text, Is.Not.Empty);
+                if (view.RunId != null)
+                {
+                    string editingNote = root.Content.GetString("ui.living.editing", string.Empty);
+                    Assert.That(activity.text.Contains(editingNote), Is.EqualTo(controller.IsEditing));
+                }
+            }
+
+            void CheckLandscape()
+            {
+                Assert.That(controller.SafeRoot.ClassListContains("working-sheet"), Is.True);
+                var mapArea = ui.Q("mapArea").worldBound;
+                var sidebar = ui.Q("bottomChrome").worldBound;
+                Assert.That(sidebar.xMin, Is.GreaterThanOrEqualTo(mapArea.xMax - 1));
+                Assert.That(mapArea.width, Is.GreaterThan(sidebar.width));
+                Assert.That(controller.Viewport.ScreenRect.height, Is.GreaterThan(Screen.height - controller.Viewport.ScreenRect.height));
+                Assert.That(ui.Q<Button>("save").worldBound.yMax, Is.LessThanOrEqualTo(sidebar.yMax + 1));
+                TestContext.WriteLine($"Editing viewport at {Screen.width}x{Screen.height}: {controller.Viewport.ScreenRect}");
+            }
+            void Capture(string label) => DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("pr278-workspace-" + label + ".png");
+            IEnumerator Touch(int id, InputTouchPhase phase, Vector2 position)
+            {
+                InputSystem.QueueStateEvent(touch, new TouchState { touchId = id, phase = phase, position = position });
+                yield return null; yield return null;
+            }
+
+            IEnumerator Tap(Vector2 point)
+            {
+                yield return Hold(point);
+                yield return Release(point);
+            }
+            IEnumerator Hold(Vector2 point)
+            {
+                yield return WaitForViewportGeometry();
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = MapPixel(point) }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+            }
+            IEnumerator Release(Vector2 point)
+            {
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = MapPixel(point) });
+                yield return null; yield return null;
+            }
+            Vector2 MapPixel(Vector2 point)
+            {
+                Vector2 pixel = camera.WorldToScreenPoint(point);
+                Assert.That(controller.Viewport.ScreenRect.Contains(pixel) && !controller.IsChrome(pixel, mouse.deviceId),
+                    Is.True, $"World target {point} should be reachable in {controller.Viewport.ScreenRect}");
+                return pixel;
+            }
+            IEnumerator ClickButton(string name)
+            {
+                var button = ui.Q<Button>(name);
+                var scroll = ui.Q<ScrollView>("landscapeContext");
+                if (scroll?.Contains(button) == true) scroll.ScrollTo(button);
+                yield return WaitForViewportGeometry();
+                Vector2 pixel = button.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+                var panel = RuntimePanelUtils.ScreenToPanel(ui.panel, pixel);
+                Assert.That(ui.panel.Pick(panel) == button || button.Contains(ui.panel.Pick(panel)), Is.True, name);
+                pixel.y = Screen.height - pixel.y;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });
+                yield return null; yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CompletesNewManualFallbackAndContinuesSequentialReconstruction()
+        {
+            var root = GameRoot.Instance;
+            var service = root.SaveService;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+            var rooms = floor.Layout.Rooms.OrderBy(room => room.Anchor.X).ToArray();
+            var first = floor.Layout.Nodes.Single(node => node.RoomInstanceId == rooms[1].RoomInstanceId);
+            var next = floor.Layout.Nodes.Single(node => node.RoomInstanceId == rooms[0].RoomInstanceId);
+            var entrance = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance);
+            var completion = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var before = service.CanonicalSession.GetCurrentBytes();
+
+            // Keep the real suggestion, validation, presentation and draft pipeline. Only the disposable
+            // draft rules require a six-tile corridor. This makes the shorter automatic paths fail while
+            // leaving a legal manual detour. No runtime assets or canonical rule identity are replaced.
+            const System.Reflection.BindingFlags instancePrivate = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic;
+            var productionField = typeof(SaveService).GetField("_production", instancePrivate);
+            var contextField = typeof(ProductionDungeonController).GetField("draftContext", instancePrivate);
+            var originalProduction = (ProductionSpatialContentSnapshot)productionField.GetValue(service);
+            var originalContext = (DungeonDraftContext)contextField.GetValue(controller);
+            var catalog = originalProduction.Catalog;
+            catalog.Corridors.Single().MinimumLength = 6;
+            var bounded = new ProductionSpatialContentSnapshot(originalProduction.Manifest, catalog, originalProduction.Languages);
+            productionField.SetValue(service, bounded);
+            contextField.SetValue(controller, service.DungeonDraftContext);
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var camera = controller.GetComponentInChildren<Camera>();
+            try
+            {
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                controller.SelectFloor(floor.FloorInstanceId);
+                controller.EnterEdit();
+                Assert.That(controller.Draft, Is.Not.Null, "The prepared baseline must satisfy the controlled draft rules.");
+
+                Stage(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset });
+                Move(rooms[1].RoomInstanceId, new TileCoordinate(0, 10), rooms[1].Orientation);
+                Move(rooms[0].RoomInstanceId, new TileCoordinate(0, 6), rooms[0].Orientation);
+                var entranceStructure = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.Entrance);
+                var completionStructure = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.CompletionTerminal);
+                Move(entranceStructure.FixedStructureInstanceId, new TileCoordinate(4, 9), entranceStructure.Orientation);
+                Move(completionStructure.FixedStructureInstanceId, new TileCoordinate(8, 8), completionStructure.Orientation);
+                controller.SelectFloor(floor.FloorInstanceId);
+                controller.FitFloor();
+                Click(ui.Q<Button>("renovateRoutes"));
+                var draft = controller.Draft;
+                int prefix = draft.CommandCount;
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix));
+                Assert.That(DraftFloor().Layout.Edges, Is.Empty);
+
+                var requiredLink = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
+                    FloorInstanceId = floor.FloorInstanceId, SourceNodeId = entrance.NodeId, DestinationNodeId = first.NodeId };
+                var ordered = new[] { new TileCoordinate(5, 11), new TileCoordinate(6, 11), new TileCoordinate(6, 12),
+                    new TileCoordinate(5, 12), new TileCoordinate(4, 12), new TileCoordinate(4, 11) };
+                Assert.That(service.SuggestRenovation(root.Save, draft, requiredLink), Is.Null,
+                    "The unchanged automatic search cannot offer a corridor in the controlled fixture.");
+                requiredLink.Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "route",
+                    DestinationPointId = "east", Passage = ordered } };
+                Assert.That(service.PreviewRenovation(root.Save, draft, requiredLink, out _).IsValid, Is.True,
+                    "The same draft and rules permit this exact longer passage.");
+
+                yield return MapTap(new Vector2(5.5f, 9.5f));
+                yield return MapTap(new Vector2(1.5f, 11.6f));
+                Assert.That(draft.CommandCount, Is.EqualTo(prefix), "A failed suggestion leaves the draft untouched.");
+                Assert.That(DraftFloor().Layout.Edges, Is.Empty);
+                var manual = ui.Q<Button>("beginManualRoute");
+                var contextScroll = ui.Q<ScrollView>("landscapeContext");
+                contextScroll.ScrollTo(manual);
+                yield return WaitForViewportGeometry();
+                AssertReachable(manual);
+                Vector2 buttonPoint = manual.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+                yield return Pointer(new Vector2(buttonPoint.x, Screen.height - buttonPoint.y));
+                for (int i = 0; i < ordered.Length; i++)
+                {
+                    var tile = ordered[i];
+                    yield return MapTap(new Vector2(tile.X + .5f, tile.Y + .5f));
+                    Assert.That(draft.CommandCount, Is.EqualTo(prefix + (i == ordered.Length - 1 ? 1 : 0)),
+                        $"Manual tile {i + 1} of {ordered.Length}: {ui.Q<Label>("routeState").text}");
+                }
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix + 1));
+                var edge = DraftFloor().Layout.Edges.Single();
+                Assert.That(edge.SourceNodeId, Is.EqualTo(entrance.NodeId));
+                Assert.That(edge.DestinationNodeId, Is.EqualTo(first.NodeId));
+                Assert.That(edge.ConnectionKind, Is.EqualTo(FloorRouteConnectionKind.PhysicalCorridor));
+                Assert.That(floor.Layout.Edges.Select(value => value.EdgeId), Does.Not.Contain(edge.EdgeId));
+                Assert.That(edge.AuthoredGeometry.SourcePointId, Is.EqualTo("route"));
+                Assert.That(edge.AuthoredGeometry.DestinationPointId, Is.EqualTo("east"));
+                CollectionAssert.AreEqual(ordered, edge.AuthoredGeometry.Passage);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False, "A partial required route cannot publish.");
+
+                // Tap only the next destination. The manually reached room must be remembered.
+                yield return MapTap(new Vector2(1.5f, 7.5f));
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix + 2), ui.Q<Label>("routeState").text);
+                Assert.That(DraftFloor().Layout.Edges.Any(value => value.SourceNodeId == first.NodeId &&
+                    value.DestinationNodeId == next.NodeId), Is.True);
+                yield return MapTap(new Vector2(8.5f, 8.6f));
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix + 3), ui.Q<Label>("routeState").text);
+                Assert.That(RequiredFloorTraversal.TryResolve(DraftFloor().Layout, out var route), Is.True);
+                CollectionAssert.AreEqual(new[] { entrance.NodeId, first.NodeId, next.NodeId, completion.NodeId },
+                    route.Select(node => node.NodeId));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                CollectionAssert.AreEqual(ordered, DraftFloor().Layout.Edges.Single(value => value.EdgeId == edge.EdgeId)
+                    .AuthoredGeometry.Passage);
+                CollectionAssert.AreEqual(before, service.CanonicalSession.GetCurrentBytes());
+                Assert.That(controller.Discard(), Is.True);
+                CollectionAssert.AreEqual(before, service.CanonicalSession.GetCurrentBytes());
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                contextField.SetValue(controller, originalContext);
+                productionField.SetValue(service, originalProduction);
+            }
+
+            SavedSpatialFloor DraftFloor() => controller.Draft.ReadModel.Floors.Single(value => value.FloorIndex == 1);
+
+            void Move(string id, TileCoordinate anchor, CardinalOrientation orientation) =>
+                Stage(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.MoveStructure,
+                    TargetId = id, Anchor = anchor, Orientation = orientation });
+
+            void Stage(StructuralRouteRenovation command)
+            {
+                command.FloorInstanceId = floor.FloorInstanceId;
+                Assert.That(service.AcceptRenovation(root.Save, controller.Draft, command, out var reason), Is.True, reason);
+                Assert.That(controller.Draft.FlushNext(), Is.True, controller.Draft.Reason);
+            }
+
+            IEnumerator MapTap(Vector2 world)
+            {
+                yield return WaitForViewportGeometry();
+                Vector2 pixel = camera.WorldToScreenPoint(world);
+                Assert.That(controller.Viewport.ScreenRect.Contains(pixel) && !controller.IsChrome(pixel, mouse.deviceId),
+                    Is.True, world.ToString());
+                yield return Pointer(pixel);
+            }
+
+            IEnumerator Pointer(Vector2 pixel)
+            {
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });
+                yield return null; yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection()
+        {
+            var root = GameRoot.Instance;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+            var camera = GameObject.Find("ProductionDungeonCamera").GetComponent<Camera>();
+            var canonical = root.SaveService.CanonicalSession.GetCurrentBytes();
+            var source = floor.Layout.Nodes.Single(node => node.RoomInstanceId ==
+                floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(2, 5))).RoomInstanceId);
+            var destination = floor.Layout.Nodes.Single(node => node.RoomInstanceId ==
+                floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(6, 5))).RoomInstanceId);
+            var direct = floor.Layout.Edges.Single(edge => edge.SourceNodeId == source.NodeId && edge.DestinationNodeId == destination.NodeId);
+            Assert.That(direct.ConnectionKind, Is.EqualTo(FloorRouteConnectionKind.DirectDoorway));
+            DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+            controller.SelectFloor(floor.FloorInstanceId);
+            Click(ui.Q<Button>("edit"));
+            Click(ui.Q<Button>("renovateRoutes"));
+            var pointer = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                yield return Tap(new Vector2(6, 6.5f));
+                Assert.That(ui.Q<Button>("acceptRoute"), Is.Null);
+                Assert.That(controller.Draft.CommandCount, Is.Zero, "Opening an existing connection is read-only");
+                yield return Tap(Door(source.NodeId, "east"));
+                yield return Tap(Door(source.NodeId, "perimeter.north.3"));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                Assert.That(ui.Q<Button>("beginManualRoute").style.display.value, Is.EqualTo(DisplayStyle.Flex));
+                Click(ui.Q<Button>("beginManualRoute"));
+                Assert.That(controller.Draft.CommandCount, Is.Zero, "Starting manual drawing has no write effect");
+
+                Click(ui.Q<Button>("cancelRouteAdjustment"));
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                yield return Tap(Door(source.NodeId, "east"), Door(source.NodeId, "perimeter.north.3"));
+                Assert.That(controller.Draft.CommandCount, Is.Zero, "The first invalid endpoint remains transient");
+                yield return Tap(Door(destination.NodeId, "west"));
+                yield return Tap(Door(destination.NodeId, "perimeter.north.0"));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1), ui.Q<Label>("routeState").text);
+                CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("renovation-combined-corner-doors.png");
+                yield return null;
+                yield return null;
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
+                var draftFloor = controller.Draft.ReadModel.Floors.Single(value => value.FloorIndex == 1);
+                var accepted = draftFloor.Layout.Edges.Single(edge => edge.EdgeId == direct.EdgeId);
+                Assert.That(accepted.AuthoredGeometry.SourcePointId, Is.EqualTo("perimeter.north.3"));
+                Assert.That(accepted.AuthoredGeometry.DestinationPointId, Is.EqualTo("perimeter.north.0"));
+                CollectionAssert.AreEqual(new[] { new TileCoordinate(5, 9), new TileCoordinate(6, 9) },
+                    accepted.AuthoredGeometry.Passage);
+                CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
+                // Undo is one discrete restoring edit and keeps the connection selected.
+                Click(ui.Q<Button>("undoRouteAdjustment"));
+                yield return null; yield return null;
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
+                var restored = controller.Draft.ReadModel.Floors.Single(value => value.FloorIndex == 1)
+                    .Layout.Edges.Single(edge => edge.EdgeId == direct.EdgeId);
+                Assert.That(restored.ConnectionKind, Is.EqualTo(FloorRouteConnectionKind.DirectDoorway));
+                yield return Tap(Door(source.NodeId, "east"), Door(source.NodeId, "perimeter.north.3"));
+                yield return Tap(Door(destination.NodeId, "west"));
+                yield return Tap(Door(destination.NodeId, "perimeter.north.0"));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(3));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                Assert.That(ui.Q("routeAuthoring").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+                Click(ui.Q<Button>("save"));
+                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                Assert.That(controller.IsEditing, Is.False);
+                var committed = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1)
+                    .Layout.Edges.Single(edge => edge.EdgeId == direct.EdgeId);
+                Assert.That(JsonUtility.ToJson(committed.AuthoredGeometry), Is.EqualTo(JsonUtility.ToJson(accepted.AuthoredGeometry)));
+
+                // All three required links on this floor are now physical. Independent
+                // placement must still be available without the legacy direct insertion edge.
+                Click(ui.Q<Button>("edit"));
+                Click(ui.Q<Button>("roomsCategory"));
+                Click(ui.Query<Button>(className: "room-card").ToList()
+                    .Single(button => (string)button.userData == "spatial.room.basic"));
+                yield return Tap(new Vector2(1.5f, 9.5f));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1));
+                Assert.That(controller.Draft.DisconnectedRoomIds, Has.Length.EqualTo(1));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
+                Assert.That(controller.Discard(), Is.True);
+                Assert.That(root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1)
+                    .Layout.Rooms, Has.Length.EqualTo(2));
+            }
+            finally { InputSystem.RemoveDevice(pointer); }
+
+            Vector2 Door(string nodeId, string openingId)
+            {
+                var opening = AuthoredRouteGeometry.Openings(floor, nodeId, root.ProductionSpatialContent.Catalog)
+                    .Single(value => value.Id == openingId);
+                float angle = -(int)opening.Facing * Mathf.PI / 2f;
+                return new Vector2(opening.World.X + .5f, opening.World.Y + .5f) +
+                    new Vector2(-Mathf.Sin(angle), Mathf.Cos(angle)) * .26f;
+            }
+
+            IEnumerator Tap(Vector2 world, Vector2? end = null)
+            {
+                yield return WaitForViewportGeometry();
+                Vector2 start = camera.WorldToScreenPoint(world);
+                Vector2 release = camera.WorldToScreenPoint(end ?? world);
+                Assert.That(controller.Viewport.ScreenRect.Contains(start) && !controller.IsChrome(start, pointer.deviceId), Is.True);
+                Assert.That(controller.Viewport.ScreenRect.Contains(release) && !controller.IsChrome(release, pointer.deviceId), Is.True);
+                InputSystem.QueueStateEvent(pointer, new MouseState { position = start }.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null;
+                yield return null;
+                if (end.HasValue)
+                {
+                    InputSystem.QueueStateEvent(pointer, new MouseState { position = release }.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                    yield return null;
+                    yield return null;
+                }
+                InputSystem.QueueStateEvent(pointer, new MouseState { position = release });
+                yield return null;
+                yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator AuthorsStraightAndBentOptionalCorridorsThroughProductionMap()
+        {
+            var root = GameRoot.Instance;
+            Assert.That(root.SetBasicBranchingCompletionForQa(true), Is.True);
+            Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single();
+            string room = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Room).NodeId;
+            var openings = AuthoredRouteGeometry.Openings(floor, room, root.ProductionSpatialContent.Catalog);
+            var east = openings.Single(opening => opening.Id == "east");
+            var west = openings.Single(opening => opening.Id == "west");
+            var camera = GameObject.Find("ProductionDungeonCamera").GetComponent<Camera>();
+            DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+            Click(ui.Q<Button>("edit"));
+            Click(ui.Q<Button>("renovateRoutes"));
+            Click(ui.Q<Button>("startOptionalBranch"));
+            var pointer = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                yield return Tap(Center(east.World) + Vector2.left);
+                yield return Tap(Center(east.World) + Vector2.right * .26f);
+                for (int length = 1; length <= 6; length++)
+                {
+                    yield return Tap(Center(new TileCoordinate(east.World.X + length, east.World.Y)));
+                    Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(length),
+                        $"Corridor length {length}: {ui.Q<Label>("routeState").text}");
+                    var edge = controller.Draft.ReadModel.Floors.Single().Layout.Edges.Single(value => value.Classification == RouteClassification.Optional);
+                    CollectionAssert.AreEqual(Enumerable.Range(1, length)
+                        .Select(offset => new TileCoordinate(east.World.X + offset, east.World.Y)), edge.AuthoredGeometry.Passage);
+                }
+                yield return Tap(Center(east.World) + Vector2.right * .26f);
+                int acknowledged = controller.Draft.CommandCount;
+                yield return Tap(Center(new TileCoordinate(east.World.X + 7, east.World.Y)));
+                Rejected("over length", "ui.dungeon.route.passage_length");
+                yield return Tap(Center(new TileCoordinate(east.World.X + 1, east.World.Y + 1)));
+                Rejected("diagonal first segment", "ui.dungeon.route.opening_mismatch");
+                yield return Tap(Center(new TileCoordinate(east.World.X - 2, east.World.Y)));
+                Rejected("wrong-facing first segment", "ui.dungeon.route.opening_mismatch");
+                yield return Tap(Center(west.World) + Vector2.left * .26f);
+                yield return Tap(Center(new TileCoordinate(west.World.X - 1, west.World.Y)));
+                Rejected("out-of-bounds west of the first room", "ui.dungeon.route.outside");
+                yield return Tap(Center(east.World) + Vector2.right * .26f);
+                yield return Tap(Center(new TileCoordinate(east.World.X + 1, east.World.Y)));
+                yield return Tap(Center(new TileCoordinate(east.World.X + 1, east.World.Y + 1)));
+                acknowledged = controller.Draft.CommandCount;
+                yield return Tap(Center(new TileCoordinate(east.World.X - 1, east.World.Y + 1)));
+                Rejected("occupied room tile after turn", "ui.dungeon.route.passage_overlap");
+                yield return Tap(Center(new TileCoordinate(east.World.X + 2, east.World.Y + 1)));
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(acknowledged + 1), ui.Q<Label>("routeState").text);
+                var bent = controller.Draft.ReadModel.Floors.Single().Layout.Edges.Single(value => value.Classification == RouteClassification.Optional);
+                CollectionAssert.AreEqual(new[] { new TileCoordinate(east.World.X + 1, east.World.Y),
+                    new TileCoordinate(east.World.X + 1, east.World.Y + 1), new TileCoordinate(east.World.X + 2, east.World.Y + 1) },
+                    bent.AuthoredGeometry.Passage);
+                var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+                Assert.That(quote.ForfeitedInvestment, Is.Zero);
+                Click(ui.Q<Button>("save"));
+                Assert.That(controller.IsEditing, Is.False);
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
+                var committed = root.Save.validatedCanonicalSpatialState.Floors.Single().Layout.Edges.Single(value =>
+                    value.Classification == RouteClassification.Optional);
+                CollectionAssert.AreEqual(bent.AuthoredGeometry.Passage, committed.AuthoredGeometry.Passage);
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("renovation-bent-optional-passage.png");
+
+                void Rejected(string reason, string expectedKey)
+                {
+                    Assert.That(controller.Draft.CommandCount, Is.EqualTo(acknowledged), reason);
+                    Assert.That(ui.Q<Label>("routeState").text, Is.EqualTo(root.Content.GetString(expectedKey, null)), reason);
+                }
+            }
+            finally { InputSystem.RemoveDevice(pointer); }
+
+            static Vector2 Center(TileCoordinate tile) => new Vector2(tile.X + .5f, tile.Y + .5f);
+
+            IEnumerator Tap(Vector2 world) => TapOptionalCorridorMap(pointer, camera, world);
+        }
+
+        [UnityTest]
+        public IEnumerator ReopensAndExtendsAnInferredOptionalCorridorThroughProductionMap()
+        {
+            var root = GameRoot.Instance;
+            Assert.That(root.SetBasicBranchingCompletionForQa(true), Is.True);
+            Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single();
+            string room = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Room).NodeId;
+            var opening = AuthoredRouteGeometry.Openings(floor, room, root.ProductionSpatialContent.Catalog, inferred: true)
+                .Single(point => point.Id == "east");
+            Assert.That(opening.Facing, Is.EqualTo(CardinalOrientation.Ninety));
+            var construction = root.PreviewOptionalBranchConstruction(new OptionalBranchConstructionRequest
+            {
+                FloorInstanceId = floor.FloorInstanceId, OriginNodeId = room, OriginConnectionPointId = opening.Id,
+                CorridorLength = 2
+            });
+            Assert.That(construction.IsCommittable, Is.True, string.Join(", ", construction.ReasonCodes));
+            var built = root.CommitOptionalBranchEdit();
+            Assert.That(built.IsSuccess, Is.True, built.Reason);
+            var inferred = SelectedBranch(root.Save.validatedCanonicalSpatialState);
+            Assert.That(inferred.AuthoredGeometry, Is.Null);
+            var first = new TileCoordinate(opening.World.X + 1, opening.World.Y);
+            var second = new TileCoordinate(opening.World.X + 2, opening.World.Y);
+            var original = new[] { first, second };
+            CollectionAssert.AreEquivalent(original, inferred.Footprint.OccupiedTiles);
+            var placement = root.SaveService.ExecuteCanonicalMutation(root.Save,
+                DetachedCanonicalMutationRequest.PlaceCorridor(CanonicalSpatialSaveContracts.TrapCategoryId,
+                    Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.SpikeTrapOptionId,
+                    floor.FloorInstanceId, inferred.OptionalBranchId, first));
+            Assert.That(placement.IsSuccess, Is.True, placement.Reason);
+            var priorInvestment = placement.Validation.Investment.Single(item => item.StructureId == inferred.EdgeId);
+            var priorAssignment = placement.Validation.CorridorContent.Assignments.Single();
+            var camera = GameObject.Find("ProductionDungeonCamera").GetComponent<Camera>();
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+            Click(ui.Q<Button>("edit"));
+            Click(ui.Q<Button>("renovateRoutes"));
+            // Finish the fixture's paid-action bookkeeping before measuring the
+            // read-only selection and cancellation of the existing branch.
+            yield return WaitForViewportGeometry();
+            PumpSceneToClosed(establishForeground: true);
+            var priorBytes = root.SaveService.CanonicalSession.GetCurrentBytes();
+            double balance = root.Save.structureRuntime.ManaReserve;
+            var pointer = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                yield return TapOptionalCorridorMap(pointer, camera, Center(second));
+                Assert.That(ui.Q<Button>("acceptOptionalBranch"), Is.Null);
+                var marker = controller.World.GetComponentsInChildren<TextMesh>().Single(item => item.text == "◇");
+                Assert.That(Vector2.Distance(marker.transform.localPosition, Center(opening.World) + Vector2.right * .26f),
+                    Is.LessThan(.01f), "The selected marker must be on the historical outward face");
+                var preview = controller.World.GetComponentsInChildren<UnityEngine.Tilemaps.Tilemap>()
+                    .Single(map => map.name == "ConstructionPreview");
+                var rendered = new System.Collections.Generic.List<TileCoordinate>();
+                foreach (var position in preview.cellBounds.allPositionsWithin)
+                    if (preview.HasTile(position)) rendered.Add(new TileCoordinate(position.x, position.y));
+                CollectionAssert.AreEquivalent(original, rendered);
+                AssertUntouched();
+
+                Click(ui.Q<Button>("cancelRoute"));
+                Assert.That(JsonUtility.ToJson(SelectedBranch(controller.Draft.ReadModel)), Is.EqualTo(JsonUtility.ToJson(inferred)));
+                AssertUntouched();
+
+                Click(ui.Q<Button>("renovateRoutes"));
+                yield return TapOptionalCorridorMap(pointer, camera, Center(second));
+                var turn = new TileCoordinate(second.X, second.Y + 1);
+                yield return TapOptionalCorridorMap(pointer, camera, Center(turn));
+                CollectionAssert.AreEqual(priorBytes, root.SaveService.CanonicalSession.GetCurrentBytes());
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1));
+                var amended = SelectedBranch(controller.Draft.ReadModel);
+                Assert.That(amended.EdgeId, Is.EqualTo(inferred.EdgeId));
+                Assert.That(amended.OptionalBranchId, Is.EqualTo(inferred.OptionalBranchId));
+                Assert.That(amended.AuthoredGeometry.SourcePointId, Is.EqualTo(opening.Id));
+                var expected = new[] { first, second, turn };
+                CollectionAssert.AreEqual(expected, amended.AuthoredGeometry.Passage);
+                var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+                Assert.That(quote.Cost, Is.EqualTo(construction.Economy.Cost / original.Length));
+                Assert.That(quote.ForfeitedInvestment, Is.Zero);
+                Assert.That(quote.CreditedRefund, Is.Zero);
+                CollectionAssert.AreEqual(priorBytes, File.ReadAllBytes(root.SaveService.SavePath));
+                Click(ui.Q<Button>("save"));
+                Assert.That(controller.IsEditing, Is.False);
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(balance - quote.Cost));
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(quote.ResultingMana));
+                byte[] disk = File.ReadAllBytes(root.SaveService.SavePath);
+                CollectionAssert.AreEqual(root.SaveService.CanonicalSession.GetCurrentBytes(), disk);
+                var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
+                var saved = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(disk, context);
+                Assert.That(saved.CurrentTargetValidated, Is.True, saved.Reason);
+                var reopened = SelectedBranch(saved.State);
+                Assert.That(reopened.EdgeId, Is.EqualTo(inferred.EdgeId));
+                Assert.That(reopened.OptionalBranchId, Is.EqualTo(inferred.OptionalBranchId));
+                Assert.That(reopened.AuthoredGeometry.SourcePointId, Is.EqualTo(opening.Id));
+                CollectionAssert.AreEqual(expected, reopened.AuthoredGeometry.Passage);
+                Assert.That(JsonUtility.ToJson(saved.CorridorContent.Assignments.Single()),
+                    Is.EqualTo(JsonUtility.ToJson(priorAssignment)));
+                var investment = saved.Investment.Single(item => item.StructureId == inferred.EdgeId);
+                Assert.That(investment.ConstructionMana, Is.EqualTo(priorInvestment.ConstructionMana + quote.Cost));
+                Assert.That(investment.RenovationMana, Is.EqualTo(priorInvestment.RenovationMana));
+                TestContext.WriteLine($"Inferred opening {opening.Id} ({opening.Facing}), passage ({first.X},{first.Y}) to " +
+                    $"({second.X},{second.Y}) extended to ({turn.X},{turn.Y}), with {quote.Cost} mana in new investment.");
+            }
+            finally { InputSystem.RemoveDevice(pointer); }
+
+            void AssertUntouched()
+            {
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.Zero);
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(balance));
+                CollectionAssert.AreEqual(priorBytes, root.SaveService.CanonicalSession.GetCurrentBytes());
+                CollectionAssert.AreEqual(priorBytes, File.ReadAllBytes(root.SaveService.SavePath));
+            }
+
+            static FloorRouteEdge SelectedBranch(DetachedCanonicalSpatialSaveState state) =>
+                state.Floors.Single().Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional);
+
+            static Vector2 Center(TileCoordinate tile) => new Vector2(tile.X + .5f, tile.Y + .5f);
+        }
+
+        private IEnumerator TapOptionalCorridorMap(Mouse pointer, Camera camera, Vector2 world)
+        {
+            yield return WaitForViewportGeometry();
+            Vector2 point = camera.WorldToScreenPoint(world);
+            Assert.That(controller.Viewport.ScreenRect.Contains(point) && !controller.IsChrome(point, pointer.deviceId),
+                Is.True, $"Pointer must reach map tile {world}");
+            InputSystem.QueueStateEvent(pointer, new MouseState { position = point }.WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+            yield return null;
+            yield return null;
+            InputSystem.QueueStateEvent(pointer, new MouseState { position = point });
+            yield return null;
+            yield return null;
         }
 
         [UnityTest]
@@ -2072,20 +2940,28 @@ namespace DungeonBuilder.M0.Tests
             try
             {
                 yield return Tap(new Vector2(2.5f, 10.5f));
-                Assert.That(controller.ConstructionPreview.IsValid, Is.True);
-                Click(ui.Q<Button>("confirmPlacement"));
                 yield return Tap(new Vector2(4, 7));
                 yield return Tap(new Vector2(4, 12));
                 yield return Tap(new Vector2(8, 7));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
-                var initial = Preview();
-                string original = JsonUtility.ToJson(initial);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
                 var a = floor.Layout.Nodes.Single(n => n.RoomInstanceId ==
                     floor.Layout.Rooms.Single(r => r.Anchor.Equals(new TileCoordinate(2,5))).RoomInstanceId).NodeId;
+                var b = floor.Layout.Nodes.Single(n => n.RoomInstanceId ==
+                    floor.Layout.Rooms.Single(r => r.Anchor.Equals(new TileCoordinate(6,5))).RoomInstanceId).NodeId;
+                string placedRoom = Preview().RoomInstanceId;
                 var placed = controller.Draft.ReadModel.Floors.Single(f => f.FloorInstanceId == floor.FloorInstanceId)
-                    .Layout.Nodes.Single(n => n.RoomInstanceId == initial.RoomInstanceId).NodeId;
+                    .Layout.Nodes.Single(n => n.RoomInstanceId == placedRoom).NodeId;
+                var manipulations = new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "north",
+                    Passage = new[] { new TileCoordinate(6, 11), new TileCoordinate(6, 10),
+                        new TileCoordinate(6, 9), new TileCoordinate(7, 9) } };
+                yield return SelectFixtureDoorways(false, placed, b, manipulations, Door, point => Tap(point));
+                var initial = Preview();
+                string original = JsonUtility.ToJson(initial);
 
+
+                int initialCommands = controller.Draft.CommandCount;
                 yield return Tap(Door(a, initial.Incoming.SourcePointId));
+                Assert.That(controller.Draft.CommandCount, Is.EqualTo(initialCommands));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(original));
                 string otherNorth = initial.Incoming.SourcePointId == "north" ? "north.2" : "north";
                 yield return Tap(Door(a, otherNorth));
@@ -2108,8 +2984,10 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(initial.Outgoing.Passage, Is.EqualTo(new[] { new TileCoordinate(6,11), new TileCoordinate(6,10),
                     new TileCoordinate(6,9), new TileCoordinate(7,9) }));
                 yield return Tap(new Vector2(6.5f, 11f));
+                Assert.That(ui.Q<Label>("routeInstruction").text, Is.EqualTo(root.Content.GetString("ui.dungeon.route.slide_column", null)));
                 yield return Tap(new Vector2(7.5f, 10.5f));
                 string movedSection = JsonUtility.ToJson(Preview());
+                TestContext.WriteLine("Section edit: " + movedSection + " / " + ui.Q<Label>("routeState").text + " / " + ui.Q<Label>("routeInstruction").text);
                 AssertMoved(new TileCoordinate(7,10));
                 Capture("section");
                 yield return ButtonTap("undoRouteAdjustment");
@@ -2145,12 +3023,12 @@ namespace DungeonBuilder.M0.Tests
 
                 yield return Tap(new Vector2(6.5f, 10.5f));
                 yield return Tap(new Vector2(4.5f, 11.5f));
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.False);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
                 Assert.That(ui.Q<Label>("routeState").text, Does.Contain("overlaps"));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(original));
                 Capture("blocked");
                 yield return ButtonTap("cancelRouteAdjustment");
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 yield return Tap(new Vector2(8.5f, 11.5f));
                 var empty = (Vector2)camera.WorldToScreenPoint(new Vector2(8.5f, 11.5f));
                 InputSystem.QueueStateEvent(pointer, new MouseState { position = empty, scroll = new Vector2(0, 120) });
@@ -2160,47 +3038,37 @@ namespace DungeonBuilder.M0.Tests
                 yield return Tap(new Vector2(8.5f, 11.5f), new Vector2(10.5f, 11.5f));
                 Assert.That(controller.Viewport.Center, Is.Not.EqualTo(centerBeforePan));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(original));
-                Assert.That(controller.Draft.CommandCount, Is.EqualTo(1));
+
                 CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
-                yield return ButtonTap("acceptRoute");
                 Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 var store = root.SaveService.CreateDungeonDraftStore();
                 byte[] acceptedBytes = store.Read();
                 Assert.That(acceptedBytes, Is.Not.Null.And.Not.Empty);
                 AssertAccepted(original);
                 yield return ButtonTap("reset");
-                yield return Tap(new Vector2(4, 12));
-                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
-                yield return Revise();
-                Assert.That(ui.Q<Label>("routeDetail").text,
-                    Is.EqualTo(root.Content.GetString("ui.dungeon.route.save_after_edit", null)));
-                yield return AssertPublicationBlocked();
-                Capture("save-blocked");
                 yield return ButtonTap("cancelRoute");
-                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                yield return Tap(new Vector2(4, 12));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, "Reopening a connection alone does not block Save");
                 AssertAccepted(original);
                 CollectionAssert.AreEqual(acceptedBytes, store.Read());
-                CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
 
-                yield return Tap(new Vector2(4, 12));
                 yield return Revise();
                 var modified = Preview();
+                AssertAccepted(JsonUtility.ToJson(modified));
+                byte[] modifiedBytes = store.Read();
+                Assert.That(modifiedBytes, Is.Not.EqualTo(acceptedBytes));
                 yield return Tap(new Vector2(7.5f, 10.5f));
                 yield return Tap(new Vector2(4.5f, 11.5f));
                 Assert.That(ui.Q<Label>("routeState").text, Does.Contain("overlaps"));
                 Assert.That(JsonUtility.ToJson(Preview()), Is.EqualTo(JsonUtility.ToJson(modified)));
-                yield return AssertPublicationBlocked();
+                yield return AssertPublicationBlocked(JsonUtility.ToJson(modified), modifiedBytes);
+                Capture("save-blocked");
 
                 yield return ButtonTap("cancelRouteAdjustment");
-                Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
-                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False);
-                yield return ButtonTap("acceptRoute");
                 AssertAccepted(JsonUtility.ToJson(modified));
                 Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
                 yield return ButtonTap("save");
-                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
-                yield return ButtonTap("confirm");
                 Assert.That(controller.IsEditing, Is.False);
                 AssertCommitted(root.Save.validatedCanonicalSpatialState);
                 CollectionAssert.AreEqual(root.SaveService.CanonicalSession.GetCurrentBytes(),
@@ -2225,10 +3093,10 @@ namespace DungeonBuilder.M0.Tests
                     yield return Tap(new Vector2(7.5f, 10.5f));
                     Assert.That(Preview().Incoming.SourcePointId, Is.EqualTo(otherNorth));
                     Assert.That(Preview().Outgoing.Passage, Does.Contain(new TileCoordinate(7, 10)));
-                    Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True);
+                    Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
                 }
 
-                IEnumerator AssertPublicationBlocked()
+                IEnumerator AssertPublicationBlocked(string expected, byte[] expectedBytes)
                 {
                     var save = ui.Q<Button>("save");
                     Assert.That(save.enabledSelf, Is.False);
@@ -2241,8 +3109,8 @@ namespace DungeonBuilder.M0.Tests
                         System.Reflection.BindingFlags.NonPublic).Invoke(controller, null);
                     Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
                     Assert.That(controller.Commit(), Is.False);
-                    AssertAccepted(original);
-                    CollectionAssert.AreEqual(acceptedBytes, store.Read());
+                    AssertAccepted(expected);
+                    CollectionAssert.AreEqual(expectedBytes, store.Read());
                     CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
                 }
 
@@ -2261,7 +3129,7 @@ namespace DungeonBuilder.M0.Tests
                 void AssertMoved(TileCoordinate cell)
                 {
                     var after = Preview();
-                    Assert.That(ui.Q<Button>("acceptRoute").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
+                    Assert.That(ui.Q<Button>("save").enabledSelf, Is.True, ui.Q<Label>("routeState").text);
                     Assert.That(after.Outgoing.Passage, Does.Contain(cell));
                     Assert.That(after.Outgoing.Passage, Is.Not.EqualTo(initial.Outgoing.Passage));
                     Assert.That(after.Outgoing.SourcePointId, Is.EqualTo(initial.Outgoing.SourcePointId));
@@ -2332,6 +3200,34 @@ namespace DungeonBuilder.M0.Tests
                 InputSystem.QueueStateEvent(pointer, new MouseState { position = target });
                 yield return null;
                 yield return null;
+            }
+        }
+
+        private IEnumerator SelectFixtureDoorways(bool incoming, string source, string destination,
+            AuthoredRouteGeometry expected, Func<string, string, Vector2> marker, Func<Vector2, IEnumerator> tap)
+        {
+            yield return SelectEndpoint(source, expected.SourcePointId, true);
+            yield return SelectEndpoint(destination, expected.DestinationPointId, false);
+            var selected = Link();
+            Assert.That(selected.SourcePointId, Is.EqualTo(expected.SourcePointId));
+            Assert.That(selected.DestinationPointId, Is.EqualTo(expected.DestinationPointId));
+            CollectionAssert.AreEqual(expected.Passage, selected.Passage);
+
+            IEnumerator SelectEndpoint(string node, string requestedId, bool start)
+            {
+                var link = Link();
+                string activeId = start ? link.SourcePointId : link.DestinationPointId;
+                if (activeId == requestedId) yield break;
+                yield return tap(marker(node, activeId));
+                yield return tap(marker(node, requestedId));
+            }
+
+            AuthoredRouteGeometry Link()
+            {
+                var request = (StructuralRouteInsertionRequest)typeof(ProductionDungeonController)
+                    .GetField("routeRequest", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .GetValue(controller);
+                return incoming ? request.Incoming : request.Outgoing;
             }
         }
 

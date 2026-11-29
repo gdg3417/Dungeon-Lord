@@ -22,7 +22,7 @@ namespace DungeonBuilder.M0
         private void InitializeConstruction()
         {
             Button("roomsCategory", OpenRooms);
-            Button("confirmPlacement", () => ConfirmConstructionPlacement());
+            Button("keepInvalidPlacement", () => ConfirmConstructionPlacement());
             Button("cancelPlacement", CancelConstructionSelection);
             Button("collapseDetails", () => { detailsCollapsed = !detailsCollapsed; Present(); });
             document.rootVisualElement.Q("roomChoices").RegisterCallback<GeometryChangedEvent>(_ => PresentRoomBrowseHint());
@@ -70,7 +70,7 @@ namespace DungeonBuilder.M0
             independentRoomPlacement = independent;
             constructionIntentId = Guid.NewGuid().ToString("N");
             constructionRequest = new StructuralConstructionRequest { FloorInstanceId = selectedFloor, RoomDefinitionId = definitionId,
-                Orientation = definition.AllowedOrientations.First(), TerminalConnectionPointId = definition.ConnectionPoints.First().ConnectionPointId };
+                Orientation = definition.AllowedOrientations.First(), TerminalConnectionPointId = definition.InferredConnectionPoints.First().ConnectionPointId };
             RefreshConstructionGuidance();
             Present();
             if (independent)
@@ -107,7 +107,7 @@ namespace DungeonBuilder.M0
 
         public bool SelectTerminalConnection(string pointId)
         {
-            if (!IsConstructing || !ConstructionRooms().Single(r => r.RoomDefinitionId == constructionRequest.RoomDefinitionId).ConnectionPoints.Any(p => p.ConnectionPointId == pointId)) return false;
+            if (!IsConstructing || !ConstructionRooms().Single(r => r.RoomDefinitionId == constructionRequest.RoomDefinitionId).InferredConnectionPoints.Any(p => p.ConnectionPointId == pointId)) return false;
             constructionRequest.TerminalConnectionPointId = pointId; constructionPreview = null;
             RefreshConstructionGuidance(); Present(); return true;
         }
@@ -149,9 +149,22 @@ namespace DungeonBuilder.M0
             Present();
         }
 
+        private void PlaceConstructionAt(TileCoordinate cell)
+        {
+            if (draft.Durability != DraftDurability.Acknowledged)
+            {
+                feedback = draft.Reason;
+                Present();
+                return;
+            }
+            PreviewConstruction(cell);
+            if (constructionPreview.IsValid) ConfirmConstructionPlacement();
+        }
+
         public bool ConfirmConstructionPlacement()
         {
-            if (!HasCanonicalRuntime() || !IsConstructing || constructionPreview == null || draft.Durability == DraftDurability.Unknown) return false;
+            if (!HasCanonicalRuntime() || !IsConstructing || constructionPreview == null ||
+                draft.Durability != DraftDurability.Acknowledged) return false;
             if (independentRoomPlacement) return ConfirmIndependentRoomPlacement();
             if (!draft.ConstructRoom(constructionIntentId, constructionRequest)) { feedback = draft.Reason; Present(); return false; }
             string intentId = constructionIntentId;
@@ -216,13 +229,15 @@ namespace DungeonBuilder.M0
             information.text = NeedsStarterSetup ? Text("ui.dungeon.construction.starter_required") : string.Empty;
             if (!IsConstructing) return;
             var definition = ConstructionRooms().Single(r => r.RoomDefinitionId == constructionRequest.RoomDefinitionId);
-            summary.text = Format("ui.dungeon.construction.selected_room", RoomName(definition));
+            string detailsPrefix = !detailsCollapsed && !LandscapeEditing ? string.Empty :
+                Format("ui.dungeon.construction.selected_room", RoomName(definition));
+            summary.text = detailsPrefix;
             information.text = Format("ui.dungeon.construction.properties", RoomName(definition), definition.GrossFootprint.Width,
                 definition.GrossFootprint.Height, definition.MonsterCapacity, definition.TrapCapacity, definition.LootCapacity);
             if (constructionPreview?.IsValid != true) return;
             if (independentRoomPlacement)
             {
-                summary.text += "\n" + Format("ui.dungeon.route.floor_space", constructionPreview.ResultingUsedFloorSpace,
+                summary.text += (detailsPrefix.Length == 0 ? string.Empty : "\n") + Format("ui.dungeon.route.floor_space", constructionPreview.ResultingUsedFloorSpace,
                     constructionPreview.ResultingUsedFloorSpace + constructionPreview.ResultingRemainingFloorSpace);
                 return;
             }
@@ -243,7 +258,7 @@ namespace DungeonBuilder.M0
             information.text += "\n" + (price != null ? Text("ui.dungeon.construction.cost_scope") + "\n" +
                 StructuralEconomyPresenter.Present(price, Text, root.PassiveManaPerHourForPresentation) : Text("ui.dungeon.construction.cost_blocked"));
             bool quoted = price != null && (price.Reason == null || price.Reason == StructuralEconomyService.InsufficientReason);
-            summary.text += "\n" + (quoted ? Format("ui.dungeon.construction.proposed_quote",
+            summary.text += (detailsPrefix.Length == 0 ? string.Empty : "\n") + (quoted ? Format("ui.dungeon.construction.proposed_quote",
                 StructuralEconomyPresenter.FormatTransactionAmount(price.Cost),
                 StructuralEconomyPresenter.FormatTransactionAmount(price.ResultingMana)) : Text("ui.dungeon.construction.cost_blocked"));
             information.text += "\n" + Format("ui.dungeon.construction.route_summary", sourceName,
@@ -262,6 +277,7 @@ namespace DungeonBuilder.M0
             safe.EnableInClassList("constructing", IsConstructing);
             PlaceDevelopmentAction();
             ui.Q("placementContext").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q("placementActions").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
             bool compactPreview = IsConstructing && constructionPreview?.IsValid == true && draft.Durability == DraftDurability.Acknowledged;
             bool redundantNormalStatus = !IsEditing && (feedback == null || feedback == "ui.dungeon.committed" || feedback == "ui.dungeon.discarded");
             status.style.display = IsAuthoringRoute || compactPreview || redundantNormalStatus ? DisplayStyle.None : DisplayStyle.Flex;
@@ -276,10 +292,12 @@ namespace DungeonBuilder.M0
             ui.Q("roomChoicesScroll").style.display = constructionRequest == null && !IsAuthoringRoute
                 ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q("roomChoicesHint").style.display = DisplayStyle.None;
+            ArrangeCatalog(ui.Q<ScrollView>("roomChoicesScroll"));
             var availableRooms = ConstructionRooms();
             var floor = IsEditing ? DraftSelectedFloor() : null;
-            bool canInsertRoom = CanAuthorRoutes && !IsAuthoringRoute && constructionRequest == null && floor?.Layout.Rooms.Length >= 2 &&
-                root.SaveService.EligibleRouteInsertions(root.Save, draft, selectedFloor).Length > 0;
+            bool canInsertRoom = CanAuthorRoutes && !IsAuthoringRoute && constructionRequest == null &&
+                floor?.ActivationState == FloorActivationState.Active &&
+                (floor.Layout.Rooms.Length >= 2 || draft.IsRebuildingFloor(selectedFloor));
             var previewLimits = new SpatialValidationWorkloadLimits(root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles);
             var footprints = availableRooms.Select(room => room.TryResolveGrossTiles(new TileCoordinate(0,0),room.AllowedOrientations.First(),previewLimits,out var footprint)
                 ? footprint.OccupiedTiles : Array.Empty<TileCoordinate>()).ToArray();
@@ -309,20 +327,13 @@ namespace DungeonBuilder.M0
                     button.tooltip = Format("ui.dungeon.construction.card", RoomName(room), room.GrossFootprint.Width, room.GrossFootprint.Height,
                         root.SaveService.TryRoomConstructionBaseCost(id, out double tooltipCost) ? PlayerManaPresentationFormatter.FormatDiscreteAmount(tooltipCost, Culture) : Text("ui.dungeon.unavailable"));
                     button.AddToClassList("room-card"); choices.Add(button);
-                    if (canInsertRoom)
-                    {
-                        button.tooltip = Format("ui.dungeon.route.place_room", RoomName(room));
-                        var append = ButtonFor(choices, Format("ui.dungeon.route.append_room", RoomName(room)),
-                            () => SelectConstructionRoom(id, false));
-                        append.name = "appendRoomAtEnd";
-                        append.userData = id;
-                    }
+                    if (canInsertRoom) button.tooltip = Format("ui.dungeon.route.place_room", RoomName(room));
                 }
             var options = ui.Q("constructionOptions"); options.Clear();
-            ui.Q<Button>("confirmPlacement").style.display = constructionPreview == null ? DisplayStyle.None : DisplayStyle.Flex;
-            ui.Q<Button>("confirmPlacement").SetEnabled(IsConstructing && draft.Durability != DraftDurability.Unknown &&
-                (!independentRoomPlacement || constructionPreview?.IsValid == true));
-            ui.Q<Button>("confirmPlacement").text = Text(constructionPreview?.IsValid == false ? "ui.dungeon.construction.keep_invalid" : "ui.dungeon.construction.confirm");
+            var keepInvalid = ui.Q<Button>("keepInvalidPlacement");
+            keepInvalid.style.display = !independentRoomPlacement && constructionPreview?.IsValid == false
+                ? DisplayStyle.Flex : DisplayStyle.None;
+            keepInvalid.SetEnabled(draft?.Durability == DraftDurability.Acknowledged);
             ui.Q<Button>("cancelPlacement").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
             PresentConstructionInformation();
             ui.Q("constructionInfo").style.display = string.IsNullOrEmpty(ui.Q<Label>("constructionInfo").text) ? DisplayStyle.None : DisplayStyle.Flex;
@@ -335,7 +346,7 @@ namespace DungeonBuilder.M0
                     var button = new Button(() => SelectConstructionOrientation(orientation)) { text = OrientationName(orientation) };
                     if (orientation == constructionRequest.Orientation) button.AddToClassList("selected-floor"); orientations.Add(button);
                 }
-                foreach (var point in independentRoomPlacement ? Array.Empty<SpatialConnectionPointDefinition>() : definition.ConnectionPoints)
+                foreach (var point in independentRoomPlacement ? Array.Empty<SpatialConnectionPointDefinition>() : definition.InferredConnectionPoints)
                 {
                     string id = point.ConnectionPointId;
                     var button = new Button(() => SelectTerminalConnection(id)) { text = Format("ui.dungeon.construction.connection", DirectionName(StructuralEditService.Rotate(point.Facing, constructionRequest.Orientation))) };

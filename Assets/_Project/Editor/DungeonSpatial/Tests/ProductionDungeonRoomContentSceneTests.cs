@@ -29,7 +29,9 @@ namespace DungeonBuilder.M0.Tests
         private void AssertCompactContentPanel(string state, bool compact = true)
         {
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
-            var details=ui.Q<ScrollView>("contextDetails"); var actions=ui.Q("contentPlacementActions").worldBound;
+            var landscape = ui.Q<ScrollView>("landscapeContext");
+            var details = landscape ?? ui.Q<ScrollView>("contextDetails");
+            var actions=ui.Q("contentPlacementActions").worldBound;
             var session=ui.Q("sessionActions").worldBound; var panel=ui.Q("bottomChrome").worldBound;
             var infoLabel=ui.Q<Label>("contentPlacementInfo"); var capacityLabel=ui.Q<Label>("contentCapacity");
             var information=infoLabel.worldBound; var capacity=capacityLabel.worldBound;
@@ -40,13 +42,15 @@ namespace DungeonBuilder.M0.Tests
                 " blank="+blank+" map="+ui.Q("viewport").worldBound.height+" safe="+controller.SafeRoot.worldBound.height+
                 " line="+capacity.height+" top="+ui.Q("topChrome").worldBound.height);
             Assert.That(details.contentViewport.worldBound.height,Is.GreaterThan(0),state);
-            Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(capacity.height*2+
+            float lineHeight = capacityLabel.MeasureTextSize("Ag", 0, VisualElement.MeasureMode.Undefined,
+                0, VisualElement.MeasureMode.Undefined).y;
+            Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(lineHeight*2+
                 capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom),state+" two complete information lines");
             Assert.That(details.contentViewport.worldBound.yMax,Is.LessThanOrEqualTo(actions.yMin+.5f),state);
             Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
             Assert.That(ui.Q<Button>("cancelContent").worldBound.xMax,Is.LessThanOrEqualTo(ui.Q<Button>("confirmContent").worldBound.xMin+.5f),state);
             foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
-            Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
+            if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
             if(compact)
             {
                 if(details.contentViewport.worldBound.height<natural-.5f)
@@ -230,7 +234,7 @@ namespace DungeonBuilder.M0.Tests
             if (trace) TraceSceneState("construction.before-enter-edit");
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"),Is.True);
             if (trace) TraceSceneState("construction.after-enter-edit");
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(),Is.True);
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             if (trace) TraceSceneState("construction.after-confirm");
             yield return SettleContentPanel(trace);
         }
@@ -474,7 +478,7 @@ namespace DungeonBuilder.M0.Tests
             yield return StabilizeReadOnlySceneBaseline(); var before=File.ReadAllBytes(root.SaveService.SavePath); double mana=root.Save.structureRuntime.ManaReserve;
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(),Is.True);
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             var destination=controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r=>r.RoomInstanceId!=room.RoomInstanceId);
             yield return SettleContentPanel();
             Assert.That(controller.Commit(),Is.True,"Isolated second-room fixture: "+ui.Q<Label>("status").text);
@@ -521,7 +525,7 @@ namespace DungeonBuilder.M0.Tests
                         Enumerable.Repeat("Test language expansion: select an exact cell in this room; preview changes only the draft until Confirm Placement.",20));
                     controller.SetTextSize(text); controller.CancelContentPlacement(); controller.TapWorld(ContentCell(room,0,0)); controller.BeginMove();
                     yield return SettleContentPanel(); AssertCompactContentPanel("Long localized Move",false);
-                    var details=ui.Q<ScrollView>("contextDetails");
+                    var details = ui.Q<ScrollView>("landscapeContext") ?? ui.Q<ScrollView>("contextDetails");
                     Assert.That(details.verticalScroller.highValue,Is.GreaterThan(0));
                     Assert.That(details.contentContainer.worldBound.height,Is.GreaterThan(details.contentViewport.worldBound.height));
                     details.scrollOffset=new Vector2(0,details.verticalScroller.highValue); yield return SettleContentPanel();
@@ -551,7 +555,7 @@ namespace DungeonBuilder.M0.Tests
             var original = floor.RoomContents.Assignments.Single();
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(), Is.True);
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null;
             var destination = controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r => r.RoomInstanceId != source.RoomInstanceId);
             controller.TapWorld(ContentCell(source,0,0));
@@ -634,7 +638,7 @@ namespace DungeonBuilder.M0.Tests
             try
             {
                 controller.EnterEdit(); controller.SelectConstructionRoom("spatial.room.basic");
-                controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConfirmConstructionPlacement(), Is.True);
+                controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
                 var otherRoom = controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r=>r.RoomInstanceId!=room.RoomInstanceId);
                 int commands = controller.Draft.CommandCount;
                 controller.TapWorld(ContentCell(room,1,1)); controller.OpenContentCategory("placement.category.trap");
@@ -730,7 +734,7 @@ namespace DungeonBuilder.M0.Tests
                 controller.OpenContentCategory("placement.category.trap"); controller.SelectNewContent("placement.option.trap.spike");
                 controller.TapWorld(ContentCell(room,1,1));
                 for(int i=0;i<12;i++) yield return null;
-                var viewport = ui.Q<ScrollView>("contextDetails").contentViewport.worldBound;
+                var viewport = (ui.Q<ScrollView>("landscapeContext") ?? ui.Q<ScrollView>("contextDetails")).contentViewport.worldBound;
                 var actions = ui.Q("contentPlacementActions").worldBound;
                 Assert.That(viewport.height, Is.GreaterThan(0));
                 Assert.That(viewport.yMax, Is.LessThanOrEqualTo(actions.yMin+.5f), size+" "+text+" information/action separation");
@@ -813,8 +817,15 @@ namespace DungeonBuilder.M0.Tests
                     AssertReachable(ui.Q<Button>("save")); AssertReachable(ui.Q<Button>("discard"));
                     AssertReachable(ui.Q<Button>("monstersCategory")); AssertReachable(ui.Q<Button>("lootCategory"));
                     Assert.That(ui.Q<ScrollView>("contextDetails").worldBound.height,Is.GreaterThan(0));
+                    if (size.x > size.y && text == DungeonTextSize.Default)
+                    {
+                        Assert.That(ui.Q("contentChoices").GetFirstAncestorOfType<ScrollView>().mode, Is.EqualTo(ScrollViewMode.Vertical));
+                        yield return RoomContentCapture("room-content-landscape-catalog.png");
+                    }
                     controller.SelectNewContent("placement.option.trap.snare"); controller.TapWorld(Cell(3,2)); yield return null; yield return null;
                     AssertReachable(ui.Q<Button>("cancelContent")); AssertReachable(ui.Q<Button>("confirmContent"));
+                    if (size.x > size.y && text == DungeonTextSize.Large)
+                        yield return RoomContentCapture("room-content-landscape-placement-actions.png");
                     controller.CancelContentPlacement();
                 }
             }
@@ -847,8 +858,8 @@ namespace DungeonBuilder.M0.Tests
             yield return StabilizeReadOnlySceneBaseline(); var before=File.ReadAllBytes(root.SaveService.SavePath); double mana=root.Save.structureRuntime.ManaReserve;
             var floor=root.Save.validatedCanonicalSpatialState.Floors[0]; var original=floor.RoomContents.Assignments.Single();
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"),Is.True);
-            controller.TapWorld(controller.World.MoveGuidanceAnchors.First()); Assert.That(controller.ConstructionPreview.IsValid,Is.True);
-            Assert.That(controller.ConfirmConstructionPlacement(),Is.True); yield return null; yield return null;
+            controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             var destination=controller.Draft.ReadModel.Floors[0].Layout.Rooms.Single(r=>r.RoomInstanceId!=original.RoomInstanceId);
             var source=floor.Layout.Rooms.Single(r=>r.RoomInstanceId==original.RoomInstanceId);
             var definition=root.ProductionSpatialContent.Catalog.Rooms.Single(r=>r.RoomDefinitionId==source.RoomDefinitionId);

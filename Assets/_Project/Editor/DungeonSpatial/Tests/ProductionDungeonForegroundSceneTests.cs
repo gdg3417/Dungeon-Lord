@@ -598,7 +598,7 @@ namespace DungeonBuilder.M0.Tests
             var root = GameRoot.Instance;
             controller.SelectFloor(root.Save.validatedCanonicalSpatialState.Floors[1].FloorInstanceId);
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.basic"), Is.True);
-            controller.TapWorld(new TileCoordinate(1, 2)); Assert.That(controller.ConfirmConstructionPlacement(), Is.True);
+            controller.TapWorld(new TileCoordinate(1, 2)); Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null; Assert.That(controller.Commit(), Is.True);
             var advance = InstallForegroundBoundaryTestClock();
             advance(1);

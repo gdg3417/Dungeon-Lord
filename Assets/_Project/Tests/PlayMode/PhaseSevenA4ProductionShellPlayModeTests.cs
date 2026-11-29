@@ -107,6 +107,21 @@ namespace DungeonBuilder.M0.Tests.PlayMode
         { yield return Invoke("NativeConstructionAuthorsMiddleInsertionAndReopens"); }
 
         [UnityTest]
+        public IEnumerator CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection()
+        { yield return Invoke("CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection"); }
+        [UnityTest] public IEnumerator MovesExistingStructuresWithProductionPointers() { yield return Invoke("MovesExistingStructuresWithProductionPointers"); }
+        [UnityTest] public IEnumerator CompletesNewManualFallbackAndContinuesSequentialReconstruction()
+        { yield return Invoke("CompletesNewManualFallbackAndContinuesSequentialReconstruction"); }
+
+        [UnityTest]
+        public IEnumerator AuthorsStraightAndBentOptionalCorridorsThroughProductionMap()
+        { yield return Invoke("AuthorsStraightAndBentOptionalCorridorsThroughProductionMap"); }
+
+        [UnityTest]
+        public IEnumerator ReopensAndExtendsAnInferredOptionalCorridorThroughProductionMap()
+        { yield return Invoke("ReopensAndExtendsAnInferredOptionalCorridorThroughProductionMap"); }
+
+        [UnityTest]
         public IEnumerator ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles()
         { yield return Invoke("ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles"); }
 
@@ -204,7 +219,7 @@ namespace DungeonBuilder.M0.Tests.PlayMode
         { yield return Invoke("TransactionalRoomConstructionLayoutsLocalizationAndResume"); }
         [UnityTest]
         public IEnumerator TransactionalRoomConstructionActualInput()
-        { yield return Invoke("InputSystemConstructionTapPreviewsWithoutAcknowledgingUntilConfirm"); }
+        { yield return Invoke("InputSystemConstructionTapAcknowledgesOnlyOnRelease"); }
 
         [UnityTest]
         public IEnumerator ProductionShellRuntimeThemeAndVisibleLocalizedText()

@@ -33,7 +33,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"), Is.True);
             Assert.That(controller.World.MoveGuidanceAnchors, Is.Not.Empty);
             controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
-            Assert.That(controller.ConfirmConstructionPlacement(), Is.True);
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0));
             yield return null; yield return null;
             Assert.That(controller.Commit(), Is.True);
             root.Save.completedResearch = new CompletedResearchState { ProjectIds = new[] { "ac_100" } };
@@ -58,7 +58,7 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(controller.SelectConstructionRoom("spatial.room.basic"),Is.True);
                 if (controller.World.MoveGuidanceAnchors.Length > 0)
                 {
-                    controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+                    PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
                     yield return CompositionCapture("placement", size);
                 }
                 controller.TapWorld(new TileCoordinate(-1,-1));
@@ -132,14 +132,14 @@ namespace DungeonBuilder.M0.Tests
                     if(text==DungeonTextSize.Large) yield return CompositionCapture("uat-long-cards",size);
                     Assert.That(controller.SelectConstructionRoom("spatial.room.basic"),Is.True);
                     Assert.That(controller.World.MoveGuidanceAnchors,Is.Not.Empty);
-                    controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+                    PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
                     for(int i=0;i<8;i++) yield return null;
                     UatMeasureLayout("placement",size,text,ui);
                     Assert.That(controller.ConstructionPreview.IsValid,Is.True);
-                    foreach(string name in new[] {"confirmPlacement","cancelPlacement","save","discard"}) UatSafeAction(ui.Q<Button>(name));
+                    foreach(string name in new[] {"cancelPlacement","save","discard"}) UatSafeAction(ui.Q<Button>(name));
                     controller.TapWorld(new TileCoordinate(-1,-1)); for(int i=0;i<8;i++) yield return null;
                     UatMeasureLayout("invalid",size,text,ui);
-                    foreach(string name in new[] {"confirmPlacement","cancelPlacement","save","discard"}) UatSafeAction(ui.Q<Button>(name));
+                    foreach(string name in new[] {"cancelPlacement","save","discard"}) UatSafeAction(ui.Q<Button>(name));
                     Assert.That(controller.Discard(),Is.True);
                     for(int i=0;i<8;i++) yield return null;
                 }
@@ -226,10 +226,11 @@ namespace DungeonBuilder.M0.Tests
         {
             var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
-            foreach(var anchor in controller.World.MoveGuidanceAnchors)
-            { controller.TapWorld(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==FloorRouteConnectionKind.PhysicalCorridor) break; }
+            foreach(var anchor in controller.World.MoveGuidanceAnchors.ToArray())
+            { PreviewConstructionAt(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==FloorRouteConnectionKind.PhysicalCorridor) break; }
             Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(FloorRouteConnectionKind.PhysicalCorridor));
-            Assert.That(controller.ConfirmConstructionPlacement(),Is.True); yield return null; yield return null;
+            controller.TapWorld(controller.ConstructionPreview.Anchor);
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             Assert.That(controller.Commit(),Is.True);
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             var room=root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms[0];
@@ -258,11 +259,12 @@ namespace DungeonBuilder.M0.Tests
                 controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
                 Assert.That(controller.SelectConstructionOrientation(savedOrientation),Is.True);
                 var authored=catalog.Rooms.Single(r=>r.RoomDefinitionId=="spatial.room.rectangle");
-                Assert.That(controller.SelectTerminalConnection(authored.ConnectionPoints.First(p=>StructuralEditService.Rotate(p.Facing,savedOrientation)==CardinalOrientation.Zero).ConnectionPointId),Is.True);
-                foreach(var anchor in controller.World.MoveGuidanceAnchors)
-                { controller.TapWorld(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==kind) break; }
+                Assert.That(controller.SelectTerminalConnection(authored.InferredConnectionPoints.First(p=>StructuralEditService.Rotate(p.Facing,savedOrientation)==CardinalOrientation.Zero).ConnectionPointId),Is.True);
+                foreach(var anchor in controller.World.MoveGuidanceAnchors.ToArray())
+                { PreviewConstructionAt(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==kind) break; }
                 Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(kind));
-                Assert.That(controller.ConfirmConstructionPlacement(),Is.True); yield return null; yield return null;
+                controller.TapWorld(controller.ConstructionPreview.Anchor);
+                Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
                 var floor=controller.Draft.ReadModel.Floors[0];
                 var map=controller.World.transform.Find("StonePerimeter").GetComponent<UnityEngine.Tilemaps.Tilemap>();
                 var edge=floor.Layout.Edges.Single(e=>floor.Layout.Nodes.Single(n=>n.NodeId==e.SourceNodeId).Kind==FloorRouteNodeKind.Room &&
@@ -363,14 +365,15 @@ namespace DungeonBuilder.M0.Tests
             var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720,1280);
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
-            foreach(var anchor in controller.World.MoveGuidanceAnchors)
+            foreach(var anchor in controller.World.MoveGuidanceAnchors.ToArray())
             {
-                controller.TapWorld(anchor);
+                PreviewConstructionAt(anchor);
                 if(controller.ConstructionPreview.ConnectionKind==FloorRouteConnectionKind.PhysicalCorridor) break;
             }
             Assert.That(controller.ConstructionPreview.IsValid,Is.True);
             Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(FloorRouteConnectionKind.PhysicalCorridor));
-            Assert.That(controller.ConfirmConstructionPlacement(),Is.True); yield return null; yield return null;
+            controller.TapWorld(controller.ConstructionPreview.Anchor);
+            Assert.That(controller.Draft.CommandCount, Is.GreaterThan(0)); yield return null; yield return null;
             Assert.That(controller.Commit(),Is.True);
             for(int i=0;i<12;i++) yield return null;
             var floor=root.Save.validatedCanonicalSpatialState.Floors[0];
@@ -482,7 +485,8 @@ namespace DungeonBuilder.M0.Tests
                     controller.SetTextSize(text); for(int i=0;i<8;i++) yield return null;
                     float expandedWidth=controller.Viewport.ScreenRect.width;
                     float expandedRail=ui.Q("floorRail").worldBound.width;
-                    Assert.That(expandedWidth,Is.EqualTo(controller.SafeRoot.worldBound.width*controller.GetComponent<UIDocument>().panelSettings.scale).Within(1));
+                    float rightPanel = resolution.x > resolution.y ? ui.Q("bottomChrome").worldBound.width : 0f;
+                    Assert.That(expandedWidth,Is.EqualTo((controller.SafeRoot.worldBound.width-rightPanel)*controller.GetComponent<UIDocument>().panelSettings.scale).Within(1));
                     controller.ToggleFloorRail(); for(int i=0;i<8;i++) yield return null;
                     float recovery=controller.Viewport.ScreenRect.width-expandedWidth;
                     Assert.That(recovery,Is.EqualTo(0).Within(1),"Floor overlay never reserves a viewport column");
@@ -497,8 +501,11 @@ namespace DungeonBuilder.M0.Tests
                     if(text==DungeonTextSize.Large) yield return CompositionCapture("review-rail-collapsed-large",resolution);
                     controller.ToggleFloorRail(); for(int i=0;i<8;i++) yield return null;
                     Assert.That(controller.SelectedRoomInstanceId,Is.EqualTo(room.RoomInstanceId));
-                    Assert.That(ui.Q("bottomChrome").worldBound.xMin,Is.EqualTo(controller.SafeRoot.worldBound.xMin).Within(1));
-                    Assert.That(ui.Q("bottomChrome").worldBound.width,Is.EqualTo(controller.SafeRoot.worldBound.width).Within(1));
+                    var context = ui.Q("bottomChrome").worldBound;
+                    var safeBounds = controller.SafeRoot.worldBound;
+                    float contextStart = resolution.x > resolution.y ? ui.Q("viewport").worldBound.xMax : safeBounds.xMin;
+                    Assert.That(context.xMin, Is.EqualTo(contextStart).Within(1));
+                    Assert.That(context.xMax, Is.EqualTo(safeBounds.xMax).Within(1));
                     foreach(string name in new[] {"save","discard","focusRoom","reset","collapseDetails"})
                     {
                         var rect=ui.Q<Button>(name).worldBound; var safeRect=controller.SafeRoot.worldBound;

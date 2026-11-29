@@ -135,11 +135,17 @@ namespace DungeonBuilder.M0.Editor.Tests
             // The deterministic fixture rebuilds migrated spatial state. Its
             // migration descriptor includes the exact production package identity.
             var authority = validated.State.Authority;
+            // The fixture uses the reviewed 0.3.0 perimeter catalog. Migration and
+            // recovery identity changes are allowed only with these exact inputs.
+            Assert.That(SpatialContractSha256.Compute(ProductionSpatialGeneratedSetParser.SerializeCanonical(fixture.Production.Manifest)),
+                Is.EqualTo("ac9305f05db810c73221051223c3deb930906715bdf2fef5f87fb773b63af008"));
+            Assert.That(SpatialContractSha256.Compute(ProductionSpatialGeneratedSetParser.SerializeCanonical(fixture.Production.Catalog)),
+                Is.EqualTo("8d41489f410e1741e9788d3c92d2058271158290f7d1de948db42549b1f39e7a"));
             Assert.That(authority.CreationKind, Is.EqualTo(CanonicalSpatialCreationKind.Migrated));
             Assert.That(authority.MigrationTransactionId,
-                Is.EqualTo("gd66-392edc8eaaf51de04709bd3bacdffd547d79052dd9a96b77089a4e6c59d2be1b"));
+                Is.EqualTo("gd66-8cae2acc23da4a9282868fdae4f47644fb56514d1b6e17672ec605bafffbdc1e"));
             Assert.That(authority.MigrationDescriptorFingerprint,
-                Is.EqualTo("2a6930acd0236e76377f2109b137a4bca3e21ff12785927fe484447d18aac9f2"));
+                Is.EqualTo("a9e8221c45cbb8fa0072d93e0768416bc622e255d656af85c3165b239c8a9503"));
             const string historicalTransaction = "gd66-6e016749a5c97b3b88a6791148d93126a36c36625dfc72c77e7b05624c92bd0c";
             const string historicalDescriptor = "33ef7de6b8babab6b28840102b16bfd068be66c8eb479db863fdb9b04e433a32";
 
@@ -153,7 +159,7 @@ namespace DungeonBuilder.M0.Editor.Tests
             // The exact qualified baseline and Amendment A packs differ in the
             // catalog and registration components of the twelve-input identity.
             const string historicalContext = "67559c631dc9057834888a010fd117faed7b1dcce9d4566c026d5fc0ecab354b";
-            const string nativeContext = "deeec93232377bf9110ee595fb28f766a8c6162e986871a0024ad4e08e1f4f4a";
+            const string nativeContext = "b4e7b74d341ae0dd52a87f922cdf246cfb8b86e5c6503b41e176583ba16b7087";
             Assert.That(validated.TimeProvenance.RecoveryContextSha256, Is.EqualTo(nativeContext));
             Assert.That(validated.TimeProvenance.Episode, Is.Null);
             var limits = fixture.Profile.Canonical;

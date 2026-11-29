@@ -204,11 +204,15 @@ namespace DungeonBuilder.M0.Tests
                     controller.SetTextSize(text); for(int i=0;i<10;i++) yield return null;
                     var cards=ui.Q("roomChoices").Query<Button>(className: "room-card").ToList();
                     Assert.That(cards.Count,Is.EqualTo(root.ProductionSpatialContent.Catalog.Rooms.Length));
-                    var appendActions=ui.Q("roomChoices").Query<Button>("appendRoomAtEnd").ToList();
-                    if (appendActions.Count > 0)
-                        CollectionAssert.AreEquivalent(cards.Select(card=>card.userData), appendActions.Select(button=>button.userData));
-                    foreach(var action in appendActions)
-                        Assert.That(action.worldBound.height*controller.GetComponent<UIDocument>().panelSettings.scale,Is.GreaterThanOrEqualTo(48));
+                    Assert.That(ui.Q<Button>("appendRoomAtEnd"), Is.Null);
+                    var catalog = ui.Q<ScrollView>("roomChoicesScroll");
+                    Assert.That(catalog.mode, Is.EqualTo(resolution.x > resolution.y ? ScrollViewMode.Vertical : ScrollViewMode.Horizontal));
+                    if (resolution.x > resolution.y)
+                        for (int i = 1; i < cards.Count; i++)
+                        {
+                            Assert.That(cards[i].worldBound.xMin, Is.EqualTo(cards[i-1].worldBound.xMin).Within(1));
+                            Assert.That(cards[i].worldBound.yMin, Is.GreaterThanOrEqualTo(cards[i-1].worldBound.yMax));
+                        }
                     foreach(var card in cards)
                     {
                         var definition=root.ProductionSpatialContent.Catalog.Rooms.Single(r=>r.RoomDefinitionId==(string)card.userData);
@@ -235,7 +239,7 @@ namespace DungeonBuilder.M0.Tests
                 controller.SetTextSize(DungeonTextSize.Default);
                 Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
                 Assert.That(controller.World.MoveGuidanceAnchors,Is.Not.Empty);
-                controller.TapWorld(controller.World.MoveGuidanceAnchors.First());
+                PreviewConstructionAt(controller.World.MoveGuidanceAnchors.First());
                 Assert.That(controller.ConstructionPreview.IsValid,Is.True);
                 yield return CompositionCapture("overlay-placement",resolution);
                 controller.TapWorld(new TileCoordinate(-1,-1)); yield return CompositionCapture("overlay-invalid",resolution);

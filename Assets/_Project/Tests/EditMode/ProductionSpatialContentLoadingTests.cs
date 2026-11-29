@@ -38,8 +38,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             Assert.That(first.Success, Is.True, Join(first));
             Assert.That(second.Success, Is.True, Join(second));
-            Assert.That(first.Value.Manifest.contentVersion, Is.EqualTo("0.2.0"));
-            Assert.That(first.Value.Catalog.Metadata.ContentVersion, Is.EqualTo("0.2.0"));
+            Assert.That(first.Value.Manifest.contentVersion, Is.EqualTo("0.3.0"));
+            Assert.That(first.Value.Catalog.Metadata.ContentVersion, Is.EqualTo("0.3.0"));
             CollectionAssert.AreEqual(new[] { "dungeon_spatial_content", "string_table" },
                 first.Value.Manifest.requiredSchemas.Select(value => value.schemaId));
             Assert.That(first.Value.Languages, Has.Count.EqualTo(1));
@@ -97,14 +97,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(limitsBefore, limits.bytes);
         }
 
+        // Complete perimeter authoring adds 40 openings to the reviewed 47-record English package.
+        private const int EnglishPackageRecords = 87;
+        private const int BilingualPackageRecords = EnglishPackageRecords + 6;
+
         [Test]
         public void CompleteLoadUsesOneExactNestedRecordBoundary()
         {
             TextAsset additional = Language("test-language", null);
-            Assert.That(LoadWithLimits(new[] { english }, Limits(47, 32768)).Success, Is.True);
-            AssertWorkloadFailure(new[] { english, additional }, Limits(47, 32768));
-            Assert.That(LoadWithLimits(new[] { english, additional }, Limits(53, 32768)).Success, Is.True);
-            AssertWorkloadFailure(new[] { english, additional }, Limits(52, 32768));
+            Assert.That(LoadWithLimits(new[] { english }, Limits(EnglishPackageRecords, 32768)).Success, Is.True);
+            AssertWorkloadFailure(new[] { english, additional }, Limits(EnglishPackageRecords, 32768));
+            Assert.That(LoadWithLimits(new[] { english, additional }, Limits(BilingualPackageRecords, 32768)).Success, Is.True);
+            AssertWorkloadFailure(new[] { english, additional }, Limits(BilingualPackageRecords - 1, 32768));
         }
 
         [Test]
@@ -112,13 +116,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             TextAsset additional = Language("test-language", null);
             TextAsset[] languages = { english, additional };
-            int exact = FindMinimumStringLimit(languages, 53);
+            int exact = FindMinimumStringLimit(languages, BilingualPackageRecords);
 
-            Assert.That(LoadWithLimits(languages, Limits(53, exact)).Success, Is.True);
-            AssertWorkloadFailure(languages, Limits(53, exact - 1));
+            Assert.That(LoadWithLimits(languages, Limits(BilingualPackageRecords, exact)).Success, Is.True);
+            AssertWorkloadFailure(languages, Limits(BilingualPackageRecords, exact - 1));
 
             TextAsset oneMoreCharacter = Language("test-language", table => table.entries[0].text += "x");
-            AssertWorkloadFailure(new[] { english, oneMoreCharacter }, Limits(53, exact));
+            AssertWorkloadFailure(new[] { english, oneMoreCharacter }, Limits(BilingualPackageRecords, exact));
         }
 
         [Test]
@@ -127,7 +131,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TextAsset first = Language("test-a", null);
             TextAsset second = Language("test-b", null);
             TextAsset third = Language("test-c", null);
-            TextAsset constrained = Limits(53, 32768);
+            TextAsset constrained = Limits(BilingualPackageRecords, 32768);
 
             ProductionSpatialContentLoadResult forward = LoadWithLimits(
                 new[] { english, first, second, third }, constrained);
@@ -137,7 +141,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 forward.Diagnostics);
             CollectionAssert.AreEqual(forward.Diagnostics, reverse.Diagnostics);
 
-            int exactEnglishCharacters = FindMinimumStringLimit(new[] { english }, 47);
+            int exactEnglishCharacters = FindMinimumStringLimit(new[] { english }, EnglishPackageRecords);
             TextAsset oversized = Language("test-large", table => table.entries[0].text +=
                 new string('x', exactEnglishCharacters));
             TextAsset malformed = new TextAsset("{\n");
@@ -152,7 +156,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void MixedLanguageFailuresReturnIdenticalDiagnosticsForEveryPermutation()
         {
-            int exactEnglishCharacters = FindMinimumStringLimit(new[] { english }, 47);
+            int exactEnglishCharacters = FindMinimumStringLimit(new[] { english }, EnglishPackageRecords);
             TextAsset constrained = Limits(128, exactEnglishCharacters);
             TextAsset oversized = Language("test-oversized", table => table.entries[0].text +=
                 new string('x', exactEnglishCharacters));
@@ -360,7 +364,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void EveryFailedPermutationPreservesPriorPublicationAndSources()
         {
-            int exactEnglishCharacters = FindMinimumStringLimit(new[] { english }, 47);
+            int exactEnglishCharacters = FindMinimumStringLimit(new[] { english }, EnglishPackageRecords);
             TextAsset oversized = Language("test-oversized", table => table.entries[0].text +=
                 new string('x', exactEnglishCharacters));
             TextAsset malformed = new TextAsset("{\n");
@@ -395,7 +399,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TextAsset additional = Language("test-language", null);
 
             ProductionSpatialContentLoadResult failure = service.LoadProductionSpatialContent(
-                manifest, catalog, new[] { english, additional }, Limits(47, 32768));
+                manifest, catalog, new[] { english, additional }, Limits(EnglishPackageRecords, 32768));
 
             CollectionAssert.AreEqual(new[] { ProductionSpatialContentLoadingDiagnostic.WorkloadExceeded },
                 failure.Diagnostics);
@@ -558,6 +562,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             const string productionUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonController.cs";
             const string constructionUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonConstruction.cs";
             const string routesUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonRouteAuthoring.cs";
+            const string renovationUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonRenovation.cs";
             const string replayUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonReplay.cs";
             string[] consumers = Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
                 .Where(path => Regex.IsMatch(File.ReadAllText(path), @"\.ProductionSpatialContent\b"))
@@ -566,8 +571,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // Construction, route authoring and replay are partials of the production controller,
             // not another runtime publisher or composition root.
             Assert.That(File.ReadAllText(recoveryCompositionPath), Does.Contain("partial class GameRoot"));
-            CollectionAssert.AreEquivalent(new[] { compositionPath, recoveryCompositionPath, overlayPath, productionUiPath, constructionUiPath, routesUiPath, replayUiPath }, consumers);
-            foreach (string path in new[] { productionUiPath, constructionUiPath, routesUiPath, replayUiPath })
+            CollectionAssert.AreEquivalent(new[] { compositionPath, recoveryCompositionPath, overlayPath, productionUiPath, constructionUiPath, routesUiPath, renovationUiPath, replayUiPath }, consumers);
+            foreach (string path in new[] { productionUiPath, constructionUiPath, routesUiPath, renovationUiPath, replayUiPath })
             {
                 string productionUi = File.ReadAllText(path);
                 Assert.That(productionUi, Does.Contain("sealed partial class ProductionDungeonController"));
