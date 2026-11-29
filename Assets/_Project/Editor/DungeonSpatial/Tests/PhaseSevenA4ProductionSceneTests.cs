@@ -177,6 +177,24 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(File.Exists(path), Is.False);
                 Directory.CreateDirectory(Application.persistentDataPath);
                 var fixture = EditMode.LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(sceneClock.UtcNowUnixSeconds());
+                if (test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction))
+                {
+                    // Keep the baseline legal under the test's six-tile minimum before entering Edit Mode.
+                    var floor = fixture.State.Floors.Single(value => value.FloorIndex == 1);
+                    var entrance = floor.Layout.Nodes.Single(value => value.Kind == FloorRouteNodeKind.Entrance);
+                    var link = floor.Layout.Edges.Single(value => value.SourceNodeId == entrance.NodeId);
+                    var draft = TransactionalDungeonDraft.Create(fixture.State, EditMode.PhaseSevenA4TransactionalEditorTests.Context(fixture),
+                        new FileDungeonDraftStore(fixture.ActivePath + ".editor-draft", fixture.FileSystem, fixture.Profile));
+                    var corridor = link.AuthoredGeometry.Copy();
+                    corridor.Passage = new[] { new TileCoordinate(2, 2), new TileCoordinate(1, 2),
+                        new TileCoordinate(1, 3), new TileCoordinate(2, 3), new TileCoordinate(3, 3), new TileCoordinate(3, 4) };
+                    Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
+                        FloorInstanceId = floor.FloorInstanceId, TargetId = link.EdgeId, SourceNodeId = link.SourceNodeId,
+                        DestinationNodeId = link.DestinationNodeId, Connections = new[] { corridor } }), Is.True, draft.Reason);
+                    Assert.That(draft.FlushNext(), Is.True, draft.Reason);
+                    fixture.Accept(EditMode.PhaseSixA4Tests.Writer(fixture).CommitDungeonDraft(fixture.ActivePath, fixture.FileSystem,
+                        fixture.Session, fixture.Runtime, draft));
+                }
                 using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
                 {
                     byte[] bytes = fixture.Session.GetCurrentBytes();
@@ -2463,6 +2481,7 @@ namespace DungeonBuilder.M0.Tests
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
                 controller.SelectFloor(floor.FloorInstanceId);
                 controller.EnterEdit();
+                Assert.That(controller.Draft, Is.Not.Null, "The prepared baseline must satisfy the controlled draft rules.");
 
                 Stage(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset });
                 Move(rooms[1].RoomInstanceId, new TileCoordinate(0, 10), rooms[1].Orientation);
