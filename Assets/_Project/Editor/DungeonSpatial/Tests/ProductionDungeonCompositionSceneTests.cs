@@ -259,7 +259,7 @@ namespace DungeonBuilder.M0.Tests
                 controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
                 Assert.That(controller.SelectConstructionOrientation(savedOrientation),Is.True);
                 var authored=catalog.Rooms.Single(r=>r.RoomDefinitionId=="spatial.room.rectangle");
-                Assert.That(controller.SelectTerminalConnection(authored.ConnectionPoints.First(p=>StructuralEditService.Rotate(p.Facing,savedOrientation)==CardinalOrientation.Zero).ConnectionPointId),Is.True);
+                Assert.That(controller.SelectTerminalConnection(authored.InferredConnectionPoints.First(p=>StructuralEditService.Rotate(p.Facing,savedOrientation)==CardinalOrientation.Zero).ConnectionPointId),Is.True);
                 foreach(var anchor in controller.World.MoveGuidanceAnchors.ToArray())
                 { PreviewConstructionAt(anchor); if(controller.ConstructionPreview.IsValid && controller.ConstructionPreview.ConnectionKind==kind) break; }
                 Assert.That(controller.ConstructionPreview.ConnectionKind,Is.EqualTo(kind));
@@ -367,7 +367,7 @@ namespace DungeonBuilder.M0.Tests
             controller.EnterEdit(); Assert.That(controller.SelectConstructionRoom("spatial.room.rectangle"),Is.True);
             foreach(var anchor in controller.World.MoveGuidanceAnchors.ToArray())
             {
-                controller.TapWorld(anchor);
+                PreviewConstructionAt(anchor);
                 if(controller.ConstructionPreview.ConnectionKind==FloorRouteConnectionKind.PhysicalCorridor) break;
             }
             Assert.That(controller.ConstructionPreview.IsValid,Is.True);
@@ -485,7 +485,8 @@ namespace DungeonBuilder.M0.Tests
                     controller.SetTextSize(text); for(int i=0;i<8;i++) yield return null;
                     float expandedWidth=controller.Viewport.ScreenRect.width;
                     float expandedRail=ui.Q("floorRail").worldBound.width;
-                    Assert.That(expandedWidth,Is.EqualTo(controller.SafeRoot.worldBound.width*controller.GetComponent<UIDocument>().panelSettings.scale).Within(1));
+                    float rightPanel = resolution.x > resolution.y ? ui.Q("bottomChrome").worldBound.width : 0f;
+                    Assert.That(expandedWidth,Is.EqualTo((controller.SafeRoot.worldBound.width-rightPanel)*controller.GetComponent<UIDocument>().panelSettings.scale).Within(1));
                     controller.ToggleFloorRail(); for(int i=0;i<8;i++) yield return null;
                     float recovery=controller.Viewport.ScreenRect.width-expandedWidth;
                     Assert.That(recovery,Is.EqualTo(0).Within(1),"Floor overlay never reserves a viewport column");

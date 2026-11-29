@@ -1123,7 +1123,8 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(ui.Q("contextDetails").style.display.value, Is.EqualTo(DisplayStyle.Flex));
                     Assert.That(ui.Q("viewport").worldBound.height, Is.GreaterThan(controller.SafeRoot.worldBound.height * 0.25f), "Expanded construction details retain usable map");
                     float informationLineHeight=ui.Q<Label>("constructionInfo").MeasureTextSize("Ag建",0,VisualElement.MeasureMode.Undefined,0,VisualElement.MeasureMode.Undefined).y;
-                    Assert.That(ui.Q<ScrollView>("contextDetails").contentViewport.worldBound.height, Is.GreaterThanOrEqualTo(informationLineHeight), "Expanded information retains at least one complete text line");
+                    var contextViewport = (ui.Q<ScrollView>("landscapeContext") ?? ui.Q<ScrollView>("contextDetails")).contentViewport;
+                    Assert.That(contextViewport.worldBound.height, Is.GreaterThanOrEqualTo(informationLineHeight), "Expanded information retains at least one complete text line");
                     TestContext.WriteLine("Construction expanded " + size + " " + textSize + " viewport=" + ui.Q("viewport").worldBound + " details=" + ui.Q<ScrollView>("contextDetails").contentViewport.worldBound);
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.Capture("construction-expanded-" + size.x + "x" + size.y + "-" + textSize + ".png");
                     yield return null; yield return null;
@@ -2013,6 +2014,14 @@ namespace DungeonBuilder.M0.Tests
                     var details = ui.Q<ScrollView>("contextDetails");
                     card.GetFirstAncestorOfType<ScrollView>().ScrollTo(card); yield return null; yield return null;
                     details.ScrollTo(card); yield return null; yield return null;
+                    var landscape = ui.Q<ScrollView>("landscapeContext");
+                    if (landscape != null)
+                    {
+                        landscape.ScrollTo(card);
+                        yield return null; yield return null;
+                        Assert.That(landscape.contentViewport.worldBound.Contains(card.worldBound.center), Is.True);
+                        Assert.That(card.worldBound.yMax, Is.LessThanOrEqualTo(landscape.contentViewport.worldBound.yMax + 1));
+                    }
                     TestContext.WriteLine("Owner browser "+size+" "+text+" card="+card.worldBound+" details="+details.contentViewport.worldBound);
                     AssertReachable(card);
                     Assert.That(details.contentViewport.worldBound.yMax,Is.GreaterThanOrEqualTo(card.worldBound.yMax-1),"Whole card is visible, not just its center");

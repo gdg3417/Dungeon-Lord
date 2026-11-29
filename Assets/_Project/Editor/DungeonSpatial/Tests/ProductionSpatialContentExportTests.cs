@@ -180,8 +180,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             });
             AssertExactFailure(overTop, exactTop, ProductionSpatialGeneratedSetDiagnostic.WorkloadExceeded);
 
-            // Amendment A adds two room opening records to this generated catalog.
-            var exactNested = new SpatialContentValidationWorkloadLimits(production.MaximumTopLevelRecords, 47,
+            // The base package used 47 nested records. Full room perimeters add 40 openings.
+            var exactNested = new SpatialContentValidationWorkloadLimits(production.MaximumTopLevelRecords, 87,
                 production.MaximumMaterializedTiles, production.MaximumIssues,
                 production.MaximumStringCharacters);
             Assert.That(ProductionSpatialGeneratedSetParser.ParseAndValidate(valid, exactNested).Success, Is.True);
@@ -1155,7 +1155,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(room.LootCapacity, Is.EqualTo(loot));
             Assert.That(room.ReservedTileOffsets, Is.Empty);
             CollectionAssert.AreEqual(orientations, room.AllowedOrientations);
-            CollectionAssert.AreEqual(points, room.ConnectionPoints.Select(point =>
+            // Retain every authored alias at its exact offset, then account for both outward faces of each corner.
+            var expected = new List<string>(points);
+            void ExpectFace(string wall, int index, int x, int y, CardinalOrientation facing)
+            {
+                string face = $":{x}:{y}:{facing}";
+                if (!points.Any(point => point.EndsWith(face, StringComparison.Ordinal)))
+                    expected.Add($"perimeter.{wall}.{index}{face}");
+            }
+            for (int y = 0; y < height; y++)
+            {
+                ExpectFace("east", y, width - 1, y, CardinalOrientation.Ninety);
+                ExpectFace("west", y, 0, y, CardinalOrientation.TwoSeventy);
+            }
+            for (int x = 0; x < width; x++)
+            {
+                ExpectFace("north", x, x, height - 1, CardinalOrientation.Zero);
+                ExpectFace("south", x, x, 0, CardinalOrientation.OneEighty);
+            }
+            CollectionAssert.AreEqual(expected.OrderBy(point => point.Substring(0, point.IndexOf(':')), StringComparer.Ordinal), room.ConnectionPoints.Select(point =>
                 $"{point.ConnectionPointId}:{point.Offset.X}:{point.Offset.Y}:{point.Facing}"));
             Assert.That(room.ConnectionPoints.All(point =>
                 point.SocketTypeId == "spatial.socket.standard_passage"), Is.True);

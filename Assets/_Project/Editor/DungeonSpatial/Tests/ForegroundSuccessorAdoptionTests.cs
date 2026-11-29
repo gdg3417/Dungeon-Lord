@@ -135,6 +135,8 @@ namespace DungeonBuilder.M0.Editor.Tests
             // The deterministic fixture rebuilds migrated spatial state. Its
             // migration descriptor includes the exact production package identity.
             var authority = validated.State.Authority;
+            TestContext.WriteLine($"Current fixture authority {authority.MigrationTransactionId} " +
+                $"{authority.MigrationDescriptorFingerprint} and context {validated.TimeProvenance.RecoveryContextSha256}");
             Assert.That(authority.CreationKind, Is.EqualTo(CanonicalSpatialCreationKind.Migrated));
             Assert.That(authority.MigrationTransactionId,
                 Is.EqualTo("gd66-392edc8eaaf51de04709bd3bacdffd547d79052dd9a96b77089a4e6c59d2be1b"));

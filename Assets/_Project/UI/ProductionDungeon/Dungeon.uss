@@ -235,7 +235,7 @@ Button:disabled { color: rgb(141,150,151); -unity-background-image-tint-color: r
 .landscape .route-actions { flex-direction: row; }
 .routing .bottom-chrome { flex-shrink: 0; max-height: none; }
 
-.landscape-edit-context { flex-grow: 1; flex-shrink: 1; min-height: 0; }
+.bottom-chrome .landscape-edit-context { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .landscape-edit-context .context-details { flex-shrink: 0; }
 .landscape.working-sheet #roomChoices, .landscape.working-sheet #contentChoices { flex-direction: column; align-items: stretch; }
 .landscape.working-sheet #roomChoicesScroll, .landscape.working-sheet .content-choices { flex-shrink: 0; }

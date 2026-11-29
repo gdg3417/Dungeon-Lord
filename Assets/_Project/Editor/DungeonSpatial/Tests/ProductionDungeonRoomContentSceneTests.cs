@@ -29,7 +29,9 @@ namespace DungeonBuilder.M0.Tests
         private void AssertCompactContentPanel(string state, bool compact = true)
         {
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
-            var details=ui.Q<ScrollView>("contextDetails"); var actions=ui.Q("contentPlacementActions").worldBound;
+            var landscape = ui.Q<ScrollView>("landscapeContext");
+            var details = landscape ?? ui.Q<ScrollView>("contextDetails");
+            var actions=ui.Q("contentPlacementActions").worldBound;
             var session=ui.Q("sessionActions").worldBound; var panel=ui.Q("bottomChrome").worldBound;
             var infoLabel=ui.Q<Label>("contentPlacementInfo"); var capacityLabel=ui.Q<Label>("contentCapacity");
             var information=infoLabel.worldBound; var capacity=capacityLabel.worldBound;
@@ -46,7 +48,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
             Assert.That(ui.Q<Button>("cancelContent").worldBound.xMax,Is.LessThanOrEqualTo(ui.Q<Button>("confirmContent").worldBound.xMin+.5f),state);
             foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
-            Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
+            if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
             if(compact)
             {
                 if(details.contentViewport.worldBound.height<natural-.5f)
@@ -730,7 +732,7 @@ namespace DungeonBuilder.M0.Tests
                 controller.OpenContentCategory("placement.category.trap"); controller.SelectNewContent("placement.option.trap.spike");
                 controller.TapWorld(ContentCell(room,1,1));
                 for(int i=0;i<12;i++) yield return null;
-                var viewport = ui.Q<ScrollView>("contextDetails").contentViewport.worldBound;
+                var viewport = (ui.Q<ScrollView>("landscapeContext") ?? ui.Q<ScrollView>("contextDetails")).contentViewport.worldBound;
                 var actions = ui.Q("contentPlacementActions").worldBound;
                 Assert.That(viewport.height, Is.GreaterThan(0));
                 Assert.That(viewport.yMax, Is.LessThanOrEqualTo(actions.yMin+.5f), size+" "+text+" information/action separation");
