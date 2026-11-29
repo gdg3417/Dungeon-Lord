@@ -1112,7 +1112,8 @@ namespace DungeonBuilder.M0.Tests
                         Assert.That(rect.yMax, Is.LessThanOrEqualTo(controller.SafeRoot.worldBound.yMax + 1), id);
                         AssertReachable(ui.Q<Button>(id));
                     }
-                    Assert.That(ui.Q<Button>("cancelPlacement").GetFirstAncestorOfType<ScrollView>(), Is.Null);
+                    Assert.That(ui.Q<Button>("cancelPlacement").GetFirstAncestorOfType<ScrollView>(),
+                        Is.SameAs(ui.Q<ScrollView>("landscapeContext")));
                     Assert.That(ui.Q("placementActions").worldBound.yMax, Is.LessThanOrEqualTo(ui.Q("draftSummary").worldBound.yMin + 1));
                     Assert.That(ui.Q<Label>("capacity").worldBound.yMax, Is.LessThanOrEqualTo(ui.Q("viewport").worldBound.yMin + 1));
                     TestContext.WriteLine(size + " " + textSize + " safe=" + controller.SafeRoot.worldBound + " top=" + ui.Q("topChrome").worldBound + " bottom=" + ui.Q("bottomChrome").worldBound + " viewport=" + ui.Q("viewport").worldBound);
