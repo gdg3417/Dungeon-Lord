@@ -21,6 +21,7 @@ namespace DungeonBuilder.M0
             var workspace = ui.Q("workspace");
             var map = ui.Q("mapArea");
             var contentActions = ui.Q("contentPlacementActions");
+            var placementActions = ui.Q("placementActions");
             safe.EnableInClassList("working-sheet", side);
             workspace.style.display = side ? DisplayStyle.Flex : DisplayStyle.None;
             if (side)
@@ -38,6 +39,7 @@ namespace DungeonBuilder.M0
                     foreach (var child in bottom.Children().Where(child => child != footer && child != contentActions).ToArray())
                         landscapeContext.Add(child);
                     bottom.Insert(0, landscapeContext);
+                    bottom.Insert(bottom.IndexOf(footer), placementActions);
                 }
             }
             else
@@ -47,6 +49,7 @@ namespace DungeonBuilder.M0
                     foreach (var child in landscapeContext.Children().Where(child => child.name != "foregroundActivity").ToArray())
                         bottom.Insert(bottom.IndexOf(landscapeContext), child);
                     bottom.Insert(bottom.IndexOf(ui.Q("inspectionActions")), contentActions);
+                    ui.Q("placementContext").Q(className: "placement-controls").Add(placementActions);
                     editActivityExpanded = false;
                     PlaceForegroundActivity(safe.ClassListContains("compact-hud"), false);
                     landscapeContext.RemoveFromHierarchy();

@@ -277,6 +277,7 @@ namespace DungeonBuilder.M0
             safe.EnableInClassList("constructing", IsConstructing);
             PlaceDevelopmentAction();
             ui.Q("placementContext").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q("placementActions").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
             bool compactPreview = IsConstructing && constructionPreview?.IsValid == true && draft.Durability == DraftDurability.Acknowledged;
             bool redundantNormalStatus = !IsEditing && (feedback == null || feedback == "ui.dungeon.committed" || feedback == "ui.dungeon.discarded");
             status.style.display = IsAuthoringRoute || compactPreview || redundantNormalStatus ? DisplayStyle.None : DisplayStyle.Flex;
