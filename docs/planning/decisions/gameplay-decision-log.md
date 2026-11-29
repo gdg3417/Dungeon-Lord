@@ -19,6 +19,34 @@ The [active execution plan](../post-gd60-mvp-execution-plan.md#active-product-mi
 | 011 | **5. Blueprint and loot.** Pending per-node paid stock, authoritative extraction/refund provenance and Ward relationship lifecycle. Preserve current supported loot behavior. |
 | 023–025 | **1. Construction.** Reset with explicit confirmation and linked content/branch consequences, player-directed graph reconstruction and net-ranked nonbinding suggestions remain open. Depends on complete draft validation, structural settlement and an explicit supported content disposition. |
 
+## 2026-11-29 owner amendment — Initial Research and playable Trapcraft
+
+Approved against main `9c4a65517325392cc06416a460dd89602a43b2f4` after [PR #278](https://github.com/gdg3417/Dungeon-Lord/pull/278). The approval covers this integrated milestone. Earlier entries retain their original decisions and implementation history.
+
+| General Research project | Upfront usable mana | Eligible seconds | Prerequisite |
+| --- | ---: | ---: | --- |
+| Adventurer Activity Analysis | 10 | 120 | First canonical completed adventurer run, including a defeat |
+| Corridor Trap Capacity I | 25 | 300 | Analysis claimed |
+| Corridor Trap Capacity II | 60 | 900 | Capacity I claimed |
+
+New paid starts in either slot earn eligible offline time. Active projects retain their immutable pinned rules, and completed projects retain completion. General and Blueprint each hold one active or ready-to-claim project. Start and Claim are manual. Claim releases the slot and applies the permanent reward. The first production catalog has no Blueprint project. Start and Claim use the approved local MVP verification boundary. Genuine remote verification remains a public-release requirement.
+
+Snare Trap, Spike Trap and Chilling Sigil remain initially available at their existing acquisition prices. Analysis is the shared prerequisite for both capacity tiers. The historical Fundamentals and starter trap unlock nodes stay out of this catalog and retain their original identities. Historical reliability, synergy and coordination effects stay inactive. Future approved projects can extend trap types and mechanics.
+
+For a connected physical corridor of length `L`, usable capacity is `min(ceil(L / 2), 1 + R)`, where `R` is the highest sequential claimed capacity tier. This permission applies globally in required and optional corridors. Each trap occupies a distinct legal tile, and optional dead-end loot keeps its existing eligibility. Adventurers encounter traps in physical traversal order when they reach their tiles.
+
+| Apparatus | Restoration | Initial usable mana cost |
+| --- | --- | ---: |
+| Snare Trap | Mechanical reset | 3 |
+| Spike Trap | Mechanical reset | 4 |
+| Chilling Sigil | Magical recharge | 4 |
+
+Spike Trap is a reusable floor apparatus. A trigger extends spikes through the floor, and resetting retracts and rearms them. Activation leaves the individual apparatus unready. Automatic restoration uses usable mana during a safe vacant-floor opportunity, after monster recovery and before loot replenishment. Insufficient usable mana leaves the apparatus unready for a subsequent eligible opportunity. Reset and recharge preserve identity and original acquisition investment.
+
+Use contextual Add, Move, Replace and Permanent Remove for ordinary traps, with explicit disposition and atomic Save Changes. Move preserves identity, readiness and investment. Permanent retirement of a surviving apparatus refunds 100% of the verified eligible original base payment once, regardless of readiness. Free acquisition returns zero. Replacement settles retirement and acquisition together. Current prices cannot establish historical payment. Future consumed single-use apparatus has no apparatus retirement refund. Paid replacement remains an approved future lifecycle for an appropriate production definition.
+
+The initial tuning is subject to balance assessment. Effective trap configurations should earn enough incremental active mana through existing legitimate adventurer outcomes to justify recurring restoration. Compare against equivalent baseline runs, account for throughput and other affected operating costs, and report passive mana separately. Results may vary by placement, composition and encounter. A credible economic failure requires independent review and evidence-based recommendations before milestone completion.
+
 ## Historical merged Research baseline
 
 - **Timing and saves.** [PR #272](https://github.com/gdg3417/Dungeon-Lord/pull/272) merged at `7b492ecfcb8e3e5ea8f20905b9afaef82f57e934`. Native schema 18 retains spatial registration 17. The [timing contract](../phase-8-research-timing-compatibility-contract.md) pins accepted work to the immutable rule selected at Start, including H1 recovery and off-grid partial-first-tick accounting. The [pre-release development save policy](pre-release-development-save-policy-2026-11-19.md) permits explicit refusal of obsolete development saves with originals and evidence preserved. Schema 18 uses native creation and supplies no 17→18 migration. Current-schema exact reopen, fail-closed recovery and accepted-work preservation still apply. Establish supported public-save versions and explicit migrations before first public release.

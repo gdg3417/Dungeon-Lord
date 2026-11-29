@@ -2,6 +2,12 @@
 
 **Stage 2 implementation checkpoint with 2026-11-19 owner revision.** Native schema 18 is the development write target in this branch. The [pre-release save policy](decisions/pre-release-development-save-policy-2026-11-19.md) supersedes the schema 17 migration proposal. Production activation belongs to [draft PR #271](https://github.com/gdg3417/Dungeon-Lord/pull/271).
 
+## 2026-11-29 successor scope
+
+The [owner amendment](decisions/gameplay-decision-log.md#2026-11-29-owner-amendment--initial-research-and-playable-trapcraft) sets the three initial General projects and authorizes eligible offline progress for newly started paid projects in either slot. The archived format-1 rule bytes and the foreground-only rule, equation and readiness behavior below remain binding for active format-1 projects. Existing completed records keep their effect. The native schema-18 checkpoint below is historical.
+
+Use a successor timing format with independently pinned release bytes for new paid starts. Preserve the authoritative Start cut and reconcile eligible absence through the same durable settlement as its time provenance. Original and residual absence settlement must award each eligible interval once, including after interrupted recovery. Keep whole-unit accounting with exact bounds, preserve partial units across eligible absence boundaries, and verify durable progress against its pinned rule before Claim. Foreground presentation may interpolate the pending part of a tick. Presentation has no settlement or claim authority.
+
 ## 1. Purpose and owner decisions
 
 - **A1.** Pin each project to its original terms through claim, reopening and accepted-work replay. The introductory Adventurer Activity Analysis project costs 10 usable mana and requires 120 eligible seconds. Both are authored. One genuine canonical adventurer completion qualifies, including defeat. Higher tiers will have increasing baseline costs and durations. Their values, number and catalog remain undecided.
