@@ -110,6 +110,8 @@ namespace DungeonBuilder.M0.Tests.PlayMode
         public IEnumerator CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection()
         { yield return Invoke("CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection"); }
         [UnityTest] public IEnumerator MovesExistingStructuresWithProductionPointers() { yield return Invoke("MovesExistingStructuresWithProductionPointers"); }
+        [UnityTest] public IEnumerator CompletesNewManualFallbackAndContinuesSequentialReconstruction()
+        { yield return Invoke("CompletesNewManualFallbackAndContinuesSequentialReconstruction"); }
 
         [UnityTest]
         public IEnumerator AuthorsStraightAndBentOptionalCorridorsThroughProductionMap()

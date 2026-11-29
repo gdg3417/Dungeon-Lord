@@ -112,6 +112,7 @@ namespace DungeonBuilder.M0.Tests
                 TestContext.CurrentContext.Test.Name == nameof(NativeConstructionAuthorsMiddleInsertionAndReopens) ||
                 TestContext.CurrentContext.Test.Name == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
                 TestContext.CurrentContext.Test.Name == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
+                TestContext.CurrentContext.Test.Name == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
                 TestContext.CurrentContext.Test.Name == nameof(MovesExistingStructuresWithProductionPointers))
             {
                 controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
@@ -169,6 +170,7 @@ namespace DungeonBuilder.M0.Tests
             string test = TestContext.CurrentContext.Test.Name;
             if (isolationCallbacks == 1 && (test == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
                 test == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
+                test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
                 test == nameof(MovesExistingStructuresWithProductionPointers)))
             {
                 string path = Path.Combine(Application.persistentDataPath, filename);
@@ -2418,6 +2420,153 @@ namespace DungeonBuilder.M0.Tests
                 var panel = RuntimePanelUtils.ScreenToPanel(ui.panel, pixel);
                 Assert.That(ui.panel.Pick(panel) == button || button.Contains(ui.panel.Pick(panel)), Is.True, name);
                 pixel.y = Screen.height - pixel.y;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }
+                    .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });
+                yield return null; yield return null;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CompletesNewManualFallbackAndContinuesSequentialReconstruction()
+        {
+            var root = GameRoot.Instance;
+            var service = root.SaveService;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+            var rooms = floor.Layout.Rooms.OrderBy(room => room.Anchor.X).ToArray();
+            var first = floor.Layout.Nodes.Single(node => node.RoomInstanceId == rooms[1].RoomInstanceId);
+            var next = floor.Layout.Nodes.Single(node => node.RoomInstanceId == rooms[0].RoomInstanceId);
+            var entrance = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance);
+            var completion = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var before = service.CanonicalSession.GetCurrentBytes();
+
+            // Keep the real suggestion, validation, presentation and draft pipeline. Only the disposable
+            // draft rules require a six-tile corridor. This makes the shorter automatic paths fail while
+            // leaving a legal manual detour. No runtime assets or canonical rule identity are replaced.
+            const System.Reflection.BindingFlags instancePrivate = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic;
+            var productionField = typeof(SaveService).GetField("_production", instancePrivate);
+            var contextField = typeof(ProductionDungeonController).GetField("draftContext", instancePrivate);
+            var originalProduction = (ProductionSpatialContentSnapshot)productionField.GetValue(service);
+            var originalContext = (DungeonDraftContext)contextField.GetValue(controller);
+            var catalog = originalProduction.Catalog;
+            catalog.Corridors.Single().MinimumLength = 6;
+            var bounded = new ProductionSpatialContentSnapshot(originalProduction.Manifest, catalog, originalProduction.Languages);
+            productionField.SetValue(service, bounded);
+            contextField.SetValue(controller, service.DungeonDraftContext);
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var camera = controller.GetComponentInChildren<Camera>();
+            try
+            {
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                controller.SelectFloor(floor.FloorInstanceId);
+                controller.EnterEdit();
+
+                Stage(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset });
+                Move(rooms[1].RoomInstanceId, new TileCoordinate(0, 10), rooms[1].Orientation);
+                Move(rooms[0].RoomInstanceId, new TileCoordinate(0, 6), rooms[0].Orientation);
+                var entranceStructure = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.Entrance);
+                var completionStructure = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.CompletionTerminal);
+                Move(entranceStructure.FixedStructureInstanceId, new TileCoordinate(4, 9), entranceStructure.Orientation);
+                Move(completionStructure.FixedStructureInstanceId, new TileCoordinate(8, 8), completionStructure.Orientation);
+                controller.SelectFloor(floor.FloorInstanceId);
+                controller.FitFloor();
+                Click(ui.Q<Button>("renovateRoutes"));
+                var draft = controller.Draft;
+                int prefix = draft.CommandCount;
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix));
+                Assert.That(DraftFloor().Layout.Edges, Is.Empty);
+
+                var requiredLink = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
+                    FloorInstanceId = floor.FloorInstanceId, SourceNodeId = entrance.NodeId, DestinationNodeId = first.NodeId };
+                var ordered = new[] { new TileCoordinate(5, 11), new TileCoordinate(6, 11), new TileCoordinate(6, 12),
+                    new TileCoordinate(5, 12), new TileCoordinate(4, 12), new TileCoordinate(4, 11) };
+                Assert.That(service.SuggestRenovation(root.Save, draft, requiredLink), Is.Null,
+                    "The unchanged automatic search cannot offer a corridor in the controlled fixture.");
+                requiredLink.Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "route",
+                    DestinationPointId = "east", Passage = ordered } };
+                Assert.That(service.PreviewRenovation(root.Save, draft, requiredLink, out _).IsValid, Is.True,
+                    "The same draft and rules permit this exact longer passage.");
+
+                yield return MapTap(new Vector2(5.5f, 9.5f));
+                yield return MapTap(new Vector2(1.5f, 11.6f));
+                Assert.That(draft.CommandCount, Is.EqualTo(prefix), "A failed suggestion leaves the draft untouched.");
+                Assert.That(DraftFloor().Layout.Edges, Is.Empty);
+                var manual = ui.Q<Button>("beginManualRoute");
+                var contextScroll = ui.Q<ScrollView>("landscapeContext");
+                contextScroll.ScrollTo(manual);
+                yield return WaitForViewportGeometry();
+                AssertReachable(manual);
+                Vector2 buttonPoint = manual.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+                yield return Pointer(new Vector2(buttonPoint.x, Screen.height - buttonPoint.y));
+                for (int i = 0; i < ordered.Length; i++)
+                {
+                    var tile = ordered[i];
+                    yield return MapTap(new Vector2(tile.X + .5f, tile.Y + .5f));
+                    Assert.That(draft.CommandCount, Is.EqualTo(prefix + (i == ordered.Length - 1 ? 1 : 0)),
+                        $"Manual tile {i + 1} of {ordered.Length}: {ui.Q<Label>("routeState").text}");
+                }
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix + 1));
+                var edge = DraftFloor().Layout.Edges.Single();
+                Assert.That(edge.SourceNodeId, Is.EqualTo(entrance.NodeId));
+                Assert.That(edge.DestinationNodeId, Is.EqualTo(first.NodeId));
+                Assert.That(edge.ConnectionKind, Is.EqualTo(FloorRouteConnectionKind.PhysicalCorridor));
+                Assert.That(floor.Layout.Edges.Select(value => value.EdgeId), Does.Not.Contain(edge.EdgeId));
+                Assert.That(edge.AuthoredGeometry.SourcePointId, Is.EqualTo("route"));
+                Assert.That(edge.AuthoredGeometry.DestinationPointId, Is.EqualTo("east"));
+                CollectionAssert.AreEqual(ordered, edge.AuthoredGeometry.Passage);
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.False, "A partial required route cannot publish.");
+
+                // Tap only the next destination. The manually reached room must be remembered.
+                yield return MapTap(new Vector2(1.5f, 7.5f));
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix + 2), ui.Q<Label>("routeState").text);
+                Assert.That(DraftFloor().Layout.Edges.Any(value => value.SourceNodeId == first.NodeId &&
+                    value.DestinationNodeId == next.NodeId), Is.True);
+                yield return MapTap(new Vector2(8.5f, 8.6f));
+                Assert.That(draft.AcknowledgedSequence, Is.EqualTo(prefix + 3), ui.Q<Label>("routeState").text);
+                Assert.That(RequiredFloorTraversal.TryResolve(DraftFloor().Layout, out var route), Is.True);
+                CollectionAssert.AreEqual(new[] { entrance.NodeId, first.NodeId, next.NodeId, completion.NodeId },
+                    route.Select(node => node.NodeId));
+                Assert.That(ui.Q<Button>("save").enabledSelf, Is.True);
+                CollectionAssert.AreEqual(ordered, DraftFloor().Layout.Edges.Single(value => value.EdgeId == edge.EdgeId)
+                    .AuthoredGeometry.Passage);
+                CollectionAssert.AreEqual(before, service.CanonicalSession.GetCurrentBytes());
+                Assert.That(controller.Discard(), Is.True);
+                CollectionAssert.AreEqual(before, service.CanonicalSession.GetCurrentBytes());
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(mouse);
+                contextField.SetValue(controller, originalContext);
+                productionField.SetValue(service, originalProduction);
+            }
+
+            SavedSpatialFloor DraftFloor() => controller.Draft.ReadModel.Floors.Single(value => value.FloorIndex == 1);
+
+            void Move(string id, TileCoordinate anchor, CardinalOrientation orientation) =>
+                Stage(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.MoveStructure,
+                    TargetId = id, Anchor = anchor, Orientation = orientation });
+
+            void Stage(StructuralRouteRenovation command)
+            {
+                command.FloorInstanceId = floor.FloorInstanceId;
+                Assert.That(service.AcceptRenovation(root.Save, controller.Draft, command, out var reason), Is.True, reason);
+                Assert.That(controller.Draft.FlushNext(), Is.True, controller.Draft.Reason);
+            }
+
+            IEnumerator MapTap(Vector2 world)
+            {
+                yield return WaitForViewportGeometry();
+                Vector2 pixel = camera.WorldToScreenPoint(world);
+                Assert.That(controller.Viewport.ScreenRect.Contains(pixel) && !controller.IsChrome(pixel, mouse.deviceId),
+                    Is.True, world.ToString());
+                yield return Pointer(pixel);
+            }
+
+            IEnumerator Pointer(Vector2 pixel)
+            {
                 InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }
                     .WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
                 yield return null; yield return null;
