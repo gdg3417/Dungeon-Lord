@@ -307,6 +307,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 candidate = UnityEngine.JsonUtility.FromJson<SaveData>(UnityEngine.JsonUtility.ToJson(currentRuntime));
                 if (currentRuntime.researchPending == null) candidate.researchPending = null;
                 if (currentRuntime.researchProgress == null) candidate.researchProgress = null;
+                if (currentRuntime.researchBlueprint == null) candidate.researchBlueprint = null;
                 if (currentRuntime.lastOfflineSummary == null) candidate.lastOfflineSummary = null;
                 DungeonBuilder.M0.Gameplay.RunSimulation.RunTransientEvidence.Retain(currentRuntime, candidate);
                 candidate.validatedCanonicalSpatialState = owned.State;

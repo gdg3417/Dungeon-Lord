@@ -155,6 +155,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var runtime = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(current));
                 if (current.researchPending == null) runtime.researchPending = null;
                 if (current.researchProgress == null) runtime.researchProgress = null;
+                if (current.researchBlueprint == null) runtime.researchBlueprint = null;
                 if (current.lastOfflineSummary == null) runtime.lastOfflineSummary = null;
                 if (current.runHistory.LatestOutcome == null) runtime.runHistory.LatestOutcome = null;
                 if (current.runHistory.RecentOutcomes == null) runtime.runHistory.RecentOutcomes = null;

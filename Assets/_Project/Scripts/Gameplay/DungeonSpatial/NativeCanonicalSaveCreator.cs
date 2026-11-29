@@ -63,12 +63,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // Detached initialization only: loading or migrating existing saves never enters here.
                 bool pendingAbsent = recognizedState.researchPending == null;
                 bool progressAbsent = recognizedState.researchProgress == null;
+                bool blueprintAbsent = recognizedState.researchBlueprint == null;
                 bool summaryAbsent = recognizedState.lastOfflineSummary == null;
                 recognizedState = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(recognizedState));
                 if (precise) {
                     recognizedState.lastSavedUtcUnix = creation.Seconds;
                     if (pendingAbsent) recognizedState.researchPending = null;
                     if (progressAbsent) recognizedState.researchProgress = null;
+                    if (blueprintAbsent) recognizedState.researchBlueprint = null;
                     if (summaryAbsent) recognizedState.lastOfflineSummary = null;
                 }
                 if (recognizedState.structureRuntime == null) recognizedState.structureRuntime = new StructureRuntimeState();
@@ -116,7 +118,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     // This neither changes frozen native bytes nor repairs a saved shell.
                     if (precise && (name == "researchPending" && pendingAbsent ||
                         name == "researchProgress" && progressAbsent || name == "lastOfflineSummary" && summaryAbsent ||
-                        name == DetachedRecognizedSaveStateSnapshot.BlueprintMember && recognizedState.researchBlueprint == null))
+                        name == DetachedRecognizedSaveStateSnapshot.BlueprintMember && blueprintAbsent))
                     { writer.Node(); writer.Token("null"); }
                     else DetachedCompleteSaveContract.WriteCanonicalNode(writer, value);
                 }
