@@ -32,7 +32,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal readonly SaveService Service;
             internal readonly CanonicalOfflinePassiveManaService Mana;
             internal SaveData Current;
-            internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false, bool offlineResearch = false)
+            internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
+                bool offlineResearch = false, bool projectCatalog = false)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -43,7 +44,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     PhaseSixA4Tests.AddContent(F, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
                 }
                 if (native) F.FileSystem.DeleteFile(F.ActivePath);
-                Inputs = offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
+                Inputs = projectCatalog ? CatalogBundle(F) : offlineResearch ? OfflinePaidBundle(F) :
+                    paidResearch ? PaidBundle(F) : Bundle(F);
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
                     Wall, () => Wall.Seconds - 100d + Wall.Fraction / 10000000d);
                 Time.BeginRecoveryForeground(Inputs.TwoFloor.UnitsPerSecond);
@@ -211,11 +213,34 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return WithResearchArchive(fixture, new[] { prior, successor }, new[] { selected });
         }
 
-        private static RecoveryRuntimeInputs WithResearchArchive(Fixture fixture, byte[][] archive, string[] selection) =>
+        private const string TestBlueprintId = "research.project.test_blueprint";
+        private const string CapacityI = "research.project.corridor_trap_capacity_i";
+        private const string CapacityII = "research.project.corridor_trap_capacity_ii";
+
+        private static RecoveryRuntimeInputs CatalogBundle(Fixture fixture)
+        {
+            const string release = "research.timing.test_blueprint.v1";
+            byte[] blueprint = Encoding.UTF8.GetBytes("{\"formatVersion\":2,\"releaseKey\":\"" + release +
+                "\",\"projectId\":\"" + TestBlueprintId + "\",\"slotId\":\"" + ResearchProjectCatalog.BlueprintSlotId +
+                "\",\"manaCost\":5,\"requiredEligibleSeconds\":90}");
+            string reference = release + "." + SpatialContractSha256.Compute(blueprint);
+            string row = ",{\"projectId\":\"" + TestBlueprintId + "\",\"slotId\":\"" + ResearchProjectCatalog.BlueprintSlotId +
+                "\",\"timingRuleReference\":\"" + reference +
+                "\",\"requiresCompletedRun\":true,\"prerequisiteProjectId\":\"\",\"corridorTrapCapacityTier\":0," +
+                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\"}";
+            string catalog = File.ReadAllText("Assets/_Project/Resources/research_projects.json");
+            catalog = catalog.Insert(catalog.LastIndexOf(']'), row);
+            byte[][] archive = Directory.GetFiles(Path.GetDirectoryName(ResearchRulePath), "*.json")
+                .OrderBy(path => path, StringComparer.Ordinal).Select(File.ReadAllBytes).Append(blueprint).ToArray();
+            return WithResearchArchive(fixture, archive, Array.Empty<string>(), Encoding.UTF8.GetBytes(catalog));
+        }
+
+        private static RecoveryRuntimeInputs WithResearchArchive(Fixture fixture, byte[][] archive, string[] selection,
+            byte[] projectCatalog = null) =>
             new RecoveryRuntimeInputs(Inputs(), fixture.Production,
                 ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
                     "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits,
-                fixture.Profile.Canonical, archive, selection);
+                fixture.Profile.Canonical, archive, selection, researchProjects: projectCatalog);
 
         private static DetachedCurrentTargetValidationContext ResearchContext(Fixture fixture, RecoveryRuntimeInputs inputs)
         {
@@ -279,9 +304,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(offline.EarnedThrough(7000, 10000, 10000, long.MaxValue), Is.EqualTo(120000));
         }
 
-        private static Harness PreparePaidStart(bool native = false, bool starterRoute = false, bool offlineResearch = false)
+        private static Harness PreparePaidStart(bool native = false, bool starterRoute = false,
+            bool offlineResearch = false, bool projectCatalog = false)
         {
-            var h = new Harness(paidResearch: true, native: native, starterRoute: starterRoute, offlineResearch: offlineResearch);
+            var h = new Harness(paidResearch: true, native: native, starterRoute: starterRoute,
+                offlineResearch: offlineResearch, projectCatalog: projectCatalog);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
             // An explicit synthetic completed defeat supplies the test prerequisite.
             h.Current.runHistory.NextRunSequence = 2;
@@ -289,6 +316,107 @@ namespace DungeonBuilder.M0.Tests.EditMode
             h.Current.structureRuntime.ManaReserve = 1000;
             Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True);
             return h;
+        }
+
+        [Test]
+        public void GeneralAndBlueprintResearchOccupyAndReleaseIndependentDurableSlots()
+        {
+            var h = PreparePaidStart(native: true, projectCatalog: true);
+            using var scope = new RootScope(h);
+            scope.Pulse(107);
+            var root = scope.Root;
+            double initial = root.Save.structureRuntime.ManaReserve;
+            Assert.That(root.StartProductionResearch("research.project.unknown").Succeeded, Is.False);
+            Assert.That(root.StartProductionResearch(CapacityI).Succeeded, Is.False);
+            Assert.That(root.StartConfiguredPaidResearch().Succeeded, Is.True);
+            Assert.That(root.StartProductionResearch(TestBlueprintId).Succeeded, Is.True);
+            Assert.That(root.StartProductionResearch(TestBlueprintId).Succeeded, Is.False);
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(initial - 15));
+            Assert.That(root.Save.researchProgress.StartClosedThrough, Is.EqualTo(7000));
+            Assert.That(root.Save.researchBlueprint.Progress.StartClosedThrough, Is.EqualTo(7000));
+
+            var both = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
+                h.Service.CanonicalSession.GetCurrentBytes(), ResearchContext(h.F, h.Inputs));
+            Assert.That(CanonicalMvpRouteProjection.TryPublishValidated(both, h.F.Production, out var reloaded, out _), Is.True);
+            Assert.That(reloaded.researchPending.ProjectId, Is.EqualTo(root.Save.researchPending.ProjectId));
+            Assert.That(reloaded.researchBlueprint.Pending.ProjectId, Is.EqualTo(TestBlueprintId));
+
+            scope.Pulse(200);
+            Assert.That(root.Save.researchProgress.ProgressUnits, Is.EqualTo(93000));
+            Assert.That(root.Save.researchBlueprint.Progress.CompletionPending, Is.True);
+            Assert.That(root.StartProductionResearch(TestBlueprintId).Succeeded, Is.False);
+            Assert.That(root.ClaimProductionResearch(TestBlueprintId).Succeeded, Is.True);
+            Assert.That(root.ClaimProductionResearch(TestBlueprintId).Succeeded, Is.False);
+            Assert.That(root.Save.researchBlueprint, Is.Null);
+            Assert.That(root.Save.researchProgress.ProgressUnits, Is.EqualTo(93000));
+            Assert.That(root.StartProductionResearch(CapacityI).Succeeded, Is.False);
+
+            scope.Pulse(230);
+            Assert.That(root.StartProductionResearch(CapacityI).Succeeded, Is.False, "Claim Analysis first.");
+            Assert.That(root.ClaimConfiguredPlayerResearch().Succeeded, Is.True);
+            double available = root.Save.structureRuntime.ManaReserve;
+            Assert.That(root.StartProductionResearch(CapacityI).Succeeded, Is.True);
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(available - 25));
+            scope.Pulse(530);
+            var reopened = h.Service.LoadOrCreate("phase8-independent-research", out string reason);
+            Assert.That(reopened, Is.Not.Null, reason);
+            Assert.That(reopened.researchProgress.CompletionPending, Is.True);
+            Assert.That(reopened.researchProgress.ProjectId, Is.EqualTo(CapacityI));
+            Assert.That(reopened.researchBlueprint, Is.Null);
+            Assert.That(h.Inputs.ResearchProjects.CorridorTrapCapacity(6, reopened.completedResearch), Is.EqualTo(1));
+            Assert.That(root.StartProductionResearch(CapacityII).Succeeded, Is.False, "Claim Capacity I first.");
+            Assert.That(root.ClaimProductionResearch(CapacityI).Succeeded, Is.True);
+            Assert.That(h.Inputs.ResearchProjects.CorridorTrapCapacity(6, root.Save.completedResearch), Is.EqualTo(2));
+        }
+
+        [Test]
+        public void SchemaNineteenPaidResearchUpgradesWithoutRepinningOrCreditingAbsence()
+        {
+            var h = PreparePaidStart(native: true);
+            using var scope = new RootScope(h);
+            scope.Pulse(107);
+            Assert.That(scope.Root.StartConfiguredPaidResearch().Succeeded, Is.True);
+            scope.Pulse(110);
+            var predecessor = scope.Root.Save;
+            string modern = Encoding.UTF8.GetString(h.Service.CanonicalSession.GetCurrentBytes());
+            string historical = modern.Replace("\"schemaVersion\":20,", "\"schemaVersion\":19,")
+                .Replace(",\"researchBlueprint\":null", "");
+            Assert.That(historical, Is.Not.EqualTo(modern));
+            h.F.FileSystem.Seed(h.Service.SavePath, Encoding.UTF8.GetBytes(historical));
+
+            var reopened = h.Service.LoadOrCreate("phase8-schema-upgrade", out string reason);
+            Assert.That(reopened, Is.Not.Null, reason);
+            Assert.That(reopened.researchBlueprint, Is.Null);
+            Assert.That(reopened.researchProgress.RuleSourceIdUsed, Is.EqualTo(predecessor.researchProgress.RuleSourceIdUsed));
+            Assert.That(reopened.researchProgress.StartClosedThrough, Is.EqualTo(7000));
+            Assert.That(reopened.researchProgress.ProgressUnits, Is.EqualTo(3000));
+            Assert.That(reopened.researchProgress.UsesOfflineTiming, Is.False);
+            Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(predecessor.structureRuntime.ManaReserve));
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(historical.Replace("\"schemaVersion\":19,", "\"schemaVersion\":20,")),
+                h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+        }
+
+        [Test]
+        public void CorridorCapacityUsesSequentialClaimsAndPhysicalLength()
+        {
+            var inputs = CatalogBundle(Fixture.Create(null));
+            var catalog = inputs.ResearchProjects;
+            string analysis = inputs.Configuration.MvpFirstSessionObjective.AnalysisResearchProjectId;
+            int[][] capacities = { new[] { 1, 1, 1, 1, 1, 1 }, new[] { 1, 1, 2, 2, 2, 2 },
+                new[] { 1, 1, 2, 2, 3, 3 } };
+            string[] all = { analysis, CapacityI, CapacityII };
+            for (int tier = 0; tier < capacities.Length; tier++)
+            {
+                var completed = new CompletedResearchState { ProjectIds = all.Take(tier + 1).ToArray() };
+                for (int length = 1; length <= 6; length++)
+                    Assert.That(catalog.CorridorTrapCapacity(length, completed), Is.EqualTo(capacities[tier][length - 1]));
+            }
+            var nonsequential = new CompletedResearchState { ProjectIds = new[] { analysis, CapacityII } };
+            Assert.That(catalog.CorridorTrapCapacity(6, nonsequential), Is.EqualTo(1));
+            string bad = File.ReadAllText("Assets/_Project/Resources/research_projects.json").Replace(
+                "\"tilesPerPotentialTrapSlot\": 2", "\"tilesPerPotentialTrapSlot\": 0");
+            Assert.Throws<ArgumentException>(() => new ResearchProjectCatalog(Encoding.UTF8.GetBytes(bad),
+                inputs.ResearchTiming, Fixture.Create(null).Profile.Canonical.Serialized));
         }
 
         [Test]

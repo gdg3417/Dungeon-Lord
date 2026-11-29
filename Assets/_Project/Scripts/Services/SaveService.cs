@@ -580,6 +580,7 @@ namespace DungeonBuilder.M0
         }
 
         internal ResearchTimingRules ResearchTiming => recoveryInputs?.ResearchTiming;
+        internal ResearchProjectCatalog ResearchProjects => recoveryInputs?.ResearchProjects;
 
         internal bool CanStagePaidResearch => BeforeForegroundAction != null && ForegroundCurrent != null &&
             recoveryTime?.ForegroundPresentationActive == true &&

@@ -132,7 +132,13 @@
                 <ui:Button name="researchDisplay" tooltip="ui.dungeon.display" />
             </ui:VisualElement>
             <ui:ScrollView name="researchScroll" mode="Vertical" class="analysis-scroll">
+                <ui:Label name="generalResearchHeading" class="mode" />
+                <ui:VisualElement name="researchCatalog" />
+                <ui:Label name="blueprintResearchHeading" class="mode" />
+                <ui:Label name="blueprintResearchStatus" />
+                <ui:VisualElement name="blueprintResearchCatalog" />
                 <ui:Label name="researchProject" class="mode" />
+                <ui:Label name="researchDescription" />
                 <ui:Label name="researchPrerequisite" />
                 <ui:Label name="researchCost" />
                 <ui:Label name="researchDuration" />

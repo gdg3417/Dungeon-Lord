@@ -374,17 +374,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var due = NextEvent(); if (due.HasValue) time = Math.Min(time, due.Value);
                     if (owner.Scheduler.NextOpportunityTime.HasValue) time = Math.Min(time, owner.Scheduler.NextOpportunityTime.Value);
                     if (time < closed || time < 0) throw new InvalidOperationException(invalid);
-                    ResearchTimingRule paidRule = null;
-                    long paidEarned = 0;
+                    (ResearchTimingRule Rule, long Earned) general = default, blueprint = default;
                     if (time == nextTick) {
-                        var progress = runtime.researchProgress;
-                        if (ResearchTimingRules.IsPaidReference(progress?.RuleSourceIdUsed)) {
-                            if (bound == null) return ResearchTimingRules.Missing;
-                            string reason = bound.ResearchTiming.Resolve(progress.RuleSourceIdUsed, out paidRule);
-                            if (reason != null) return reason;
-                            paidEarned = paidRule.EarnedThrough(progress.StartClosedThrough, time, tickUnits,
-                                progress.OfflineEligible100ns);
-                        }
+                        string reason = PaidTick(runtime.researchProgress, bound, time, tickUnits, out general) ??
+                            PaidTick(runtime.researchBlueprint?.Progress, bound, time, tickUnits, out blueprint);
+                        if (reason != null) return reason;
                         runtime.totalTicks = checked(runtime.totalTicks + 1);
                         passiveTick(runtime, runtime.totalTicks);
                         Stage(origin: ForegroundQualificationMetrics.Origin.PassiveTick);
@@ -438,12 +432,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (owner.Scheduler.ClosedThrough != time) { owner.Scheduler.ClosedThrough = time; LivingDungeonScheduling.Change(owner); }
                     // The passive and party substages retain the previous paid
                     // state with the old C. Credit is materialized with closure.
-                    if (paidRule != null) {
-                        if (runtime.researchProgress?.RuleSourceIdUsed != paidRule.Reference)
-                            return ResearchTimingRules.StateInvalid;
-                        runtime.researchProgress.ProgressUnits = paidEarned;
-                        runtime.researchProgress.CompletionPending = paidEarned == paidRule.RequiredUnits;
-                    }
+                    if (!ApplyPaidTick(runtime.researchProgress, general) ||
+                        !ApplyPaidTick(runtime.researchBlueprint?.Progress, blueprint))
+                        return ResearchTimingRules.StateInvalid;
                     if (policy.TwoFloor && profile.Id == LivingDungeonForegroundConfig.ProfileId && owner.IsClosed && owner.Parties.Count == 0) {
                         var nextProfile = context.LivingDungeonProfiles.Single(p => p.Id == policy.Id);
                         LivingDungeonScheduling.UpgradeProfile(owner, profile, nextProfile); profile = nextProfile;
@@ -478,6 +469,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             result.ForegroundAdmissionReason = prepared.AdmissionReason;
             if (result.IsSuccess) RunTransientEvidence.Retain(prepared.Presentation, result.RuntimeProjection);
             return result;
+        }
+
+        private static string PaidTick(ResearchProgressState progress, RecoveryRuntimeInputs bound, long time, long tickWidth,
+            out (ResearchTimingRule Rule, long Earned) result)
+        {
+            result = default;
+            if (!ResearchTimingRules.IsPaidReference(progress?.RuleSourceIdUsed)) return null;
+            if (bound == null) return ResearchTimingRules.Missing;
+            string reason = bound.ResearchTiming.Resolve(progress.RuleSourceIdUsed, out var rule);
+            if (reason != null) return reason;
+            result = (rule, rule.EarnedThrough(progress.StartClosedThrough, time, tickWidth, progress.OfflineEligible100ns));
+            return null;
+        }
+
+        private static bool ApplyPaidTick(ResearchProgressState progress, (ResearchTimingRule Rule, long Earned) tick)
+        {
+            if (tick.Rule == null) return true;
+            if (progress?.RuleSourceIdUsed != tick.Rule.Reference) return false;
+            progress.ProgressUnits = tick.Earned;
+            progress.CompletionPending = tick.Earned == tick.Rule.RequiredUnits;
+            return true;
         }
 
         private static string ForegroundFailureReason(Exception error) =>

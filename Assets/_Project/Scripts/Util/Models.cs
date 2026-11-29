@@ -964,6 +964,13 @@ namespace DungeonBuilder.M0
     }
 
     [Serializable]
+    public sealed class ActiveResearchSlot
+    {
+        public ResearchPendingState Pending;
+        public ResearchProgressState Progress;
+    }
+
+    [Serializable]
     public sealed class CompletedResearchState
     {
         public string[] ProjectIds;
@@ -1551,6 +1558,7 @@ namespace DungeonBuilder.M0
         public RunHistoryState runHistory = new RunHistoryState();
         public ResearchPendingState researchPending;
         public ResearchProgressState researchProgress;
+        public ActiveResearchSlot researchBlueprint;
         public CompletedResearchState completedResearch;
         public CompletedObjectiveState completedObjectives = new CompletedObjectiveState();
         public OfflineSummary lastOfflineSummary;

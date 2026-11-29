@@ -102,7 +102,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"primary\":{");
                 bool first = true;
-                foreach (string name in RawSavePayloadClassifier.RecognizedSaveDataMemberNames)
+                foreach (string name in DetachedCanonicalSaveSession.RecognizedMembers(
+                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(CanonicalSaveSchemaVersions.CurrentWritableTarget)))
                 {
                     if (!DetachedCanonicalSaveSession.IsLiveRecognizedMember(name)) continue;
                     ContractJsonNode value = null;
@@ -114,7 +115,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     // Preserve the caller's actual absence in a new schema-17 save.
                     // This neither changes frozen native bytes nor repairs a saved shell.
                     if (precise && (name == "researchPending" && pendingAbsent ||
-                        name == "researchProgress" && progressAbsent || name == "lastOfflineSummary" && summaryAbsent))
+                        name == "researchProgress" && progressAbsent || name == "lastOfflineSummary" && summaryAbsent ||
+                        name == DetachedRecognizedSaveStateSnapshot.BlueprintMember && recognizedState.researchBlueprint == null))
                     { writer.Node(); writer.Token("null"); }
                     else DetachedCompleteSaveContract.WriteCanonicalNode(writer, value);
                 }

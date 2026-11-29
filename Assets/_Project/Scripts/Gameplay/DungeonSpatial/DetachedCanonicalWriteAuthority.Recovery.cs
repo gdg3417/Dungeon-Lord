@@ -37,18 +37,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         original && episode.OriginalMode == RecoveryEpisode.Legacy);
                     if (!grant.CalculationAccepted) return Failure(RecoveryEpisode.Invalid);
                     wallet = grant.WalletAfter;
-                    var research = current.researchProgress;
-                    if (research?.UsesOfflineTiming == true && !research.CompletionPending) {
-                        var inputs = context.RecoveryInputs;
-                        string reason = inputs.ResearchTiming.Resolve(research.RuleSourceIdUsed, out var rule);
-                        if (reason != null) return Failure(reason);
-                        research.OfflineEligible100ns = rule.SettleOffline(research.OfflineEligible100ns, duration);
-                        long tickWidth = (long)inputs.Bootstrap.tickSeconds * inputs.OneFloor.UnitsPerSecond;
-                        long earned = rule.EarnedThrough(research.StartClosedThrough,
-                            owned.LivingDungeon.Scheduler.ClosedThrough, tickWidth, research.OfflineEligible100ns);
-                        research.ProgressUnits = earned;
-                        research.CompletionPending = earned == rule.RequiredUnits;
-                    }
+                    string research = SettleResearchAbsence(current.researchProgress, owned, duration) ??
+                        SettleResearchAbsence(current.researchBlueprint?.Progress, owned, duration);
+                    if (research != null) return Failure(research);
                     // Healing belongs to this same checked settlement, including
                     // original -> residualPending. An ordinary metadata rewrite
                     // of that intermediate open episode has no such capability.
@@ -73,6 +64,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 result.RecoveryReceipt = receipt;
                 return result;
             } catch { return Failure(RecoveryEpisode.Invalid); }
+        }
+
+        private string SettleResearchAbsence(ResearchProgressState progress, DetachedCompleteSaveValidationResult owned, long duration)
+        {
+            if (progress?.UsesOfflineTiming != true || progress.CompletionPending) return null;
+            var inputs = context.RecoveryInputs;
+            string reason = inputs.ResearchTiming.Resolve(progress.RuleSourceIdUsed, out var rule);
+            if (reason != null) return reason;
+            progress.OfflineEligible100ns = rule.SettleOffline(progress.OfflineEligible100ns, duration);
+            long tickWidth = (long)inputs.Bootstrap.tickSeconds * inputs.OneFloor.UnitsPerSecond;
+            long earned = rule.EarnedThrough(progress.StartClosedThrough, owned.LivingDungeon.Scheduler.ClosedThrough,
+                tickWidth, progress.OfflineEligible100ns);
+            progress.ProgressUnits = earned;
+            progress.CompletionPending = earned == rule.RequiredUnits;
+            return null;
         }
     }
 }

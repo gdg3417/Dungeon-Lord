@@ -143,6 +143,9 @@ namespace DungeonBuilder.M0.Tests
             double cost = 10;
             root.SetOnline(false);
             Click(ui.Q<Button>("openResearch"));
+            Assert.That(ui.Q<Label>("blueprintResearchStatus").text,
+                Is.EqualTo(root.Content.GetString("ui.research.blueprint_unavailable", null)));
+            Assert.That(ui.Q("blueprintResearchCatalog").childCount, Is.Zero);
             Assert.That(start.style.display.value, Is.EqualTo(DisplayStyle.Flex));
             Assert.That(claim.style.display.value, Is.EqualTo(DisplayStyle.None));
             double before = root.Save.structureRuntime.ManaReserve;

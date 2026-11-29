@@ -98,6 +98,47 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.livingDungeonProfiles = livingDungeonProfiles == null ? null : new List<LivingDungeonProfile>(livingDungeonProfiles).AsReadOnly();
         }
 
+        private DetachedSpatialSaveLoadResult UpgradeResearchSlots(string path, ISpatialMigrationFileSystem fs,
+            byte[] original, DetachedCurrentTargetValidationContext context)
+        {
+            try
+            {
+                var checkedSource = DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context);
+                if (!checkedSource.IsValid) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                var budget = limits.Canonical.Serialized;
+                var issues = new SpatialIssueCollector(budget.MaximumDiagnostics);
+                if (!ContractJson.TryParse(original, budget, issues, out var root) ||
+                    root.Fields[2].Value.Fields.Any(field => string.Equals(field.Key,
+                        DetachedRecognizedSaveStateSnapshot.BlueprintMember, StringComparison.OrdinalIgnoreCase)))
+                    return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+
+                // Schema 20 retains spatial registration 19. The empty Blueprint slot has no
+                // active record. Keep the exact original Research and scheduler wire values.
+                var writer = new ContractJsonWriter(budget);
+                writer.Node(); writer.Token("{");
+                for (int index = 0; index < root.Fields.Count; index++)
+                {
+                    if (index != 0) writer.Token(",");
+                    var field = root.Fields[index];
+                    writer.String(field.Key); writer.Token(":");
+                    if (index == 1)
+                        writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture));
+                    else
+                        DetachedCompleteSaveContract.WriteCanonicalNode(writer, field.Value);
+                }
+                writer.Token("}");
+                byte[] candidate = writer.Finish();
+                var proof = PublishValidated(candidate, context, DetachedSpatialSaveLoadDisposition.Migrated, null, null);
+                if (!proof.IsSuccess) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                string reason = ExactCompleteSaveAtomicPersistence.Persist(path, fs, original, candidate,
+                    budget.MaximumCollectionRecords, bytes =>
+                        PublishValidated(bytes, context, DetachedSpatialSaveLoadDisposition.Migrated, null, null).IsSuccess);
+                return reason == null ? proof : Failure(reason);
+            }
+            catch { return Failure(DetachedCanonicalWriteAuthority.RecoveryRequiredReason); }
+        }
+
         public DetachedSpatialSaveLoadResult Load(string activePath)
         {
             string dependencyReason = ValidateDependencies();
@@ -155,6 +196,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             bool currentOnly = CanonicalSaveSchemaVersions.HasResearchTiming(CanonicalSaveSchemaVersions.CurrentWritableTarget);
             byte[] trusted = null;
+            bool upgradeResearchSlots = false;
             DetachedSpatialMigrationOutcome recovered = null;
             if (currentOnly) {
                 // The development support boundary runs before any historical recovery
@@ -166,7 +208,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var versionCheck = RawSavePayloadClassifier.Classify(trusted,
                         limits.Raw, new RawSaveEnvelopeVersionContract(1, CanonicalSaveSchemaVersions.CurrentWritableTarget), blankFloor);
                     if (!versionCheck.IsSuccess) return Failure(versionCheck.FailureReason);
-                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget)
+                    upgradeResearchSlots = versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction &&
+                        CanonicalSaveSchemaVersions.HasIndependentResearchSlots(CanonicalSaveSchemaVersions.CurrentWritableTarget);
+                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget && !upgradeResearchSlots)
                         return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                     if (SpatialMigrationRecoveryEvidenceProbe.HasRecoveryRelevantEvidence(activePath, preflight.FileSystem,
                         limits.Canonical.Serialized.MaximumCollectionRecords))
@@ -212,6 +256,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 SpatialContractSha256.Compute(trusted) != pending.PredecessorSha256)
                 return Failure(DetachedCanonicalWriteAuthority.RecoveryRequiredReason, recovery: recovered);
 
+            if (upgradeResearchSlots)
+                return UpgradeResearchSlots(activePath, preflight.FileSystem, trusted, currentContext);
             if (currentOnly)
                 return PublishValidated(trusted, currentContext, DetachedSpatialSaveLoadDisposition.CurrentTarget, null, null);
 

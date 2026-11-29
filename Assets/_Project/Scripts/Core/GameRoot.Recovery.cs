@@ -74,7 +74,8 @@ namespace DungeonBuilder.M0
                 var researchRules = System.Array.ConvertAll(Resources.LoadAll<TextAsset>("ResearchTiming"), asset => asset.bytes);
                 var inputs = new RecoveryRuntimeInputs(bytes, Content.ProductionSpatialContent, structuralLimits,
                     SaveSpatialMigrationLimits.Canonical, researchRules,
-                    starterResearchSelection: Resources.Load<TextAsset>("research_starter_selection")?.bytes);
+                    starterResearchSelection: Resources.Load<TextAsset>("research_starter_selection")?.bytes,
+                    researchProjects: Resource("research_projects"));
                 Content.BindRecoveryBootstrap(inputs);
                 ConfigureCanonicalPassiveMana(inputs.Passive, inputs.Economy, SaveSpatialMigrationLimits.Canonical.Spatial,
                     inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.activeSaveIntervalSeconds);

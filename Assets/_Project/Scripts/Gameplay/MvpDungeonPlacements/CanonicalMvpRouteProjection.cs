@@ -61,6 +61,7 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
                 save = root.primary;
                 if (validation.ResearchPendingExplicitNull) save.researchPending = null;
                 if (validation.ResearchProgressExplicitNull) save.researchProgress = null;
+                if (!validation.BlueprintResearchActive) save.researchBlueprint = null;
                 if (validation.LastOfflineSummaryExplicitNull) save.lastOfflineSummary = null;
                 // Runtime consumes the exact strict-parser state, not a second permissive parse
                 // of the two canonical members.

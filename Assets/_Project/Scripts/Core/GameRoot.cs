@@ -227,21 +227,33 @@ namespace DungeonBuilder.M0
 #endif
 
         internal PlayerResearchActionResult ResolveProductionResearchState() =>
-            CreatePlayerResearchActionHandler().ResolvePaidState();
+            ResolveProductionResearchState(RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId);
 
         internal PlayerResearchActionResult StartProductionResearch() => StartConfiguredPaidResearch();
 
-        internal PlayerResearchActionResult StartConfiguredPaidResearch()
-        {
-            var result = CreatePlayerResearchActionHandler(SavePlayerResearchTransition, paidStart: true).StartPaid();
-            if (result.RecoveryRequired) ForegroundFault(result.PersistenceReason);
-            RefreshOfflineSummaryLines();
-            return result;
-        }
+        internal PlayerResearchActionResult ResolveProductionResearchState(string projectId) =>
+            CreateProductionResearchActionHandler(projectId)?.ResolvePaidState() ??
+            PlayerResearchActionHandler.UnavailableProject();
 
-        public PlayerResearchActionResult ClaimConfiguredPlayerResearch()
+        internal PlayerResearchActionResult StartProductionResearch(string projectId) =>
+            StartConfiguredPaidResearch(projectId);
+
+        internal PlayerResearchActionResult ClaimProductionResearch(string projectId) =>
+            FinishResearchAction(CreateProductionResearchActionHandler(projectId)?.Claim() ??
+                PlayerResearchActionHandler.UnavailableProject());
+
+        internal PlayerResearchActionResult StartConfiguredPaidResearch() =>
+            StartConfiguredPaidResearch(RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId);
+
+        private PlayerResearchActionResult StartConfiguredPaidResearch(string projectId) =>
+            FinishResearchAction(CreateProductionResearchActionHandler(projectId, paidStart: true)?.StartPaid() ??
+                PlayerResearchActionHandler.UnavailableProject());
+
+        public PlayerResearchActionResult ClaimConfiguredPlayerResearch() =>
+            ClaimProductionResearch(RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId);
+
+        private PlayerResearchActionResult FinishResearchAction(PlayerResearchActionResult result)
         {
-            PlayerResearchActionResult result = CreatePlayerResearchActionHandler().Claim();
             if (result.RecoveryRequired) ForegroundFault(result.PersistenceReason);
             RefreshOfflineSummaryLines();
             return result;
@@ -2590,16 +2602,42 @@ namespace DungeonBuilder.M0
         private PlayerResearchActionHandler CreatePlayerResearchActionHandler() =>
             CreatePlayerResearchActionHandler(SavePlayerResearchTransition);
 
-        private PlayerResearchActionHandler CreatePlayerResearchActionHandler(Action saveTransition, bool paidStart = false)
+        private PlayerResearchActionHandler CreateProductionResearchActionHandler(string projectId, bool paidStart = false)
         {
+            var catalog = SaveService?.ResearchProjects;
+            if (catalog == null)
+                return projectId == RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId
+                    ? CreatePlayerResearchActionHandler(SavePlayerResearchTransition, paidStart) : null;
+            return catalog.TryProject(projectId, out var project)
+                ? CreatePlayerResearchActionHandler(SavePlayerResearchTransition, paidStart, project) : null;
+        }
+
+        private PlayerResearchActionHandler CreatePlayerResearchActionHandler(Action saveTransition, bool paidStart = false,
+            ResearchProjectCatalog.Project project = null)
+        {
+            var pending = GetResearchPendingScaffoldConfig();
+            var eligibility = GetResearchCompletionEligibilityScaffoldConfig();
+            if (project != null && project.Id != pending?.projectId && pending != null && eligibility != null)
+            {
+                pending = new ResearchPendingScaffoldConfig
+                {
+                    enabled = pending.enabled, ruleSourceId = pending.ruleSourceId,
+                    slotId = project.SlotId, projectId = project.Id
+                };
+                eligibility = new ResearchCompletionEligibilityScaffoldConfig
+                {
+                    enabled = eligibility.enabled, ruleSourceId = eligibility.ruleSourceId,
+                    projectId = project.Id, requiredProgressUnits = project.Timing.RequiredUnits
+                };
+            }
             return new PlayerResearchActionHandler(
                 Save,
-                GetResearchPendingScaffoldConfig(),
+                pending,
                 GetResearchProgressScaffoldConfig(),
-                GetResearchCompletionEligibilityScaffoldConfig(),
+                eligibility,
                 GetResearchCompletionClaimScaffoldConfig(),
                 GetResearchVerificationScaffoldConfig(),
-                RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId,
+                project?.Id ?? RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId,
                 _restrictedActionGate,
                 HasValidAdventurerRun,
                 () => IsOnline,
@@ -2610,6 +2648,7 @@ namespace DungeonBuilder.M0
                 () => SaveService?.RequiresCanonicalRecovery == true)
             {
                 TimingRules = SaveService?.ResearchTiming,
+                Project = project,
                 PaidStartAllowed = () => SaveService?.CanStagePaidResearch == true,
                 ProtectedResearchReserve = candidate => SaveService.ResearchProtectedReserve(candidate),
                 AllowLocalMvpActions = true

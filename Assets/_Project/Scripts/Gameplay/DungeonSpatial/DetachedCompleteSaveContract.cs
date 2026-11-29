@@ -185,6 +185,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal MonsterContinuityState MonsterContinuity { get; set; }
         internal TimeProvenance TimeProvenance { get; set; }
         internal ContractJsonNode ResearchProgressWire { get; set; }
+        internal ContractJsonNode BlueprintResearchWire { get; set; }
+        internal bool BlueprintResearchActive => BlueprintResearchWire?.Kind == ContractJsonKind.Object;
     }
 
     public static class DetachedCompleteSaveContract
@@ -203,6 +205,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] bytes, DetachedCurrentTargetValidationContext context) =>
             ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.FrozenSchemaSixteen, false);
 
+        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaNineteenAndRoundTrip(
+            byte[] bytes, DetachedCurrentTargetValidationContext context) =>
+            ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.AuthoredRouteIntroduction, false);
+
         private static DetachedCompleteSaveValidationResult ParseValidateContextAndRoundTrip(byte[] bytes,
             DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget)
         {
@@ -218,7 +224,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                  context.RecoveryContext?.Matches(result.TimeProvenance) != true ||
                  result.TimeProvenance.Episode?.Phase == RecoveryEpisode.ResidualPending && !result.LivingDungeon.IsClosed)) return Failure();
             if (CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)) {
-                string researchReason = CurrentResearchReason(result, context.RecoveryInputs);
+                string researchReason = CurrentResearchReason(result, context.RecoveryInputs,
+                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schemaVersion));
                 if (researchReason != null) return new DetachedCompleteSaveValidationResult(null, researchReason);
             } else if (schemaVersion == CanonicalSaveSchemaVersions.AtomicRecoveryIntroduction &&
                 !ResearchStateValid(result, context.RecoveryInputs)) return Failure();
@@ -242,17 +249,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     result.LastOfflineSummaryExplicitNull, result.CorridorContent,
                     result.BranchKnowledge, result.FloorKnowledge) { Investment = result.Investment,
                         RoomContentOccupancy = context.RoomContentOccupancy, LivingDungeon = result.LivingDungeon, MonsterContinuity = result.MonsterContinuity,
-                        TimeProvenance = result.TimeProvenance }
+                        TimeProvenance = result.TimeProvenance, BlueprintResearchWire = result.BlueprintResearchWire }
                 : Failure();
         }
 
-        private static string CurrentResearchReason(DetachedCompleteSaveValidationResult result, RecoveryRuntimeInputs inputs)
+        private static string CurrentResearchReason(DetachedCompleteSaveValidationResult result, RecoveryRuntimeInputs inputs,
+            bool hasIndependentResearch)
         {
             try {
                 var save = UnityEngine.JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(result.GetBytes())).primary;
                 if (result.ResearchPendingExplicitNull) save.researchPending = null;
                 if (result.ResearchProgressExplicitNull) save.researchProgress = null;
-                return inputs.ValidateCurrentResearch(save, result.ResearchProgressWire, result.LivingDungeon);
+                if (!result.BlueprintResearchActive) save.researchBlueprint = null;
+                if (!hasIndependentResearch && save.researchProgress?.UsesOfflineTiming == true)
+                    return ResearchTimingRules.StateInvalid;
+                return inputs.ValidateCurrentResearch(save, result.ResearchProgressWire, result.LivingDungeon) ??
+                    inputs.ValidateBlueprintResearch(save, result.BlueprintResearchWire, result.LivingDungeon);
             } catch { return ResearchTimingRules.StateInvalid; }
         }
 
@@ -383,7 +395,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         requireLifecycle ? new[] { "canonicalSpatialAuthority", "spatialFloors",
                             "structuralLifecycleAndOwnership" } :
                             new[] { "canonicalSpatialAuthority", "spatialFloors" })) return Failure();
-                if (!PrimaryOrderIsCanonical(primary, canonicalMembers)) return Failure();
+                bool hasIndependentResearch = CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schemaVersion);
+                if (!PrimaryOrderIsCanonical(primary, canonicalMembers, hasIndependentResearch)) return Failure();
                 if (requireLivingDungeon && primary.Fields.Take(canonicalStart).Any(f =>
                     string.Equals(f.Key, LivingDungeonContracts.OwnerName, StringComparison.OrdinalIgnoreCase))) return Failure();
                 if (requireMonsters && primary.Fields.Take(canonicalStart).Any(f =>
@@ -512,7 +525,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     ExplicitNull(primary, "lastOfflineSummary"), corridorContent,
                         branchKnowledge, floorKnowledge) { Investment = investment, LivingDungeon = livingDungeon, MonsterContinuity = monsters,
                             TimeProvenance = timeProvenance, ResearchProgressWire = CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)
-                                ? primary.Fields.SingleOrDefault(field => field.Key == "researchProgress").Value : null };
+                                ? primary.Fields.SingleOrDefault(field => field.Key == "researchProgress").Value : null,
+                            BlueprintResearchWire = hasIndependentResearch ? primary.Fields.SingleOrDefault(
+                                field => field.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember).Value : null };
             }
             catch { return Failure(); }
         }
@@ -614,9 +629,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (field.Key == name) return field.Value.Kind == ContractJsonKind.Null;
             return false;
         }
-        private static bool PrimaryOrderIsCanonical(ContractJsonNode primary, int canonicalMemberCount = 3)
+        private static bool PrimaryOrderIsCanonical(ContractJsonNode primary, int canonicalMemberCount = 3,
+            bool hasIndependentResearch = false)
         {
-            IReadOnlyList<string> recognized = RawSavePayloadClassifier.RecognizedSaveDataMemberNames;
+            IReadOnlyList<string> recognized = DetachedCanonicalSaveSession.RecognizedMembers(hasIndependentResearch);
             int previous = -1; bool unknownSeen = false;
             for (int index = 0; index < primary.Fields.Count - canonicalMemberCount; index++)
             {
