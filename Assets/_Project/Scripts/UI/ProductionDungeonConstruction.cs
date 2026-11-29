@@ -229,13 +229,15 @@ namespace DungeonBuilder.M0
             information.text = NeedsStarterSetup ? Text("ui.dungeon.construction.starter_required") : string.Empty;
             if (!IsConstructing) return;
             var definition = ConstructionRooms().Single(r => r.RoomDefinitionId == constructionRequest.RoomDefinitionId);
-            summary.text = Format("ui.dungeon.construction.selected_room", RoomName(definition));
+            string detailsPrefix = !detailsCollapsed && !LandscapeEditing ? string.Empty :
+                Format("ui.dungeon.construction.selected_room", RoomName(definition));
+            summary.text = detailsPrefix;
             information.text = Format("ui.dungeon.construction.properties", RoomName(definition), definition.GrossFootprint.Width,
                 definition.GrossFootprint.Height, definition.MonsterCapacity, definition.TrapCapacity, definition.LootCapacity);
             if (constructionPreview?.IsValid != true) return;
             if (independentRoomPlacement)
             {
-                summary.text += "\n" + Format("ui.dungeon.route.floor_space", constructionPreview.ResultingUsedFloorSpace,
+                summary.text += (detailsPrefix.Length == 0 ? string.Empty : "\n") + Format("ui.dungeon.route.floor_space", constructionPreview.ResultingUsedFloorSpace,
                     constructionPreview.ResultingUsedFloorSpace + constructionPreview.ResultingRemainingFloorSpace);
                 return;
             }
@@ -256,7 +258,7 @@ namespace DungeonBuilder.M0
             information.text += "\n" + (price != null ? Text("ui.dungeon.construction.cost_scope") + "\n" +
                 StructuralEconomyPresenter.Present(price, Text, root.PassiveManaPerHourForPresentation) : Text("ui.dungeon.construction.cost_blocked"));
             bool quoted = price != null && (price.Reason == null || price.Reason == StructuralEconomyService.InsufficientReason);
-            summary.text += "\n" + (quoted ? Format("ui.dungeon.construction.proposed_quote",
+            summary.text += (detailsPrefix.Length == 0 ? string.Empty : "\n") + (quoted ? Format("ui.dungeon.construction.proposed_quote",
                 StructuralEconomyPresenter.FormatTransactionAmount(price.Cost),
                 StructuralEconomyPresenter.FormatTransactionAmount(price.ResultingMana)) : Text("ui.dungeon.construction.cost_blocked"));
             information.text += "\n" + Format("ui.dungeon.construction.route_summary", sourceName,

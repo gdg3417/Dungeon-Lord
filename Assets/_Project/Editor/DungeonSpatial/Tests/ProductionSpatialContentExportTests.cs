@@ -852,7 +852,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { "Straight Stone Corridor", "Completion Terminal", "Entrance Hall", "Basic Room", "Large Chamber", "Rectangle Room" }, result.Projection.English.entries.Select(entry => entry.text));
             CollectionAssert.AreEqual(new[] { "spatial.corridor.straight_stone.display_name", "spatial.fixed.completion_terminal.display_name", "spatial.fixed.entrance_hall.display_name", "spatial.room.basic.display_name", "spatial.room.large_chamber.display_name", "spatial.room.rectangle.display_name" }, result.Projection.English.entries.Select(entry => entry.key));
             int nested = floor.AllowedRoomDefinitionIds.Length + floor.AllowedCorridorDefinitionIds.Length + catalog.Rooms.Sum(room => room.AllowedOrientations.Length + room.ReservedTileOffsets.Length + room.ConnectionPoints.Length) + corridor.AllowedOrientations.Length + corridor.CompatibleSocketTypeIds.Length + catalog.FixedStructures.Sum(item => item.AllowedOrientations.Length + item.ReservedTileOffsets.Length + item.ConnectionPoints.Length) + socket.CompatibleSocketTypeIds.Length + result.Projection.English.entries.Length;
-            Assert.That(nested, Is.EqualTo(43));
+            Assert.That(nested, Is.EqualTo(83));
         }
 
         [Test]

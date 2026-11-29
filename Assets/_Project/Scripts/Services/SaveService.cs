@@ -166,7 +166,7 @@ namespace DungeonBuilder.M0
         public StructuralEconomyPreview PreviewDungeonDraft(SaveData current, TransactionalDungeonDraft draft,
             DetachedCanonicalSpatialSaveState proposed = null)
         {
-            if (draft == null || proposed == null && !draft.HasChanges ||
+            if (draft == null || proposed == null && !draft.HasStructuralIntent && !draft.HasContentIntent && !draft.HasChanges ||
                 !draft.IsStructurallyValid && !draft.CanPriceReconstruction || _canonicalSession == null ||
                 !draft.MatchesRuleContext(DungeonDraftContext) ||
                 draft.BaselineFingerprint != DungeonDraftContext?.Fingerprint(current?.validatedCanonicalSpatialState)) return null;

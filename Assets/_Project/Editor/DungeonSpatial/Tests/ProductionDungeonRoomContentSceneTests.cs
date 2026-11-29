@@ -42,7 +42,9 @@ namespace DungeonBuilder.M0.Tests
                 " blank="+blank+" map="+ui.Q("viewport").worldBound.height+" safe="+controller.SafeRoot.worldBound.height+
                 " line="+capacity.height+" top="+ui.Q("topChrome").worldBound.height);
             Assert.That(details.contentViewport.worldBound.height,Is.GreaterThan(0),state);
-            Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(capacity.height*2+
+            float lineHeight = capacityLabel.MeasureTextSize("Ag", 0, VisualElement.MeasureMode.Undefined,
+                0, VisualElement.MeasureMode.Undefined).y;
+            Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(lineHeight*2+
                 capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom),state+" two complete information lines");
             Assert.That(details.contentViewport.worldBound.yMax,Is.LessThanOrEqualTo(actions.yMin+.5f),state);
             Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
@@ -523,7 +525,7 @@ namespace DungeonBuilder.M0.Tests
                         Enumerable.Repeat("Test language expansion: select an exact cell in this room; preview changes only the draft until Confirm Placement.",20));
                     controller.SetTextSize(text); controller.CancelContentPlacement(); controller.TapWorld(ContentCell(room,0,0)); controller.BeginMove();
                     yield return SettleContentPanel(); AssertCompactContentPanel("Long localized Move",false);
-                    var details=ui.Q<ScrollView>("contextDetails");
+                    var details = ui.Q<ScrollView>("landscapeContext") ?? ui.Q<ScrollView>("contextDetails");
                     Assert.That(details.verticalScroller.highValue,Is.GreaterThan(0));
                     Assert.That(details.contentContainer.worldBound.height,Is.GreaterThan(details.contentViewport.worldBound.height));
                     details.scrollOffset=new Vector2(0,details.verticalScroller.highValue); yield return SettleContentPanel();

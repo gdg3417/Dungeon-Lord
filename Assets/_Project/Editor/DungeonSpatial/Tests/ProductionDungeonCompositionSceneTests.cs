@@ -501,8 +501,11 @@ namespace DungeonBuilder.M0.Tests
                     if(text==DungeonTextSize.Large) yield return CompositionCapture("review-rail-collapsed-large",resolution);
                     controller.ToggleFloorRail(); for(int i=0;i<8;i++) yield return null;
                     Assert.That(controller.SelectedRoomInstanceId,Is.EqualTo(room.RoomInstanceId));
-                    Assert.That(ui.Q("bottomChrome").worldBound.xMin,Is.EqualTo(controller.SafeRoot.worldBound.xMin).Within(1));
-                    Assert.That(ui.Q("bottomChrome").worldBound.width,Is.EqualTo(controller.SafeRoot.worldBound.width).Within(1));
+                    var context = ui.Q("bottomChrome").worldBound;
+                    var safeBounds = controller.SafeRoot.worldBound;
+                    float contextStart = resolution.x > resolution.y ? ui.Q("viewport").worldBound.xMax : safeBounds.xMin;
+                    Assert.That(context.xMin, Is.EqualTo(contextStart).Within(1));
+                    Assert.That(context.xMax, Is.EqualTo(safeBounds.xMax).Within(1));
                     foreach(string name in new[] {"save","discard","focusRoom","reset","collapseDetails"})
                     {
                         var rect=ui.Q<Button>(name).worldBound; var safeRect=controller.SafeRoot.worldBound;
