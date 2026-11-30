@@ -95,12 +95,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly long CompletedThrough;
             internal readonly string AdmissionReason;
             internal readonly double RecoveryManaSpent;
+            internal readonly double TrapRestorationManaSpent;
 
             internal PreparedForeground(DetachedCanonicalSaveSessionResult stage, SaveData presentation, long completedThrough,
-                string admissionReason, double recoveryManaSpent)
+                string admissionReason, double recoveryManaSpent, double trapRestorationManaSpent)
             {
                 Stage = stage; Presentation = presentation; CompletedThrough = completedThrough;
                 AdmissionReason = admissionReason; RecoveryManaSpent = recoveryManaSpent;
+                TrapRestorationManaSpent = trapRestorationManaSpent;
             }
         }
 
@@ -168,6 +170,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DetachedCanonicalSaveSessionResult staged = null;
                 string admissionReason = null;
                 double recoveredManaSpent = 0;
+                double trapRestorationManaSpent = 0;
                 if (!LivingDungeonForegroundConfig.IsProduction(profile.Id) || !owner.IsDormant && owner.Scheduler.ProfileId != profile.Id)
                     return "living.foreground.provenance_required";
                 var lineage = new LivingDungeonForegroundLineage(session.GetCurrentBytes());
@@ -375,6 +378,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         restoredTraps = bound.TrapRestoration.Restore(owned.TrapApparatus, owned.State, owned.CorridorContent,
                             Occupied(), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery), wallet, out var restoredWallet);
                         changed |= !ReferenceEquals(owned.TrapApparatus, restoredTraps);
+                        trapRestorationManaSpent += wallet - restoredWallet;
                         runtime.structureRuntime.ManaReserve = restoredWallet;
                     }
                     if (changed) {
@@ -486,7 +490,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (completedThrough < 0 || staged == null ||
                     observation != null && expectedTime?.Mode == TimeProvenance.PreciseMode && !expectedTime.SameAs(owned.TimeProvenance))
                     return invalid;
-                preparation = new PreparedForeground(staged, runtime, completedThrough, admissionReason, recoveredManaSpent);
+                preparation = new PreparedForeground(staged, runtime, completedThrough, admissionReason, recoveredManaSpent,
+                    trapRestorationManaSpent);
                 return null;
             }
             catch (Exception error) { return ForegroundFailureReason(error); }
@@ -502,6 +507,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 result.IsNoOp, result.ApplyExplicitRoomEffect, result.GetPersistedBytes(), result.Session, result.Validation,
                 result.RuntimeProjection, result.RecoveryManaSpent + prepared.RecoveryManaSpent);
             result.ForegroundAdmissionReason = prepared.AdmissionReason;
+            if (result.IsSuccess) result.TrapRestorationManaSpent = prepared.TrapRestorationManaSpent;
             if (result.IsSuccess) RunTransientEvidence.Retain(prepared.Presentation, result.RuntimeProjection);
             return result;
         }

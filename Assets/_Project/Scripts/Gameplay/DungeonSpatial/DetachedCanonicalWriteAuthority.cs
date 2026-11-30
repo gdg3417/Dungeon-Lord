@@ -28,6 +28,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public DetachedCompleteSaveValidationResult Validation { get; }
         public SaveData RuntimeProjection { get; }
         public double RecoveryManaSpent { get; }
+        internal double TrapRestorationManaSpent { get; set; }
         internal RecoveryGrantReceipt RecoveryReceipt { get; set; }
         public string ForegroundAdmissionReason { get; internal set; }
         public byte[] GetPersistedBytes() => persistedBytes == null ? null : (byte[])persistedBytes.Clone();

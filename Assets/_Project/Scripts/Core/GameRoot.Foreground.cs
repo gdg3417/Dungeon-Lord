@@ -113,6 +113,8 @@ namespace DungeonBuilder.M0
             Logger?.Warn(reason);
         }
 
+        internal double LatestTrapRestorationMana { get; private set; }
+
         private bool PumpForeground(ForegroundObservation observation)
         {
             foregroundPumping = true;
@@ -132,6 +134,7 @@ namespace DungeonBuilder.M0
                     return false;
                 }
                 foregroundRetryPending = false;
+                if (result.TrapRestorationManaSpent > 0) LatestTrapRestorationMana = result.TrapRestorationManaSpent;
                 foregroundDirty = false;
                 // A bounded pause flush can finish in later suspended pumps.
                 // This successful complete-save transaction includes lastPaused

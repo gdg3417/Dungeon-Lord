@@ -167,6 +167,7 @@ namespace DungeonBuilder.M0.Tests
         }
         private IEnumerator RepeatedContentProduction(string category,string option,int width,int height,string capture)
         {
+            bool traps = category == "placement.category.trap";
             yield return PrepareCanonicalLootRooms(); var root=GameRoot.Instance; var rooms=root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms;
             var a=rooms[0]; var b=rooms[1]; var before=File.ReadAllBytes(root.SaveService.SavePath); double mana=root.Save.structureRuntime.ManaReserve;
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(width,height); yield return SettleContentPanel(); controller.EnterEdit();
@@ -192,9 +193,18 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.structureRuntime.ManaReserve,Is.EqualTo(mana-2*price)); yield return RestartShell(); root=GameRoot.Instance;
             before=File.ReadAllBytes(root.SaveService.SavePath); mana=root.Save.structureRuntime.ManaReserve;
             controller.EnterEdit(); AssertInstanceCapacity(a,category,2);
-            controller.TapWorld(ContentCell(a,2,1)); Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(sibling.AssignmentId)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel();
-            AssertInstanceCapacity(a,category,1); Assert.That(controller.SelectContentBrowser(true),Is.True); Assert.That(controller.SelectReturnedContent(sibling.AssignmentId),Is.True);
-            controller.TapWorld(ContentCell(a,2,2)); Assert.That(controller.ContentPreview.IsValid,Is.True); Assert.That(controller.ConfirmContentPlacement(),Is.True); yield return SettleContentPanel(); AssertInstanceCapacity(a,category,2);
+            if (traps)
+            {
+                Assert.That(controller.SelectContentBrowser(true), Is.False);
+                Assert.That(controller.GetComponent<UIDocument>().rootVisualElement.Q("contentBrowserSelector").resolvedStyle.display,
+                    Is.EqualTo(DisplayStyle.None));
+            }
+            else
+            {
+                controller.TapWorld(ContentCell(a,2,1)); Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(sibling.AssignmentId)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel();
+                AssertInstanceCapacity(a,category,1); Assert.That(controller.SelectContentBrowser(true),Is.True); Assert.That(controller.SelectReturnedContent(sibling.AssignmentId),Is.True);
+                controller.TapWorld(ContentCell(a,2,2)); Assert.That(controller.ContentPreview.IsValid,Is.True); Assert.That(controller.ConfirmContentPlacement(),Is.True); yield return SettleContentPanel(); AssertInstanceCapacity(a,category,2);
+            }
             foreach(var target in new[] {first,sibling})
             {
                 var current=controller.Draft.ReadModel.Floors[0].RoomContents.Assignments.Single(x=>x.AssignmentId==target.AssignmentId);
@@ -210,8 +220,42 @@ namespace DungeonBuilder.M0.Tests
             controller.EnterEdit(); AssertInstanceCapacity(b,category,2); assigned=root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Where(x=>x.CategoryId==category).ToArray();
             AssertReassignedIdentity(assigned.Single(x=>x.AssignmentId==first.AssignmentId),first,b.RoomInstanceId,new TileCoordinate(1,1));
             AssertReassignedIdentity(assigned.Single(x=>x.AssignmentId==sibling.AssignmentId),sibling,b.RoomInstanceId,new TileCoordinate(2,1));
-            controller.TapWorld(ContentCell(b,1,1)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel(); Assert.That(controller.Discard(),Is.True); AssertCanonicalUnchanged(before,mana);
-            TestContext.WriteLine("MULTIPLICITY "+category+" paid twice, map selection, sibling isolation, free redeployment and matching-option map reassignment, recovery/save/reopen/discard");
+            if (!traps)
+            {
+                controller.TapWorld(ContentCell(b,1,1)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel(); Assert.That(controller.Discard(),Is.True); AssertCanonicalUnchanged(before,mana);
+                TestContext.WriteLine("Repeated loot preserves sibling identity, custody redeployment and room moves");
+                yield break;
+            }
+
+            controller.TapWorld(ContentCell(b, 1, 1));
+            var document = controller.GetComponent<UIDocument>().rootVisualElement;
+            Assert.That(document.Q<Label>("trapDetails").text, Does.Contain(root.Content.GetString("ui.dungeon.trap.ready", null)));
+            Click(document.Q<Button>("replaceTrapContent"));
+            const string sigilOption = "placement.option.trap.chilling_sigil";
+            Assert.That(controller.SelectNewContent(sigilOption), Is.True);
+            controller.TapWorld(ContentCell(b, 1, 1));
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            Assert.That(quote.TrapRetirementCredit, Is.EqualTo(price));
+            Assert.That(quote.ContentAcquisitionCost, Is.EqualTo(price));
+            AssertCanonicalUnchanged(before, mana);
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana));
+            var replacement = root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single(a => a.OptionId == sigilOption);
+            Assert.That(replacement.AssignmentId, Is.Not.EqualTo(first.AssignmentId));
+            Assert.That(root.Save.trapApparatus.RefundBasis(sibling.AssignmentId), Is.EqualTo(price));
+            controller.EnterEdit();
+            controller.TapWorld(ContentCell(b, 1, 1));
+            Assert.That(controller.UnassignSelectedContent(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana + price));
+            Assert.That(root.Save.trapApparatus.Contains(replacement.AssignmentId), Is.False);
+            Assert.That(root.Save.validatedCanonicalSpatialState.LifecycleAndOwnership.ReturnedContents, Is.Empty);
+            TestContext.WriteLine("Repeated traps preserve sibling identity and settle replacement and retirement through Save Changes");
         }
         [UnityTest] public IEnumerator RoomContentRepeatedTrapInstances() { yield return RepeatedContentProduction("placement.category.trap","placement.option.trap.spike",1920,1080,"content-multiplicity-traps.png"); }
         [UnityTest] public IEnumerator RoomContentRepeatedLootInstances() { yield return RepeatedContentProduction("placement.category.loot_node","placement.option.loot_node.glittering_hoard",720,1280,"content-multiplicity-loot.png"); }

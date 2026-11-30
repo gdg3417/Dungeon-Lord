@@ -431,6 +431,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 else if (observedActivation)
                 {
                     Assert.That(h.Current.livingDungeon.Parties, Is.Empty);
+                    Assert.That(scope.Root.LatestTrapRestorationMana, Is.EqualTo(4));
                     Assert.That(h.Current.trapApparatus.RefundBasis(assignment), Is.EqualTo(20));
                     byte[] committed = h.Service.CanonicalSession.GetCurrentBytes();
                     var reopened = h.Service.LoadOrCreate("trap-restored", out var reason);

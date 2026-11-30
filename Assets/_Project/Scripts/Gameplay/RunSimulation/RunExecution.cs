@@ -56,6 +56,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal bool IsAnnouncement { get; }
         internal CapturedTrap TrapCandidate { get; }
         public string TrapAuthorizationReason { get; }
+        public string TrapOptionId { get; }
         internal IReadOnlyList<CombatC0Event> CombatEvents { get; }
         internal static RunStep Before(RunStepKind kind, int distance = 0) =>
             new RunStep(kind, -1, null, distance: distance, announcement: true);
@@ -67,14 +68,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             TileCoordinate position = default, int distance = 0, RunEncounterEvent encounter = null,
             string run = null, long ordinal = 0, long time = 0, RunPositionSpace space = RunPositionSpace.None,
             bool? continueChosen = null, int carriedLootValue = 0, bool announcement = false,
-            IReadOnlyList<CombatC0Event> combatEvents = null, CapturedTrap trapCandidate = null, string trapReason = null)
+            IReadOnlyList<CombatC0Event> combatEvents = null, CapturedTrap trapCandidate = null,
+            string trapReason = null, string trapOption = null)
         { Kind = kind; FloorIndex = floor; RoomId = room; AssignmentId = assignment;
           Position = position; Distance = distance; Encounter = encounter; RunId = run; Ordinal = ordinal; LogicalTime = time;
           PositionSpace = space; ContinueChosen = continueChosen; CarriedLootValueAfter = carriedLootValue; IsAnnouncement = announcement; CombatEvents = combatEvents;
-          TrapCandidate = trapCandidate; TrapAuthorizationReason = trapReason; }
-        internal RunStep Stamp(string run, long ordinal, long time, int carriedLootValue, string trapReason = null) =>
+          TrapCandidate = trapCandidate; TrapAuthorizationReason = trapReason; TrapOptionId = trapOption; }
+        internal RunStep Stamp(string run, long ordinal, long time, int carriedLootValue,
+            string trapReason = null, string trapOption = null) =>
             new RunStep(Kind, FloorIndex, RoomId, AssignmentId, Position, Distance, Encounter, run, ordinal, time,
-                PositionSpace, ContinueChosen, carriedLootValue, combatEvents: CombatEvents, trapReason: trapReason);
+                PositionSpace, ContinueChosen, carriedLootValue, combatEvents: CombatEvents, trapReason: trapReason, trapOption: trapOption);
     }
 
     public readonly struct RunMemberState
@@ -219,7 +222,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (TransferContract && step.Kind == RunStepKind.FloorTransfer) CompleteTransfer(step);
                     // Ordinal advancement explicitly authorizes this committed prefix too.
                     if (!deadline.HasValue && acceptedDeadline >= 0) acceptedDeadline = Math.Max(acceptedDeadline, logicalTime);
-                    last = step.Stamp(Party.RunId, ordinal++, logicalTime, CarriedLootValue, trapDecision?.ReasonCode);
+                    last = step.Stamp(Party.RunId, ordinal++, logicalTime, CarriedLootValue, trapDecision?.ReasonCode, candidate?.OptionId);
                     if (step.CombatEvents != null) Combat.Record(step.CombatEvents, last.Value.Ordinal);
                     if (step.Encounter != null) encounters++;
                     if (step.CombatEvents != null && step.CombatEvents.Any(e => e.Kind == CombatC0EventKind.EncounterStart)) encounters++;

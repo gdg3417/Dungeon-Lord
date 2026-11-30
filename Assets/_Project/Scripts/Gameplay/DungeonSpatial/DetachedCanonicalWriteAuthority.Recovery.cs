@@ -25,6 +25,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure(RecoveryEpisode.Invalid);
                 double wallet = current.structureRuntime.ManaReserve;
                 double recoverySpent = 0;
+                double restorationSpent = 0;
                 OfflinePassiveManaResult grant = null;
                 MonsterContinuityState healed = null;
                 TrapApparatusState restoredTraps = null;
@@ -50,9 +51,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     recoverySpent = wallet - balance;
                     wallet = balance;
                     if (context.RecoveryInputs.TrapRestoration != null)
+                    {
                         restoredTraps = context.RecoveryInputs.TrapRestoration.Restore(owned.TrapApparatus, owned.State,
                             owned.CorridorContent, OccupiedFloors(owned), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery),
                             wallet, out wallet);
+                        restorationSpent = balance - wallet;
+                    }
                 }
                 var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(current, wallet, limits);
                 var prepared = session.PrepareRecoveryReplacement(snapshot, owned, transition, healed, restoredTraps);
@@ -67,6 +71,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 transition.SettlementEligible100ns, grant, spent, finalWallet);
                 });
                 result.RecoveryReceipt = receipt;
+                if (result.IsSuccess) result.TrapRestorationManaSpent = restorationSpent;
                 return result;
             } catch { return Failure(RecoveryEpisode.Invalid); }
         }
