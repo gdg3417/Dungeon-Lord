@@ -56,5 +56,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             return state;
         }
+
+        internal bool TryRule(string option, out (string Mode, long Cost) rule) => rules.TryGetValue(option, out rule);
     }
 }

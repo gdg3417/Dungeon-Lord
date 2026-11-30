@@ -47,9 +47,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 knowledge = projection.Knowledge;
                 returned = projection.Returned;
             }
+            final.LifecycleAndOwnership.ReturnedContents = returned;
             var priced = StructuralEconomyService.PreviewFinalContentDraft(owned.State, final, owned.Investment,
                 recovered.FinalEconomicMovementTargets(final), currentRuntime.structureRuntime.ManaReserve, economy, acquisition,
-                economyModifiers, recovered.HasRouteRenovation ? recovered.ExplicitStructuralRetirements : null);
+                economyModifiers, recovered.HasRouteRenovation ? recovered.ExplicitStructuralRetirements : null,
+                recovered.TrapRetirements(), owned.TrapApparatus);
             if (currentRuntime.structureRuntime.PlacementLocked) return Failure("ui.banner.place_blocked_heat_crisis");
             if (priced.ContentAcquisitions > 0)
             {
@@ -59,7 +61,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!gate.Allowed) return Failure(gate.MessageKey);
             }
             if (!priced.IsAffordable) return Failure(priced.Reason);
-            final.LifecycleAndOwnership.ReturnedContents = returned;
             var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, priced.ResultingMana, limits);
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
             var prepared = session.PrepareLiveReplacement(snapshot, final, priced.Investment,

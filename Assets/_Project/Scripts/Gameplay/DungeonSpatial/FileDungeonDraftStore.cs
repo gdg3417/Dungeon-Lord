@@ -74,7 +74,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     /// </summary>
     public sealed class FileDungeonDraftStore : IDungeonDraftStore
     {
-        private const int RecordVersion = 6;
+        private const int RecordVersion = 7;
         private readonly string path, directory, prefix;
         private readonly ISpatialMigrationFileSystem files;
         private readonly SaveSpatialMigrationLimitsProfile limits;
@@ -325,22 +325,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (previous == 2 || previous >= 3 && previous <= next && previousRules == nextRules);
 
         private static bool Permits(int format, DungeonDraftCommand command) =>
-            format == 2 ? command.Kind == DungeonDraftCommandKind.ContentReposition :
+            (format >= TransactionalDungeonDraft.TrapDispositionFormatVersion ||
+                command.RoomContentChanges.All(intent => !intent.RetiresTrap)) &&
+            (format == 2 ? command.Kind == DungeonDraftCommandKind.ContentReposition :
             format == 3 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RoomMovement :
             format == 4 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RoomConstruction :
             format == 5 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RoomContent :
             format == 6 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RouteInsertion :
-            format == TransactionalDungeonDraft.CurrentFormatVersion;
+            format == TransactionalDungeonDraft.RouteRenovationFormatVersion ||
+            format == TransactionalDungeonDraft.TrapDispositionFormatVersion);
 
         private DungeonDraftCandidate ParseCandidate(byte[] bytes)
         {
             // Probe the discriminator only; exact parsing of the selected historical DTO
             // rejects unknown/missing/reordered fields and binds original bytes to the commit.
             var probe = JsonUtility.FromJson<DungeonDraftCandidate>(new UTF8Encoding(false, true).GetString(bytes));
-            if (probe?.Version == RecordVersion)
+            if (probe?.Version == 6 || probe?.Version == RecordVersion)
             {
                 var value = Parse<DungeonDraftCandidate>(bytes);
-                if (value.JournalFormatVersion != TransactionalDungeonDraft.CurrentFormatVersion) throw new IOException();
+                if (value.JournalFormatVersion != value.Version + 1) throw new IOException();
                 return value;
             }
             if (probe?.Version == 5)

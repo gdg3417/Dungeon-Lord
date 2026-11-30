@@ -8,6 +8,7 @@ namespace DungeonBuilder.M0
     {
         private static bool UsesAtomicRecoveryRuntime => CanonicalSaveSchemaVersions.HasPreciseTime(CanonicalSaveSchemaVersions.CurrentWritableTarget);
         private RecoveryRuntimeInputs recoveryRuntimeInputs;
+        internal TrapRestorationRules TrapRestoration => recoveryRuntimeInputs?.TrapRestoration;
         private bool bootRecoveryPending;
         private string bootRecoveryBanner;
 #if UNITY_EDITOR

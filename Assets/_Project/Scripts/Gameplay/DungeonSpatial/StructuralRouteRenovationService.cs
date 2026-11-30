@@ -417,7 +417,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             command.RouteRenovation.ExpectedConnectionId = preview.ConnectionId;
             presented = preview.Candidate;
             commands.Add(command);
-            formatVersion = CurrentFormatVersion;
+            formatVersion = Math.Max(formatVersion, RouteRenovationFormatVersion);
             ruleIdentity = context.RuleIdentity(formatVersion);
             Durability = DraftDurability.Pending;
             Reason = PendingReason;

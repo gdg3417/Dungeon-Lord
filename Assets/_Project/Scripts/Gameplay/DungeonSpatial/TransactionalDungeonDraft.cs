@@ -170,7 +170,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal const int RoomContentFormatVersion = 5;
         internal const int InsertionFormatVersion = 6;
-        public const int CurrentFormatVersion = 7;
+        internal const int RouteRenovationFormatVersion = 7;
+        internal const int TrapDispositionFormatVersion = 8;
+        public const int CurrentFormatVersion = TrapDispositionFormatVersion;
         public const string InvalidReason = "ui.dungeon.draft.invalid";
         public const string StaleReason = "ui.dungeon.draft.stale";
         public const string PendingReason = "ui.dungeon.draft.pending";
@@ -267,6 +269,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (DungeonDraftCommand command in journal.Commands)
                 {
                     if (command == null || command.Sequence != draft.commands.Count + 1L ||
+                        journal.FormatVersion < TrapDispositionFormatVersion &&
+                        command.RoomContentChanges?.Any(intent => intent?.RetiresTrap == true) == true ||
                         !draft.Apply(command)) return null;
                     draft.commands.Add(command.Copy());
                 }

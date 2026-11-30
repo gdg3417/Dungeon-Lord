@@ -337,6 +337,52 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 MvpDungeonPlacementIds.HiddenCacheOptionId, floor.FloorInstanceId, edge.EdgeId, tiles[5], f.Production, tierTwo),
                 Is.EqualTo(CorridorContentMutationService.InvalidTargetReason));
         }
+
+        [Test]
+        public void RoomTrapReplacementAndRetirementSettleVerifiedInvestmentExactlyOnce()
+        {
+            var f = TransactionalRoomConstructionTests.Room();
+            FundConstruction(f);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            var floor = f.State.Floors.Single();
+            var snare = floor.RoomContents.Assignments.Single(a => a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+            Assert.That(f.Runtime.trapApparatus.RefundBasis(snare.AssignmentId), Is.EqualTo(15));
+            var context = TransactionalRoomConstructionTests.Context(f);
+            var store = new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile);
+            var draft = TransactionalDungeonDraft.Create(f.State, context, store);
+            var replacement = context.ContentIntent(DungeonDraftContentOperation.ReplaceTrap, floor.FloorInstanceId,
+                snare.RoomInstanceId, snare.AssignmentId, snare.CategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId,
+                snare.RoomLocalPosition);
+            double before = f.Runtime.structureRuntime.ManaReserve;
+            byte[] original = f.Session.GetCurrentBytes();
+            Assert.That(draft.ChangeContent(replacement), Is.True, draft.Reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            CollectionAssert.AreEqual(original, f.FileSystem.ReadAllBytes(f.ActivePath));
+            var reopenedDraft = TransactionalDungeonDraft.Recover(store.Read(), f.State, context, store, out string reason);
+            Assert.That(reopenedDraft, Is.Not.Null, reason);
+            var writer = PhaseSixA4Tests.Writer(f);
+            var purchase = new GateEvaluationInput(RestrictedActionType.Purchase, true, false);
+            f.Accept(writer.CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, reopenedDraft, purchase));
+            f.Reopen();
+            Assert.That(f.Runtime.structureRuntime.ManaReserve, Is.EqualTo(before - 5));
+            var spike = f.State.Floors.Single().RoomContents.Assignments.Single(a => a.CategoryId == snare.CategoryId);
+            Assert.That(spike.AssignmentId, Is.Not.EqualTo(snare.AssignmentId));
+            Assert.That(f.Runtime.trapApparatus.RefundBasis(spike.AssignmentId), Is.EqualTo(20));
+            Assert.That(f.Runtime.trapApparatus.Contains(snare.AssignmentId), Is.False);
+            Assert.That(f.State.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == snare.AssignmentId), Is.False);
+
+            var removal = TransactionalDungeonDraft.Create(f.State, context, store);
+            Assert.That(removal.ChangeContent(context.ContentIntent(DungeonDraftContentOperation.RetireTrap,
+                floor.FloorInstanceId, assignmentId: spike.AssignmentId)), Is.True, removal.Reason);
+            TransactionalRoomConstructionTests.Flush(removal);
+            f.Accept(writer.CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, removal));
+            f.Reopen();
+            Assert.That(f.Runtime.structureRuntime.ManaReserve, Is.EqualTo(before + 15));
+            Assert.That(f.Runtime.trapApparatus.Contains(spike.AssignmentId), Is.False);
+            byte[] retired = f.Session.GetCurrentBytes();
+            Assert.That(writer.CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, removal).IsSuccess, Is.False);
+            CollectionAssert.AreEqual(retired, f.FileSystem.ReadAllBytes(f.ActivePath));
+        }
         internal static LivingDungeonProfile Profile(Fixture f) => Policy.CreateProfile(f.Profile.Canonical.ForSchema(13).Serialized);
         internal static RunExecution Start(Fixture f, int sequence = 1)
         {

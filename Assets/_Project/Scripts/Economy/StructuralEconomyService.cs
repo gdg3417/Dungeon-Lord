@@ -14,6 +14,7 @@ namespace DungeonBuilder.M0.Economy
         public double BaseCost { get; internal set; }
         public double Cost { get; internal set; }
         public double ContentAcquisitionCost { get; internal set; }
+        public double TrapRetirementCredit { get; internal set; }
         public int ContentAcquisitions { get; internal set; }
         public double GrossCost { get; internal set; }
         public double RetainedInvestment { get; internal set; }
@@ -42,7 +43,7 @@ namespace DungeonBuilder.M0.Economy
             DetachedCanonicalSpatialSaveState candidate, StructuralInvestmentRecord[] investment,
             string[] normalizedTargets, double balance, StructuralEconomySnapshot config,
             ContentAcquisitionEconomySnapshot acquisition, IReadOnlyList<FormulaModifier> modifiers = null,
-            string[] explicitRetirements = null)
+            string[] explicitRetirements = null, string[] trapRetirements = null, TrapApparatusState apparatus = null)
         {
             var result = explicitRetirements == null
                 ? PreviewFinalDraft(current, candidate, investment, normalizedTargets, balance, config, modifiers)
@@ -66,6 +67,20 @@ namespace DungeonBuilder.M0.Economy
             // Content never enters historical structural investment or its refund basis.
             result.Cost += result.ContentAcquisitionCost;
             result.GrossCost = result.Cost + result.ReusedInvestment;
+            if (trapRetirements?.Length > 0)
+            {
+                if (apparatus == null || trapRetirements.Distinct(StringComparer.Ordinal).Count() != trapRetirements.Length ||
+                    trapRetirements.Any(id => candidate.Floors.SelectMany(f => f.RoomContents.Assignments).Any(a => a.AssignmentId == id) ||
+                        candidate.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id)))
+                { result.Reason = InvalidReason; return result; }
+                // Absence from the durable owner is valid for a draft-only
+                // acquisition that was removed again before any payment.
+                result.TrapRetirementCredit = trapRetirements.Where(apparatus.Contains).Sum(apparatus.RefundBasis);
+                if (!StructuralEconomySnapshot.Nonnegative(result.TrapRetirementCredit + result.Refund))
+                { result.Reason = InvalidReason; return result; }
+                result.Refund += result.TrapRetirementCredit;
+                result.UsesNetSettlement = true;
+            }
             result.Reason = null;
             RefreshBalance(result, balance, config); return result;
         }

@@ -266,7 +266,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (version?.FormatVersion == 4) return Exact<DungeonDraftV4Journal>(bytes).Expand();
             if (version?.FormatVersion == 5) return Exact<DungeonDraftV5Journal>(bytes).Expand();
             if (version?.FormatVersion == 6) return Exact<DungeonDraftV6Journal>(bytes).Expand();
-            if (version?.FormatVersion != TransactionalDungeonDraft.CurrentFormatVersion) throw new ArgumentException();
+            if (version?.FormatVersion != TransactionalDungeonDraft.RouteRenovationFormatVersion &&
+                version?.FormatVersion != TransactionalDungeonDraft.TrapDispositionFormatVersion) throw new ArgumentException();
             return Exact<DungeonDraftJournal>(bytes);
         }
     }

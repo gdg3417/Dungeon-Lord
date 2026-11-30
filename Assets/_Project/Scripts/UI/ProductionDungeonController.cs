@@ -364,7 +364,8 @@ namespace DungeonBuilder.M0
             RefreshEconomy();
             if (!CanPublishDraft) { Present(); return; }
             bool consequential = economicPreview.ForfeitedInvestment > 0 || economicPreview.RefundBasis > 0 ||
-                economicPreview.ContentAcquisitions > 0 || draft.ExplicitStructuralRetirements.Length != 0 || draft.CorridorDispositions().Any();
+                economicPreview.ContentAcquisitions > 0 || draft.ExplicitStructuralRetirements.Length != 0 ||
+                draft.TrapRetirements().Length != 0 || draft.CorridorDispositions().Any();
             if (consequential) ShowDraftSaveReview();
             else Commit();
         }

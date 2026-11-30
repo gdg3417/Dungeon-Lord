@@ -184,7 +184,8 @@ namespace DungeonBuilder.M0
             var result = StructuralEconomyService.PreviewFinalContentDraft(owned.State, candidate, owned.Investment,
                 draft.FinalEconomicMovementTargets(candidate, prospective), current?.structureRuntime?.ManaReserve ?? double.NaN,
                 _economy, _acquisition, _economyModifiers,
-                draft.HasRouteRenovation || prospective != null ? draft.EconomicRetirements(prospective) : null);
+                draft.HasRouteRenovation || prospective != null ? draft.EconomicRetirements(prospective) : null,
+                draft.TrapRetirements(), owned.TrapApparatus);
             result.RequiredReserveBefore = MonsterContinuity.RequiredReserve(owned.State, _validationContext.MonsterRecovery);
             result.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, _validationContext.MonsterRecovery);
             StructuralEconomyService.RefreshBalance(result, current?.structureRuntime?.ManaReserve ?? double.NaN, _economy);
