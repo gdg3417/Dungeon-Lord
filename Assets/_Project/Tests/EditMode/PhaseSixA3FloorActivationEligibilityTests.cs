@@ -357,11 +357,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(result.PrimaryBlocker, Is.EqualTo(FloorActivationEligibilityReasons.ResearchRequired));
         }
 
-        private static Fixture Start(byte[][] recoveryInputBytes = null, long? initialTime = null)
+        private static Fixture Start(byte[][] recoveryInputBytes = null, long? initialTime = null, bool productionTrapRules = false)
         {
             Fixture fixture = Fixture.Create(initialTime.HasValue ? "\"lastSavedUtcUnix\":" +
                 initialTime.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
-                workloadProfile:PhaseFourTestSupport.ProductionProfile(),recoveryInputBytes: recoveryInputBytes);
+                workloadProfile:PhaseFourTestSupport.ProductionProfile(),recoveryInputBytes: recoveryInputBytes,
+                productionTrapRules: productionTrapRules);
             fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
                 MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
             fixture.Runtime.completedResearch = new CompletedResearchState
@@ -369,9 +370,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return fixture;
         }
 
-        private static Fixture Constructed(byte[][] recoveryInputBytes = null, long? initialTime = null)
+        private static Fixture Constructed(byte[][] recoveryInputBytes = null, long? initialTime = null, bool productionTrapRules = false)
         {
-            Fixture fixture = Start(recoveryInputBytes, initialTime);
+            Fixture fixture = Start(recoveryInputBytes, initialTime, productionTrapRules);
             FloorConstructionPreview preview = FloorConstructionService.Preview(
                 fixture.State, fixture.Runtime, fixture.Runtime.completedResearch, Profiles(fixture),
                 Research(fixture), fixture.Production, fixture.Configuration, fixture.Profile.Canonical);
@@ -386,9 +387,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return fixture;
         }
 
-        internal static Fixture Eligible(byte[][] recoveryInputBytes = null, long? initialTime = null)
+        internal static Fixture Eligible(byte[][] recoveryInputBytes = null, long? initialTime = null, bool productionTrapRules = false)
         {
-            Fixture fixture = Constructed(recoveryInputBytes, initialTime);
+            Fixture fixture = Constructed(recoveryInputBytes, initialTime, productionTrapRules);
             BuildRoom(fixture);
             CanonicalSpatialSaveValidationResult validation = CanonicalSpatialSaveContracts.Validate(
                 fixture.State, fixture.Profile.Canonical.Spatial, true);

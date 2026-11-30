@@ -34,10 +34,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal readonly CanonicalOfflinePassiveManaService Mana;
             internal SaveData Current;
             internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
-                bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false, bool traps = false)
+                bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false, bool traps = false,
+                Fixture preparedFixture = null)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
-                F = Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
+                F = preparedFixture ?? Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
                 if (starterRoute) {
                     F.Accept(F.Execute(DetachedCanonicalMutationRequest.Place(
                         MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
@@ -45,7 +46,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     PhaseSixA4Tests.AddContent(F, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
                 }
                 if (native) F.FileSystem.DeleteFile(F.ActivePath);
-                if ((activeMana || traps) && !native)
+                if ((activeMana || traps) && !native && preparedFixture == null)
                 {
                     string prior = Encoding.UTF8.GetString(F.FileSystem.ReadAllBytes(F.ActivePath));
                     prior = prior.Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",",
@@ -451,34 +452,83 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("sigil", MvpDungeonPlacementIds.ChillingSigilOptionId)]
         public void PhaseEightStarterEconomyMeasuresAcceptedForegroundSettlements(string name, string option)
         {
-            const double startingWallet = 80;
-            const int windowSeconds = 600;
-            const int sampleSeconds = 5;
             var h = new Harness(starterRoute: true, traps: true);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            if (option != null) AcquireEconomyRoomTrap(h, option);
+            MeasureTrapEconomy(h, name, startingWallet: 80, windowSeconds: 600, sampleSeconds: 5);
+        }
+
+        [SetCulture("en-US")]
+        [TestCase("deep-baseline")]
+        [TestCase("deep-entry-spike")]
+        [TestCase("deep-mixed-capacity-ii")]
+        public void PhaseEightTwoFloorEconomyComparesTheSameResearchedRoute(string group)
+        {
+            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, productionTrapRules: true);
+            // Test-only completed progression for an otherwise shared, legal starting save.
+            f.Runtime.completedResearch = new CompletedResearchState { ProjectIds = f.Runtime.completedResearch.ProjectIds
+                .Concat(new[] { f.Configuration.MvpFirstSessionObjective.AnalysisResearchProjectId, CapacityI, CapacityII })
+                .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray() };
+            PhaseSixA4Tests.AddContent(f, 1, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId);
+            var h = new Harness(traps: true, preparedFixture: f);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            Assert.That(h.Inputs.TrapPermission(h.Current.completedResearch)?.MaximumSlots, Is.EqualTo(3));
+            if (group != "deep-baseline")
+            {
+                var floor = h.Current.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+                var entrance = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance);
+                var inbound = floor.Layout.Edges.Single(edge => edge.SourceNodeId == entrance.NodeId);
+                var completion = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+                var outbound = floor.Layout.Edges.Single(edge => edge.DestinationNodeId == completion.NodeId);
+                var draft = TransactionalDungeonDraft.Create(h.Current.validatedCanonicalSpatialState, h.Service.DungeonDraftContext,
+                    new FileDungeonDraftStore(h.Service.SavePath + ".editor-draft", f.FileSystem, f.Profile));
+                const string spike = MvpDungeonPlacementIds.SpikeTrapOptionId;
+                void Add(FloorRouteEdge edge, int tile, string option)
+                {
+                    Assert.That(h.Service.AcceptCorridorTrapDraft(h.Current, draft, new DungeonDraftCorridorTrap
+                    {
+                        Operation = CorridorTrapOperation.Add, FloorInstanceId = floor.FloorInstanceId, EdgeId = edge.EdgeId,
+                        Tile = edge.AuthoredGeometry.Passage[tile], OptionId = option
+                    }, out var reason), Is.True, reason);
+                    TransactionalRoomConstructionTests.Flush(draft);
+                }
+                Add(inbound, 0, spike);
+                if (group == "deep-mixed-capacity-ii")
+                {
+                    Assert.That(outbound.AuthoredGeometry.Passage.Length, Is.EqualTo(6));
+                    Add(outbound, 0, spike);
+                    Add(outbound, 2, MvpDungeonPlacementIds.ChillingSigilOptionId);
+                    Add(outbound, 5, spike);
+                }
+                var purchase = new GateEvaluationInput(RestrictedActionType.Purchase, true, false);
+                var committed = h.Service.CommitDungeonDraft(h.Current, draft, purchase);
+                Assert.That(committed.IsSuccess, Is.True, committed.Reason);
+                if (group == "deep-mixed-capacity-ii") AcquireEconomyRoomTrap(h, MvpDungeonPlacementIds.SnareTrapOptionId);
+            }
+            MeasureTrapEconomy(h, group, startingWallet: 300, windowSeconds: 600, sampleSeconds: 5);
+        }
+
+        private static void AcquireEconomyRoomTrap(Harness h, string option)
+        {
             var start = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(h.Service.CanonicalSession.GetCurrentBytes(),
                 ResearchContext(h.F, h.Inputs));
             Assert.That(start.IsValid, Is.True, start.Reason);
-            var floor = start.State.Floors.Single();
             var route = ActiveFloorRunSnapshot.Create(start, h.F.Production, h.Inputs.Configuration, h.F.Profile.Canonical,
                 h.Inputs.Loot, executionInputs: h.Current).Floors[0].MaterializePlan();
-            string id = null;
-            double acquisition = 0;
-            if (option != null)
+            var room = route.RequiredRooms.Single();
+            foreach (var tile in IntraroomTraversal.Plan(room.Room, false).Path.Distinct())
             {
-                var room = route.RequiredRooms.Single();
-                foreach (var tile in IntraroomTraversal.Plan(room.Room, false).Path.Distinct())
-                {
-                    var acquired = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.Place(
-                        MvpDungeonPlacementIds.TrapCategoryId, option, room.Room.RoomInstanceId, floor.FloorInstanceId, tile));
-                    if (!acquired.IsSuccess) continue;
-                    id = acquired.Validation.State.Floors.Single().RoomContents.Assignments.Single(row =>
-                        row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
-                    acquisition = h.Current.trapApparatus.RefundBasis(id);
-                    break;
-                }
-                Assert.That(id, Is.Not.Null, "Use the first legal tile on the actual room traversal.");
+                var acquired = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.Place(
+                    MvpDungeonPlacementIds.TrapCategoryId, option, room.Room.RoomInstanceId, room.FloorInstanceId, tile));
+                if (acquired.IsSuccess) return;
             }
+            Assert.Fail("The authored room traversal must offer a legal reached trap tile.");
+        }
+
+        private static void MeasureTrapEconomy(Harness h, string name, double startingWallet, int windowSeconds, int sampleSeconds)
+        {
+            var traps = TrapApparatusState.Deployed(h.Current.validatedCanonicalSpatialState, h.Current.corridorContent).ToArray();
+            double acquisition = traps.Sum(trap => h.Current.trapApparatus.RefundBasis(trap.AssignmentId));
             // Normalize operating capital after purchasing. Acquisition is recorded separately.
             h.Current.structureRuntime.ManaReserve = startingWallet;
             Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True);
@@ -510,10 +560,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 monsterRecovery += write.RecoveryManaSpent;
                 foreach (var outcome in h.Current.runHistory.RecentOutcomes.Where(row => row.ActiveMana != null))
                     outcomes.TryAdd(outcome.RunId, outcome);
-                if (seconds > 0 && id != null && !h.Current.trapApparatus.IsReady(id))
+                if (seconds > 0)
                 {
-                    unreadySampleSeconds += sampleSeconds;
-                    if (h.Current.livingDungeon.Parties.Count == 0) vacantUnreadySamples++;
+                    int unready = traps.Count(trap => !h.Current.trapApparatus.IsReady(trap.AssignmentId));
+                    unreadySampleSeconds += unready * sampleSeconds;
+                    if (h.Current.livingDungeon.Parties.Count == 0) vacantUnreadySamples += unready;
                 }
             }
             var rows = outcomes.Values.ToArray();
@@ -523,9 +574,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int started = h.Current.runHistory.NextRunSequence - firstSequence;
             Assert.That(started, Is.EqualTo(rows.Length + h.Current.livingDungeon.Parties.Count));
             Assert.That(rows.Length, Is.GreaterThanOrEqualTo(4));
-            if (id != null)
+            if (traps.Length != 0)
             {
-                Assert.That(activations.Any(step => step.Encounter != null && step.TrapOptionId == option), Is.True);
+                Assert.That(activations.Any(step => step.Encounter != null), Is.True);
                 Assert.That(restoration, Is.Positive);
             }
             else Assert.That(activations, Is.Empty);
@@ -538,13 +589,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 $"retreats={rows.Count(outcome => !outcome.Party.IsWiped && outcome.FinalRouteOutcomeKey != RunSimulationService.RouteClearedKey)} " +
                 $"deaths={rows.Sum(outcome => outcome.Party.Members.Count(member => !member.IsActive))} " +
                 $"triggers={activations.Count(step => step.Encounter != null)} suppressed={activations.Count(step => step.Encounter == null)} " +
+                $"deeper-runs={rows.Count(outcome => outcome.PresentationSteps.Any(step => step.Kind == RunStepKind.FloorTransfer))} " +
                 $"zero-hp-triggers={activations.Count(step => step.Encounter?.Damage == 0)} " +
                 $"trap-hp-lost={activations.Where(step => step.Encounter != null).Sum(step => step.Encounter.HealthBefore - step.Encounter.HealthAfter)} " +
                 $"active-credited={active:F6} death-mana={rows.Sum(outcome => outcome.ActiveMana.DeathMana):F6} " +
                 $"damage-mana={rows.Sum(outcome => outcome.ActiveMana.DamageMana):F6} " +
                 $"passive-credited={passiveCredited:F6} passive-potential={passivePotential:F6} " +
                 $"trap-restoration={restoration:F6} monster-recovery={monsterRecovery:F6} acquisition={acquisition:F6} " +
-                $"sampled-unready-seconds={unreadySampleSeconds} vacant-unready-samples={vacantUnreadySamples} net-recurring={netRecurring:F6}");
+                $"sampled-unready-apparatus-seconds={unreadySampleSeconds} vacant-unready-samples={vacantUnreadySamples} net-recurring={netRecurring:F6}");
+            foreach (var group in activations.GroupBy(step => step.TrapOptionId).OrderBy(group => group.Key, StringComparer.Ordinal))
+                TestContext.WriteLine($"PHASE8-TRAP group={name} option={group.Key} triggers={group.Count(step => step.Encounter != null)} " +
+                    $"suppressed={group.Count(step => step.Encounter == null)}");
         }
 
         [Test]

@@ -1031,12 +1031,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             WriteSeed(CreateAmendmentAOwnerFloorTwo(utc), directory, "aa2", null, 0);
         }
 
-        internal static Fixture CreateAmendmentAOwnerFloorTwo(long utc, byte[][] recoveryInputBytes = null)
+        internal static Fixture CreateAmendmentAOwnerFloorTwo(long utc, byte[][] recoveryInputBytes = null,
+            bool productionTrapRules = false)
         {
             // Use the existing Architecture eligibility and floor-construction
             // fixture, then stage the approved diagnostic geometry as a detached
             // candidate through the complete canonical authority.
-            var floorTwo = PhaseSixA4Tests.Eligible(recoveryInputBytes, utc);
+            var floorTwo = PhaseSixA4Tests.Eligible(recoveryInputBytes, utc, productionTrapRules);
             string floorTwoId = PhaseSixA4Tests.FloorTwo(floorTwo);
             FundConstruction(floorTwo);
             AppendBasicRoom(floorTwo, floorTwoId, new TileCoordinate(1, 8), "east");

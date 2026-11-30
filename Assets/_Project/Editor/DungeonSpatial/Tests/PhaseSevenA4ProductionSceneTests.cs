@@ -178,7 +178,8 @@ namespace DungeonBuilder.M0.Tests
                 string path = Path.Combine(Application.persistentDataPath, filename);
                 Assert.That(File.Exists(path), Is.False);
                 Directory.CreateDirectory(Application.persistentDataPath);
-                var fixture = EditMode.LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(sceneClock.UtcNowUnixSeconds());
+                var fixture = EditMode.LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(
+                    sceneClock.UtcNowUnixSeconds(), productionTrapRules: true);
                 if (test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction))
                 {
                     // Keep the baseline legal under the test's six-tile minimum before entering Edit Mode.
