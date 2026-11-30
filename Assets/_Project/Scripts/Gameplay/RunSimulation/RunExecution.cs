@@ -126,6 +126,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         // Never serialized, hashed, or consulted by execution/settlement rules.
         internal List<RunStep> PresentationSteps;
         internal RunStepKind? AnnouncedAction => pending?.Kind;
+        internal CapturedTrap AnnouncedTrap => pending?.TrapCandidate;
         internal RunOutcomeRecord Outcome;
         internal RunSimulationService.BranchTraversal Traversal;
         internal ActiveFloorRunSnapshot Snapshot;

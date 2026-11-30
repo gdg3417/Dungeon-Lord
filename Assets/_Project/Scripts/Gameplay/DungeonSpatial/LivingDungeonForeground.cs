@@ -176,7 +176,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 runtime.corridorContent = owned.CorridorContent; runtime.sharedBranchKnowledge = owned.BranchKnowledge; runtime.sharedFloorKnowledge = owned.FloorKnowledge;
 
                 void Stage(MonsterContinuityState monsters = null, DurableSettlementHistory history = null, bool knowledge = false,
-                    ForegroundQualificationMetrics.Origin origin = ForegroundQualificationMetrics.Origin.Closure)
+                    ForegroundQualificationMetrics.Origin origin = ForegroundQualificationMetrics.Origin.Closure,
+                    TrapActivationBoundary trapActivation = null, TrapApparatusState trapRestoration = null)
                 {
                     using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.StagePreparation, origin);
                     using var stageMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.Stage);
@@ -185,7 +186,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var prepared = working.PrepareForegroundReplacement(DetachedRecognizedSaveStateSnapshot.Capture(runtime, limits),
                         owned, owner, monsters ?? runtime.monsterContinuity,
                         knowledge ? runtime.sharedBranchKnowledge : null, knowledge ? runtime.sharedFloorKnowledge : null, history, lineage.Permit(before), timeTransition,
-                        predecessor);
+                        predecessor, trapActivation, trapRestoration);
                     prepareMeasurement.Dispose();
                     if (!prepared.IsSuccess) throw new InvalidOperationException(prepared.Reason);
                     timeTransition = null; // One full time cut belongs only to the first detached stage.
@@ -254,6 +255,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         var p = selected.party; if (p == null) break;
                         var e = Execution(p);
                         if (++boundaryEvents > policy.MaximumBoundaryEvents) throw new InvalidOperationException("living.foreground.boundary_limit");
+                        if (e.AnnouncedTrap is CapturedTrap captured)
+                        {
+                            // Pin the exact reached predecessor first. The proof
+                            // validates one successor against that checkpoint and
+                            // prepares the condition change for the same stage.
+                            LivingDungeonScheduling.Pin(p, e, profile);
+                            Stage(origin: ForegroundQualificationMetrics.Origin.Execution);
+                            p = owner.Parties.Single(party => party.Sequence == p.Sequence);
+                            e.AdvanceCanonicalTrapBoundary(selected.due.Value,
+                                trap => owned.TrapApparatus.Authorize(trap, owned.State, owned.CorridorContent));
+                            LivingDungeonScheduling.Pin(p, e, profile);
+                            LivingDungeonScheduling.Change(owner);
+                            var activation = TrapActivationBoundary.Prove(owned, p, e, captured, profile);
+                            Stage(origin: ForegroundQualificationMetrics.Origin.Execution, trapActivation: activation);
+                            continue;
+                        }
                         if (e.TransferContract && !e.TransferReleased && e.AnnouncedAction == RunStepKind.FloorTransfer) {
                             var blocker = owner.Parties.FirstOrDefault(other => other.Sequence != p.Sequence && Execution(other).OccupiedFloor == e.TransferDestination);
                             if (blocker != null) {
@@ -352,9 +369,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         changed = healed.Records[index].Health != runtime.monsterContinuity.Records[index].Health ||
                             healed.Records[index].RevivalRequired != runtime.monsterContinuity.Records[index].RevivalRequired;
                     runtime.structureRuntime.ManaReserve = wallet; runtime.monsterContinuity = healed;
+                    TrapApparatusState restoredTraps = null;
+                    if (bound?.TrapRestoration != null)
+                    {
+                        restoredTraps = bound.TrapRestoration.Restore(owned.TrapApparatus, owned.State, owned.CorridorContent,
+                            Occupied(), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery), wallet, out var restoredWallet);
+                        changed |= !ReferenceEquals(owned.TrapApparatus, restoredTraps);
+                        runtime.structureRuntime.ManaReserve = restoredWallet;
+                    }
                     if (changed) {
                         using var recoveryMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.RecoveryApplied);
-                        Stage(healed, origin: ForegroundQualificationMetrics.Origin.Recovery);
+                        Stage(healed, origin: ForegroundQualificationMetrics.Origin.Recovery, trapRestoration: restoredTraps);
                     }
                 }
 
@@ -409,6 +434,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             var snapshot = ActiveFloorRunSnapshot.Create(owned, production, configuration, limits.Canonical,
                                 runLoot, null, runtime, RunPostureResolver.BalancedId);
                             if (bound?.ActiveMana != null) snapshot.BindActiveMana(bound.ActiveMana.Reference);
+                            if (bound?.TrapRestoration != null)
+                                snapshot.BindTraps(owned.CorridorContent, bound.ResearchProjects.TrapPermission(runtime.completedResearch));
                             var execution = new RunSimulationService(configuration, runLoot).StartTimedCombatSnapshot(
                                 runtime.runHistory.NextRunSequence, snapshot, policy.Timing);
                             if (policy.TwoFloor) execution.EnableTransfers();

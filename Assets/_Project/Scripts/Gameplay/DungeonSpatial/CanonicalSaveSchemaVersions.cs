@@ -17,7 +17,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public const int AuthoredRouteIntroduction = 19;
         public const int IndependentResearchSlotsIntroduction = 20;
         public const int ActiveExpeditionEconomyIntroduction = 21;
-        public const int CurrentWritableTarget = ActiveExpeditionEconomyIntroduction;
+        public const int TrapApparatusIntroduction = 22;
+        public const int CurrentWritableTarget = TrapApparatusIntroduction;
+
+        internal static bool HasTrapApparatus(int schema) => schema == TrapApparatusIntroduction;
 
         internal static bool HasAuthoredRoutes(int schema) =>
             schema == AuthoredRouteIntroduction || HasIndependentResearchSlots(schema);
@@ -25,7 +28,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static bool HasResearchTiming(int schema) => schema == ResearchTimingIntroduction || HasAuthoredRoutes(schema);
 
         internal static bool HasIndependentResearchSlots(int schema) =>
-            schema == IndependentResearchSlotsIntroduction || schema == ActiveExpeditionEconomyIntroduction;
+            schema == IndependentResearchSlotsIntroduction || schema == ActiveExpeditionEconomyIntroduction || HasTrapApparatus(schema);
 
         internal static bool HasPreciseTime(int schema) =>
             schema == AtomicRecoveryIntroduction || HasResearchTiming(schema);
@@ -35,6 +38,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ResearchTimingIntroduction => AtomicRecoveryIntroduction,
             IndependentResearchSlotsIntroduction => AuthoredRouteIntroduction,
             ActiveExpeditionEconomyIntroduction => AuthoredRouteIntroduction,
+            TrapApparatusIntroduction => AuthoredRouteIntroduction,
             _ => schema
         };
     }

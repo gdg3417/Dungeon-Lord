@@ -107,6 +107,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(ContractJson.TryParse(frozen, limits.Serialized, issues, out var root), Is.True);
             var primary = root.Fields[2].Value;
             Assert.That(TimeProvenance.TryRead(primary, 16, out var old), Is.True);
+            ContractJsonNode Member(ContractJsonNode node, string name) => node.Fields.Single(p => p.Key == name).Value;
+            var assigned = Member(primary, "spatialFloors").Items.SelectMany(floor => Member(Member(floor, "RoomContents"), "Assignments").Items);
+            var stored = Member(Member(primary, "structuralLifecycleAndOwnership"), "ReturnedContents").Items;
+            var corridor = Member(Member(primary, PhaseFiveSaveContracts.CorridorOwnerName), "Assignments").Items;
+            var traps = TrapApparatusState.InitializeUnproven(assigned.Concat(stored).Concat(corridor)
+                .Where(row => Member(row, "CategoryId").Text == CanonicalSpatialSaveContracts.TrapCategoryId)
+                .Select(row => Member(row, "AssignmentId").Text));
             var time = new TimeProvenance(old.AccountedBoundary, (identity ?? new RecoveryContextIdentity(H1F4RecoveryContractTests.Inputs())).Digest, null);
             var w = new ContractJsonWriter(limits.Serialized); w.Node(); w.Token("{");
             for (int i = 0; i < root.Fields.Count; i++) {
@@ -118,6 +125,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     void Field(string name, ContractJsonNode node) {
                         if (!first) w.Token(","); first = false; w.String(name); w.Token(":");
                         if (name == TimeProvenance.Owner) time.Write(w);
+                        else if (name == TrapApparatusState.Owner) traps.Write(w);
                         else if (node == null) w.Token("null");
                         else
                         {
@@ -131,7 +139,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         if (found != null || name == "researchPending" || name == "researchProgress") Field(name, found);
                     }
                     foreach (var p in primary.Fields.Take(primary.Fields.Count - 10).Where(p => !RawSavePayloadClassifier.RecognizedSaveDataMemberNames.Contains(p.Key))) Field(p.Key, p.Value);
-                    foreach (var p in primary.Fields.Skip(primary.Fields.Count - 10)) Field(p.Key, p.Value);
+                    foreach (var p in primary.Fields.Skip(primary.Fields.Count - 10))
+                    {
+                        if (p.Key == TimeProvenance.Owner) Field(TrapApparatusState.Owner, null);
+                        Field(p.Key, p.Value);
+                    }
                     w.Token("}");
                 }
             }

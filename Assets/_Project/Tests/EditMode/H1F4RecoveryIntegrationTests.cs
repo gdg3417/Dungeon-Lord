@@ -34,7 +34,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal readonly CanonicalOfflinePassiveManaService Mana;
             internal SaveData Current;
             internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
-                bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false)
+                bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false, bool traps = false)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -45,14 +45,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     PhaseSixA4Tests.AddContent(F, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
                 }
                 if (native) F.FileSystem.DeleteFile(F.ActivePath);
-                if (activeMana && !native)
+                if ((activeMana || traps) && !native)
                 {
                     string prior = Encoding.UTF8.GetString(F.FileSystem.ReadAllBytes(F.ActivePath));
                     prior = prior.Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",",
-                        "\"schemaVersion\":20,");
+                        "\"schemaVersion\":20,").Replace(",\"trapApparatus\":[]", string.Empty);
                     F.FileSystem.Seed(F.ActivePath, Encoding.UTF8.GetBytes(prior));
                 }
-                Inputs = activeMana ? WithActiveMana(F) : projectCatalog ? CatalogBundle(F) :
+                Inputs = activeMana || traps ? WithActiveMana(F, traps) : projectCatalog ? CatalogBundle(F) :
                     offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
                     Wall, () => Wall.Seconds - 100d + Wall.Fraction / 10000000d);
@@ -74,11 +74,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal void Accept(long seconds)
             { var result = Step(seconds); Assert.That(result.IsSuccess, Is.True, result.Reason); }
         }
-        private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture) =>
+        private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture, bool traps = false) =>
             new RecoveryRuntimeInputs(Inputs(), fixture.Production,
                 ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
                     "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits,
-                fixture.Profile.Canonical, activeMana: File.ReadAllBytes("Assets/_Project/Resources/active_mana.json"));
+                fixture.Profile.Canonical,
+                researchRules: traps ? Directory.GetFiles(Path.GetDirectoryName(ResearchRulePath), "*.json").Select(File.ReadAllBytes) : null,
+                researchProjects: traps ? File.ReadAllBytes("Assets/_Project/Resources/research_projects.json") : null,
+                activeMana: File.ReadAllBytes("Assets/_Project/Resources/active_mana.json"),
+                trapRestoration: traps ? File.ReadAllBytes("Assets/_Project/Resources/trap_restoration.json") : null);
 
         static CanonicalOfflinePassiveManaService CreateRecoveryMana(Fixture fixture, RecoveryRuntimeInputs inputs)
         {
@@ -380,6 +384,66 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void ForegroundTrapPublishesConditionWithCheckpointAndRestoresAfterVacancy()
+        {
+            var h = new Harness(starterRoute: true, traps: true);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var context = ResearchContext(h.F, h.Inputs);
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(h.Service.CanonicalSession.GetCurrentBytes(), context);
+            var plan = ActiveFloorRunSnapshot.Create(owned, h.F.Production, h.Inputs.Configuration,
+                h.F.Profile.Canonical, h.Inputs.Loot, executionInputs: h.Current).Floors[0].MaterializePlan();
+            var room = plan.RequiredRooms.Single();
+            string assignment = null;
+            foreach (var tile in IntraroomTraversal.Plan(room.Room, false).Path.Distinct())
+            {
+                var result = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.Place(
+                    MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.ChillingSigilOptionId,
+                    room.Room.RoomInstanceId, room.FloorInstanceId, tile));
+                if (!result.IsSuccess) continue;
+                assignment = result.Validation.State.Floors.Single().RoomContents.Assignments
+                    .Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
+                break;
+            }
+            Assert.That(assignment, Is.Not.Null, "The authored room path has a legal reached trap tile");
+            Assert.That(h.Current.trapApparatus.RefundBasis(assignment), Is.EqualTo(20));
+            Assert.That(h.Current.trapApparatus.IsReady(assignment), Is.True);
+            Assert.That(h.Service.CommitPhaseFiveBRun(h.Current, new RunSimulationService(h.Inputs.Configuration, h.Inputs.Loot),
+                RunPostureResolver.BalancedId).IsSuccess, Is.False, "The manual path cannot bypass apparatus authorization");
+
+            using var scope = new RootScope(h);
+            bool observedActivation = false;
+            for (int wall = 101; wall <= 330; wall++)
+            {
+                scope.Pulse(wall);
+                if (!h.Current.trapApparatus.IsReady(assignment))
+                {
+                    observedActivation = true;
+                    var durable = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(h.Service.CanonicalSession.GetCurrentBytes(), context);
+                    Assert.That(durable.IsValid, Is.True, durable.Reason);
+                    Assert.That(durable.TrapApparatus.IsReady(assignment), Is.False);
+                    var profile = LivingDungeonContracts.Profile(durable.LivingDungeon, context.LivingDungeonProfiles);
+                    var execution = LivingDungeonContracts.Restore(durable.LivingDungeon.Parties.Single(), profile);
+                    try {
+                        Assert.That(execution.TrapDecisions.Single(record => record.AssignmentId == assignment).Authorized, Is.True);
+                    } finally { execution.Abandon(); }
+                    Assert.That(durable.TrapApparatus.RefundBasis(assignment), Is.EqualTo(20));
+                }
+                else if (observedActivation)
+                {
+                    Assert.That(h.Current.livingDungeon.Parties, Is.Empty);
+                    Assert.That(h.Current.trapApparatus.RefundBasis(assignment), Is.EqualTo(20));
+                    byte[] committed = h.Service.CanonicalSession.GetCurrentBytes();
+                    var reopened = h.Service.LoadOrCreate("trap-restored", out var reason);
+                    Assert.That(reopened, Is.Not.Null, reason);
+                    Assert.That(reopened.trapApparatus.IsReady(assignment), Is.True);
+                    CollectionAssert.AreEqual(committed, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+                    return;
+                }
+            }
+            Assert.Fail("The floor should demonstrate both a committed activation and a later restoration");
+        }
+
+        [Test]
         public void ActiveManaUsesEliteLevelHeatAndStorageWithoutCountingIncomingDamage()
         {
             var h = new Harness(activeMana: true);
@@ -477,6 +541,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string modern = Encoding.UTF8.GetString(h.Service.CanonicalSession.GetCurrentBytes());
             string currentHeader = "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",";
             string historical = modern.Replace(currentHeader, "\"schemaVersion\":19,")
+                .Replace(",\"trapApparatus\":[]", string.Empty)
                 .Replace(",\"researchBlueprint\":null", "");
             Assert.That(historical, Is.Not.EqualTo(modern));
             h.F.FileSystem.Seed(h.Service.SavePath, Encoding.UTF8.GetBytes(historical));
@@ -489,7 +554,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reopened.researchProgress.ProgressUnits, Is.EqualTo(3000));
             Assert.That(reopened.researchProgress.UsesOfflineTiming, Is.False);
             Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(predecessor.structureRuntime.ManaReserve));
-            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(historical.Replace("\"schemaVersion\":19,", currentHeader)),
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(historical.Replace("\"schemaVersion\":19,", currentHeader)
+                    .Replace(",\"timeProvenance\":", ",\"trapApparatus\":[],\"timeProvenance\":")),
                 h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 

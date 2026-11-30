@@ -106,11 +106,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool fromNineteen = sourceSchema == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction;
                 var checkedSource = fromNineteen
                     ? DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context)
-                    : DetachedCompleteSaveContract.ParseValidateResearchCheckpoint(original, context);
+                    : sourceSchema == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction
+                        ? DetachedCompleteSaveContract.ParseValidateResearchCheckpoint(original, context)
+                        : DetachedCompleteSaveContract.ParseValidateActiveManaCheckpoint(original, context);
                 if (!checkedSource.IsValid) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                 var time = checkedSource.TimeProvenance;
                 bool rebind = !context.RecoveryContext.Matches(time);
                 if (rebind && (time.Episode != null || !checkedSource.LivingDungeon.IsClosed))
+                    return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                if (context.RecoveryInputs.TrapRestoration != null && checkedSource.LivingDungeon.Parties.Count != 0)
                     return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                 var budget = limits.Canonical.Serialized;
                 var issues = new SpatialIssueCollector(budget.MaximumDiagnostics);
@@ -131,15 +135,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (index == 1)
                         writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(
                             System.Globalization.CultureInfo.InvariantCulture));
-                    else if (index == 2 && rebind)
+                    else if (index == 2)
                     {
                         writer.Node(); writer.Token("{");
                         bool first = true;
                         foreach (var member in field.Value.Fields)
                         {
                             if (!first) writer.Token(","); first = false;
-                            writer.String(member.Key); writer.Token(":");
                             if (member.Key == TimeProvenance.Owner)
+                            {
+                                writer.String(TrapApparatusState.Owner); writer.Token(":");
+                                TrapApparatusState.Initialize(checkedSource.State, checkedSource.CorridorContent).Write(writer);
+                                writer.Token(",");
+                            }
+                            writer.String(member.Key); writer.Token(":");
+                            if (member.Key == TimeProvenance.Owner && rebind)
                                 new TimeProvenance(time.AccountedBoundary, context.RecoveryContext.Digest, null).Write(writer);
                             else
                                 DetachedCompleteSaveContract.WriteCanonicalNode(writer, member.Value);
@@ -231,7 +241,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         limits.Raw, new RawSaveEnvelopeVersionContract(1, CanonicalSaveSchemaVersions.CurrentWritableTarget), blankFloor);
                     if (!versionCheck.IsSuccess) return Failure(versionCheck.FailureReason);
                     if (versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction ||
-                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction)
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction ||
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction)
                         upgradeResearchSlots = versionCheck.SchemaVersion.Value;
                     if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget && upgradeResearchSlots == 0)
                         return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);

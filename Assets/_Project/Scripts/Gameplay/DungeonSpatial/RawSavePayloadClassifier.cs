@@ -296,7 +296,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (monsterOwner) evidence.Add(Evidence(MonsterContinuity.Owner, Find(payload, MonsterContinuity.Owner), owned));
             bool timeOwner = envelope == RawSaveEnvelopeKind.WrappedSaveRoot && acceptedVersion.GetValueOrDefault() >= CanonicalSaveSchemaVersions.TimeProvenanceIntroduction;
             if (timeOwner) evidence.Add(Evidence(TimeProvenance.Owner, Find(payload, TimeProvenance.Owner), owned));
-            var unknownPrimary = Unknown(payload, owned, false, true, livingOwner, monsterOwner, timeOwner);
+            bool trapOwner = envelope == RawSaveEnvelopeKind.WrappedSaveRoot &&
+                CanonicalSaveSchemaVersions.HasTrapApparatus(acceptedVersion.GetValueOrDefault());
+            if (trapOwner) evidence.Add(Evidence(TrapApparatusState.Owner, Find(payload, TrapApparatusState.Owner), owned));
+            var unknownPrimary = Unknown(payload, owned, false, true, livingOwner, monsterOwner, timeOwner, trapOwner);
             return new RawSavePayloadClassification(envelope, null, -1, acceptedVersion,
                 Evidence("schema", schema, owned), Evidence("schemaVersion", schemaVersion, owned),
                 Evidence("primary", primary, owned), evidence, unknownRoot, unknownPrimary,
@@ -372,7 +375,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         { for (int i = 0; i < node.Members.Count; i++) if (string.Equals(node.Members[i].Name, name, StringComparison.Ordinal)) return node.Members[i].Value; return null; }
         private static byte[] Slice(byte[] bytes, int start, int end)
         { var result = new byte[end - start]; Buffer.BlockCopy(bytes, start, result, 0, result.Length); return result; }
-        private static List<RawUnknownMemberEvidence> Unknown(Node node, byte[] bytes, bool root, bool saveData, bool livingOwner = false, bool monsterOwner = false, bool timeOwner = false)
+        private static List<RawUnknownMemberEvidence> Unknown(Node node, byte[] bytes, bool root, bool saveData,
+            bool livingOwner = false, bool monsterOwner = false, bool timeOwner = false, bool trapOwner = false)
         {
             var result = new List<RawUnknownMemberEvidence>();
             for (int i = 0; i < node.Members.Count; i++)
@@ -382,6 +386,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     : saveData && (Array.IndexOf(SaveDataMembers, member.Name) >= 0 ||
                         (livingOwner && member.Name == LivingDungeonContracts.OwnerName) ||
                         (monsterOwner && member.Name == MonsterContinuity.Owner) ||
+                        (trapOwner && member.Name == TrapApparatusState.Owner) ||
                         (timeOwner && member.Name == TimeProvenance.Owner));
                 if (!known) result.Add(new RawUnknownMemberEvidence(member.Name, member.Value.Kind,
                     member.Value.Start, Slice(bytes, member.Value.Start, member.Value.End)));
@@ -505,6 +510,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                  Find(root, "schemaVersion")?.Text == "19"))
                                 memberLimit = checked(memberLimit + (f.Names.Contains("livingDungeon") ? 1 : 0) +
                                     (f.Names.Contains(MonsterContinuity.Owner) ? 1 : 0) + (f.Names.Contains(TimeProvenance.Owner) ? 1 : 0));
+                            if (ReferenceEquals(f.Node, Find(root, "primary")) && Find(root, "schemaVersion")?.Text ==
+                                CanonicalSaveSchemaVersions.TrapApparatusIntroduction.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                memberLimit = checked(memberLimit + (f.Names.Contains(TrapApparatusState.Owner) ? 1 : 0));
                             if (f.Names.Count > memberLimit) { reason = WorkloadExceededReason; errorOffset = p; return false; }
                             f.Name = name;
                             if (!Skip(bytes, ref p, budget)) return BudgetFailure(budget, out reason, out errorOffset);

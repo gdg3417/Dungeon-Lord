@@ -183,6 +183,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal RoomContentSpatialOccupancySnapshot RoomContentOccupancy { get; set; }
         internal LivingDungeonState LivingDungeon { get; set; }
         internal MonsterContinuityState MonsterContinuity { get; set; }
+        internal TrapApparatusState TrapApparatus { get; set; }
         internal TimeProvenance TimeProvenance { get; set; }
         internal ContractJsonNode ResearchProgressWire { get; set; }
         internal ContractJsonNode BlueprintResearchWire { get; set; }
@@ -213,6 +214,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCurrentTargetValidationContext context) =>
             ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction, false);
 
+        internal static DetachedCompleteSaveValidationResult ParseValidateActiveManaCheckpoint(byte[] bytes,
+            DetachedCurrentTargetValidationContext context) =>
+            ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction, false);
+
         private static DetachedCompleteSaveValidationResult ParseValidateContextAndRoundTrip(byte[] bytes,
             DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget)
         {
@@ -225,9 +230,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!result.IsValid || !result.LayoutContractVersion.HasValue) return Failure();
             if (CanonicalSaveSchemaVersions.HasPreciseTime(schemaVersion) &&
                 (context.RecoveryInputs == null || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) ||
-                 (schemaVersion >= CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction
+                 (schemaVersion == CanonicalSaveSchemaVersions.TrapApparatusIntroduction
                     ? context.RecoveryContext?.Matches(result.TimeProvenance)
-                    : context.RecoveryContext?.MatchesLegacy(result.TimeProvenance)) != true ||
+                    : schemaVersion == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction
+                        ? context.RecoveryContext?.MatchesActiveMana(result.TimeProvenance)
+                        : context.RecoveryContext?.MatchesLegacy(result.TimeProvenance)) != true ||
                  result.TimeProvenance.Episode?.Phase == RecoveryEpisode.ResidualPending && !result.LivingDungeon.IsClosed)) return Failure();
             if (CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)) {
                 string researchReason = CurrentResearchReason(result, context.RecoveryInputs,
@@ -255,7 +262,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     result.LastOfflineSummaryExplicitNull, result.CorridorContent,
                     result.BranchKnowledge, result.FloorKnowledge) { Investment = result.Investment,
                         RoomContentOccupancy = context.RoomContentOccupancy, LivingDungeon = result.LivingDungeon, MonsterContinuity = result.MonsterContinuity,
-                        TimeProvenance = result.TimeProvenance, BlueprintResearchWire = result.BlueprintResearchWire }
+                        TimeProvenance = result.TimeProvenance, BlueprintResearchWire = result.BlueprintResearchWire,
+                        TrapApparatus = result.TrapApparatus }
                 : Failure();
         }
 
@@ -381,7 +389,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool requireLivingDungeon = schemaVersion >= CanonicalSaveSchemaVersions.LivingDungeonIntroduction;
                 bool requireMonsters = schemaVersion >= CanonicalSaveSchemaVersions.MonsterContinuityIntroduction;
                 bool requireTime = schemaVersion >= CanonicalSaveSchemaVersions.TimeProvenanceIntroduction;
-                int canonicalMembers = requireTime ? 10 : requireMonsters ? 9 : requireLivingDungeon ? 8 : requireFloorKnowledge ? 7 : requirePhaseFive ? 6 : requireInvestment ? 4 : requireLifecycle ? 3 : 2;
+                bool requireTraps = CanonicalSaveSchemaVersions.HasTrapApparatus(schemaVersion);
+                int canonicalMembers = requireTraps ? 11 : requireTime ? 10 : requireMonsters ? 9 : requireLivingDungeon ? 8 : requireFloorKnowledge ? 7 : requirePhaseFive ? 6 : requireInvestment ? 4 : requireLifecycle ? 3 : 2;
                 int canonicalStart = primary.Fields.Count - canonicalMembers;
                 if (primary.Fields.Count < canonicalMembers ||
                     primary.Fields[canonicalStart].Key != "canonicalSpatialAuthority" ||
@@ -392,7 +401,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     (requireFloorKnowledge && primary.Fields[canonicalStart + 6].Key != PhaseSixFloorKnowledge.OwnerName) ||
                     (requireLivingDungeon && primary.Fields[canonicalStart + 7].Key != LivingDungeonContracts.OwnerName) ||
                     (requireMonsters && primary.Fields[canonicalStart + 8].Key != MonsterContinuity.Owner) ||
-                    (requireTime && primary.Fields[canonicalStart + 9].Key != TimeProvenance.Owner) ||
+                    (requireTraps && primary.Fields[canonicalStart + 9].Key != TrapApparatusState.Owner) ||
+                    (requireTime && primary.Fields[canonicalStart + canonicalMembers - 1].Key != TimeProvenance.Owner) ||
                     (requireLifecycle && primary.Fields[canonicalStart + 2].Key !=
                         "structuralLifecycleAndOwnership") || CaseAmbiguous(primary,
                         requireFloorKnowledge ? new[] { "canonicalSpatialAuthority", "spatialFloors", "structuralLifecycleAndOwnership", "structuralInvestment", PhaseFiveSaveContracts.CorridorOwnerName, PhaseFiveSaveContracts.KnowledgeOwnerName, PhaseSixFloorKnowledge.OwnerName } :
@@ -407,9 +417,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     string.Equals(f.Key, LivingDungeonContracts.OwnerName, StringComparison.OrdinalIgnoreCase))) return Failure();
                 if (requireMonsters && primary.Fields.Take(canonicalStart).Any(f =>
                     string.Equals(f.Key, MonsterContinuity.Owner, StringComparison.OrdinalIgnoreCase))) return Failure();
+                if (primary.Fields.Count(f => string.Equals(f.Key, TrapApparatusState.Owner, StringComparison.OrdinalIgnoreCase)) !=
+                    (requireTraps ? 1 : 0)) return Failure();
                 TimeProvenance timeProvenance = null;
                 if (requireTime && (root.Fields.Any(f => string.Equals(f.Key, TimeProvenance.Owner, StringComparison.OrdinalIgnoreCase)) ||
-                    primary.Fields.Take(canonicalStart + 9).Any(f => string.Equals(f.Key, TimeProvenance.Owner, StringComparison.OrdinalIgnoreCase)) ||
+                    primary.Fields.Take(primary.Fields.Count - 1).Any(f => string.Equals(f.Key, TimeProvenance.Owner, StringComparison.OrdinalIgnoreCase)) ||
                     !TimeProvenance.TryRead(primary, schemaVersion, out timeProvenance))) return Failure();
 
                 var spatialWriter = new ContractJsonWriter(limits.Serialized);
@@ -468,6 +480,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (requireMonsters && !MonsterContinuity.TryRead(primary.Fields[canonicalStart + 8].Value,
                     limits.Spatial.MaximumRecords, out monsters)) return Failure();
                 if (requireMonsters && !MonsterContinuity.IdentitiesValid(monsters, parsedSpatial.Value)) return Failure();
+                TrapApparatusState traps = null;
+                if (requireTraps && (!TrapApparatusState.TryRead(primary.Fields[canonicalStart + 9].Value,
+                    limits.Spatial.MaximumRecords, out traps) ||
+                    !traps.Matches(parsedSpatial.Value, corridorContent, limits.Spatial.MaximumRecords))) return Failure();
                 if (requireLivingDungeon && !livingDungeon.IsDormant)
                 {
                     var historyNode = primary.Fields.SingleOrDefault(f => f.Key == "runHistory").Value;
@@ -530,7 +546,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     ExplicitNull(primary, "researchProgress"),
                     ExplicitNull(primary, "lastOfflineSummary"), corridorContent,
                         branchKnowledge, floorKnowledge) { Investment = investment, LivingDungeon = livingDungeon, MonsterContinuity = monsters,
-                            TimeProvenance = timeProvenance, ResearchProgressWire = CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)
+                            TrapApparatus = traps, TimeProvenance = timeProvenance, ResearchProgressWire = CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)
                                 ? primary.Fields.SingleOrDefault(field => field.Key == "researchProgress").Value : null,
                             BlueprintResearchWire = hasIndependentResearch ? primary.Fields.SingleOrDefault(
                                 field => field.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember).Value : null };

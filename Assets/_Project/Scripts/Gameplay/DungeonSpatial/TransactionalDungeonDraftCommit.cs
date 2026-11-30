@@ -62,7 +62,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, priced.ResultingMana, limits);
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
             var prepared = session.PrepareLiveReplacement(snapshot, final, priced.Investment,
-                corridor, knowledge);
+                corridor, knowledge, trapPayments: priced.TrapPayments);
             var result = PrepareAndPersist(activePath, fileSystem, session, prepared, false, ordinarySpend: priced.Cost > 0);
             if (result.IsSuccess) draft.Committed();
             return result;

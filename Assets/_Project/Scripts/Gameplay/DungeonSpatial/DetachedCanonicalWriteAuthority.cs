@@ -184,6 +184,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!mutation.IsSuccess) return Failure(mutation.Reason);
             StructuralInvestmentRecord[] investment = owned.Investment;
             bool ordinarySpend = false;
+            Dictionary<string, double> trapPayments = null;
             DetachedRecognizedSaveStateSnapshotResult snapshot;
             if (StructuralEconomyService.IsStructural(request))
             {
@@ -221,13 +222,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (mana < price) return Failure(ContentAcquisitionEconomySnapshot.InsufficientReason);
                     ordinarySpend = price > 0;
                     snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, mana - price, limits);
+                    if (request.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId)
+                    {
+                        var installed = owned.TrapApparatus.NewDeployments(mutation.State,
+                            mutation.CorridorContent ?? owned.CorridorContent).ToArray();
+                        if (installed.Length != 1 || installed[0].OptionId != request.OptionId)
+                            return Failure(TrapApparatusState.Invalid);
+                        trapPayments = new Dictionary<string, double>(StringComparer.Ordinal) { [installed[0].AssignmentId] = price };
+                    }
                 }
                 else snapshot = DetachedRecognizedSaveStateSnapshot.Capture(currentRuntime, limits);
             }
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
             DetachedCanonicalSaveSessionResult prepared =
                 session.PrepareLiveReplacement(snapshot, mutation.State, investment,
-                    mutation.CorridorContent, mutation.BranchKnowledge);
+                    mutation.CorridorContent, mutation.BranchKnowledge, trapPayments: trapPayments);
             return PrepareAndPersist(activePath, fileSystem, session, prepared, mutation.ApplyExplicitRoomEffect, ordinarySpend);
         }
 
@@ -295,6 +304,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (owned.LivingDungeon?.IsDormant == false &&
                 (!owned.LivingDungeon.IsClosed || !LivingDungeonScheduling.AllocatorValid(currentRuntime.runHistory, owned.LivingDungeon, true)))
                 return Failure(LivingDungeonScheduling.Invalid);
+            if (context.RecoveryInputs?.TrapRestoration != null)
+            {
+                var active = owned.State.Floors.Where(floor => floor.ActivationState == FloorActivationState.Active)
+                    .Select(floor => floor.FloorInstanceId).ToHashSet(StringComparer.Ordinal);
+                if (TrapApparatusState.Deployed(owned.State, owned.CorridorContent).Any(trap => active.Contains(trap.FloorId)))
+                    return Failure("living.foreground.admission_unavailable");
+            }
             try
             {
                 if (!session.GetCurrentBytes().SequenceEqual(fileSystem.ReadAllBytes(activePath)))

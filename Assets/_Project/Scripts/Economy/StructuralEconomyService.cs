@@ -29,6 +29,7 @@ namespace DungeonBuilder.M0.Economy
         public bool IsAffordable => Reason == null;
         internal StructuralInvestmentRecord[] Investment { get; set; }
         internal bool UsesNetSettlement { get; set; }
+        internal Dictionary<string, double> TrapPayments { get; } = new Dictionary<string, double>(StringComparer.Ordinal);
     }
 
     public static partial class StructuralEconomyService
@@ -57,6 +58,8 @@ namespace DungeonBuilder.M0.Economy
             {
                 if (acquisition == null || !acquisition.TryPrice(item.CategoryId, item.OptionId, out double cost))
                 { result.Reason = ContentAcquisitionEconomySnapshot.InvalidReason; return result; }
+                if (item.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId)
+                    result.TrapPayments.Add(item.AssignmentId, cost);
                 result.ContentAcquisitionCost += cost; result.ContentAcquisitions++;
             }
             if (!StructuralEconomySnapshot.Nonnegative(result.ContentAcquisitionCost)) { result.Reason = InvalidReason; return result; }

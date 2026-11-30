@@ -298,13 +298,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             CorridorContentAuthority corridorContent = null,
             SharedBranchKnowledgeAuthority branchKnowledge = null,
             SharedFloorKnowledgeAuthority floorKnowledge = null,
-            MonsterContinuityState monsterContinuity = null)
+            MonsterContinuityState monsterContinuity = null, IReadOnlyDictionary<string, double> trapPayments = null)
         {
             if (recognizedState == null || !recognizedState.IsSuccess)
                 return Failure(recognizedState?.Reason ??
                     DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
             return PrepareReplacement(recognizedState.Snapshot, replacement, investment,
-                corridorContent, branchKnowledge, floorKnowledge, monsterContinuity: monsterContinuity);
+                corridorContent, branchKnowledge, floorKnowledge, monsterContinuity: monsterContinuity,
+                trapPayments: trapPayments);
         }
 
         internal DetachedCanonicalSaveSessionResult PrepareResearchReplacement(
@@ -322,7 +323,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LivingDungeonState livingDungeon = null, bool manualRun = false,
             MonsterContinuityState monsterContinuity = null, DurableSettlementHistory settlement = null, bool foregroundStage = false,
             LivingDungeonForegroundLineage.ReleasePermit releases = null, CanonicalTimeTransition time = null,
-            ForegroundPredecessor foregroundPredecessor = null, bool researchTransition = false)
+            ForegroundPredecessor foregroundPredecessor = null, bool researchTransition = false,
+            IReadOnlyDictionary<string, double> trapPayments = null, TrapActivationBoundary trapActivation = null,
+            TrapApparatusState trapRestoration = null)
         {
             SpatialContractResult<CanonicalSpatialSaveSerializer.SerializedMembers> spatial =
                 CanonicalSpatialSaveSerializer.SerializeMembers(replacement, limits.Canonical);
@@ -351,9 +354,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return Failure(ResearchTimingRules.StateInvalid);
                 }
                 var nextTime = time?.Successor ?? priorTime;
+                bool hasTraps = CanonicalSaveSchemaVersions.HasTrapApparatus(schema);
+                int canonicalMemberCount = hasTraps ? 11 : 10;
+                int canonicalStart = primary.Fields.Count - canonicalMemberCount;
+                if (trapActivation != null && (!hasTraps || !foregroundStage || trapRestoration != null ||
+                    !trapActivation.Matches(currentBytes, livingDungeon))) return Failure(TrapActivationBoundary.Invalid);
+                if (trapRestoration != null && (!hasTraps || !foregroundStage && time?.Settles != true))
+                    return Failure(TrapRestorationRules.Invalid);
                 if (settlement != null && !settlement.Matches(currentBytes, livingDungeon, limits.Canonical.Serialized))
                     return Failure("living.settlement.history_invalid");
-                var retainedOwner = primary.Fields[primary.Fields.Count - 3].Value;
+                var retainedOwner = primary.Fields[canonicalStart + 7].Value;
                 bool activated = retainedOwner.Fields[2].Value.Kind != ContractJsonKind.Null;
                 bool unfinished = activated && retainedOwner.Fields[2].Value.Fields[2].Value.Text !=
                     retainedOwner.Fields[2].Value.Fields[3].Value.Text;
@@ -370,7 +380,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if ((unfinished || pendingRecovery && time?.Settles != true) && livingDungeon == null)
                 {
-                    int start = primary.Fields.Count - 10;
+                    int start = canonicalStart;
                     if (!SerializeNode(primary.Fields[start].Value).AsSpan().SequenceEqual(spatial.Value.Authority) ||
                         !SerializeNode(primary.Fields[start + 1].Value).AsSpan().SequenceEqual(spatial.Value.Floors) ||
                         !SerializeNode(primary.Fields[start + 2].Value).AsSpan().SequenceEqual(spatial.Value.LifecycleAndOwnership) ||
@@ -462,8 +472,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         limits.Whole.MaximumCopiedValueBytes);
                     WriteRawField(writer, name, valueBytes, first); first = false;
                 }
-                const int canonicalMemberCount = 10;
-                int canonicalStart = primary.Fields.Count - canonicalMemberCount;
                 for (int index = 0; index < canonicalStart; index++)
                 {
                     KeyValuePair<string, ContractJsonNode> field = primary.Fields[index];
@@ -507,6 +515,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 var continuity = monsterContinuity ?? MonsterContinuity.Reconcile(prior.MonsterContinuity, prior.State, replacement, context.MonsterRecovery);
                 MonsterContinuity.Write(writer, continuity);
+                if (hasTraps)
+                {
+                    writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
+                    var trapNode = primary.Fields[canonicalStart + 9].Value;
+                    if (trapActivation != null)
+                        trapActivation.After.Write(writer);
+                    else if (trapRestoration != null)
+                        trapRestoration.Write(writer);
+                    else if (foregroundStage && trapPayments == null)
+                        DetachedCompleteSaveContract.WriteCanonicalNode(writer, trapNode);
+                    else
+                    {
+                        if (prior.TrapApparatus == null) return Failure(TrapApparatusState.Invalid);
+                        var traps = prior.TrapApparatus.Reconcile(replacement, corridorContent ?? prior.CorridorContent, trapPayments);
+                        traps.Write(writer);
+                    }
+                }
                 // Every writer shares this seam. In legacy mode changing the seconds
                 // advances the same boundary with an exact zero fraction; no resolver activates.
                 if (schema == CanonicalSaveSchemaVersions.FrozenSchemaSixteen && recognizedState != null && recognizedState.TryGet("lastSavedUtcUnix", out var savedBytes))
@@ -696,22 +721,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LivingDungeonState livingDungeon, MonsterContinuityState monsters,
             SharedBranchKnowledgeAuthority branch = null, SharedFloorKnowledgeAuthority floor = null,
             DurableSettlementHistory settlement = null, LivingDungeonForegroundLineage.ReleasePermit releases = null,
-            CanonicalTimeTransition time = null, ForegroundPredecessor predecessor = null) => recognized?.IsSuccess == true
+            CanonicalTimeTransition time = null, ForegroundPredecessor predecessor = null,
+            TrapActivationBoundary trapActivation = null, TrapApparatusState trapRestoration = null) => recognized?.IsSuccess == true
                 ? PrepareReplacement(recognized.Snapshot, owned.State, null, null, branch, floor,
                     livingDungeon, monsterContinuity: monsters, settlement: settlement, foregroundStage: true, releases: releases, time: time,
-                    foregroundPredecessor: predecessor)
+                    foregroundPredecessor: predecessor, trapActivation: trapActivation, trapRestoration: trapRestoration)
                 : Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
 
         internal DetachedCanonicalSaveSessionResult PrepareRecoveryReplacement(
             DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCompleteSaveValidationResult owned,
-            CanonicalTimeTransition time, MonsterContinuityState settledMonsters = null) =>
+            CanonicalTimeTransition time, MonsterContinuityState settledMonsters = null,
+            TrapApparatusState restoredTraps = null) =>
             recognized?.IsSuccess == true && time != null && (settledMonsters == null || time.Settles)
                 // A classification/entry publication changes only the checked
                 // provenance owner and its W seconds. Copy the exact predecessor
                 // gameplay fields, including the accepted closed prefix, rather
                 // than normalizing them through a runtime projection.
                 ? PrepareReplacement(time.Settles ? recognized.Snapshot : null, owned.State, null, null, null, null,
-                    monsterContinuity: settledMonsters, time: time)
+                    monsterContinuity: settledMonsters, time: time, trapRestoration: restoredTraps)
                 : Failure(RecoveryEpisode.Invalid);
 
         private static void WriteField(ContractJsonWriter writer, string key,
