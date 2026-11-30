@@ -421,7 +421,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 var probe = LivingDungeonContracts.Restore(newborn, profile);
                                 try {
                                     using var probeMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.LifetimeProbe);
-                                    LivingDungeonLifetimeAssurance.Check(probe, profile);
+                                    LivingDungeonLifetimeAssurance.Check(probe, profile, policy.MaximumBoundaryEvents);
                                 } finally { probe.Abandon(); }
                                 owner.Parties.Add(newborn); runtime.runHistory.NextRunSequence = checked(runtime.runHistory.NextRunSequence + 1);
                             } finally { execution.Abandon(); }

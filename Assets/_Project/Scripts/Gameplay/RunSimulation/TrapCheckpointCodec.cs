@@ -59,7 +59,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly CapturedTrap[] candidates;
         private readonly Dictionary<string, CapturedTrap> byAssignment;
         private readonly Dictionary<(string, string), IReadOnlyDictionary<TileCoordinate, CapturedTrap>> connections;
-        internal int RequiredCount { get; private set; }
 
         private CapturedTraps(CorridorTrapPermission permission, CapturedTrap[] candidates)
         {
@@ -113,7 +112,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var fixedCandidates = FixedCandidates(floors).ToDictionary(c => c.AssignmentId, StringComparer.Ordinal);
             if (fixedCandidates.Any(pair => Find(pair.Key)?.Identity != pair.Value.Identity))
                 throw new ArgumentException(Invalid);
-            int requiredCount = 0;
             var floorViews = floors.ToDictionary(f => f.FloorInstanceId, f => (Snapshot: f, Spatial: f.InspectSpatialInputs()),
                 StringComparer.Ordinal);
             foreach (var candidate in candidates)
@@ -122,7 +120,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (candidate.InRoom || !floorViews.TryGetValue(candidate.FloorId, out var floor) ||
                     !floor.Snapshot.RequiredConnectionIncludes(candidate.ContainerId, candidate.Tile))
                     throw new ArgumentException(Invalid);
-                requiredCount++;
             }
 
             foreach (var group in connections)
@@ -136,7 +133,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     throw new ArgumentException(Invalid);
             }
 
-            RequiredCount = requiredCount;
         }
 
         internal CapturedTrap Find(string id) => byAssignment.TryGetValue(id, out var candidate) ? candidate : null;
@@ -208,6 +204,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 throw new InvalidDataException("run.trap.invalid_evidence");
             return decision;
         }
+
+        internal static int MaximumEncodedBytes(CapturedTrap trap) =>
+            ((TrapAuthorization[])Enum.GetValues(typeof(TrapAuthorization))).Max(result =>
+                RunCheckpointCodec.Bytes(new TrapDecision(0, trap.AssignmentId, trap.Identity, result).Write).Length);
     }
 
     public sealed partial class RunExecution

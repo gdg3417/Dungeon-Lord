@@ -23,8 +23,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 .Where(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)
                 .Select(a => new CombatC0MonsterPlacement(a.AssignmentId, a.OptionId, r.Spatial.FloorInstanceId, r.RoomInstanceId, a.Sequence))).ToArray(), continuity);
         }
-        internal CombatC0Geometry Geometry(MvpOrderedRouteRoom room) => new CombatC0Geometry(room.Spatial,
-            bounds[(room.Spatial.FloorInstanceId, room.RoomInstanceId)], Kernel);
+        internal CombatC0Geometry Geometry(MvpOrderedRouteRoom room, Action<long> admissionCharge = null) =>
+            new CombatC0Geometry(room.Spatial, bounds[(room.Spatial.FloorInstanceId, room.RoomInstanceId)], Kernel,
+                admissionCharge: admissionCharge);
         internal void Record(IReadOnlyList<CombatC0Event> events, long boundary)
         { foreach (var e in events) Events.Add(e.AtBoundary(boundary)); }
         internal void Finish(RunOutcomeRecord outcome)

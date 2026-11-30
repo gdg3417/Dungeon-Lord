@@ -112,8 +112,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     bound = checked(bound + 2 + fork.Assignments.LongLength + 2 * (fork.Tiles?.LongLength ?? 0));
             }
             // Geometry-only bounds are conservative cardinalities, not gameplay tuning.
-            if (snapshot != null) bound = checked(bound + snapshot.ConnectionWorkBound + snapshot.RequiredTrapEncounterCount);
-            if (eventLimit.HasValue && eventLimit.Value > bound) throw new ArgumentException("run.execution.invalid_limit");
+            if (snapshot != null) bound = checked(bound + snapshot.ConnectionWorkBound + snapshot.RequiredTrapVisits.LongCount());
+            if (eventLimit.HasValue && (eventLimit.Value > bound ||
+                snapshot?.HasTrapAuthorization == true && eventLimit.Value != bound))
+                throw new ArgumentException("run.execution.invalid_limit");
             var state = new RunExecution(RunPartyGenerator.Create(capturedConfig.PhaseFiveB, RunId(sequence)), timing,
                 eventLimit ?? bound) { Traversal = traversal, Snapshot = snapshot };
             if (combatRules != null)

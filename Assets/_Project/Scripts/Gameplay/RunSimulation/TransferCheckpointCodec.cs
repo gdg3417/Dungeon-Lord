@@ -27,6 +27,20 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             ReleaseOrdinal = r.ReadInt64(), ReleaseTime = r.ReadInt64(), VacancySequence = r.ReadInt32(),
             VacancyOrdinal = r.ReadInt64(), VacancyTime = r.ReadInt64() };
         internal static byte[] ControlBytes(TransferControl gate) => RunCheckpointCodec.Bytes(w => Gate(w, gate));
+        internal static long MaximumAdmissionGrowth(RunExecution execution)
+        {
+            if (!execution.TransferContract || execution.Snapshot.Floors.Count == 1) return 0;
+            var floors = execution.Snapshot.Floors;
+            if (floors.Count != 2 || execution.NextOrdinal != 0 || execution.TransferGate != null)
+                throw new ArgumentException("run.trap.admission_invalid");
+            string source = floors[0].FloorInstanceId, destination = floors[1].FloorInstanceId;
+            int occupiedGrowth = Math.Max(0, RunCheckpointCodec.Bytes(w => RunCheckpointCodec.Text(w, destination)).Length -
+                RunCheckpointCodec.Bytes(w => RunCheckpointCodec.Text(w, source)).Length);
+            // Control is written both in the payload and in the inspection blob.
+            long controls = 2L * (ControlBytes(new TransferControl { Source = source, Destination = destination }).Length -
+                ControlBytes(null).Length);
+            return checked(controls + occupiedGrowth);
+        }
         private static byte[] Inspection(RunExecution e) => Inspection(e, CombatCheckpointCodec.Inspection(e));
         private static byte[] Inspection(RunExecution e, byte[] combatInspection) => RunCheckpointCodec.Bytes(w => {
             RunCheckpointCodec.Text(w, Evidence); RunCheckpointCodec.Blob(w, combatInspection);

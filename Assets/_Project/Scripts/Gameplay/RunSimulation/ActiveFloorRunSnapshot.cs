@@ -177,6 +177,18 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal bool RequiredConnectionIncludes(string edge, TileCoordinate tile) =>
             JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required.Any(p =>
                 p.Id == edge && Array.IndexOf(p.Path, tile, 1) >= 0);
+
+        internal IEnumerable<CapturedTrap> RequiredTrapVisits(ActiveFloorRunSnapshot snapshot)
+        {
+            var links = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required;
+            foreach (var connection in links)
+            {
+                var traps = snapshot.TrapsOnConnection(FloorInstanceId, connection.Id);
+                if (traps == null) continue;
+                foreach (var tile in connection.Path.Skip(1))
+                    if (traps.TryGetValue(tile, out var trap)) yield return trap;
+            }
+        }
     }
 
     public sealed class ActiveFloorRunSnapshot
@@ -190,7 +202,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal string ActiveManaRuleReference { get; private set; }
         private CapturedTraps trapInputs;
         internal bool HasTrapAuthorization => trapInputs != null;
-        internal int RequiredTrapEncounterCount => trapInputs?.RequiredCount ?? 0;
+        internal IEnumerable<CapturedTrap> RequiredTrapVisits => HasTrapAuthorization
+            ? Floors.SelectMany(floor => floor.RequiredTrapVisits(this)) : Enumerable.Empty<CapturedTrap>();
 
         internal void BindTraps(CorridorContentAuthority corridor, CorridorTrapPermission permission) =>
             BindTraps(CapturedTraps.Capture(Floors, corridor, permission));

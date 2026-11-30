@@ -129,10 +129,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             });
             var f = CreateAmendmentAOwnerFloorTwo(100, inputs);
             var floor = f.State.Floors.Single(value => value.FloorIndex == 1);
-            var entrance = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance);
-            var edge = floor.Layout.Edges.Single(e => e.SourceNodeId == entrance.NodeId);
-            var tiles = edge.AuthoredGeometry.Passage.Skip(1).Take(2).ToArray();
-            var ids = new[] { "trap.replay.z", "trap.replay.a" };
+            var completion = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(e => e.DestinationNodeId == completion.NodeId);
+            Assert.That(edge.AuthoredGeometry.Passage.Length, Is.EqualTo(6));
+            var tiles = new[] { edge.AuthoredGeometry.Passage[0], edge.AuthoredGeometry.Passage[2], edge.AuthoredGeometry.Passage[5] };
+            var ids = new[] { "trap.replay.z", "trap.replay.a", "trap.replay.x" };
             var corridor = new CorridorContentAuthority { Assignments = ids.Select((id, index) =>
                 new CorridorContentAssignment {
                     AssignmentId = id, CategoryId = MvpDungeonPlacementIds.TrapCategoryId,
@@ -146,6 +147,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int authorizations = 0;
             try
             {
+                byte[] original = first.ExportCheckpoint(profile.Checkpoints).GetBytes();
+                var bounds = TrapAdmissionAssurance.Check(first, profile, Policy.MaximumBoundaryEvents);
+                Assert.That(bounds.Decisions, Is.EqualTo(ids.Length));
+                CollectionAssert.AreEqual(original, first.ExportCheckpoint(profile.Checkpoints).GetBytes());
+                TrapAdmissionAssurance.Check(first, Sized(bounds.Bytes, profile.MaximumPartyReplay), Policy.MaximumBoundaryEvents);
+                Assert.That(Assert.Throws<InvalidOperationException>(() => TrapAdmissionAssurance.Check(
+                    first, Sized(bounds.Bytes - 1, profile.MaximumPartyReplay), Policy.MaximumBoundaryEvents)).Message,
+                    Is.EqualTo("run.checkpoint.byte_limit"));
+                Assert.That(Assert.Throws<InvalidOperationException>(() => TrapAdmissionAssurance.Check(
+                    first, Sized(bounds.Bytes, bounds.ScheduledEvents - 1), Policy.MaximumBoundaryEvents)).Message,
+                    Is.EqualTo("run.checkpoint.replay_limit"));
+                CollectionAssert.AreEqual(original, first.ExportCheckpoint(profile.Checkpoints).GetBytes());
+
                 for (int index = 0; index < ids.Length; index++)
                 {
                     MoveToTrigger(first);
@@ -168,14 +182,27 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     second = ReopenAndRetire(second);
                     Assert.That(second.Inspect().LastStep.Value.TrapAuthorizationReason, Is.EqualTo(skipped.TrapAuthorizationReason));
                 }
-                Assert.That(authorizations, Is.EqualTo(4), "Only live reached candidate processing consulted the provider");
+                Assert.That(authorizations, Is.EqualTo(ids.Length * 2), "Only live reached candidate processing consulted the provider");
+                CompleteAndMeasure(first, bounds);
+                CompleteAndMeasure(second, bounds);
+
+                var mixed = Create(1);
+                try {
+                    if (transfers) {
+                        long due = ToTransfer(mixed);
+                        mixed.BlockTransfer(due, 7);
+                        Assert.That(mixed.ExportCheckpoint(profile.Checkpoints).GetBytes().LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+                        mixed.ReleaseTransfer(due + 1, 7, 1, due + 1);
+                    }
+                    CompleteAndMeasure(mixed, bounds);
+                } finally { mixed.Abandon(); }
             }
             finally { first.Abandon(); second.Abandon(); }
 
             RunExecution Create(int sequence)
             {
                 var snapshot = PhaseSixA4Tests.Snapshot(f);
-                snapshot.BindTraps(corridor, new CorridorTrapPermission(2, 2));
+                snapshot.BindTraps(corridor, new CorridorTrapPermission(2, 3));
                 var run = new RunSimulationService(f.Configuration, PhaseSixA4Tests.Loot())
                     .StartTimedCombatSnapshot(sequence, snapshot, Policy.Timing);
                 if (transfers) run.EnableTransfers();
@@ -204,6 +231,67 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     authorizations++;
                     return spent.Add(trap.AssignmentId) ? TrapAuthorization.Activated : TrapAuthorization.Unready;
                 }).Single();
+            void CompleteAndMeasure(RunExecution execution, TrapAdmissionBounds bounds)
+            {
+                // First and second have different run IDs and initial party sizes.
+                // Compute their own proof before advancing if the IDs differ.
+                if (execution.Party.RunId != first.Party.RunId) bounds =
+                    ProveStart(2);
+                while (!execution.IsTerminal)
+                    execution.AdvanceCanonicalTrapBoundary(execution.NextDueTime().Value, trap =>
+                        trap.AssignmentId == ids[0] ? TrapAuthorization.Activated : TrapAuthorization.Unready);
+                Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
+                Assert.That(execution.TrapDecisions.Count, Is.LessThanOrEqualTo(bounds.Decisions));
+                Assert.That(execution.CommittedCombatWork, Is.LessThanOrEqualTo(bounds.CombatWork));
+                Assert.That(execution.Combat.Kernel.EventCount, Is.LessThanOrEqualTo(bounds.CombatEvents));
+                Assert.That(execution.Combat.Kernel.CompletedCount, Is.LessThanOrEqualTo(bounds.Encounters));
+                Assert.That(execution.ExportCheckpoint(profile.Checkpoints).GetBytes().LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+                TestContext.WriteLine($"Work {execution.CommittedCombatWork}/{bounds.CombatWork}, events " +
+                    $"{execution.NextOrdinal}/{bounds.ScheduledEvents}, combat evidence {execution.Combat.Kernel.EventCount}/{bounds.CombatEvents}.");
+            }
+            TrapAdmissionBounds ProveStart(int sequence)
+            {
+                var execution = Create(sequence);
+                try { return TrapAdmissionAssurance.Check(execution, profile, Policy.MaximumBoundaryEvents); }
+                finally { execution.Abandon(); }
+            }
+            LivingDungeonProfile Sized(long bytes, long replay) =>
+                new LivingDungeonProfile(profile.Id, profile.MaximumActive, profile.MaximumRetained, checked((int)bytes),
+                    replay, profile.MaximumTotalReplay, profile.MaximumBaseSaveBytes, profile.MaximumOwnerBytes,
+                    profile.QualificationTiming, profile.QualificationPostureId, profile.BaseBudget, profile.MaximumCombatWork);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TrapAdmissionProvesOrdinaryRoomOrRejectsUnprovenRoundBudget(bool tooFewRounds)
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => {
+                if (tooFewRounds) config.CombatC0.MaximumRounds = 1;
+            });
+            var f = PhaseSixA4Tests.Eligible(inputs);
+            FundConstruction(f);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var snapshot = PhaseSixA4Tests.Snapshot(f);
+            snapshot.BindTraps(new CorridorContentAuthority(), new CorridorTrapPermission(2, 1));
+            var profile = Profile(f);
+            var execution = new RunSimulationService(f.Configuration, PhaseSixA4Tests.Loot())
+                .StartTimedCombatSnapshot(1, snapshot, Policy.Timing);
+            try {
+                byte[] original = f.Session.GetCurrentBytes();
+                byte[] initialCheckpoint = execution.ExportCheckpoint(profile.Checkpoints).GetBytes();
+                if (tooFewRounds)
+                    Assert.That(Assert.Throws<InvalidOperationException>(() =>
+                        TrapAdmissionAssurance.Check(execution, profile, Policy.MaximumBoundaryEvents)).Message,
+                        Is.EqualTo(TrapAdmissionAssurance.Termination));
+                else
+                    Assert.DoesNotThrow(() => TrapAdmissionAssurance.Check(execution, profile, Policy.MaximumBoundaryEvents));
+                Assert.That(execution.NextOrdinal, Is.Zero);
+                CollectionAssert.AreEqual(initialCheckpoint, execution.ExportCheckpoint(profile.Checkpoints).GetBytes());
+                CollectionAssert.AreEqual(original, f.Session.GetCurrentBytes());
+            } finally { execution.Abandon(); }
         }
         internal static LivingDungeonProfile Profile(Fixture f) => Policy.CreateProfile(f.Profile.Canonical.ForSchema(13).Serialized);
         internal static RunExecution Start(Fixture f, int sequence = 1)

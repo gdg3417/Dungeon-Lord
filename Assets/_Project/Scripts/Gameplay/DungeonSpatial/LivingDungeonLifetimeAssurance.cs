@@ -5,8 +5,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     internal static class LivingDungeonLifetimeAssurance
     {
-        internal static void Check(RunExecution probe, LivingDungeonProfile profile)
+        internal static void Check(RunExecution probe, LivingDungeonProfile profile, int maximumEventsPerBoundary = 0)
         {
+            if (probe.Snapshot?.HasTrapAuthorization == true)
+            {
+                TrapAdmissionAssurance.Check(probe, profile, maximumEventsPerBoundary);
+                return;
+            }
             using var preparation = new CombatStartCapture.AdmissionPreparation();
             Check(probe, profile, false, preparation);
         }
@@ -37,9 +42,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         alternativeWork = e.CommittedCombatWork;
                     } finally { alternative.Execution.Abandon(); }
                 }
-                // The private probe admits every candidate it reaches. It has no live
-                // apparatus collection or ability to publish condition or income.
-                probe.AdvanceCanonicalTrapBoundary(due.Value, _ => TrapAuthorization.Activated);
+                probe.AdvanceThrough(due.Value, 1, probe.NextOrdinal);
                 Verify(probe, profile, preparation);
             }
             if (alternativeWork.HasValue && alternativeWork.Value != probe.CommittedCombatWork)
