@@ -82,8 +82,9 @@ namespace DungeonBuilder.M0.Economy
             var modifier = new[] { new FormulaModifier("mana.active.heat", ModifierBucket.Heat,
                 ModifierType.MultiplicativePercent, efficiency - 1) };
             var formula = new FormulaEngine();
-            double deathMana = formula.Evaluate(new FormulaInput(deaths, modifier)).Value;
-            double damageMana = formula.Evaluate(new FormulaInput(spill, modifier)).Value;
+            // These are wallet amounts, like passive tick awards, rather than rounded hourly rates.
+            double deathMana = formula.Evaluate(new FormulaInput(deaths, modifier)).AfterHeat;
+            double damageMana = formula.Evaluate(new FormulaInput(spill, modifier)).AfterHeat;
             if (!StructuralEconomySnapshot.Nonnegative(deathMana + damageMana))
                 throw new InvalidOperationException(Invalid);
             double prior = candidate.structureRuntime.ManaReserve;
