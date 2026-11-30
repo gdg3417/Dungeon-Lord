@@ -23,10 +23,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             After = after;
         }
 
-        internal static TrapActivationBoundary Prove(DetachedCompleteSaveValidationResult before,
+        internal static TrapActivationBoundary Prove(DetachedCanonicalSaveSession session,
+            DetachedCanonicalSaveSession.ForegroundPredecessor predecessor, DetachedCompleteSaveValidationResult before,
             LivingDungeonParty next, RunExecution advanced, CapturedTrap captured, LivingDungeonProfile profile)
         {
-            var old = before.LivingDungeon.Parties.SingleOrDefault(p => p.Sequence == next.Sequence);
+            var exactBefore = session.GetCurrentBytes();
+            if (predecessor?.Matches(session) != true || !exactBefore.AsSpan().SequenceEqual(before.GetBytes()))
+                throw new InvalidOperationException(Invalid);
+            // Pinning the successor mutates the scheduler working graph. Only the
+            // detached predecessor capability retains a copy of the exact old party.
+            var old = predecessor.CopyParty(next.Sequence);
             if (old == null || old.StartIdentity != next.StartIdentity || next.NextOrdinal != checked(old.NextOrdinal + 1) ||
                 next.NextOrdinal != advanced.NextOrdinal || advanced.StartIdentity != next.StartIdentity ||
                 !advanced.ExportCheckpoint(profile.Checkpoints).GetBytes().SequenceEqual(next.Checkpoint))
@@ -44,7 +50,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var applied = replay.TrapDecisions.Last();
                 var after = applied.Authorized
                     ? before.TrapApparatus.SetReady(applied.AssignmentId, false) : before.TrapApparatus;
-                return new TrapActivationBoundary(before.GetBytes(), next, after);
+                return new TrapActivationBoundary(exactBefore, next, after);
             }
             finally { replay.Abandon(); }
         }

@@ -267,7 +267,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 trap => owned.TrapApparatus.Authorize(trap, owned.State, owned.CorridorContent));
                             LivingDungeonScheduling.Pin(p, e, profile);
                             LivingDungeonScheduling.Change(owner);
-                            var activation = TrapActivationBoundary.Prove(owned, p, e, captured, profile);
+                            var activation = TrapActivationBoundary.Prove(working, predecessor, owned, p, e, captured, profile);
                             Stage(origin: ForegroundQualificationMetrics.Origin.Execution, trapActivation: activation);
                             continue;
                         }
@@ -491,13 +491,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 preparation = new PreparedForeground(staged, runtime, completedThrough, admissionReason, recoveredManaSpent);
                 return null;
             }
-            catch (Exception error) {
-#if UNITY_EDITOR
-                if (context?.RecoveryInputs?.TrapRestoration != null)
-                    UnityEngine.Debug.LogWarning(error);
-#endif
-                return ForegroundFailureReason(error);
-            }
+            catch (Exception error) { return ForegroundFailureReason(error); }
             finally { foreach (var e in executions.Values) e.Abandon(); }
         }
 
