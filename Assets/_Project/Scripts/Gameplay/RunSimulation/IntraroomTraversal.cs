@@ -9,7 +9,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     public enum RunSpatialEventKind
     {
         RoomEntered, AdventurerTraversal, MonsterEngaged, TrapTriggered, LootReached,
-        RoomEgressReached, MonsterUnreachable, LootUnreachable
+        RoomEgressReached, MonsterUnreachable, LootUnreachable, TrapSuppressed
     }
 
     // All coordinates are canonical base-local. Path is actual traversed evidence; monster

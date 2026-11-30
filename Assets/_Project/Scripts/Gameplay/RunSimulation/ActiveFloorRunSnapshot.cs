@@ -149,12 +149,20 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     throw new InvalidDataException("run.checkpoint.invalid_inputs");
             }
         }
-        internal IEnumerable<RunStep> TraverseConnection(int index)
+        internal IEnumerable<RunStep> TraverseConnection(int index, RunExecution execution = null,
+            Func<CapturedTrap, string, int, RunStep> resolveTrap = null, int roomIndex = 0)
         {
             var connection = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required[index];
+            var traps = execution?.Snapshot.TrapsOnConnection(FloorInstanceId, connection.Id);
             for (int i = 1; i < connection.Path.Length; i++)
+            {
                 foreach (var boundary in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex, connection.RoomId,
                     connection.Id, connection.Path[i], 1, space: RunPositionSpace.Floor))) yield return boundary;
+                if (traps == null || !traps.TryGetValue(connection.Path[i], out var trap)) continue;
+                yield return RunStep.BeforeTrap(trap);
+                yield return resolveTrap(trap, connection.RoomId, roomIndex);
+                if (execution.Party.IsWiped) yield break;
+            }
         }
         internal IEnumerable<RunStep> TraverseBranchApproach(string branch, bool returning)
         {
@@ -165,6 +173,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         internal TileCoordinate BranchSocket(string branch) =>
             JsonUtility.FromJson<RunConnectionSnapshot>(connections).BranchApproach.Single(p => p.Id == branch).Path.Last();
+
+        internal bool RequiredConnectionIncludes(string edge, TileCoordinate tile) =>
+            JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required.Any(p =>
+                p.Id == edge && Array.IndexOf(p.Path, tile, 1) >= 0);
     }
 
     public sealed class ActiveFloorRunSnapshot
@@ -176,6 +188,24 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly string initialRuntime;
         internal CombatC0QualificationConfig CombatRules { get; private set; }
         internal string ActiveManaRuleReference { get; private set; }
+        private CapturedTraps trapInputs;
+        internal bool HasTrapAuthorization => trapInputs != null;
+        internal int RequiredTrapEncounterCount => trapInputs?.RequiredCount ?? 0;
+
+        internal void BindTraps(CorridorContentAuthority corridor, CorridorTrapPermission permission) =>
+            BindTraps(CapturedTraps.Capture(Floors, corridor, permission));
+
+        internal void BindTraps(CapturedTraps inputs)
+        {
+            if (trapInputs != null || inputs == null) throw new ArgumentException("run.trap.invalid_capture");
+            inputs.Validate(Floors);
+            trapInputs = inputs;
+        }
+
+        internal void WriteTraps(BinaryWriter w) => trapInputs.Write(w);
+        internal CapturedTrap TrapCandidate(string assignmentId) => trapInputs?.Find(assignmentId);
+        internal IReadOnlyDictionary<TileCoordinate, CapturedTrap> TrapsOnConnection(string floor, string edge) =>
+            trapInputs?.OnConnection(floor, edge);
 
         internal void BindActiveMana(string reference)
         {
@@ -230,6 +260,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             TickStarted = source.TickStarted; PostureId = source.PostureId; LootTableId = source.LootTableId;
             Floors = source.Floors; CombatRules = source.CombatRules;
             ActiveManaRuleReference = source.ActiveManaRuleReference;
+            trapInputs = source.trapInputs;
             CombatBounds = (CombatC0RoomBounds[])source.CombatBounds.Clone();
             monsterStarts = source.monsterStarts?.Copy();
             monsterOptions = source.monsterOptions == null ? null : (string[])source.monsterOptions.Clone();

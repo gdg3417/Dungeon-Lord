@@ -106,6 +106,25 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             double finalChance = _config.BaseSuccessChance;
             double finalHeatPenalty = 0d, finalManaBonus = 0d, finalCrisisPenalty = 0d;
 
+            RunStep ResolveRequiredTrap(CapturedTrap trap, string room, int roomIndex)
+            {
+                var floor = snapshot.Floors.Single(f => f.FloorInstanceId == trap.FloorId);
+                RunEncounterEvent encounter = null;
+                if (state.TrapEffectAuthorized)
+                {
+                    var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {
+                        new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId, trap.OptionId, 0) }, _config);
+                    double pressure = ResolveCasualtyPressure(BuildCompositionOutcomeSummary(effects, manaAtStart), posture);
+                    encounter = ResolveCorridorTrap(traversal, party,
+                        trap.AssignmentId, trap.OptionId, floor.FloorIndex, roomIndex, pressure);
+                    traversal.HasEncounter = true;
+                    AddPlacementEffects(traversal.Reached, effects);
+                    events.Add(encounter);
+                }
+                return new RunStep(RunStepKind.TrapTrigger, floor.FloorIndex, room, trap.AssignmentId,
+                    trap.Tile, encounter: encounter, space: RunPositionSpace.Floor);
+            }
+
             // The coordinator advances between separate floor plans; the same party, loot,
             // events and branch workload survive. Settlement stays outside both loops.
             for (int floorOrdinal = 0; floorOrdinal < (snapshot?.Floors.Count ?? 1); floorOrdinal++)
@@ -120,7 +139,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             {
                 MvpOrderedRouteRoom routeRoom = route[i];
                 if (snapshot != null)
-                    foreach (var step in snapshot.Floors[floorOrdinal].TraverseConnection(i)) yield return step;
+                    foreach (var step in snapshot.Floors[floorOrdinal].TraverseConnection(i, state, ResolveRequiredTrap, routeRoom.RoomIndex))
+                        yield return step;
+                if (snapshot?.HasTrapAuthorization == true) currentSurvivors = party.ActiveCount;
+                if (party.IsWiped) break;
                 if (routeRoom.Spatial == null) foreach (var boundary in RunStep.Pure(new RunStep(RunStepKind.RoomEntry, routeRoom.FloorIndex, routeRoom.RoomInstanceId))) yield return boundary;
                 MvpPlacementEffectsSummary localEffects = MvpPlacementEffectsResolver.ResolvePlacements(routeRoom.ToOrderedPlacements(), _config);
                 int entrants = currentSurvivors;
@@ -132,7 +154,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (routeRoom.Spatial != null)
                     {
                         var spatial = new SpatialRoomResolution();
-                        foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, spatial, state.Combat)) yield return step;
+                        foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, spatial, state)) yield return step;
                         localEffects = spatial.Effects;
                     }
                     yield return RunStep.Before(RunStepKind.RoomComplete);
@@ -162,7 +184,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (routeRoom.Spatial != null)
                 {
                     var spatial = new SpatialRoomResolution();
-                    foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, spatial, state.Combat)) yield return step;
+                    foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, spatial, state)) yield return step;
                     localEffects = spatial.Effects; pressure = spatial.MaximumPressure;
                     composition = BuildCompositionOutcomeSummary(localEffects, manaAtStart);
                     localActiveEncounter = localEffects.ContributingOptionIds.Any(id =>
@@ -252,7 +274,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
 
                 if (snapshot != null && !party.IsWiped && rooms.LastOrDefault()?.StoppedRoute != true)
-                    foreach (var step in snapshot.Floors[floorOrdinal].TraverseConnection(route.Length)) yield return step;
+                    foreach (var step in snapshot.Floors[floorOrdinal].TraverseConnection(route.Length, state, ResolveRequiredTrap, route.Length))
+                        yield return step;
+                if (snapshot?.HasTrapAuthorization == true) currentSurvivors = party.ActiveCount;
                 // One-floor execution historically has no Phase 6 transition event; the snapshot
                 // is now also required there for spatial inputs, without changing that contract.
                 if (snapshot == null || snapshot.Floors.Count == 1 || party.IsWiped || rooms.LastOrDefault()?.StoppedRoute == true) break;
@@ -301,6 +325,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var loot = new RunLootSummary { LootTableId = _lootTableId, ResolverSeed = seed, ResolverSuccess = lootResolverSuccess, ResolverErrorCode = lootResolverErrorCode, RollCount = rollCount,
                 GeneratedItemIds = generatedItems.ToArray(), TotalGeneratedWorldValue = generatedValue,
                 TotalGeneratedReserveCost = generatedReserve, TotalGeneratedTradeableWorldValue = Math.Min(generatedValue, generatedTradeable) };
+            if (snapshot?.HasTrapAuthorization == true && party.IsWiped) finalSuccess = false;
             var survival = party.DeriveSurvival(finalSuccess);
             survival.CasualtyPressure = Math.Max(rooms.Select(r => r.CasualtyPressure).DefaultIfEmpty().Max(), traversal?.MaximumPressure ?? 0d);
             survival.CasualtyLootExtractionPenalty = Math.Min(1d, rooms.Sum(r => r.CasualtyLootExtractionPenalty) + (traversal?.CasualtyPenalty ?? 0d));

@@ -37,7 +37,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         alternativeWork = e.CommittedCombatWork;
                     } finally { alternative.Execution.Abandon(); }
                 }
-                probe.AdvanceThrough(due.Value, 1, probe.NextOrdinal); Verify(probe, profile, preparation);
+                // The private probe admits every candidate it reaches. It has no live
+                // apparatus collection or ability to publish condition or income.
+                probe.AdvanceCanonicalTrapBoundary(due.Value, _ => TrapAuthorization.Activated);
+                Verify(probe, profile, preparation);
             }
             if (alternativeWork.HasValue && alternativeWork.Value != probe.CommittedCombatWork)
                 throw new InvalidOperationException("living.transfer.invalid_probe_work");

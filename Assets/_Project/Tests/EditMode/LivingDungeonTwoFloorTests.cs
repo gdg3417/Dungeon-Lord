@@ -118,6 +118,87 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 FloorLifecycleAction.Activate, PhaseSixA4Tests.FloorTwo(f)));
             f.ReopenWithSupportedForegroundProfiles(); return f;
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TrapSuccessorReplaysReachedActivationAndSuppressionWithoutLiveAuthorization(bool transfers)
+        {
+            var f = Dungeon();
+            var floor = f.State.Floors[0];
+            var edge = floor.Layout.Edges.First(e => e.Classification == RouteClassification.Required &&
+                e.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor && e.CorridorTiles.Length > 0);
+            var tile = edge.CorridorTiles[0];
+            const string apparatus = "trap.replay.fixture";
+            var corridor = new CorridorContentAuthority { Assignments = new[] { new CorridorContentAssignment {
+                AssignmentId = apparatus, CategoryId = MvpDungeonPlacementIds.TrapCategoryId,
+                OptionId = MvpDungeonPlacementIds.ChillingSigilOptionId, EdgeId = edge.EdgeId,
+                FloorInstanceId = floor.FloorInstanceId, Tile = tile
+            } } };
+            var profile = Profile(f);
+            var first = Create(1);
+            var second = Create(2);
+            bool ready = true;
+            int authorizations = 0;
+            try
+            {
+                MoveToTrigger(first);
+                MoveToTrigger(second);
+                first = ReopenAndRetire(first);
+                second = ReopenAndRetire(second);
+                Assert.That(authorizations, Is.Zero);
+                var triggered = Advance(first);
+                Assert.That(triggered.Encounter, Is.Not.Null);
+                Assert.That(triggered.Encounter.Damage, Is.Zero, "Chilling Sigil can activate without changing HP");
+                Assert.That(triggered.Position, Is.EqualTo(tile));
+                Assert.That(triggered.TrapAuthorizationReason, Is.EqualTo("run.trap.activated"));
+                first = ReopenAndRetire(first);
+                Assert.That(first.Inspect().LastStep.Value.TrapAuthorizationReason, Is.EqualTo(triggered.TrapAuthorizationReason));
+                var skipped = Advance(second);
+                Assert.That(skipped.AssignmentId, Is.EqualTo(apparatus));
+                Assert.That(skipped.Encounter, Is.Null);
+                Assert.That(skipped.TrapAuthorizationReason, Is.EqualTo("run.trap.unready"));
+                second = ReopenAndRetire(second);
+                Assert.That(second.Inspect().LastStep.Value.TrapAuthorizationReason, Is.EqualTo(skipped.TrapAuthorizationReason));
+                Assert.That(authorizations, Is.EqualTo(2), "Only live reached candidate processing consulted the provider");
+            }
+            finally { first.Abandon(); second.Abandon(); }
+
+            RunExecution Create(int sequence)
+            {
+                var snapshot = PhaseSixA4Tests.Snapshot(f);
+                snapshot.BindTraps(corridor, new CorridorTrapPermission(2, 1));
+                var run = new RunSimulationService(f.Configuration, PhaseSixA4Tests.Loot())
+                    .StartTimedCombatSnapshot(sequence, snapshot, Policy.Timing);
+                if (transfers) run.EnableTransfers();
+                return run;
+            }
+            RunExecution ReopenAndRetire(RunExecution execution)
+            {
+                Assert.That(BitConverter.ToInt32(execution.ExportCheckpoint(profile.Checkpoints).GetBytes(), 0), Is.EqualTo(4));
+                var reopened = Reopen(execution, profile);
+                CollectionAssert.AreEqual(execution.PrefixDigest, reopened.PrefixDigest);
+                execution.Abandon();
+                return reopened;
+            }
+            void MoveToTrigger(RunExecution execution)
+            {
+                while (!execution.IsTerminal)
+                {
+                    long next = execution.NextDueTime().Value;
+                    if (execution.AnnouncedAction == RunStepKind.TrapTrigger) return;
+                    execution.AdvanceThrough(next, 1, execution.NextOrdinal);
+                }
+                Assert.Fail("A real traversal must reach the captured physical tile");
+            }
+            RunStep Advance(RunExecution execution) =>
+                execution.AdvanceCanonicalTrapBoundary(execution.NextDueTime().Value, trap => {
+                    Assert.That(trap.AssignmentId, Is.EqualTo(apparatus));
+                    authorizations++;
+                    if (!ready) return TrapAuthorization.Unready;
+                    ready = false;
+                    return TrapAuthorization.Activated;
+                }).Single();
+        }
         internal static LivingDungeonProfile Profile(Fixture f) => Policy.CreateProfile(f.Profile.Canonical.ForSchema(13).Serialized);
         internal static RunExecution Start(Fixture f, int sequence = 1)
         {

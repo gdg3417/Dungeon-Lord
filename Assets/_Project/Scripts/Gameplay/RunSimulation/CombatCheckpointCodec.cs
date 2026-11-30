@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -76,7 +77,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         internal static RunCheckpointRestoreResult RestoreSupported(byte[] source, string checkpointIdentity, string startIdentity,
             long expectedOrdinal, RunCheckpointLimits limits, bool retainPresentation = false,
-            CombatStartCapture.AdmissionPreparation preparation = null)
+            CombatStartCapture.AdmissionPreparation preparation = null, IReadOnlyList<TrapDecision> trapDecisions = null)
         {
             using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.SupportedReader, depth: expectedOrdinal);
             using var replayMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.CheckpointReplay);
@@ -85,8 +86,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 return Failed("run.checkpoint.byte_limit");
             var bytes = (byte[])source.Clone();
             int format = BitConverter.ToInt32(bytes, 0);
-            if (format == TransferCheckpointCodec.Format) return TransferCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits, retainPresentation, preparation);
-            if (format == RunCheckpointCodec.Format) return RunCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits);
+            if (format == TrapCheckpointCodec.Format && trapDecisions == null)
+                return TrapCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits, retainPresentation, preparation);
+            if (format == TransferCheckpointCodec.Format) return TransferCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits, retainPresentation, preparation, trapDecisions);
+            if (format == RunCheckpointCodec.Format && trapDecisions == null) return RunCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits);
             if (format != Format) return Failed("run.checkpoint.unsupported_format");
             RunExecution candidate = null;
             try {
@@ -108,17 +111,19 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (time < 0 || deadline < -1 || deadline >= 0 && deadline < time || taken && !terminal || prefix.Length != 32)
                         return Failed("run.checkpoint.evidence_mismatch");
                     candidate = CombatStartCapture.Recreate(start, limits, executable);
+                    candidate.BeginTrapReplay(trapDecisions);
                     if (retainPresentation) candidate.PresentationSteps = new System.Collections.Generic.List<RunStep>();
                     using (ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.PrefixReplay))
                     for (long i = 0; i < ordinal; i++) {
                         if (candidate.IsTerminal) return Failed("run.checkpoint.evidence_mismatch", candidate);
                         candidate.Advance(1, i);
                     }
+                    candidate.EndTrapReplay();
                     var v = candidate.Inspect();
                     if (v.Terminal != terminal || v.LogicalTime != time || !prefix.SequenceEqual(candidate.PrefixDigest) ||
                         !inspection.SequenceEqual(Inspection(candidate))) return Failed("run.checkpoint.evidence_mismatch", candidate);
                     candidate.RestoreMetadata(deadline, taken);
-                    if (!bytes.SequenceEqual(candidate.ExportCheckpoint(limits).GetBytes())) return Failed("run.checkpoint.encoding", candidate);
+                    if (!bytes.SequenceEqual(Export(candidate, deadline, taken, limits).GetBytes())) return Failed("run.checkpoint.encoding", candidate);
                     return new RunCheckpointRestoreResult(candidate, null);
                 }
             }

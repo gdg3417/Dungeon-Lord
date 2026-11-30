@@ -53,7 +53,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return new RunCheckpoint(RunCheckpointCodec.Bytes(w => { w.Write(payload); w.Write(RunCheckpointCodec.Hash(payload)); }), e.StartIdentity, e.NextOrdinal);
         }
         internal static RunCheckpointRestoreResult Restore(byte[] bytes, string identity, string startIdentity,
-            long expectedOrdinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation = null)
+            long expectedOrdinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation = null,
+            System.Collections.Generic.IReadOnlyList<TrapDecision> trapDecisions = null)
         {
             RunExecution e = null;
             try {
@@ -81,6 +82,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (e.MaximumEvents != maximum || !e.StartInputs.SequenceEqual(start)) throw new InvalidDataException();
                 }
                 if (presentation) e.PresentationSteps = new System.Collections.Generic.List<RunStep>();
+                e.BeginTrapReplay(trapDecisions);
                 using (ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.PrefixReplay))
                 for (long i = 0; i < ordinal; i++) {
                     if (e.IsTerminal) throw new InvalidDataException();
@@ -94,6 +96,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         if (e.TransferWaiting || e.Advance(1, i).Length != 1) throw new InvalidDataException();
                     }
                 }
+                e.EndTrapReplay();
                 if (e.IsTerminal != terminal || e.Inspect().LogicalTime != time || !e.PrefixDigest.SequenceEqual(digest) ||
                     !Inspection(e).SequenceEqual(inspection)) throw new InvalidDataException();
                 e.RestoreMetadata(deadline, consumed);

@@ -4,6 +4,23 @@ using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    internal readonly struct CorridorTrapPermission
+    {
+        internal int TilesPerPotentialSlot { get; }
+        internal int MaximumSlots { get; }
+
+        internal CorridorTrapPermission(int tilesPerPotentialSlot, int maximumSlots)
+        {
+            if (tilesPerPotentialSlot <= 0 || maximumSlots <= 0)
+                throw new ArgumentException("research.catalog.invalid");
+            TilesPerPotentialSlot = tilesPerPotentialSlot;
+            MaximumSlots = maximumSlots;
+        }
+
+        internal int Capacity(int physicalLength) => physicalLength <= 0 ? 0 :
+            Math.Min((physicalLength - 1) / TilesPerPotentialSlot + 1, MaximumSlots);
+    }
+
     internal sealed class ResearchProjectCatalog
     {
         internal const string Invalid = "research.catalog.invalid";
@@ -99,12 +116,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return id != null && byId.TryGetValue(id, out project);
         }
 
-        internal int CorridorTrapCapacity(int physicalLength, CompletedResearchState completed)
-        {
-            if (physicalLength <= 0) return 0;
-            int potential = (physicalLength - 1) / tilesPerPotentialSlot + 1;
-            return Math.Min(potential, MaximumCorridorTrapSlots(completed));
-        }
+        internal int CorridorTrapCapacity(int physicalLength, CompletedResearchState completed) =>
+            TrapPermission(completed).Capacity(physicalLength);
+
+        internal CorridorTrapPermission TrapPermission(CompletedResearchState completed) =>
+            new CorridorTrapPermission(tilesPerPotentialSlot, MaximumCorridorTrapSlots(completed));
 
         internal int MaximumCorridorTrapSlots(CompletedResearchState completed)
         {

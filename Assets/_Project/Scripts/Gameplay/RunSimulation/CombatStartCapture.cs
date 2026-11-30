@@ -12,6 +12,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         internal const int Version = 1;
         private const int ActiveManaVersion = 2;
+        private const int TrapAuthorizationVersion = 3;
         // One privately owned admission, including its hypothetical branch. This
         // stores validated start preparation, never a prefix or mutable execution.
         internal sealed class AdmissionPreparation : IDisposable
@@ -71,13 +72,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal static byte[] Capture(int sequence, ActiveFloorRunSnapshot snapshot, RunLogicalTiming timing,
             long? limit, bool persistent) => RunCheckpointCodec.Bytes(w => {
                 bool activeMana = snapshot.ActiveManaRuleReference != null;
-                w.Write(activeMana ? ActiveManaVersion : Version);
+                bool traps = snapshot.HasTrapAuthorization;
+                w.Write(traps ? TrapAuthorizationVersion : activeMana ? ActiveManaVersion : Version);
                 RunCheckpointCodec.Text(w, persistent ? MonsterRecoveryRules.Executable : CombatC0Config.Executable);
-                if (activeMana) RunCheckpointCodec.Text(w, snapshot.ActiveManaRuleReference);
+                if (traps || activeMana) RunCheckpointCodec.Text(w, snapshot.ActiveManaRuleReference);
                 w.Write(sequence); w.Write(limit.HasValue); if (limit.HasValue) w.Write(limit.Value);
                 w.Write(timing.UnitsPerTileEdge); w.Write(timing.MonsterInteractionUnits); w.Write(timing.TrapInteractionUnits);
                 w.Write(timing.LootInteractionUnits); w.Write(timing.FloorTransferUnits);
                 snapshot.WriteCheckpoint(w);
+                if (traps) snapshot.WriteTraps(w);
                 var c = snapshot.CombatRules;
                 RunCheckpointCodec.Text(w, c.RulesId); RunCheckpointCodec.Text(w, c.TargetingId);
                 w.Write(c.MaximumRounds); w.Write(c.MaximumParticipants); w.Write(c.MaximumEncounters); w.Write(c.MaximumEvents); w.Write(c.MaximumWork);
@@ -136,13 +139,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             using var preparationDiagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.StartPreparation);
             using (var r = new BinaryReader(new MemoryStream(bytes), new UTF8Encoding(false, true))) {
                 int version = r.ReadInt32();
-                if ((version != Version && version != ActiveManaVersion) || RunCheckpointCodec.Text(r) != executable)
+                if ((version != Version && version != ActiveManaVersion && version != TrapAuthorizationVersion) ||
+                    RunCheckpointCodec.Text(r) != executable)
                     throw new InvalidDataException("run.checkpoint.unsupported_rules");
-                string manaReference = version == ActiveManaVersion ? RunCheckpointCodec.Text(r) : null;
+                string manaReference = version >= ActiveManaVersion ? RunCheckpointCodec.Text(r) : null;
                 int sequence = r.ReadInt32(); long? limit = RunCheckpointCodec.Flag(r) ? r.ReadInt64() : (long?)null;
                 var timing = new RunLogicalTiming(r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64());
                 var snapshot = ActiveFloorRunSnapshot.ReadCheckpoint(r);
-                if (version == ActiveManaVersion) snapshot.BindActiveMana(manaReference);
+                if (manaReference != null) snapshot.BindActiveMana(manaReference);
+                if (version == TrapAuthorizationVersion) snapshot.BindTraps(CapturedTraps.Read(r, limits.MaximumReplayEvents));
                 string rules = RunCheckpointCodec.Text(r), targeting = RunCheckpointCodec.Text(r);
                 int rounds = r.ReadInt32(), participants = r.ReadInt32(), encounters = r.ReadInt32(), events = r.ReadInt32(); long work = r.ReadInt64();
                 if (rules != CombatC0Config.Executable || work <= 0 || work > limits.MaximumCombatWork)
