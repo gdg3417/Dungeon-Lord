@@ -491,7 +491,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 preparation = new PreparedForeground(staged, runtime, completedThrough, admissionReason, recoveredManaSpent);
                 return null;
             }
-            catch (Exception error) { return ForegroundFailureReason(error); }
+            catch (Exception error) {
+#if UNITY_EDITOR
+                if (context?.RecoveryInputs?.TrapRestoration != null)
+                    UnityEngine.Debug.LogWarning(error);
+#endif
+                return ForegroundFailureReason(error);
+            }
             finally { foreach (var e in executions.Values) e.Abandon(); }
         }
 
@@ -530,7 +536,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private static string ForegroundFailureReason(Exception error) =>
-            error.Message.StartsWith("living.", StringComparison.Ordinal) || error.Message.StartsWith("combat.", StringComparison.Ordinal)
+            error.Message.StartsWith("living.", StringComparison.Ordinal) || error.Message.StartsWith("combat.", StringComparison.Ordinal) ||
+            error.Message.StartsWith("run.trap.", StringComparison.Ordinal) || error.Message.StartsWith("trap.", StringComparison.Ordinal)
                 ? error.Message : InvalidForeground;
     }
 }

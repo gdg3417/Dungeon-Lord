@@ -1477,7 +1477,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal void Pulse(long seconds) {
                 harness.Wall.Seconds = seconds;
                 typeof(GameRoot).GetMethod("UpdateForeground", Private).Invoke(Root, null);
-                Assert.That(typeof(GameRoot).GetField("foregroundFailure", Private).GetValue(Root), Is.Null);
+                Assert.That(typeof(GameRoot).GetField("foregroundFailure", Private).GetValue(Root), Is.Null,
+                    $"Foreground sample {seconds}");
             }
             internal void Focus(bool value, long seconds) {
                 harness.Wall.Seconds = seconds;
