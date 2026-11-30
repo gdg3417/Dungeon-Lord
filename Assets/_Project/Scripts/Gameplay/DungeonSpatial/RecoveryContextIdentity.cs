@@ -10,26 +10,39 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal const int ComponentCount = 12;
         internal const string Domain = "DL-H1F4-context-v3\n";
+        private const string ActiveManaDomain = "DL-H1F4-context-v4\n";
         private readonly byte[][] inputs;
         internal string Digest { get; }
-        internal RecoveryContextIdentity(params byte[][] validatedInputs)
+        internal string LegacyDigest { get; }
+
+        internal RecoveryContextIdentity(params byte[][] validatedInputs) : this(validatedInputs, null) { }
+
+        internal RecoveryContextIdentity(byte[][] validatedInputs, byte[] activeMana)
         {
             if (validatedInputs == null || validatedInputs.Length != ComponentCount ||
                 validatedInputs.Any(b => b == null || b.Length == 0)) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             inputs = validatedInputs.Select(b => (byte[])b.Clone()).ToArray();
-            var prefix = Encoding.ASCII.GetBytes(Domain);
-            var framed = new byte[prefix.Length + ComponentCount * 32];
+            LegacyDigest = DigestInputs(Domain, inputs);
+            Digest = activeMana == null ? LegacyDigest : DigestInputs(ActiveManaDomain, inputs.Append(activeMana).ToArray());
+        }
+
+        private static string DigestInputs(string domain, byte[][] components)
+        {
+            var prefix = Encoding.ASCII.GetBytes(domain);
+            var framed = new byte[prefix.Length + components.Length * 32];
             Buffer.BlockCopy(prefix, 0, framed, 0, prefix.Length);
-            for (int i = 0; i < inputs.Length; i++)
+            using var hash = System.Security.Cryptography.SHA256.Create();
+            for (int i = 0; i < components.Length; i++)
             {
-                using var hash = System.Security.Cryptography.SHA256.Create();
-                byte[] digest = hash.ComputeHash(inputs[i]);
+                byte[] digest = hash.ComputeHash(components[i]);
                 Buffer.BlockCopy(digest, 0, framed, prefix.Length + i * 32, 32);
             }
-            Digest = SpatialContractSha256.Compute(framed);
+            return SpatialContractSha256.Compute(framed);
         }
         internal byte[] GetInput(int index) => (byte[])inputs[index].Clone();
         internal bool Matches(TimeProvenance time) => time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == Digest;
+        internal bool MatchesLegacy(TimeProvenance time) =>
+            time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == LegacyDigest;
 
         // Schema activation may add only successor registration records to the
         // compatibility table. No numerical rules or existing records are replaced.

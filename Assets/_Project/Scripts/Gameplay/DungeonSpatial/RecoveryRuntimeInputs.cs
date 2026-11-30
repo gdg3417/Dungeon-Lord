@@ -20,6 +20,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal PassiveOnlineManaConfigurationSnapshot Passive { get; }
         internal StructuralEconomySnapshot Economy { get; }
         internal MonsterRecoveryRules Monsters { get; }
+        internal ActiveManaRules ActiveMana { get; }
         internal LivingDungeonForegroundConfig OneFloor { get; }
         internal LivingDungeonForegroundConfig TwoFloor { get; }
         internal RoomContentSpatialOccupancySnapshot Occupancy { get; }
@@ -29,9 +30,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal RecoveryRuntimeInputs(byte[][] bytes, ProductionSpatialContentSnapshot production,
             SpatialContentValidationWorkloadLimits structuralLimits, CanonicalSpatialSerializationLimits limits,
             IEnumerable<byte[]> researchRules = null, IEnumerable<string> researchSelections = null,
-            byte[] starterResearchSelection = null, byte[] researchProjects = null)
+            byte[] starterResearchSelection = null, byte[] researchProjects = null, byte[] activeMana = null)
         {
-            Identity = new RecoveryContextIdentity(bytes);
+            byte[] retainedActiveMana = activeMana == null ? null : (byte[])activeMana.Clone();
+            if (retainedActiveMana != null) ActiveMana = new ActiveManaRules(retainedActiveMana, limits.Serialized);
+            Identity = new RecoveryContextIdentity(bytes, retainedActiveMana);
             string Text(int index) => new UTF8Encoding(false, true).GetString(Identity.GetInput(index));
             if (!BootstrapConfigValidationService.TryParseRunSimulationConfig(Text(0), out var config) ||
                 production == null ||

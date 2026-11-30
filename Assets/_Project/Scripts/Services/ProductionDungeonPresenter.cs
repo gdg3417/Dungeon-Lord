@@ -50,6 +50,8 @@ namespace DungeonBuilder.M0
             if (!string.IsNullOrEmpty(outcome.FinalRouteOutcomeKey)) result += " " + text(outcome.FinalRouteOutcomeKey);
             if (outcome.LootExtractionSummary?.RuleResolved == true)
                 result += "\n" + Format(text, culture, "ui.living.extracted", outcome.LootExtractionSummary.TotalExtractedWorldValue);
+            if (outcome.ActiveMana is { } mana)
+                result += "\n" + Format(text, culture, "ui.living.active_mana", mana.Credited, mana.DeathMana, mana.DamageMana);
             return result;
         }
         public static string ReplayPartyIdentity(Func<string,string> text,IFormatProvider culture,string className,string capturedNameOrTitle=null) =>

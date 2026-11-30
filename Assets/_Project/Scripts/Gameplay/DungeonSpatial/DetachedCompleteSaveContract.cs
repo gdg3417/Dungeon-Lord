@@ -209,6 +209,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] bytes, DetachedCurrentTargetValidationContext context) =>
             ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.AuthoredRouteIntroduction, false);
 
+        internal static DetachedCompleteSaveValidationResult ParseValidateResearchCheckpoint(byte[] bytes,
+            DetachedCurrentTargetValidationContext context) =>
+            ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction, false);
+
         private static DetachedCompleteSaveValidationResult ParseValidateContextAndRoundTrip(byte[] bytes,
             DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget)
         {
@@ -221,7 +225,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!result.IsValid || !result.LayoutContractVersion.HasValue) return Failure();
             if (CanonicalSaveSchemaVersions.HasPreciseTime(schemaVersion) &&
                 (context.RecoveryInputs == null || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) ||
-                 context.RecoveryContext?.Matches(result.TimeProvenance) != true ||
+                 (schemaVersion >= CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction
+                    ? context.RecoveryContext?.Matches(result.TimeProvenance)
+                    : context.RecoveryContext?.MatchesLegacy(result.TimeProvenance)) != true ||
                  result.TimeProvenance.Episode?.Phase == RecoveryEpisode.ResidualPending && !result.LivingDungeon.IsClosed)) return Failure();
             if (CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)) {
                 string researchReason = CurrentResearchReason(result, context.RecoveryInputs,

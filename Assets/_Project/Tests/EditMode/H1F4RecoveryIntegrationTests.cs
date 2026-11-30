@@ -8,6 +8,7 @@ using System.Linq;
 using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using NUnit.Framework;
 using Fixture = DungeonBuilder.M0.Tests.EditMode.DetachedCanonicalWriteAuthorityTests.Fixture;
 using Faults = DungeonBuilder.M0.Tests.EditMode.Gd66DetachedSpatialMigrationTransactionTests;
@@ -33,7 +34,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal readonly CanonicalOfflinePassiveManaService Mana;
             internal SaveData Current;
             internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
-                bool offlineResearch = false, bool projectCatalog = false)
+                bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -44,8 +45,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     PhaseSixA4Tests.AddContent(F, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
                 }
                 if (native) F.FileSystem.DeleteFile(F.ActivePath);
-                Inputs = projectCatalog ? CatalogBundle(F) : offlineResearch ? OfflinePaidBundle(F) :
-                    paidResearch ? PaidBundle(F) : Bundle(F);
+                if (activeMana && !native)
+                {
+                    string prior = Encoding.UTF8.GetString(F.FileSystem.ReadAllBytes(F.ActivePath));
+                    prior = prior.Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",",
+                        "\"schemaVersion\":20,");
+                    F.FileSystem.Seed(F.ActivePath, Encoding.UTF8.GetBytes(prior));
+                }
+                Inputs = activeMana ? WithActiveMana(F) : projectCatalog ? CatalogBundle(F) :
+                    offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
                     Wall, () => Wall.Seconds - 100d + Wall.Fraction / 10000000d);
                 Time.BeginRecoveryForeground(Inputs.TwoFloor.UnitsPerSecond);
@@ -66,6 +74,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal void Accept(long seconds)
             { var result = Step(seconds); Assert.That(result.IsSuccess, Is.True, result.Reason); }
         }
+        private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture) =>
+            new RecoveryRuntimeInputs(Inputs(), fixture.Production,
+                ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
+                    "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits,
+                fixture.Profile.Canonical, activeMana: File.ReadAllBytes("Assets/_Project/Resources/active_mana.json"));
+
         static CanonicalOfflinePassiveManaService CreateRecoveryMana(Fixture fixture, RecoveryRuntimeInputs inputs)
         {
             var online = new CanonicalPassiveManaService(inputs.Passive, inputs.Economy, new FormulaEngine(),
@@ -319,6 +333,88 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void CanonicalManualCombatCreditsActualDamageAndSurvivesReopen()
+        {
+            var h = new Harness(starterRoute: true, activeMana: true);
+            Assert.That(h.Current.timeProvenance.RecoveryContextSha256, Is.EqualTo(h.Inputs.Identity.Digest));
+            Assert.That(h.Inputs.Identity.Digest, Is.Not.EqualTo(h.Inputs.Identity.LegacyDigest));
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var simulation = new RunSimulationService(h.Inputs.Configuration, h.Inputs.Loot);
+            var result = h.Service.CommitPhaseFiveBRun(h.Current, simulation, RunPostureResolver.BalancedId);
+            Assert.That(result.IsSuccess, Is.True, result.Reason);
+            var outcome = result.RuntimeProjection.runHistory.LatestOutcome;
+            Assert.That(outcome.ActiveMana, Is.Not.Null);
+            var actors = outcome.Party.Members.Select(m => CombatC0Kernel.MemberId(outcome.Party, m.MemberOrdinal)).ToHashSet();
+            int damage = outcome.CombatEvents.Where(e => e.Kind == CombatC0EventKind.Attack && actors.Contains(e.ActorId)).Sum(e => e.Damage);
+            Assert.That(damage, Is.Positive);
+            Assert.That(outcome.ActiveMana.DamageMana, Is.EqualTo(damage * 0.15d).Within(1e-9));
+            Assert.That(outcome.ActiveMana.DeathMana,
+                Is.EqualTo(outcome.Party.Members.Where(m => !m.IsActive).Sum(m => m.Level * 5)));
+            Assert.That(result.RuntimeProjection.structureRuntime.ManaReserve + result.RecoveryManaSpent,
+                Is.EqualTo(outcome.ActiveMana.WalletAfter).Within(1e-9));
+            byte[] committed = h.F.FileSystem.ReadAllBytes(h.Service.SavePath);
+            var reopened = h.Service.LoadOrCreate("active-mana-manual-reopen", out var reason);
+            Assert.That(reopened, Is.Not.Null, reason);
+            Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(result.RuntimeProjection.structureRuntime.ManaReserve));
+            CollectionAssert.AreEqual(committed, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+        }
+
+        [Test]
+        public void CanonicalForegroundCreditsActiveManaOnlyAtTerminalSettlement()
+        {
+            var h = new Harness(starterRoute: true, activeMana: true);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            using var scope = new RootScope(h);
+            for (int wall = 110; wall <= 330 && !RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory); wall += 10)
+                scope.Pulse(wall);
+            var outcome = h.Current.runHistory.LatestOutcome;
+            Assert.That(outcome?.ActiveMana, Is.Not.Null);
+            Assert.That(outcome.ActiveMana.DeathMana + outcome.ActiveMana.DamageMana, Is.Positive);
+            Assert.That(outcome.ActiveMana.Credited, Is.Positive);
+            Assert.That(h.Current.runHistory.RecentOutcomes.Count(r => r.RunId == outcome.RunId), Is.EqualTo(1));
+            byte[] before = h.Service.CanonicalSession.GetCurrentBytes();
+            var reopened = h.Service.LoadOrCreate("active-mana-foreground-reopen", out var reason);
+            Assert.That(reopened, Is.Not.Null, reason);
+            Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(h.Current.structureRuntime.ManaReserve));
+            CollectionAssert.AreEqual(before, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+        }
+
+        [Test]
+        public void ActiveManaUsesEliteLevelHeatAndStorageWithoutCountingIncomingDamage()
+        {
+            var h = new Harness(activeMana: true);
+            var config = h.Inputs.Configuration;
+            var phase = config.PhaseFiveB;
+            var behavior = phase.Behaviors[0];
+            var elite = new RunPartyMember(0, phase.Classes[0], behavior, 2, isElite: true);
+            var regular = new RunPartyMember(1, phase.Classes[1], behavior, 1);
+            var survivor = new RunPartyMember(2, phase.Classes[2], behavior, 3);
+            var party = new RunParty("test-run", phase.PartyRuleSourceId, 0, new[] { elite, regular, survivor },
+                new[] { behavior, behavior, behavior }, phase.IntelligenceBands[0]);
+            elite.ApplyDamage(elite.CurrentHealth);
+            regular.ApplyDamage(regular.CurrentHealth);
+            string monster = CombatC0Kernel.MonsterId(party, "test-monster");
+            var attacks = new[] {
+                new CombatC0Event(party.RunId, "encounter", 0, 0, 1, "floor", "room",
+                    CombatC0EventKind.Attack, CombatC0Reason.Legal, CombatC0Kernel.MemberId(party, 0), monster, before: 5, after: 1),
+                new CombatC0Event(party.RunId, "encounter", 1, 1, 1, "floor", "room",
+                    CombatC0EventKind.Attack, CombatC0Reason.Legal, monster, CombatC0Kernel.MemberId(party, 0), before: 8)
+            };
+            var outcome = new RunOutcomeRecord { RunId = party.RunId, Party = party, CombatEvents = attacks,
+                CombatExecutable = MonsterRecoveryRules.Executable,
+                CombatMonsters = new[] { new CombatC0MonsterState(
+                    new CombatC0MonsterPlacement("test-monster", "test-option", "floor", "room", 0), 5, 1) } };
+            h.Current.structureRuntime.Heat = config.HeatConcernMinimum;
+            h.Current.structureRuntime.ManaReserve = h.Inputs.Economy.ManaCapacity - 1;
+            var earned = h.Inputs.ActiveMana.Stage(h.Current, outcome, config, h.Inputs.Passive, h.Inputs.Economy);
+            Assert.That(earned.DeathMana, Is.EqualTo(30 * 0.85).Within(1e-9));
+            Assert.That(earned.DamageMana, Is.EqualTo(4 * 0.15 * 2.5 * 0.85).Within(1e-9));
+            Assert.That(earned.Credited, Is.EqualTo(1));
+            Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(h.Inputs.Economy.ManaCapacity));
+            Assert.Throws<InvalidOperationException>(() => h.Inputs.ActiveMana.Stage(h.Current, outcome, config, h.Inputs.Passive, h.Inputs.Economy));
+        }
+
+        [Test]
         public void GeneralAndBlueprintResearchOccupyAndReleaseIndependentDurableSlots()
         {
             var h = PreparePaidStart(native: true, projectCatalog: true);
@@ -379,7 +475,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             scope.Pulse(110);
             var predecessor = scope.Root.Save;
             string modern = Encoding.UTF8.GetString(h.Service.CanonicalSession.GetCurrentBytes());
-            string historical = modern.Replace("\"schemaVersion\":20,", "\"schemaVersion\":19,")
+            string currentHeader = "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",";
+            string historical = modern.Replace(currentHeader, "\"schemaVersion\":19,")
                 .Replace(",\"researchBlueprint\":null", "");
             Assert.That(historical, Is.Not.EqualTo(modern));
             h.F.FileSystem.Seed(h.Service.SavePath, Encoding.UTF8.GetBytes(historical));
@@ -392,7 +489,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reopened.researchProgress.ProgressUnits, Is.EqualTo(3000));
             Assert.That(reopened.researchProgress.UsesOfflineTiming, Is.False);
             Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(predecessor.structureRuntime.ManaReserve));
-            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(historical.Replace("\"schemaVersion\":19,", "\"schemaVersion\":20,")),
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(historical.Replace("\"schemaVersion\":19,", currentHeader)),
                 h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 

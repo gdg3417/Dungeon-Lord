@@ -75,7 +75,7 @@ namespace DungeonBuilder.M0
                 var inputs = new RecoveryRuntimeInputs(bytes, Content.ProductionSpatialContent, structuralLimits,
                     SaveSpatialMigrationLimits.Canonical, researchRules,
                     starterResearchSelection: Resources.Load<TextAsset>("research_starter_selection")?.bytes,
-                    researchProjects: Resource("research_projects"));
+                    researchProjects: Resource("research_projects"), activeMana: Resource("active_mana"));
                 Content.BindRecoveryBootstrap(inputs);
                 ConfigureCanonicalPassiveMana(inputs.Passive, inputs.Economy, SaveSpatialMigrationLimits.Canonical.Spatial,
                     inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.activeSaveIntervalSeconds);

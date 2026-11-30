@@ -9,7 +9,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     public sealed partial class RunSimulationService
     {
         internal void CalculatePhaseFiveBRun(SaveData candidate, DetachedCompleteSaveValidationResult owned,
-            ProductionSpatialContentSnapshot production, string postureId, CanonicalSpatialSerializationLimits limits)
+            ProductionSpatialContentSnapshot production, string postureId, CanonicalSpatialSerializationLimits limits,
+            RecoveryRuntimeInputs settlementRules = null)
         {
             if (!PhaseFiveBConfigValidation.IsValid(_config.PhaseFiveB)) throw new ArgumentException(BranchDecisionResolver.InvalidConfiguration);
             var snapshot = ActiveFloorRunSnapshot.Create(owned, production, _config, limits, _lootConfig, _lootTableId, candidate, postureId);
@@ -23,6 +24,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             else sequence = Math.Max(1, candidate.runHistory.NextRunSequence);
             var execution = StartManualSnapshot(sequence, snapshot);
             var outcome = execution.DrainToCompletion(retainPresentationSteps: true);
+            settlementRules?.ActiveMana?.Stage(candidate, outcome, _config, settlementRules.Passive, settlementRules.Economy);
             BranchTraversal traversal = execution.Traversal;
             if (outcome.RunHeatApplicationSummary?.RuleResolved == true)
                 candidate.structureRuntime.Heat = outcome.RunHeatApplicationSummary.HeatAfter;

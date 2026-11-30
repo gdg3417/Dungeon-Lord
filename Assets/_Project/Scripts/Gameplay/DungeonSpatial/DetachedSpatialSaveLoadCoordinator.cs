@@ -99,21 +99,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private DetachedSpatialSaveLoadResult UpgradeResearchSlots(string path, ISpatialMigrationFileSystem fs,
-            byte[] original, DetachedCurrentTargetValidationContext context)
+            byte[] original, DetachedCurrentTargetValidationContext context, int sourceSchema)
         {
             try
             {
-                var checkedSource = DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context);
+                bool fromNineteen = sourceSchema == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction;
+                var checkedSource = fromNineteen
+                    ? DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context)
+                    : DetachedCompleteSaveContract.ParseValidateResearchCheckpoint(original, context);
                 if (!checkedSource.IsValid) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                var time = checkedSource.TimeProvenance;
+                bool rebind = !context.RecoveryContext.Matches(time);
+                if (rebind && (time.Episode != null || !checkedSource.LivingDungeon.IsClosed))
+                    return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                 var budget = limits.Canonical.Serialized;
                 var issues = new SpatialIssueCollector(budget.MaximumDiagnostics);
                 if (!ContractJson.TryParse(original, budget, issues, out var root) ||
-                    root.Fields[2].Value.Fields.Any(field => string.Equals(field.Key,
+                    fromNineteen && root.Fields[2].Value.Fields.Any(field => string.Equals(field.Key,
                         DetachedRecognizedSaveStateSnapshot.BlueprintMember, StringComparison.OrdinalIgnoreCase)))
                     return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
 
-                // Schema 20 retains spatial registration 19. The empty Blueprint slot has no
-                // active record. Keep the exact original Research and scheduler wire values.
+                // Preserve the exact admitted bytes and Research. Only a fully closed
+                // predecessor can adopt the new recovery input binding.
                 var writer = new ContractJsonWriter(budget);
                 writer.Node(); writer.Token("{");
                 for (int index = 0; index < root.Fields.Count; index++)
@@ -124,6 +131,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (index == 1)
                         writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(
                             System.Globalization.CultureInfo.InvariantCulture));
+                    else if (index == 2 && rebind)
+                    {
+                        writer.Node(); writer.Token("{");
+                        bool first = true;
+                        foreach (var member in field.Value.Fields)
+                        {
+                            if (!first) writer.Token(","); first = false;
+                            writer.String(member.Key); writer.Token(":");
+                            if (member.Key == TimeProvenance.Owner)
+                                new TimeProvenance(time.AccountedBoundary, context.RecoveryContext.Digest, null).Write(writer);
+                            else
+                                DetachedCompleteSaveContract.WriteCanonicalNode(writer, member.Value);
+                        }
+                        writer.Token("}");
+                    }
                     else
                         DetachedCompleteSaveContract.WriteCanonicalNode(writer, field.Value);
                 }
@@ -196,7 +218,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             bool currentOnly = CanonicalSaveSchemaVersions.HasResearchTiming(CanonicalSaveSchemaVersions.CurrentWritableTarget);
             byte[] trusted = null;
-            bool upgradeResearchSlots = false;
+            int upgradeResearchSlots = 0;
             DetachedSpatialMigrationOutcome recovered = null;
             if (currentOnly) {
                 // The development support boundary runs before any historical recovery
@@ -208,9 +230,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var versionCheck = RawSavePayloadClassifier.Classify(trusted,
                         limits.Raw, new RawSaveEnvelopeVersionContract(1, CanonicalSaveSchemaVersions.CurrentWritableTarget), blankFloor);
                     if (!versionCheck.IsSuccess) return Failure(versionCheck.FailureReason);
-                    upgradeResearchSlots = versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction &&
-                        CanonicalSaveSchemaVersions.HasIndependentResearchSlots(CanonicalSaveSchemaVersions.CurrentWritableTarget);
-                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget && !upgradeResearchSlots)
+                    if (versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction ||
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction)
+                        upgradeResearchSlots = versionCheck.SchemaVersion.Value;
+                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget && upgradeResearchSlots == 0)
                         return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                     if (SpatialMigrationRecoveryEvidenceProbe.HasRecoveryRelevantEvidence(activePath, preflight.FileSystem,
                         limits.Canonical.Serialized.MaximumCollectionRecords))
@@ -256,8 +279,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 SpatialContractSha256.Compute(trusted) != pending.PredecessorSha256)
                 return Failure(DetachedCanonicalWriteAuthority.RecoveryRequiredReason, recovery: recovered);
 
-            if (upgradeResearchSlots)
-                return UpgradeResearchSlots(activePath, preflight.FileSystem, trusted, currentContext);
+            if (upgradeResearchSlots != 0)
+                return UpgradeResearchSlots(activePath, preflight.FileSystem, trusted, currentContext, upgradeResearchSlots);
             if (currentOnly)
                 return PublishValidated(trusted, currentContext, DetachedSpatialSaveLoadDisposition.CurrentTarget, null, null);
 

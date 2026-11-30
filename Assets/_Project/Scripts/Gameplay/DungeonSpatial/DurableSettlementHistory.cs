@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Globalization;
+using DungeonBuilder.M0.Economy;
 using System.Text;
 using UnityEngine;
 
@@ -12,10 +14,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly byte[] predecessor, retiredOwner;
         private readonly string expectedHistory;
         private readonly int maximum;
-        private DurableSettlementHistory(byte[] before, byte[] owner, RunHistoryState history, int bound)
+        private readonly RunActiveManaReport activeMana;
+        private DurableSettlementHistory(byte[] before, byte[] owner, RunHistoryState history, int bound,
+            RunActiveManaReport activeMana = null)
         {
             predecessor = (byte[])before.Clone(); retiredOwner = (byte[])owner.Clone();
             expectedHistory = JsonUtility.ToJson(history); maximum = bound;
+            this.activeMana = activeMana;
         }
 #if UNITY_EDITOR
         internal static DurableSettlementHistory Create(byte[] before, LivingDungeonState retired,
@@ -28,14 +33,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 #endif
         internal static DurableSettlementHistory CreateForeground(byte[] before, LivingDungeonState retired,
             RunHistoryState history, int maximum, SpatialSerializedInputLimits limits,
-            DungeonBuilder.M0.Gameplay.RunSimulation.RunExecution terminal)
+            DungeonBuilder.M0.Gameplay.RunSimulation.RunExecution terminal, RunActiveManaReport activeMana)
         {
             if (maximum <= 0 || terminal == null || !terminal.IsTerminal || !terminal.OutcomeTaken ||
                 terminal.Combat?.Kernel.RulesId != MonsterRecoveryRules.Executable ||
                 !LivingDungeonForegroundConfig.IsProduction(retired?.Scheduler?.ProfileId))
                 throw new InvalidOperationException("living.foreground.provenance_required");
             var writer = new ContractJsonWriter(limits); LivingDungeonContracts.Write(writer, retired);
-            return new DurableSettlementHistory(before, writer.Finish(), history, maximum);
+            return new DurableSettlementHistory(before, writer.Finish(), history, maximum, activeMana);
         }
         internal bool Matches(byte[] before, LivingDungeonState retired, SpatialSerializedInputLimits limits)
         {
@@ -68,7 +73,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     JsonUtility.ToJson(JsonUtility.FromJson<CompletedObjectiveState>(Encoding.UTF8.GetString(nextBytes)));
                 if (same) { DetachedCompleteSaveContract.WriteCanonicalNode(writer, prior); return writer.Finish(); }
             }
-            bool Changed(string key) => name == "structureRuntime" ? key == "Heat" :
+            if (name == "structureRuntime" && activeMana != null &&
+                (!MatchesWallet(prior, activeMana.WalletBefore) || !MatchesWallet(next, activeMana.WalletAfter)))
+                throw new InvalidOperationException(ActiveManaRules.Invalid);
+            bool Changed(string key) => name == "structureRuntime" ? key == "Heat" ||
+                key == "ManaReserve" && activeMana?.Credited > 0 :
                 key == "ObjectiveIds" || key == "LastCompletedObjectiveId" || key == "LastCompletionRuleSourceId";
             if (prior.Kind != ContractJsonKind.Object || next.Kind != ContractJsonKind.Object)
             { DetachedCompleteSaveContract.WriteCanonicalNode(writer, next); return writer.Finish(); }
@@ -85,6 +94,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DetachedCompleteSaveContract.WriteCanonicalNode(writer, field.Value);
             }
             writer.Token("}"); return writer.Finish();
+        }
+
+        private static bool MatchesWallet(ContractJsonNode runtime, double expected)
+        {
+            if (runtime.Kind != ContractJsonKind.Object) return false;
+            var wallet = runtime.Fields.SingleOrDefault(f => f.Key == "ManaReserve").Value;
+            return wallet?.Kind == ContractJsonKind.Number &&
+                double.TryParse(wallet.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double actual) &&
+                actual == expected;
         }
 
         internal byte[] Merge(ContractJsonNode prior, ContractJsonNode next, SpatialSerializedInputLimits limits)

@@ -12,15 +12,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public string ClassId { get; }
         public string BehaviorProfileId { get; }
         public int Level { get; }
+        internal bool IsElite { get; }
         public int MaxHealth { get; }
         public int CurrentHealth { get; private set; }
         public bool IsActive => CurrentHealth > 0;
         public double TrapExpertise { get; }
         public int FormationPriority { get; }
 
-        internal RunPartyMember(int ordinal, RunClassProfile c, RunBehaviorProfile behavior, int level)
+        internal RunPartyMember(int ordinal, RunClassProfile c, RunBehaviorProfile behavior, int level, bool isElite = false)
         {
-            MemberOrdinal = ordinal; ClassId = c.ClassId; BehaviorProfileId = behavior.Id;
+            MemberOrdinal = ordinal; ClassId = c.ClassId; BehaviorProfileId = behavior.Id; IsElite = isElite;
             Level = level; MaxHealth = c.LevelOneMaxHealth; CurrentHealth = MaxHealth;
             TrapExpertise = c.TrapExpertise; FormationPriority = c.FormationPriority;
         }

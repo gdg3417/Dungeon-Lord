@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using DungeonBuilder.M0.Gameplay.RunSimulation;
 using UnityEngine;
@@ -287,11 +288,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 if (runtime.runHistory.LatestOutcome?.RunId == runId ||
                                     (runtime.runHistory.RecentOutcomes ?? Array.Empty<RunOutcomeRecord>()).Any(r => r?.RunId == runId)) throw new InvalidOperationException(invalid);
                                 var reconciled = LivingDungeonForegroundReconciliation.Apply(e, outcome, runtime.monsterContinuity, owned.State, context.MonsterRecovery);
+                                RunActiveManaReport earned = null;
+                                if (e.Snapshot.ActiveManaRuleReference != null)
+                                {
+                                    if (bound?.ActiveMana?.Reference != e.Snapshot.ActiveManaRuleReference)
+                                        throw new InvalidOperationException(ActiveManaRules.Invalid);
+                                    earned = bound.ActiveMana.Stage(runtime, outcome, configuration, bound.Passive, bound.Economy);
+                                }
                                 LivingDungeonOutcomeConsequences.Apply(runtime, owned, e, outcome, configuration, production, limits.Canonical);
                                 runtime.monsterContinuity = reconciled;
                                 owner.Parties.RemoveAll(party => party.Sequence == p.Sequence); LivingDungeonScheduling.Change(owner);
                                 var authorization = DurableSettlementHistory.CreateForeground(working.GetCurrentBytes(), owner,
-                                    runtime.runHistory, configuration.MaxRunHistoryEntries, limits.Canonical.Serialized, e);
+                                    runtime.runHistory, configuration.MaxRunHistoryEntries, limits.Canonical.Serialized, e, earned);
                                 Stage(reconciled, authorization, true, ForegroundQualificationMetrics.Origin.Settlement);
                                 using (ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.ReleaseCheck,
                                     ForegroundQualificationMetrics.Origin.Settlement))
@@ -400,6 +408,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             try {
                             var snapshot = ActiveFloorRunSnapshot.Create(owned, production, configuration, limits.Canonical,
                                 runLoot, null, runtime, RunPostureResolver.BalancedId);
+                            if (bound?.ActiveMana != null) snapshot.BindActiveMana(bound.ActiveMana.Reference);
                             var execution = new RunSimulationService(configuration, runLoot).StartTimedCombatSnapshot(
                                 runtime.runHistory.NextRunSequence, snapshot, policy.Timing);
                             if (policy.TwoFloor) execution.EnableTransfers();

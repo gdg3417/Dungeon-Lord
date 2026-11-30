@@ -317,7 +317,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 candidate.livingDungeon = owned.LivingDungeon;
                 candidate.monsterContinuity = owned.MonsterContinuity.Copy();
                 candidate.lastSavedUtcUnix = savedUtcUnix;
-                simulation.CalculatePhaseFiveBRun(candidate, owned, production, postureId, limits.Canonical);
+                if (context.RecoveryInputs?.ActiveMana != null)
+                {
+                    if (!CanonicalMvpRouteProjection.TryPublishValidated(owned, production, out var predecessor, out _) ||
+                        candidate.structureRuntime.ManaReserve != predecessor.structureRuntime.ManaReserve ||
+                        candidate.structureRuntime.Heat != predecessor.structureRuntime.Heat)
+                        return Failure(ActiveManaRules.Invalid);
+                }
+                simulation.CalculatePhaseFiveBRun(candidate, owned, production, postureId, limits.Canonical, context.RecoveryInputs);
                 var completed = candidate.runHistory.LatestOutcome;
                 if (DungeonBuilder.M0.Gameplay.RunSimulation.CombatC0Diagnostics.IsCombatC2(completed))
                 {

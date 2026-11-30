@@ -175,6 +175,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly string floorKnowledge;
         private readonly string initialRuntime;
         internal CombatC0QualificationConfig CombatRules { get; private set; }
+        internal string ActiveManaRuleReference { get; private set; }
+
+        internal void BindActiveMana(string reference)
+        {
+            if (ActiveManaRuleReference != null || !SpatialContractSha256.IsCanonical(reference))
+                throw new ArgumentException("run.active_mana.invalid");
+            ActiveManaRuleReference = reference;
+        }
         internal CombatC0RoomBounds[] CombatBounds { get; private set; }
         private MonsterContinuityState monsterStarts;
         private string[] monsterOptions;
@@ -221,6 +229,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             floorKnowledge = source.floorKnowledge; initialRuntime = source.initialRuntime;
             TickStarted = source.TickStarted; PostureId = source.PostureId; LootTableId = source.LootTableId;
             Floors = source.Floors; CombatRules = source.CombatRules;
+            ActiveManaRuleReference = source.ActiveManaRuleReference;
             CombatBounds = (CombatC0RoomBounds[])source.CombatBounds.Clone();
             monsterStarts = source.monsterStarts?.Copy();
             monsterOptions = source.monsterOptions == null ? null : (string[])source.monsterOptions.Clone();

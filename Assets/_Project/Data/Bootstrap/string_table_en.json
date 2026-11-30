@@ -33,6 +33,7 @@
     {"key":"ui.research.title","text":"Research"},
     {"key":"ui.research.starter.name","text":"Adventurer Activity Analysis"},
     {"key":"ui.research.general_heading","text":"General Research"},
+    {"key":"ui.living.active_mana","text":"Active mana credited: {0:0.##}. Before storage limit: {1:0.##} from deaths and {2:0.##} from adventurer damage."},
     {"key":"ui.research.blueprint_heading","text":"Blueprint Research"},
     {"key":"ui.research.blueprint_unavailable","text":"No Blueprint Research projects are available."},
     {"key":"ui.research.project_in_progress","text":"In progress"},

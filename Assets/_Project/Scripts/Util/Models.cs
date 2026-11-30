@@ -495,6 +495,7 @@ namespace DungeonBuilder.M0
         [field: NonSerialized] internal Gameplay.RunSimulation.CombatC0MonsterState[] CombatMonsters { get; set; }
         [field: NonSerialized] internal string CombatExecutable { get; set; }
         [field: NonSerialized] internal long CombatWork { get; set; }
+        [field: NonSerialized] internal Economy.RunActiveManaReport ActiveMana { get; set; }
         // Properties are transient: Unity and the strict public-field save contract omit them.
         public Gameplay.RunSimulation.RunParty Party { get; internal set; }
         public Gameplay.RunSimulation.RunEncounterEvent[] EncounterEvents { get; internal set; }
