@@ -74,6 +74,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Bootstrap.researchPendingScaffold?.slotId);
             if (researchProjects != null)
                 ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized);
+            if (TrapRestoration != null && ResearchProjects == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             // Derived process-local mutation guards, never digest inputs or save
             // authority. Identity continues to bind the exact validated bytes.
             configurationValues = JsonUtility.ToJson(Configuration);
@@ -82,6 +83,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             lootValues = JsonUtility.ToJson(Loot);
             occupancyValues = JsonUtility.ToJson(Occupancy.Value);
         }
+
+        internal CorridorTrapPermission? TrapPermission(CompletedResearchState completed) =>
+            TrapRestoration == null ? (CorridorTrapPermission?)null : ResearchProjects.TrapPermission(completed);
 
         // These legacy DTOs expose mutable fields. Reference identity alone must
         // not let a changed value execute under the original immutable digest.

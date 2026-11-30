@@ -432,10 +432,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (!draining && !Occupied().Contains(entry) && owner.Parties.Count < policy.Capacity && interval > 0 && runtime.runHistory.NextRunSequence < int.MaxValue) {
                             try {
                             var snapshot = ActiveFloorRunSnapshot.Create(owned, production, configuration, limits.Canonical,
-                                runLoot, null, runtime, RunPostureResolver.BalancedId);
+                                runLoot, null, runtime, RunPostureResolver.BalancedId, bound?.TrapPermission(owned.CompletedResearch));
                             if (bound?.ActiveMana != null) snapshot.BindActiveMana(bound.ActiveMana.Reference);
-                            if (bound?.TrapRestoration != null)
-                                snapshot.BindTraps(owned.CorridorContent, bound.ResearchProjects.TrapPermission(runtime.completedResearch));
                             var execution = new RunSimulationService(configuration, runLoot).StartTimedCombatSnapshot(
                                 runtime.runHistory.NextRunSequence, snapshot, policy.Timing);
                             if (policy.TwoFloor) execution.EnableTransfers();

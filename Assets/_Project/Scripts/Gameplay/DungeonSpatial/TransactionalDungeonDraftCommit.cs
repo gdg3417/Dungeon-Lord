@@ -40,7 +40,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     currentRuntime.completedResearch, branchingResearch);
                 if (branchReason != null) return Failure(branchReason);
                 var projection = CorridorRenovationConsequences.Project(owned, final, recovered.CorridorDispositions(),
-                    production, configuration, removalPolicy, limits.Canonical.Spatial);
+                    production, configuration, removalPolicy, limits.Canonical.Spatial,
+                    context.RecoveryInputs?.TrapPermission(owned.CompletedResearch));
                 if (projection.Reason != null) return Failure(projection.Reason);
                 corridor = projection.Corridor;
                 knowledge = projection.Knowledge;

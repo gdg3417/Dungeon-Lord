@@ -174,7 +174,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static bool Validate(CorridorContentAuthority corridor,
             SharedBranchKnowledgeAuthority knowledge, DetachedCanonicalSpatialSaveState spatial,
             ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
-            CanonicalSpatialSaveWorkloadLimits limits)
+            CanonicalSpatialSaveWorkloadLimits limits, CorridorTrapPermission? trapPermission = null)
         {
             if (corridor == null || knowledge == null || spatial == null || production == null ||
                 configuration == null || !limits.IsValid || !CanonicalCorridor(corridor) ||
@@ -205,8 +205,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     value.FloorInstanceId == item.FloorInstanceId);
                 FloorRouteEdge edge = (floor?.Layout?.Edges ?? Array.Empty<FloorRouteEdge>()).SingleOrDefault(
                     value => value != null && value.EdgeId == item.EdgeId &&
-                    value.OptionalBranchId == item.OptionalBranchId);
-                if (edge == null || edge.Classification != RouteClassification.Optional ||
+                    (value.OptionalBranchId ?? string.Empty) == item.OptionalBranchId);
+                bool trap = category == CanonicalSpatialSaveContracts.TrapCategoryId;
+                if (edge == null || (edge.Classification != RouteClassification.Optional &&
+                     (!trap || !trapPermission.HasValue || edge.Classification != RouteClassification.Required)) ||
                     edge.ConnectionKind != FloorRouteConnectionKind.PhysicalCorridor ||
                     !(edge.CorridorTiles ?? Array.Empty<TileCoordinate>()).Contains(item.Tile))
                     return false;
@@ -216,15 +218,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (definition == null) return false;
                 string tileKey = floor.FloorInstanceId + "\0" + edge.EdgeId + "\0" + item.Tile.X + "\0" + item.Tile.Y;
                 if (!occupied.Add(tileKey)) return false;
-                int count = corridor.Assignments.Count(value => value != null && value.EdgeId == edge.EdgeId &&
+                int count = corridor.Assignments.Count(value => value != null && value.FloorInstanceId == item.FloorInstanceId && value.EdgeId == edge.EdgeId &&
                     value.CategoryId == category);
-                int capacity = category == CanonicalSpatialSaveContracts.TrapCategoryId
-                    ? definition.TrapCapacity : definition.LootCapacity;
+                int capacity = trap ? trapPermission?.Capacity(edge.CorridorTiles.Distinct().Count()) ??
+                    definition.TrapCapacity : definition.LootCapacity;
                 if (count > capacity) return false;
-                if (!OptionalBranchGeometry.TryResolveSourceTile(floor, edge, production.Catalog,
-                        out TileCoordinate sourceTile)) return false;
-                if (category == CanonicalSpatialSaveContracts.LootNodeCategoryId &&
-                    !item.Tile.Equals(TerminalTile(edge, sourceTile))) return false;
+                if (!trap && (!OptionalBranchGeometry.TryResolveSourceTile(floor, edge, production.Catalog,
+                        out TileCoordinate sourceTile) || !item.Tile.Equals(TerminalTile(edge, sourceTile)))) return false;
             }
             var branchKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (BranchKnowledgeRecord record in knowledge.Records)

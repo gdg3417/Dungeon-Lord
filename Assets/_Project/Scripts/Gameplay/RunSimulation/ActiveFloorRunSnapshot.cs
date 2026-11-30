@@ -297,7 +297,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
           loot = lootConfig == null ? null : JsonUtility.ToJson(lootConfig); LootTableId = lootTableId ?? config.LootTableId; }
 
         public static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
-            ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits, LootConfig lootConfig = null, string lootTableId = null, SaveData executionInputs = null, string postureId = RunPostureResolver.BalancedId)
+            ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits, LootConfig lootConfig = null, string lootTableId = null, SaveData executionInputs = null, string postureId = RunPostureResolver.BalancedId) =>
+            Create(owned, production, config, limits, lootConfig, lootTableId, executionInputs, postureId, null);
+
+        internal static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
+            ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits,
+            LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId, CorridorTrapPermission? trapPermission)
         {
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
@@ -319,6 +324,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 config.PhaseFiveB.BehaviorRuleSourceId, config.PhaseFiveB.IntelligenceRuleSourceId };
             if (independentRules.Distinct(StringComparer.Ordinal).Count() != independentRules.Length)
                 throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
+            int branchAssignments = config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch;
+            if (trapPermission.HasValue)
+                branchAssignments = Math.Max(branchAssignments, checked(trapPermission.Value.MaximumSlots +
+                    production.Catalog.Corridors.Max(corridor => corridor.LootCapacity)));
             var floors = new List<RunnableFloorSnapshot>();
             foreach (var floor in state.Floors.Where(f => f.ActivationState == FloorActivationState.Active)
                 .OrderBy(f => f.FloorIndex).ThenBy(f => f.FloorInstanceId, StringComparer.Ordinal))
@@ -340,7 +349,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         !config.PhaseFiveB.DamageProfiles.Any(p => p.OptionId == assignment.OptionId && p.CategoryId == assignment.CategoryId))
                         throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
                 if (plan.Forks.Length > config.PhaseFiveB.BranchDecision.MaximumDecisionsPerFloor ||
-                    plan.Forks.Any(f => f.Assignments.Length > config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch))
+                    plan.Forks.Any(f => f.Assignments.Length > branchAssignments))
                     throw new ArgumentException(BranchRunWorkload.WorkloadExceeded);
                 if (!FloorKnowledgeApplicability.TryCompute(state, owned.CorridorContent, limits,
                     floor.FloorInstanceId, out string fingerprint))
@@ -350,7 +359,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
             if (floors.Sum(f => f.MaterializePlan().Forks.Length) > config.PhaseFiveB.BranchDecision.MaximumDecisionsPerRun)
                 throw new ArgumentException(BranchRunWorkload.WorkloadExceeded);
-            var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), config, lootConfig, lootTableId, owned.BranchKnowledge, owned.FloorKnowledge, executionInputs, postureId);
+            var capturedConfiguration = config;
+            if (branchAssignments != config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch)
+            {
+                capturedConfiguration = JsonUtility.FromJson<RunSimulationConfig>(JsonUtility.ToJson(config));
+                capturedConfiguration.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch = branchAssignments;
+            }
+            var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), capturedConfiguration, lootConfig, lootTableId,
+                owned.BranchKnowledge, owned.FloorKnowledge, executionInputs, postureId);
+            if (trapPermission.HasValue) snapshot.BindTraps(owned.CorridorContent, trapPermission.Value);
             snapshot.CombatRules = config.CombatC0?.Capture();
             snapshot.monsterStarts = owned.MonsterContinuity?.Copy();
             if (snapshot.CombatRules != null)

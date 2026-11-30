@@ -293,6 +293,50 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 CollectionAssert.AreEqual(original, f.Session.GetCurrentBytes());
             } finally { execution.Abandon(); }
         }
+
+        [Test]
+        public void RequiredBentCorridorUsesSharedPreviewAndValidationCapacity()
+        {
+            var f = CreateAmendmentAOwnerFloorTwo(100);
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(f.Session.GetCurrentBytes(), f.Context);
+            var floor = owned.State.Floors.Single(value => value.FloorIndex == 1);
+            var destination = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == destination.NodeId);
+            var tiles = edge.CorridorTiles;
+            Assert.That(tiles.Length, Is.EqualTo(6));
+            var spatial = owned.State;
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent);
+            var unresearched = new CorridorTrapPermission(2, 1);
+            var tierOne = new CorridorTrapPermission(2, 2);
+            var tierTwo = new CorridorTrapPermission(2, 3);
+            const string trap = MvpDungeonPlacementIds.TrapCategoryId;
+            const string option = MvpDungeonPlacementIds.SpikeTrapOptionId;
+            string Acquire(int tile, CorridorTrapPermission permission) => CorridorContentMutationService.Acquire(
+                spatial, corridor, trap, option, floor.FloorInstanceId, edge.EdgeId, tiles[tile], f.Production, permission);
+            bool Valid(CorridorTrapPermission permission) => PhaseFiveSaveContracts.Validate(
+                PhaseFiveSaveContracts.Canonicalize(corridor), owned.BranchKnowledge, spatial, f.Production,
+                f.Configuration, f.Profile.Canonical.Spatial, permission);
+
+            Assert.That(Acquire(0, unresearched), Is.Null);
+            Assert.That(Valid(unresearched), Is.True);
+            Assert.That(CorridorContentMutationService.TryTarget(spatial, corridor, trap, option, floor.FloorInstanceId,
+                edge.EdgeId, tiles[1], f.Production, out _, out _, out var reason, unresearched), Is.False);
+            Assert.That(reason, Is.EqualTo(CorridorContentMutationService.CapacityReason));
+            Assert.That(Acquire(1, unresearched), Is.EqualTo(reason));
+            Assert.That(Acquire(1, tierOne), Is.Null);
+            Assert.That(Acquire(1, tierTwo), Is.EqualTo(CorridorContentMutationService.OccupiedReason));
+            Assert.That(Acquire(2, tierTwo), Is.Null);
+            Assert.That(Acquire(3, tierTwo), Is.EqualTo(CorridorContentMutationService.CapacityReason));
+            Assert.That(Valid(tierTwo), Is.True);
+            Assert.That(Valid(tierOne), Is.False);
+            Assert.That(corridor.Assignments.Select(a => a.AssignmentId).Distinct().Count(), Is.EqualTo(3));
+            Assert.That(CorridorContentMutationService.Acquire(spatial, corridor, MvpDungeonPlacementIds.MonsterCategoryId,
+                MvpDungeonPlacementIds.GoblinOptionId, floor.FloorInstanceId, edge.EdgeId, tiles[4], f.Production, tierTwo),
+                Is.EqualTo(CorridorContentMutationService.CategoryReason));
+            Assert.That(CorridorContentMutationService.Acquire(spatial, corridor, MvpDungeonPlacementIds.LootNodeCategoryId,
+                MvpDungeonPlacementIds.HiddenCacheOptionId, floor.FloorInstanceId, edge.EdgeId, tiles[5], f.Production, tierTwo),
+                Is.EqualTo(CorridorContentMutationService.InvalidTargetReason));
+        }
         internal static LivingDungeonProfile Profile(Fixture f) => Policy.CreateProfile(f.Profile.Canonical.ForSchema(13).Serialized);
         internal static RunExecution Start(Fixture f, int sequence = 1)
         {

@@ -184,6 +184,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal LivingDungeonState LivingDungeon { get; set; }
         internal MonsterContinuityState MonsterContinuity { get; set; }
         internal TrapApparatusState TrapApparatus { get; set; }
+        internal CompletedResearchState CompletedResearch { get; set; }
         internal TimeProvenance TimeProvenance { get; set; }
         internal ContractJsonNode ResearchProgressWire { get; set; }
         internal ContractJsonNode BlueprintResearchWire { get; set; }
@@ -246,8 +247,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!DetachedCanonicalProductionSemanticValidation.Validate(result.State, context.Production,
                 context.Configuration, limits.Spatial, context.RoomContentOccupancy, true).IsValid)
                 return Failure();
+            var trapPermission = CanonicalSaveSchemaVersions.HasTrapApparatus(schemaVersion)
+                ? context.RecoveryInputs?.TrapPermission(result.CompletedResearch) : null;
             if (!PhaseFiveSaveContracts.Validate(result.CorridorContent, result.BranchKnowledge,
-                    result.State, context.Production, context.Configuration, limits.Spatial))
+                    result.State, context.Production, context.Configuration, limits.Spatial, trapPermission))
                 return Failure();
             if (!PhaseSixFloorKnowledge.Validate(result.FloorKnowledge, result.State,
                     DungeonBuilder.M0.Gameplay.RunSimulation.PhaseSixRunConfigValidation.MaximumSupportedActiveFloors)) return Failure();
@@ -263,7 +266,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     result.BranchKnowledge, result.FloorKnowledge) { Investment = result.Investment,
                         RoomContentOccupancy = context.RoomContentOccupancy, LivingDungeon = result.LivingDungeon, MonsterContinuity = result.MonsterContinuity,
                         TimeProvenance = result.TimeProvenance, BlueprintResearchWire = result.BlueprintResearchWire,
-                        TrapApparatus = result.TrapApparatus }
+                        TrapApparatus = result.TrapApparatus, CompletedResearch = result.CompletedResearch }
                 : Failure();
         }
 
@@ -272,6 +275,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             try {
                 var save = UnityEngine.JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(result.GetBytes())).primary;
+                result.CompletedResearch = save.completedResearch;
                 if (result.ResearchPendingExplicitNull) save.researchPending = null;
                 if (result.ResearchProgressExplicitNull) save.researchProgress = null;
                 if (!result.BlueprintResearchActive) save.researchBlueprint = null;

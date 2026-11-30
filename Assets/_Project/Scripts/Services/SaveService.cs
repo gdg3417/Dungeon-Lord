@@ -279,7 +279,8 @@ namespace DungeonBuilder.M0
         private CorridorRenovationConsequences.Projection ProjectCorridor(DetachedCompleteSaveValidationResult owner,
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation[] dispositions) =>
             CorridorRenovationConsequences.Project(owner, candidate, dispositions, _production,
-                _legacyGameplayConfiguration, _removalPolicy, _limits.Canonical.Spatial);
+                _legacyGameplayConfiguration, _removalPolicy, _limits.Canonical.Spatial,
+                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch));
 
         private string ValidateCorridorDisposition(DetachedCompleteSaveValidationResult owner, TransactionalDungeonDraft draft,
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation intent)
