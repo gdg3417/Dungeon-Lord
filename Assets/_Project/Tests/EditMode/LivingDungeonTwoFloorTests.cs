@@ -339,6 +339,50 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void CorridorDraftRecoversNewIdentityReferencesAfterOtherContentChanges()
+        {
+            var f = CreateAmendmentAOwnerFloorTwo(100);
+            var bytes = f.Session.GetCurrentBytes();
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, f.Context);
+            var floor = owned.State.Floors.Single(value => value.FloorIndex == 1);
+            var exit = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == exit.NodeId);
+            var limits = f.Profile.Canonical;
+            var context = TransactionalRoomConstructionTests.Context(f);
+            var store = new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile);
+            var draft = TransactionalDungeonDraft.Create(owned.State, context, store);
+            string fingerprint = CorridorTrapDraft.Fingerprint(owned.CorridorContent, limits);
+            var add = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.Add,
+                FloorInstanceId = floor.FloorInstanceId, EdgeId = edge.EdgeId, Tile = edge.CorridorTiles[0],
+                OptionId = MvpDungeonPlacementIds.SpikeTrapOptionId, OriginalCorridor = fingerprint };
+            Assert.That(draft.ChangeCorridorTrap(add), Is.True);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var move = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.Move,
+                FloorInstanceId = floor.FloorInstanceId, EdgeId = edge.EdgeId, Tile = edge.CorridorTiles[5],
+                AcquisitionIntent = 1, OriginalCorridor = fingerprint };
+            Assert.That(draft.ChangeCorridorTrap(move), Is.True);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var recovered = TransactionalDungeonDraft.Recover(store.Read(), owned.State, context, store, out string reason);
+            Assert.That(recovered, Is.Not.Null, reason);
+            var layout = recovered.ReadModel;
+            var workingFloor = layout.Floors.Single(value => value.FloorInstanceId == floor.FloorInstanceId);
+            workingFloor.RoomContents.NextSequence += 1;
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent);
+            reason = CorridorTrapDraft.ApplyAll(owned, layout, corridor, recovered.CorridorTrapIntents(),
+                f.Production, new CorridorTrapPermission(2, 1), limits, out var retired, out var moved);
+            Assert.That(reason, Is.Null);
+            Assert.That(retired, Is.Empty);
+            Assert.That(moved.Tile, Is.EqualTo(edge.CorridorTiles[5]));
+            Assert.That(moved.Sequence, Is.EqualTo(floor.RoomContents.NextSequence + 1));
+            Assert.That(corridor.Assignments.Count(row => row.AssignmentId == moved.AssignmentId), Is.EqualTo(1));
+            move.OriginalCorridor = new string('f', 64);
+            reason = CorridorTrapDraft.ApplyAll(owned, recovered.ReadModel, PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent),
+                new[] { add, move }, f.Production, new CorridorTrapPermission(2, 1), limits, out _, out _);
+            Assert.That(reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
+            CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(f.ActivePath));
+        }
+
+        [Test]
         public void RoomTrapReplacementAndRetirementSettleVerifiedInvestmentExactlyOnce()
         {
             var f = TransactionalRoomConstructionTests.Room();

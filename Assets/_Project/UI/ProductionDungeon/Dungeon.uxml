@@ -96,6 +96,19 @@
                 <ui:Label name="selectedName" class="mode" />
                 <ui:Label name="trapDetails" />
                 <ui:Label name="inspectionInfo" />
+                <ui:VisualElement name="corridorTrapPanel">
+                    <ui:Label name="corridorTrapCapacity" />
+                    <ui:Label name="corridorTrapDetails" />
+                    <ui:VisualElement name="corridorTrapActions" class="row">
+                        <ui:Button name="addCorridorTrap" tooltip="ui.dungeon.content.add_trap" />
+                        <ui:Button name="moveCorridorTrap" tooltip="ui.dungeon.move" />
+                        <ui:Button name="replaceCorridorTrap" tooltip="ui.dungeon.trap.replace" />
+                        <ui:Button name="retireCorridorTrap" tooltip="ui.dungeon.trap.remove" />
+                    </ui:VisualElement>
+                    <ui:ScrollView mode="Horizontal" horizontal-scroller-visibility="Auto" vertical-scroller-visibility="Hidden">
+                        <ui:VisualElement name="corridorTrapChoices" class="row" />
+                    </ui:ScrollView>
+                </ui:VisualElement>
             </ui:VisualElement>
             </ui:ScrollView>
             <ui:VisualElement name="contentPlacementActions" class="row"><ui:Button name="cancelContent" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="confirmContent" tooltip="ui.dungeon.construction.confirm" /></ui:VisualElement>

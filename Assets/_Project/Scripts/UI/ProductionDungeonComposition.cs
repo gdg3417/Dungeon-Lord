@@ -153,7 +153,8 @@ namespace DungeonBuilder.M0
                 IsConstructing ? "ui.dungeon.sheet.placement" : inspecting ? "ui.dungeon.sheet.inspection" :
                 IsEditing ? "ui.dungeon.sheet.edit" : "ui.dungeon.floor_summary");
             ui.Q("floorSummary").style.display=!IsEditing && !inspecting ? DisplayStyle.Flex : DisplayStyle.None;
-            ui.Q("inspectionActions").style.display=inspecting && !IsAuthoringRoute && !moveMode && !IsPlacingContent && reassigning == null ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q("inspectionActions").style.display=inspecting && !IsAuthoringRoute && !moveMode && !IsPlacingContent &&
+                reassigning == null && corridorIntent == null ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("move").style.display=IsEditing && selectedEdgeId==null && contentCategory==null ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("focusRoom").SetEnabled(world.TryRoomBounds(selectedRoomId ?? selected?.RoomInstanceId,out _));
             foreach(string id in new[] {"monstersCategory","trapsCategory","lootCategory"})

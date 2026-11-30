@@ -113,6 +113,7 @@ namespace DungeonBuilder.M0.Tests
                 TestContext.CurrentContext.Test.Name == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
                 TestContext.CurrentContext.Test.Name == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
                 TestContext.CurrentContext.Test.Name == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
+                TestContext.CurrentContext.Test.Name == nameof(RequiredCorridorTrapManagementPersistsThroughSaveChanges) ||
                 TestContext.CurrentContext.Test.Name == nameof(MovesExistingStructuresWithProductionPointers))
             {
                 controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
@@ -171,6 +172,7 @@ namespace DungeonBuilder.M0.Tests
             if (isolationCallbacks == 1 && (test == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
                 test == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
                 test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
+                test == nameof(RequiredCorridorTrapManagementPersistsThroughSaveChanges) ||
                 test == nameof(MovesExistingStructuresWithProductionPointers)))
             {
                 string path = Path.Combine(Application.persistentDataPath, filename);

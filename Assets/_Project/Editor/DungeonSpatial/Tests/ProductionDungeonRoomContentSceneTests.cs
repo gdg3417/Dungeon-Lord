@@ -259,6 +259,91 @@ namespace DungeonBuilder.M0.Tests
         }
         [UnityTest] public IEnumerator RoomContentRepeatedTrapInstances() { yield return RepeatedContentProduction("placement.category.trap","placement.option.trap.spike",1920,1080,"content-multiplicity-traps.png"); }
         [UnityTest] public IEnumerator RoomContentRepeatedLootInstances() { yield return RepeatedContentProduction("placement.category.loot_node","placement.option.loot_node.glittering_hoard",720,1280,"content-multiplicity-loot.png"); }
+        [UnityTest]
+        public IEnumerator RequiredCorridorTrapManagementPersistsThroughSaveChanges()
+        {
+            const string snare = "placement.option.trap.snare";
+            const string spike = "placement.option.trap.spike";
+            var root = GameRoot.Instance;
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+            var exit = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == exit.NodeId);
+            var tiles = edge.AuthoredGeometry.Passage;
+            Assert.That(tiles.Length, Is.EqualTo(6));
+            Assert.That(edge.Classification, Is.EqualTo(RouteClassification.Required));
+            Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
+            Assert.That(root.SaveService.TryContentAcquisitionCost(CanonicalSpatialSaveContracts.TrapCategoryId, snare,
+                out double snarePrice), Is.True);
+            Assert.That(root.SaveService.TryContentAcquisitionCost(CanonicalSpatialSaveContracts.TrapCategoryId, spike,
+                out double spikePrice), Is.True);
+            double mana = root.Save.structureRuntime.ManaReserve;
+            byte[] saved = File.ReadAllBytes(root.SaveService.SavePath);
+            controller.SelectFloor(floor.FloorInstanceId);
+            controller.EnterEdit();
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            controller.TapWorld(tiles[0]);
+            Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("0 of 1"));
+            Click(ui.Q<Button>("addCorridorTrap"));
+            Click(ui.Q("corridorTrapChoices").Query<Button>().ToList().Single(button => Equals(button.userData, snare)));
+            controller.TapWorld(new TileCoordinate(-100, -100));
+            Assert.That(controller.ConfirmContentPlacement(), Is.False);
+            controller.TapWorld(tiles[0]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            AssertCanonicalUnchanged(saved, mana);
+            Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("1 of 1"));
+            Assert.That(ui.Q<Button>("addCorridorTrap").enabledSelf, Is.False);
+
+            Click(ui.Q<Button>("moveCorridorTrap"));
+            controller.TapWorld(tiles[4]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            yield return RestartShell();
+            root = GameRoot.Instance;
+            ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            Click(ui.Q<Button>("confirm"));
+            yield return SettleContentPanel();
+            Assert.That(root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).ContentAcquisitionCost, Is.EqualTo(snarePrice));
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - snarePrice));
+            var original = root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId);
+            Assert.That(original.Tile, Is.EqualTo(tiles[4]));
+            Assert.That(root.Save.trapApparatus.RefundBasis(original.AssignmentId), Is.EqualTo(snarePrice));
+
+            controller.SelectFloor(floor.FloorInstanceId);
+            controller.EnterEdit();
+            controller.TapWorld(tiles[4]);
+            Assert.That(ui.Q<Label>("corridorTrapDetails").text, Does.Contain(root.Content.GetString("ui.dungeon.trap.ready", null)));
+            Click(ui.Q<Button>("replaceCorridorTrap"));
+            Click(ui.Q("corridorTrapChoices").Query<Button>().ToList().Single(button => Equals(button.userData, spike)));
+            controller.TapWorld(tiles[4]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            Assert.That(quote.TrapRetirementCredit, Is.EqualTo(snarePrice));
+            Assert.That(quote.ContentAcquisitionCost, Is.EqualTo(spikePrice));
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            yield return RestartShell();
+            root = GameRoot.Instance;
+            ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var replacement = root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId);
+            Assert.That(replacement.AssignmentId, Is.Not.EqualTo(original.AssignmentId));
+            Assert.That(replacement.Tile, Is.EqualTo(tiles[4]));
+            Assert.That(root.Save.trapApparatus.RefundBasis(replacement.AssignmentId), Is.EqualTo(spikePrice));
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - spikePrice));
+
+            controller.SelectFloor(floor.FloorInstanceId);
+            controller.EnterEdit();
+            controller.TapWorld(tiles[4]);
+            Click(ui.Q<Button>("retireCorridorTrap"));
+            yield return SettleContentPanel();
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.corridorContent.Assignments.Any(row => row.EdgeId == edge.EdgeId), Is.False);
+            Assert.That(root.Save.trapApparatus.Contains(replacement.AssignmentId), Is.False);
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana));
+        }
         private static void AssertReassignedIdentity(RoomContentAssignment actual, RoomContentAssignment original, string room, TileCoordinate local)
         {
             Assert.That(actual.AssignmentId,Is.EqualTo(original.AssignmentId));

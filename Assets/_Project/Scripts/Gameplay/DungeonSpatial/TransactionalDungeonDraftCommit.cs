@@ -33,6 +33,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return Failure(TransactionalDungeonDraft.InvalidReason);
             var corridor = owned.CorridorContent;
             var knowledge = owned.BranchKnowledge;
+            var permission = context.RecoveryInputs?.TrapPermission(owned.CompletedResearch);
+            string[] corridorRetirements = Array.Empty<string>();
+            if (recovered.HasCorridorTrapIntent)
+            {
+                corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
+                string trapError = CorridorTrapDraft.ApplyAll(owned, final, corridor, recovered.CorridorTrapIntents(),
+                    production, permission, limits.Canonical, out corridorRetirements, out _);
+                if (trapError != null) return Failure(trapError);
+                corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
+            }
             var returned = final.LifecycleAndOwnership.ReturnedContents;
             if (recovered.HasRouteRenovation)
             {
@@ -41,7 +51,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (branchReason != null) return Failure(branchReason);
                 var projection = CorridorRenovationConsequences.Project(owned, final, recovered.CorridorDispositions(),
                     production, configuration, removalPolicy, limits.Canonical.Spatial,
-                    context.RecoveryInputs?.TrapPermission(owned.CompletedResearch));
+                    permission, corridor);
                 if (projection.Reason != null) return Failure(projection.Reason);
                 corridor = projection.Corridor;
                 knowledge = projection.Knowledge;
@@ -51,7 +61,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var priced = StructuralEconomyService.PreviewFinalContentDraft(owned.State, final, owned.Investment,
                 recovered.FinalEconomicMovementTargets(final), currentRuntime.structureRuntime.ManaReserve, economy, acquisition,
                 economyModifiers, recovered.HasRouteRenovation ? recovered.ExplicitStructuralRetirements : null,
-                recovered.TrapRetirements(), owned.TrapApparatus);
+                recovered.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
+                owned.CorridorContent, corridor);
             if (currentRuntime.structureRuntime.PlacementLocked) return Failure("ui.banner.place_blocked_heat_crisis");
             if (priced.ContentAcquisitions > 0)
             {

@@ -43,17 +43,21 @@ namespace DungeonBuilder.M0.Economy
             DetachedCanonicalSpatialSaveState candidate, StructuralInvestmentRecord[] investment,
             string[] normalizedTargets, double balance, StructuralEconomySnapshot config,
             ContentAcquisitionEconomySnapshot acquisition, IReadOnlyList<FormulaModifier> modifiers = null,
-            string[] explicitRetirements = null, string[] trapRetirements = null, TrapApparatusState apparatus = null)
+            string[] explicitRetirements = null, string[] trapRetirements = null, TrapApparatusState apparatus = null,
+            CorridorContentAuthority existingCorridor = null, CorridorContentAuthority finalCorridor = null)
         {
             var result = explicitRetirements == null
                 ? PreviewFinalDraft(current, candidate, investment, normalizedTargets, balance, config, modifiers)
                 : PreviewFinalRenovation(current, candidate, investment, normalizedTargets, explicitRetirements, balance, config, modifiers);
             if (result.Reason != null && result.Reason != InsufficientReason) return result;
             var owned = new HashSet<string>(current.Floors.SelectMany(f => f.RoomContents.Assignments).Select(a => a.AssignmentId)
-                .Concat(current.LifecycleAndOwnership.ReturnedContents.Select(a => a.AssignmentId)), StringComparer.Ordinal);
+                .Concat(current.LifecycleAndOwnership.ReturnedContents.Select(a => a.AssignmentId))
+                .Concat(existingCorridor?.Assignments.Select(a => a.AssignmentId) ?? Enumerable.Empty<string>()), StringComparer.Ordinal);
             var additions = candidate.Floors.SelectMany(f => f.RoomContents.Assignments)
                 .Select(a => new { a.AssignmentId, a.CategoryId, a.OptionId })
                 .Concat(candidate.LifecycleAndOwnership.ReturnedContents.Select(a => new { a.AssignmentId, a.CategoryId, a.OptionId }))
+                .Concat((finalCorridor?.Assignments ?? Array.Empty<CorridorContentAssignment>())
+                    .Select(a => new { a.AssignmentId, a.CategoryId, a.OptionId }))
                 .Where(a => !owned.Contains(a.AssignmentId)).OrderBy(a => a.AssignmentId, StringComparer.Ordinal).ToArray();
             foreach (var item in additions)
             {
@@ -71,7 +75,8 @@ namespace DungeonBuilder.M0.Economy
             {
                 if (apparatus == null || trapRetirements.Distinct(StringComparer.Ordinal).Count() != trapRetirements.Length ||
                     trapRetirements.Any(id => candidate.Floors.SelectMany(f => f.RoomContents.Assignments).Any(a => a.AssignmentId == id) ||
-                        candidate.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id)))
+                        candidate.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id) ||
+                        finalCorridor?.Assignments.Any(a => a.AssignmentId == id) == true))
                 { result.Reason = InvalidReason; return result; }
                 // Absence from the durable owner is valid for a draft-only
                 // acquisition that was removed again before any payment.

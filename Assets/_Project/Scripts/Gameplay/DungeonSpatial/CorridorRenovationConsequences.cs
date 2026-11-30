@@ -21,9 +21,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static CorridorContentAssignment[] Displaced(DetachedCompleteSaveValidationResult owned,
             DetachedCanonicalSpatialSaveState final, ProductionSpatialContentSnapshot production,
-            CorridorTrapPermission? trapPermission = null)
+            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null)
         {
-            var misplaced = owned.CorridorContent.Assignments.Where(assignment =>
+            var assignments = (source ?? owned.CorridorContent).Assignments;
+            var misplaced = assignments.Where(assignment =>
             {
                 var floor = final.Floors.Single(value => value.FloorInstanceId == assignment.FloorInstanceId);
                 var edge = floor.Layout.Edges.SingleOrDefault(value => value.EdgeId == assignment.EdgeId &&
@@ -38,7 +39,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }).ToArray();
             if (!trapPermission.HasValue) return misplaced;
             var invalid = misplaced.Select(a => a.AssignmentId).ToHashSet(StringComparer.Ordinal);
-            var excess = owned.CorridorContent.Assignments.Where(a =>
+            var excess = assignments.Where(a =>
                 a.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId && !invalid.Contains(a.AssignmentId))
                 .GroupBy(a => (a.FloorInstanceId, a.EdgeId)).SelectMany(group =>
                 {
@@ -53,11 +54,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static Projection Project(DetachedCompleteSaveValidationResult owned, DetachedCanonicalSpatialSaveState final,
             StructuralRouteRenovation[] dispositions, ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
             StructuralContentRemovalPolicySnapshot removalPolicy, CanonicalSpatialSaveWorkloadLimits limits,
-            CorridorTrapPermission? trapPermission = null)
+            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null)
         {
             var result = new Projection
             {
-                Corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent),
+                Corridor = PhaseFiveSaveContracts.Canonicalize(source ?? owned.CorridorContent),
                 Knowledge = PhaseFiveSaveContracts.Canonicalize(owned.BranchKnowledge)
             };
             var assignments = result.Corridor.Assignments.ToDictionary(item => item.AssignmentId, StringComparer.Ordinal);
@@ -82,7 +83,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     ReturnedContents = final.LifecycleAndOwnership.ReturnedContents
                 }
             };
-            var displaced = new HashSet<string>(Displaced(owned, final, production, trapPermission)
+            var displaced = new HashSet<string>(Displaced(owned, final, production, trapPermission, source)
                 .Select(item => item.AssignmentId), StringComparer.Ordinal);
             foreach (var item in assignments.Values.Where(item => displaced.Contains(item.AssignmentId) &&
                 !decisions.ContainsKey(item.AssignmentId)))
