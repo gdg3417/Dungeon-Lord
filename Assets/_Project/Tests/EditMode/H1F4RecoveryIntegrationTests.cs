@@ -444,6 +444,109 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.Fail("The floor should demonstrate both a committed activation and a later restoration");
         }
 
+        [SetCulture("en-US")]
+        [TestCase("baseline", null)]
+        [TestCase("snare", MvpDungeonPlacementIds.SnareTrapOptionId)]
+        [TestCase("spike", MvpDungeonPlacementIds.SpikeTrapOptionId)]
+        [TestCase("sigil", MvpDungeonPlacementIds.ChillingSigilOptionId)]
+        public void PhaseEightStarterEconomyMeasuresAcceptedForegroundSettlements(string name, string option)
+        {
+            const double startingWallet = 80;
+            const int windowSeconds = 600;
+            const int sampleSeconds = 5;
+            var h = new Harness(starterRoute: true, traps: true);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var start = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(h.Service.CanonicalSession.GetCurrentBytes(),
+                ResearchContext(h.F, h.Inputs));
+            Assert.That(start.IsValid, Is.True, start.Reason);
+            var floor = start.State.Floors.Single();
+            var route = ActiveFloorRunSnapshot.Create(start, h.F.Production, h.Inputs.Configuration, h.F.Profile.Canonical,
+                h.Inputs.Loot, executionInputs: h.Current).Floors[0].MaterializePlan();
+            string id = null;
+            double acquisition = 0;
+            if (option != null)
+            {
+                var room = route.RequiredRooms.Single();
+                foreach (var tile in IntraroomTraversal.Plan(room.Room, false).Path.Distinct())
+                {
+                    var acquired = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.Place(
+                        MvpDungeonPlacementIds.TrapCategoryId, option, room.Room.RoomInstanceId, floor.FloorInstanceId, tile));
+                    if (!acquired.IsSuccess) continue;
+                    id = acquired.Validation.State.Floors.Single().RoomContents.Assignments.Single(row =>
+                        row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
+                    acquisition = h.Current.trapApparatus.RefundBasis(id);
+                    break;
+                }
+                Assert.That(id, Is.Not.Null, "Use the first legal tile on the actual room traversal.");
+            }
+            // Normalize operating capital after purchasing. Acquisition is recorded separately.
+            h.Current.structureRuntime.ManaReserve = startingWallet;
+            Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True);
+            Assert.That(h.Current.livingDungeon.Parties, Is.Empty);
+            int firstSequence = h.Current.runHistory.NextRunSequence;
+            int tickSeconds = h.Inputs.Bootstrap.tickSeconds;
+            var passive = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
+                h.F.Profile.Canonical.Spatial, tickSeconds);
+            var outcomes = new Dictionary<string, RunOutcomeRecord>(StringComparer.Ordinal);
+            double passivePotential = 0, passiveCredited = 0, restoration = 0, monsterRecovery = 0;
+            int unreadySampleSeconds = 0, vacantUnreadySamples = 0;
+            void PassiveTick(SaveData candidate, long tick)
+            {
+                var awarded = passive.ApplyTick(candidate, h.Inputs.Configuration, tick);
+                Assert.That(awarded.Applied, Is.True, awarded.Rate.Error.ToString());
+                passivePotential += awarded.PotentialMana;
+                passiveCredited += awarded.AwardedMana;
+            }
+
+            for (int seconds = 0; seconds <= windowSeconds; seconds += sampleSeconds)
+            {
+                h.Wall.Seconds = 100 + seconds;
+                var write = h.Service.AdvanceForeground(h.Current, h.Time.CaptureForegroundObservation(h.Service.CanonicalSession),
+                    tickSeconds, PassiveTick);
+                Assert.That(write.IsSuccess, Is.True, write.Reason);
+                Assert.That(write.ForegroundAdmissionReason, Is.Null, write.ForegroundAdmissionReason);
+                Assert.That(h.Current.livingDungeon.IsClosed, Is.True);
+                restoration += write.TrapRestorationManaSpent;
+                monsterRecovery += write.RecoveryManaSpent;
+                foreach (var outcome in h.Current.runHistory.RecentOutcomes.Where(row => row.ActiveMana != null))
+                    outcomes.TryAdd(outcome.RunId, outcome);
+                if (seconds > 0 && id != null && !h.Current.trapApparatus.IsReady(id))
+                {
+                    unreadySampleSeconds += sampleSeconds;
+                    if (h.Current.livingDungeon.Parties.Count == 0) vacantUnreadySamples++;
+                }
+            }
+            var rows = outcomes.Values.ToArray();
+            var activations = rows.SelectMany(outcome => outcome.PresentationSteps)
+                .Where(step => step.Kind == RunStepKind.TrapTrigger).ToArray();
+            double active = rows.Sum(outcome => outcome.ActiveMana.Credited);
+            int started = h.Current.runHistory.NextRunSequence - firstSequence;
+            Assert.That(started, Is.EqualTo(rows.Length + h.Current.livingDungeon.Parties.Count));
+            Assert.That(rows.Length, Is.GreaterThanOrEqualTo(4));
+            if (id != null)
+            {
+                Assert.That(activations.Any(step => step.Encounter != null && step.TrapOptionId == option), Is.True);
+                Assert.That(restoration, Is.Positive);
+            }
+            else Assert.That(activations, Is.Empty);
+            double netRecurring = active - restoration - monsterRecovery;
+            Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(startingWallet + passiveCredited + netRecurring).Within(1e-7));
+            TestContext.WriteLine(
+                $"PHASE8-ECONOMY group={name} window={windowSeconds} wallet-start={startingWallet} wallet-end={h.Current.structureRuntime.ManaReserve:F6} " +
+                $"run-sequence-start={firstSequence} admitted={started} settled={rows.Length} incomplete={h.Current.livingDungeon.Parties.Count} " +
+                $"wipes={rows.Count(outcome => outcome.Party.IsWiped)} clears={rows.Count(outcome => outcome.FinalRouteOutcomeKey == RunSimulationService.RouteClearedKey)} " +
+                $"retreats={rows.Count(outcome => !outcome.Party.IsWiped && outcome.FinalRouteOutcomeKey != RunSimulationService.RouteClearedKey)} " +
+                $"deaths={rows.Sum(outcome => outcome.Party.Members.Count(member => !member.IsActive))} " +
+                $"triggers={activations.Count(step => step.Encounter != null)} suppressed={activations.Count(step => step.Encounter == null)} " +
+                $"zero-hp-triggers={activations.Count(step => step.Encounter?.Damage == 0)} " +
+                $"trap-hp-lost={activations.Where(step => step.Encounter != null).Sum(step => step.Encounter.HealthBefore - step.Encounter.HealthAfter)} " +
+                $"active-credited={active:F6} death-mana={rows.Sum(outcome => outcome.ActiveMana.DeathMana):F6} " +
+                $"damage-mana={rows.Sum(outcome => outcome.ActiveMana.DamageMana):F6} " +
+                $"passive-credited={passiveCredited:F6} passive-potential={passivePotential:F6} " +
+                $"trap-restoration={restoration:F6} monster-recovery={monsterRecovery:F6} acquisition={acquisition:F6} " +
+                $"sampled-unready-seconds={unreadySampleSeconds} vacant-unready-samples={vacantUnreadySamples} net-recurring={netRecurring:F6}");
+        }
+
         [Test]
         public void ActiveManaUsesEliteLevelHeatAndStorageWithoutCountingIncomingDamage()
         {
