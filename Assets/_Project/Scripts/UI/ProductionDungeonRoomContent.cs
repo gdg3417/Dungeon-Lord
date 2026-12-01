@@ -295,7 +295,7 @@ namespace DungeonBuilder.M0
             bool movingRoomTrap = corridorIntent?.IsMove == true &&
                 selected?.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
                 !string.IsNullOrEmpty(selected.RoomInstanceId);
-            if (movingRoomTrap) ui.Q("contextDetails").style.display = DisplayStyle.None;
+            safe.EnableInClassList("moving-room-trap", movingRoomTrap);
             safe.EnableInClassList("placing-content", IsPlacingContent || reassigning != null || corridorIntent != null);
             if (managing && draft.Durability == DraftDurability.Acknowledged && draft.StructuralReason == null)
                 status.style.display = DisplayStyle.None;

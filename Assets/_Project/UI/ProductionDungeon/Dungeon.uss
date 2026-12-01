@@ -126,6 +126,7 @@
 .category-strip { flex-grow: 1; flex-shrink: 1; }
 .category-row > Button { flex-shrink: 0; }
 .context-details { flex-grow: 0; flex-shrink: 1; min-height: 0; overflow: hidden; }
+.moving-room-trap #contextDetails { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .bottom-chrome ScrollView { flex-grow: 0; }
 .context-details Label { flex-shrink: 0; }
 .sheet { display: none; padding: var(--space); background-color: rgba(31,43,48,0.8); }
