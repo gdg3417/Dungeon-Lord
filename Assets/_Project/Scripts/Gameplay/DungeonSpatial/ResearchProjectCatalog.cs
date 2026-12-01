@@ -119,6 +119,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int CorridorTrapCapacity(int physicalLength, CompletedResearchState completed) =>
             TrapPermission(completed).Capacity(physicalLength);
 
+        internal Project NextCorridorTrapCapacityProject(int physicalLength, CompletedResearchState completed)
+        {
+            int slots = MaximumCorridorTrapSlots(completed);
+            int rank = slots - initialSlots;
+            if (rank >= capacityTiers.Count) return null;
+            int current = new CorridorTrapPermission(tilesPerPotentialSlot, slots).Capacity(physicalLength);
+            int after = new CorridorTrapPermission(tilesPerPotentialSlot, slots + 1).Capacity(physicalLength);
+            return after > current ? capacityTiers[rank] : null;
+        }
+
         internal CorridorTrapPermission TrapPermission(CompletedResearchState completed) =>
             new CorridorTrapPermission(tilesPerPotentialSlot, MaximumCorridorTrapSlots(completed));
 

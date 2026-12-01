@@ -291,6 +291,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.ConfirmContentPlacement(), Is.True);
             AssertCanonicalUnchanged(saved, mana);
             Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("1 of 1"));
+            Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("Claim Corridor Trap Capacity I"));
             Assert.That(ui.Q<Button>("addCorridorTrap").enabledSelf, Is.False);
 
             Click(ui.Q<Button>("moveCorridorTrap"));

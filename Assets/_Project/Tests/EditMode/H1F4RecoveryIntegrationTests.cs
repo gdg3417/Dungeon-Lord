@@ -650,7 +650,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 floor.FloorInstanceId, edge.EdgeId, edge.AuthoredGeometry.Passage[0]));
             Assert.That(placed.IsSuccess, Is.True, placed.Reason);
             string assignment = h.Current.corridorContent.Assignments.Single().AssignmentId;
-            h.Current.structureRuntime.ManaReserve = funded ? 300 : 0;
+            h.Current.structureRuntime.ManaReserve = 300;
             Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True);
             var online = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
                 f.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
@@ -659,11 +659,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var overlapping = new HashSet<string>(StringComparer.Ordinal);
             double restorationWhileOccupied = 0;
             int priorNextVisit = h.Current.runHistory.NextRunSequence;
+            bool clearedWallet = false, injected = false;
+            void Passive(SaveData candidate, long tick) => online.ApplyTick(candidate, h.Inputs.Configuration, tick);
             for (int wall = 100; wall <= 400; wall++)
             {
                 h.Wall.Seconds = wall;
-                var write = h.Service.AdvanceForeground(h.Current, h.Time.CaptureForegroundObservation(h.Service.CanonicalSession),
-                    h.Inputs.Bootstrap.tickSeconds, (candidate, tick) => online.ApplyTick(candidate, h.Inputs.Configuration, tick));
+                var cut = h.Time.CaptureForegroundObservation(h.Service.CanonicalSession);
+                var prior = h.Current;
+                if (funded && !injected && prior.trapApparatus.IsReady(assignment) &&
+                    prior.livingDungeon.Parties.Count > 0 && overlapping.Count > 0)
+                {
+                    var activeProfile = LivingDungeonContracts.Profile(prior.livingDungeon, context.LivingDungeonProfiles);
+                    foreach (var party in prior.livingDungeon.Parties.Where(row => overlapping.Contains("run-" + row.Sequence)))
+                    {
+                        var execution = LivingDungeonContracts.Restore(party, activeProfile);
+                        try
+                        {
+                            var due = execution.NextDueTime();
+                            if (!due.HasValue || party.AdmittedAt + due.Value > cut.CapturedThrough ||
+                                execution.AnnouncedTrap?.AssignmentId != assignment) continue;
+                            var before = h.Service.CanonicalSession.GetCurrentBytes();
+                            f.FileSystem.EnableTargetedFailure(Faults.OperationType.Write,
+                                paths => paths[0].EndsWith(".candidate", StringComparison.Ordinal), 1, false);
+                            try
+                            {
+                                var failed = h.Service.AdvanceForeground(prior, cut, h.Inputs.Bootstrap.tickSeconds, Passive);
+                                Assert.That(failed.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.AtomicSaveFailedReason));
+                                CollectionAssert.AreEqual(before, f.FileSystem.ReadAllBytes(h.Service.SavePath));
+                                Assert.That(h.Current, Is.SameAs(prior));
+                                Assert.That(h.Current.trapApparatus.IsReady(assignment), Is.True);
+                            }
+                            finally { f.FileSystem.DisableFailure(); }
+                            cut = h.Time.CaptureForegroundObservation(h.Service.CanonicalSession);
+                            injected = true;
+                            break;
+                        }
+                        finally { execution.Abandon(); }
+                    }
+                }
+                var write = h.Service.AdvanceForeground(h.Current, cut, h.Inputs.Bootstrap.tickSeconds, Passive);
                 Assert.That(write.IsSuccess, Is.True, write.Reason);
                 var living = h.Current.livingDungeon;
                 if (living.Parties.Count == 2 && h.Current.runHistory.NextRunSequence > priorNextVisit &&
@@ -677,7 +711,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         if (first.OccupiedFloor == floor.FloorInstanceId && first.TrapDecisions.Any(decision =>
                             decision.AssignmentId == assignment && decision.Authorized) && second.Snapshot.TrapCandidate(assignment) != null &&
                             second.TrapDecisions.All(decision => decision.AssignmentId != assignment))
+                        {
                             overlapping.Add(second.Party.RunId);
+                            if (!funded && !clearedWallet)
+                            {
+                                // Both real visits were admitted on the shared starting
+                                // economy. Deplete their live wallet only at the exact
+                                // overlap, before either party can vacate the floor.
+                                var depleted = h.Service.SetQaMana(h.Current, false);
+                                Assert.That(depleted.IsSuccess, Is.True, depleted.Reason);
+                                Assert.That(h.Current.structureRuntime.ManaReserve, Is.Zero);
+                                clearedWallet = true;
+                            }
+                        }
                     }
                     finally { first.Abandon(); second.Abandon(); }
                 }
@@ -698,7 +744,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         if (decisions[0].Authorized != funded) continue;
                         Assert.That(decisions[0].ReasonCode, Is.EqualTo(funded ? "run.trap.activated" : "run.trap.unready"));
                         Assert.That(h.Current.trapApparatus.IsReady(assignment), Is.False);
-                        if (funded) Assert.That(restorationWhileOccupied, Is.GreaterThanOrEqualTo(4));
+                        if (funded)
+                        {
+                            Assert.That(restorationWhileOccupied, Is.GreaterThanOrEqualTo(4));
+                            Assert.That(injected, Is.True, "The exact-prefix activation was retried after a proven write rollback.");
+                        }
+                        else Assert.That(clearedWallet, Is.True);
                         var bytes = h.Service.CanonicalSession.GetCurrentBytes();
                         var durable = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
                         Assert.That(durable.IsValid, Is.True, durable.Reason);
@@ -711,7 +762,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     finally { execution.Abandon(); }
                 }
             }
-            Assert.Fail("A later visit captured while the apparatus was spent must reach it and use the live condition.");
+            Assert.Fail($"A later visit must reach the captured apparatus. Overlapping captures: {overlapping.Count}, reached: {seen.Count}.");
         }
 
         [SetCulture("en-US")]
