@@ -35,10 +35,13 @@ namespace DungeonBuilder.M0
 
         internal IEnumerator QualifyPhaseEightUatReopen(ForegroundSmokeReport report, string scenario)
         {
-            if (!LivingDungeonForegroundDevelopmentSmoke.IsPhaseEightUatProduct(Application.productName) ||
-                !string.Equals(SaveService?.SavePath, Path.Combine(Application.persistentDataPath, "save_primary.json"),
-                    StringComparison.OrdinalIgnoreCase))
+            if (!LivingDungeonForegroundDevelopmentSmoke.IsPhaseEightUatProduct(Application.productName))
                 throw new InvalidOperationException("phase8.uat.native_product");
+            string path = SaveService?.SavePath;
+            string expected = Path.Combine(Application.persistentDataPath, "save_primary.json");
+            if (string.IsNullOrEmpty(path) ||
+                !string.Equals(Path.GetFullPath(path), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("phase8.uat.native_save_path");
             var preparation = PrepareForegroundQualification();
             while (preparation.MoveNext()) yield return preparation.Current;
             var controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
