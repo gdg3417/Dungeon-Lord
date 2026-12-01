@@ -86,7 +86,7 @@ namespace DungeonBuilder.M0
         public bool SelectReturnedContent(string id)
         {
             if (!IsEditing || contentCategory == null || ContextRoomId == null || replacingTrap != null ||
-                !draft.ReadModel.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id && a.CategoryId == contentCategory)) return false;
+                !renderState.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id && a.CategoryId == contentCategory)) return false;
             contentIntent = draftContext.ContentIntent(DungeonDraftContentOperation.Redeploy, selectedFloor, ContextRoomId, id);
             contentBrowserOwned = true; PrepareContentPositioning(); feedback = "ui.dungeon.content.position_hint"; Present(); return true;
         }
@@ -100,6 +100,13 @@ namespace DungeonBuilder.M0
         }
         private void BeginContentReposition()
         {
+            if (selected.CategoryId == MvpDungeonPlacementIds.TrapCategoryId && root.TrapRestoration != null)
+            {
+                string assignment = selected.AssignmentId;
+                ClearContentSelection();
+                ChooseCorridorTrap(CorridorTrapOperation.Move, null, assignment);
+                return;
+            }
             string room = selected.RoomInstanceId, category = selected.CategoryId, id = selected.AssignmentId;
             OpenContentCategory(category);
             contentIntent = draftContext.ContentIntent(DungeonDraftContentOperation.Reposition, selectedFloor, room, id);
@@ -109,6 +116,11 @@ namespace DungeonBuilder.M0
         public void BeginContentReassignment()
         {
             if (!IsEditing || selected == null) return;
+            if (draft.HasTrapMovement && selected.CategoryId == MvpDungeonPlacementIds.TrapCategoryId)
+            {
+                BeginContentReposition();
+                return;
+            }
             string id = selected.AssignmentId, category = selected.CategoryId;
             OpenContentCategory(category); reassigning = id; feedback = "ui.dungeon.content.destination_hint"; Present();
         }
@@ -157,7 +169,8 @@ namespace DungeonBuilder.M0
             else
             {
                 contentIntent.RoomLocalPosition = local;
-                contentPreview = draft.PreviewContent(contentIntent);
+                var projected = ProjectedRoomTrapIntent();
+                contentPreview = projected == null ? draft.PreviewContent(contentIntent) : PreviewProjectedRoomTrap(projected);
                 string category = contentIntent.CategoryId ?? contentPreview.Assignment?.CategoryId;
                 string option = contentIntent.OptionId ?? contentPreview.Assignment?.OptionId;
                 if (category == null)
@@ -174,7 +187,15 @@ namespace DungeonBuilder.M0
         {
             if (corridorIntent != null) return ConfirmCorridorTrap();
             if (!HasCanonicalRuntime() || !IsPlacingContent || contentPreview?.IsValid != true) return false;
-            if (!draft.ChangeContent(contentIntent)) { feedback = draft.Reason; Present(); return false; }
+            var projected = ProjectedRoomTrapIntent();
+            if (projected == null)
+            {
+                if (!draft.ChangeContent(contentIntent)) { feedback = draft.Reason; Present(); return false; }
+            }
+            else if (!root.SaveService.AcceptCorridorTrapDraft(root.Save, draft, projected, out var reason))
+            {
+                feedback = reason; Present(); return false;
+            }
             string id = contentPreview.Assignment.AssignmentId;
             contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null;
             RebuildFloor(false); selected = renderState.Floors.SelectMany(f => f.RoomContents.Assignments).Single(a => a.AssignmentId == id);
@@ -185,7 +206,7 @@ namespace DungeonBuilder.M0
         {
             if (corridorIntent != null)
             {
-                ClearCorridorTrapPlacement(); world.ClearPreview();
+                ClearCorridorTrapPlacement(); world.ClearPreview(); world.ClearRoomPlacementGrid();
                 feedback = null; Present(); return;
             }
             contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null; world?.ClearPreview();
@@ -197,13 +218,47 @@ namespace DungeonBuilder.M0
             if (!HasCanonicalRuntime() || !IsEditing || selected == null) return false;
             string room = selected.RoomInstanceId, category = selected.CategoryId;
             bool trap = category == MvpDungeonPlacementIds.TrapCategoryId;
-            var intent = draftContext.ContentIntent(trap ? DungeonDraftContentOperation.RetireTrap :
-                DungeonDraftContentOperation.Unassign, selectedFloor, assignmentId: selected.AssignmentId);
-            if (!draft.ChangeContent(intent)) { feedback = draft.Reason; Present(); return false; }
+            if (trap && draft.HasTrapMovement)
+            {
+                var retirement = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.Retire,
+                    FloorInstanceId = selectedFloor, AssignmentId = selected.AssignmentId };
+                if (!root.SaveService.AcceptCorridorTrapDraft(root.Save, draft, retirement, out var reason))
+                { feedback = reason; Present(); return false; }
+            }
+            else
+            {
+                var intent = draftContext.ContentIntent(trap ? DungeonDraftContentOperation.RetireTrap :
+                    DungeonDraftContentOperation.Unassign, selectedFloor, assignmentId: selected.AssignmentId);
+                if (!draft.ChangeContent(intent)) { feedback = draft.Reason; Present(); return false; }
+            }
             RebuildFloor(false); selected = null; selectedRoomId = room; OpenContentCategory(category);
             contentBrowserOwned = !trap;
             feedback = trap ? "ui.dungeon.trap.pending_removal" : "ui.dungeon.content.returned"; Present(); return true;
         }
+        private DungeonDraftCorridorTrap ProjectedRoomTrapIntent()
+        {
+            if (!draft.HasTrapMovement || contentCategory != MvpDungeonPlacementIds.TrapCategoryId) return null;
+            var operation = contentIntent.Operation switch
+            {
+                DungeonDraftContentOperation.Acquire => CorridorTrapOperation.AddToRoom,
+                DungeonDraftContentOperation.ReplaceTrap => CorridorTrapOperation.ReplaceInRoom,
+                DungeonDraftContentOperation.Redeploy => CorridorTrapOperation.RedeployToRoom,
+                _ => (CorridorTrapOperation?)null
+            };
+            return operation.HasValue ? new DungeonDraftCorridorTrap { Operation = operation.Value,
+                FloorInstanceId = contentIntent.FloorInstanceId, EdgeId = contentIntent.RoomInstanceId,
+                Tile = contentIntent.RoomLocalPosition, AssignmentId = contentIntent.AssignmentId, OptionId = contentIntent.OptionId } : null;
+        }
+
+        private DungeonDraftContentPreview PreviewProjectedRoomTrap(DungeonDraftCorridorTrap intent)
+        {
+            root.SaveService.PreviewCorridorTrapDraft(root.Save, draft, intent, out _, out var reason, out var layout);
+            return new DungeonDraftContentPreview { Reason = reason, Candidate = layout,
+                Assignment = layout?.Floors.Single(floor => floor.FloorInstanceId == intent.FloorInstanceId).RoomContents.Assignments
+                    .Single(row => row.RoomInstanceId == intent.EdgeId && row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
+                        row.RoomLocalPosition.Equals(intent.Tile)) };
+        }
+
         private string ContentName(string option) => MvpDungeonPlacementPresenter.ResolveOptionName(option, (key, fallback) => root.Content.GetString(key, fallback));
         private string PresentTrapDetails(string assignmentId, string optionId)
         {

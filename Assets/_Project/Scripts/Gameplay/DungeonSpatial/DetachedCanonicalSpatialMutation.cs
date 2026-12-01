@@ -552,10 +552,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (string.IsNullOrWhiteSpace(assignmentId) || matches.Length == 0)
                 return ReturnedItemMissingReason;
             if (matches.Length != 1) return ValidationFailedReason;
+            var owned = matches[0];
+            string reason = PlaceOwnedRoomContent(state, owned, requestedRoomId, production, configuration,
+                floorInstanceId, roomLocalPosition.Value);
+            if (reason == null)
+                state.LifecycleAndOwnership.ReturnedContents = returned.Where(value => value.AssignmentId != assignmentId).ToArray();
+            return reason;
+        }
+
+        internal static string PlaceOwnedRoomContent(DetachedCanonicalSpatialSaveState state, ReturnedStructuralContent owned,
+            string requestedRoomId, ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
+            string floorInstanceId, TileCoordinate roomLocalPosition)
+        {
             if (string.IsNullOrWhiteSpace(requestedRoomId) || !TryTargetRoom(state, floorInstanceId, requestedRoomId,
                     out SavedSpatialFloor floor, out RoomSpatialInstance room, out CanonicalRoomSemantics ignored))
                 return TargetRoomMissingReason;
-            ReturnedStructuralContent owned = matches[0];
             if (!(configuration.MvpPlacementEffects ?? Array.Empty<MvpPlacementEffectConfig>()).Any(value =>
                     value != null && value.OptionId == owned.OptionId))
                 return DetachedSpatialMigrationPreparer.InvalidOptionReason;
@@ -576,10 +587,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 AssignmentId = owned.AssignmentId, RoomInstanceId = room.RoomInstanceId,
                 CategoryId = owned.CategoryId, OptionId = owned.OptionId, Sequence = sequence,
-                RoomLocalPosition = roomLocalPosition.Value
+                RoomLocalPosition = roomLocalPosition
             } }).ToArray();
-            state.LifecycleAndOwnership.ReturnedContents = returned.Where(value =>
-                value.AssignmentId != owned.AssignmentId).ToArray();
             return null;
         }
 

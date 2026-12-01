@@ -441,6 +441,85 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void ResearchedBentOptionalBranchProcessesThreeTrapsAndTerminalLootOnce()
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) =>
+            {
+                // Exercise a taken branch deterministically. Production tuning is untouched.
+                config.PhaseFiveB.BranchDecision.SkipThreshold = -1;
+                config.PhaseFiveB.BranchDecision.EnterThreshold = -.99;
+                foreach (var profile in config.PhaseFiveB.BranchDecision.ProfileMinimums) profile.MinimumSurvivability = 0;
+            });
+            var f = BranchFixture(3, out var built, PhaseFourTestSupport.ProductionProfile(), inputs, productionTrapRules: true);
+            const string tierOne = "research.project.corridor_trap_capacity_i";
+            const string tierTwo = "research.project.corridor_trap_capacity_ii";
+            f.Runtime.completedResearch.ProjectIds = f.Runtime.completedResearch.ProjectIds
+                .Concat(new[] { f.Configuration.MvpFirstSessionObjective.AnalysisResearchProjectId, tierOne })
+                .OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.ConstructBranch(built)));
+            var floor = f.State.Floors.Single();
+            var edge = floor.Layout.Edges.Single(link => link.Classification == RouteClassification.Optional);
+            var start = edge.Footprint.OccupiedTiles.OrderBy(tile => tile.X).First();
+            var route = new[] { start, Offset(1, 0), Offset(2, 0), Offset(2, 1), Offset(3, 1), Offset(4, 1) };
+            var draft = TransactionalDungeonDraft.Create(f.State, TransactionalRoomConstructionTests.Context(f),
+                new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile));
+            Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.ConnectBranch,
+                FloorInstanceId = floor.FloorInstanceId, SourceNodeId = edge.SourceNodeId, TargetId = edge.EdgeId,
+                Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "", Passage = route } } }),
+                Is.True, draft.Reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            f.Accept(PhaseSixA4Tests.Writer(f).CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, draft));
+            const string trap = MvpDungeonPlacementIds.TrapCategoryId;
+            const string snare = MvpDungeonPlacementIds.SnareTrapOptionId;
+            const string spike = MvpDungeonPlacementIds.SpikeTrapOptionId;
+            const string sigil = MvpDungeonPlacementIds.ChillingSigilOptionId;
+            f.Accept(Place(trap, snare, 0));
+            f.Accept(Place(trap, spike, 2));
+            var original = f.Session.GetCurrentBytes();
+            Assert.That(Place(trap, sigil, 4).Reason, Is.EqualTo(CorridorContentMutationService.CapacityReason));
+            CollectionAssert.AreEqual(original, f.FileSystem.ReadAllBytes(f.ActivePath));
+            f.Runtime.completedResearch.ProjectIds = f.Runtime.completedResearch.ProjectIds.Append(tierTwo)
+                .OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            const string loot = MvpDungeonPlacementIds.LootNodeCategoryId;
+            const string cache = MvpDungeonPlacementIds.HiddenCacheOptionId;
+            Assert.That(Place(loot, cache, 4).Reason, Is.EqualTo(CorridorContentMutationService.LootTerminalReason));
+            f.Accept(Place(loot, cache, 5));
+            f.Accept(Place(trap, sigil, 4));
+            Assert.That(Place(trap, spike, 5).Reason, Is.EqualTo(CorridorContentMutationService.OccupiedReason));
+            f.Reopen();
+            Assert.That(f.Runtime.corridorContent.Assignments, Has.Length.EqualTo(4));
+
+            var owned = Current(f);
+            var authored = f.Context.RecoveryInputs;
+            var profile = authored.OneFloor.CreateProfile(f.Profile.Canonical.ForSchema(13).Serialized);
+            var snapshot = ActiveFloorRunSnapshot.Create(owned, f.Production, f.Configuration, f.Profile.Canonical, authored.Loot,
+                null, f.Runtime, RunPostureResolver.BalancedId, authored.TrapPermission(owned.CompletedResearch));
+            var run = new RunSimulationService(f.Configuration, authored.Loot).StartTimedCombatSnapshot(1, snapshot, authored.OneFloor.Timing);
+            try
+            {
+                var bounds = TrapAdmissionAssurance.Check(run, profile, authored.OneFloor.MaximumBoundaryEvents);
+                var steps = new System.Collections.Generic.List<RunStep>();
+                while (!run.IsTerminal)
+                    steps.AddRange(run.AdvanceCanonicalTrapBoundary(run.NextDueTime().Value, captured =>
+                        captured.OptionId == spike ? TrapAuthorization.Unready : TrapAuthorization.Activated));
+                var visited = steps.Where(step => step.Kind == RunStepKind.TrapTrigger).ToArray();
+                CollectionAssert.AreEqual(new[] { route[0], route[2], route[4] }, visited.Select(step => step.Position));
+                CollectionAssert.AreEqual(new[] { "run.trap.activated", "run.trap.unready", "run.trap.activated" },
+                    visited.Select(step => step.TrapAuthorizationReason));
+                Assert.That(steps.Count(step => step.Kind == RunStepKind.LootInteraction && step.Position.Equals(route[5])), Is.EqualTo(1));
+                Assert.That(steps.Count(step => step.Kind == RunStepKind.BranchReturn), Is.EqualTo(1));
+                Assert.That(run.TrapDecisions.Count, Is.EqualTo(3));
+                Assert.That(run.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
+                Assert.That(run.ExportCheckpoint(profile.Checkpoints).GetBytes().LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+            }
+            finally { run.Abandon(); }
+
+            TileCoordinate Offset(int x, int y) => new TileCoordinate(start.X + x, start.Y + y);
+            DetachedCanonicalWriteResult Place(string category, string option, int tile) => f.Execute(
+                DetachedCanonicalMutationRequest.PlaceCorridor(category, option, floor.FloorInstanceId, edge.OptionalBranchId, route[tile]));
+        }
+
+        [Test]
         public void OneTileBranchCannotShareTrapAndLootTile()
         {
             var fixture = BranchFixture(1, out OptionalBranchEditPreview preview);
@@ -570,9 +649,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         private static DetachedCanonicalWriteAuthorityTests.Fixture BranchFixture(int length,
-            out OptionalBranchEditPreview preview, SaveSpatialMigrationLimitsProfile workload = null)
+            out OptionalBranchEditPreview preview, SaveSpatialMigrationLimitsProfile workload = null,
+            byte[][] inputs = null, bool productionTrapRules = false)
         {
-            var fixture = DetachedCanonicalWriteAuthorityTests.Fixture.Create(null, workloadProfile: workload);
+            var fixture = DetachedCanonicalWriteAuthorityTests.Fixture.Create(null, workloadProfile: workload,
+                recoveryInputBytes: inputs, productionTrapRules: productionTrapRules);
             fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
                 MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
             fixture.Runtime.completedResearch = new CompletedResearchState

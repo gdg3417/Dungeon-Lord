@@ -489,11 +489,12 @@ namespace DungeonBuilder.M0
             if (!initialized || !HasCanonicalRuntime()) return;
             if (reset) { autoFit = true; interactionFocus = null; }
             if (IsEditing) renderState = draft.ReadModel;
+            RefreshCorridorContent(showMarkers: false);
             var selectedValue = renderState.Floors.SingleOrDefault(f => f.FloorInstanceId == selectedFloor);
             if (selectedValue == null) { selectedValue = renderState.Floors.FirstOrDefault(); selectedFloor = selectedValue?.FloorInstanceId; }
             world.Render(selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
                 root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles, floorPresentationLimits.MaximumMaterializedTiles, IsEditing);
-            RefreshCorridorContent();
+            world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
             world.PresentRoomIntents(draft?.InvalidMovements);
             world.PresentConstructionIntents(draft?.InvalidConstructions);
             RefreshRouteProposal();
@@ -509,10 +510,10 @@ namespace DungeonBuilder.M0
         public void SelectFloor(string id)
         {
             if (!HasCanonicalRuntime() || !renderState.Floors.Any(f => f.FloorInstanceId == id)) return;
-            var movingTrap = corridorIntent?.Operation == CorridorTrapOperation.Move ? corridorIntent : null;
+            var movingTrap = corridorIntent?.IsMove == true ? corridorIntent : null;
             selectedFloor = id; ClearConstructionSelection(); CloseSheet();
             corridorIntent = movingTrap;
-            if (movingTrap != null) feedback = "ui.dungeon.corridor.trap_tile";
+            if (movingTrap != null) feedback = "ui.dungeon.trap.move_tile";
             RebuildFloor(true); Present(); Layout();
         }
         private void Present()

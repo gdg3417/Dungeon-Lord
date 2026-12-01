@@ -40,18 +40,20 @@ namespace DungeonBuilder.M0
             corridorPreviewValid = false;
         }
 
-        private void RefreshCorridorContent()
+        private void RefreshCorridorContent(bool showMarkers = true)
         {
             displayedCorridor = root.Save.corridorContent;
             displayedApparatus = root.Save.trapApparatus;
             var committed = root.Save.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>();
             if (IsEditing && (draft.HasCorridorTrapIntent || draft.HasRouteRenovation))
             {
-                corridorContents = root.SaveService.PreviewCorridorTrapDraft(root.Save, draft, null, out _, out string reason);
+                corridorContents = root.SaveService.PreviewCorridorTrapDraft(root.Save, draft, null, out _, out string reason,
+                    out var projectedLayout);
                 if (reason != null) corridorContents = committed;
+                else if (draft.HasTrapMovement) renderState = projectedLayout;
             }
             else corridorContents = committed;
-            world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
+            if (showMarkers) world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
         }
 
         private void BeginCorridorTrap(CorridorTrapOperation operation)
@@ -85,28 +87,43 @@ namespace DungeonBuilder.M0
                 AssignmentId = assignment, OptionId = option
             };
             corridorPreviewValid = false;
-            feedback = "ui.dungeon.corridor.trap_tile";
-            world.SelectCorridorFootprint(selectedEdgeId);
+            feedback = corridorIntent.IsMove ? "ui.dungeon.trap.move_tile" : "ui.dungeon.corridor.trap_tile";
+            if (selectedEdgeId != null) world.SelectCorridorFootprint(selectedEdgeId);
+            else if (selected != null) world.SelectRoomFootprint(selected.RoomInstanceId);
             Present();
         }
 
         private void PreviewCorridorTrap(TileCoordinate cell)
         {
             var target = world.SelectCorridor(cell);
-            if (target == null || corridorIntent.Operation != CorridorTrapOperation.Move && target != selectedEdgeId)
+            var tile = cell;
+            bool isMove = corridorIntent.IsMove;
+            bool toRoom = false;
+            if (isMove && target == null)
+            {
+                target = world.SelectContentRoom(cell);
+                toRoom = target != null && world.TryRoomLocal(target, cell, out tile);
+                if (!toRoom) target = null;
+            }
+            if (target == null || !isMove && target != selectedEdgeId)
             {
                 corridorPreviewValid = false;
                 feedback = CorridorContentMutationService.TileReason;
             }
             else
             {
+                if (isMove) corridorIntent.Operation = toRoom ? CorridorTrapOperation.MoveToRoom : CorridorTrapOperation.Move;
                 corridorIntent.EdgeId = target;
-                corridorIntent.Tile = cell;
+                corridorIntent.Tile = tile;
                 corridorIntent.FloorInstanceId = selectedFloor;
                 root.SaveService.PreviewCorridorTrapDraft(root.Save, draft, corridorIntent, out _, out var reason);
                 corridorPreviewValid = reason == null;
-                feedback = reason ?? "ui.dungeon.content.preview";
+                feedback = reason == DetachedSpatialMigrationPreparer.CapacityReason ? "ui.dungeon.content.category_full" :
+                    reason == DetachedCanonicalSpatialMutation.PositionInvalidReason ? "ui.dungeon.content.position_blocked" :
+                    reason ?? "ui.dungeon.content.preview";
             }
+            if (toRoom) world.PresentRoomPlacementGrid(target);
+            else world.ClearRoomPlacementGrid();
             world.Preview(cell, corridorPreviewValid);
             Present();
         }
@@ -116,11 +133,22 @@ namespace DungeonBuilder.M0
             if (!corridorPreviewValid || !IsEditing) return false;
             if (!root.SaveService.AcceptCorridorTrapDraft(root.Save, draft, corridorIntent, out var reason))
             { feedback = reason; Present(); return false; }
-            selectedEdgeId = corridorIntent.EdgeId;
-            selectedCorridorTile = corridorIntent.Tile;
+            bool toRoom = corridorIntent.Operation == CorridorTrapOperation.MoveToRoom;
+            string destination = corridorIntent.EdgeId;
+            var tile = corridorIntent.Tile;
+            selectedEdgeId = toRoom ? null : destination;
+            selectedCorridorTile = toRoom ? (TileCoordinate?)null : tile;
+            selected = null; selectedRoomId = null; selectedFixedId = null;
             ClearCorridorTrapPlacement(); world.ClearPreview(); RebuildFloor(false);
+            if (toRoom)
+            {
+                selected = renderState.Floors.Single(floor => floor.FloorInstanceId == selectedFloor).RoomContents.Assignments
+                    .Single(row => row.RoomInstanceId == destination && row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
+                        row.RoomLocalPosition.Equals(tile));
+                world.SelectContent(selected);
+            }
+            else world.SelectCorridorFootprint(selectedEdgeId);
             OpenSheet();
-            world.SelectCorridorFootprint(selectedEdgeId);
             feedback = "ui.dungeon.content.confirmed";
             Present(); return true;
         }

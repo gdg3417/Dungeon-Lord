@@ -47,3 +47,9 @@ The first follow-up is a matched-run trace of first-contact and post-combat plac
 - [Active mana values](../../Assets/_Project/Resources/active_mana.json)
 - [Restoration values](../../Assets/_Project/Resources/trap_restoration.json)
 - [Monster recovery values](../../Assets/_Project/Resources/monster_recovery.json)
+
+## 2026-11-30 owner disposition
+
+The current results are accepted as temporary development balance debt. For PR #279, economic correctness and functional recovery from temporary shortages are required before merge. Demonstrating profitable trap configurations and sustainable baseline margins is deferred. The tested layouts, source commits, evidence and observed deficits above remain the comparison baseline.
+
+After Monsterology, Architecture and the relevant durable Core Level capability are available, remeasure no-trap sustainability, incremental trap income and restoration, affected monster recovery, progression affordability and early recovery. Keep passive affordability separate from incremental trap income. Revisit matched-run traces and targeted tuning if the deficits persist. Final acceptance incorporates the later Blueprint, loot and Living Dungeon systems at MVP completion. [Owner decision](../../docs/planning/decisions/gameplay-decision-log.md#2026-11-30-owner-amendment--trapcraft-economy-acceptance), [roadmap](../../docs/planning/phase-8-dependency-roadmap.md).

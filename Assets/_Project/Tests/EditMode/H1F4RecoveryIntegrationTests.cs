@@ -458,6 +458,84 @@ namespace DungeonBuilder.M0.Tests.EditMode
             MeasureTrapEconomy(h, name, startingWallet: 80, windowSeconds: 600, sampleSeconds: 5);
         }
 
+        [Test]
+        public void CrossDomainTrapMoveKeepsSpentIdentityAndWalletAcrossDraftRecovery()
+        {
+            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, productionTrapRules: true);
+            var h = new Harness(traps: true, preparedFixture: f);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            AcquireEconomyRoomTrap(h, MvpDungeonPlacementIds.SpikeTrapOptionId);
+            var sourceFloor = h.Current.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorIndex == 0);
+            var before = sourceFloor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+            var destination = h.Current.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorIndex == 1);
+            var completion = destination.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = destination.Layout.Edges.Single(link => link.DestinationNodeId == completion.NodeId);
+            var tile = edge.AuthoredGeometry.Passage[0];
+            using var scope = new RootScope(h);
+            for (int wall = 101; wall <= 190 && h.Current.trapApparatus.IsReady(before.AssignmentId); wall++) scope.Pulse(wall);
+            Assert.That(h.Current.trapApparatus.IsReady(before.AssignmentId), Is.False);
+            Assert.That(h.Current.trapApparatus.RefundBasis(before.AssignmentId), Is.EqualTo(20));
+            double wallet = h.Current.structureRuntime.ManaReserve;
+            var checkpoint = h.Current.livingDungeon.Parties.Single().CheckpointIdentity;
+
+            var draft = NewDraft();
+            var move = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.Move, FloorInstanceId = destination.FloorInstanceId,
+                EdgeId = edge.EdgeId, AssignmentId = before.AssignmentId, Tile = new TileCoordinate(-100, -100) };
+            var bytes = h.Service.CanonicalSession.GetCurrentBytes();
+            Assert.That(h.Service.AcceptCorridorTrapDraft(h.Current, draft, move, out var invalid), Is.False);
+            Assert.That(invalid, Is.EqualTo(CorridorContentMutationService.TileReason));
+            Assert.That(draft.CommandCount, Is.Zero);
+            CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(h.Service.SavePath));
+            move.Tile = tile;
+            Assert.That(h.Service.AcceptCorridorTrapDraft(h.Current, draft, move, out var reason), Is.True, reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var store = h.Service.CreateDungeonDraftStore();
+            draft = TransactionalDungeonDraft.Recover(store.Read(), h.Current.validatedCanonicalSpatialState,
+                h.Service.DungeonDraftContext, store, out reason);
+            Assert.That(draft, Is.Not.Null, reason);
+            var quote = h.Service.PreviewDungeonDraft(h.Current, draft);
+            Assert.That(quote.ContentAcquisitionCost, Is.Zero);
+            Assert.That(quote.TrapRetirementCredit, Is.Zero);
+            Assert.That(h.Service.CommitDungeonDraft(h.Current, draft).IsSuccess, Is.True);
+            Assert.That(h.Current.corridorContent.Assignments.Single().AssignmentId, Is.EqualTo(before.AssignmentId));
+            Assert.That(h.Current.livingDungeon.Parties.Single().CheckpointIdentity, Is.EqualTo(checkpoint));
+            var captured = TrapApparatusState.Deployed(sourceFloorState(), new CorridorContentAuthority()).Single();
+            Assert.That(h.Current.trapApparatus.Authorize(captured, h.Current.validatedCanonicalSpatialState, h.Current.corridorContent),
+                Is.EqualTo(TrapAuthorization.Moved));
+            VerifyUnreadyAndWallet();
+
+            draft = NewDraft();
+            var returnMove = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.MoveToRoom, FloorInstanceId = sourceFloor.FloorInstanceId,
+                EdgeId = before.RoomInstanceId, AssignmentId = before.AssignmentId,
+                Tile = sourceFloor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId).RoomLocalPosition };
+            Assert.That(h.Service.AcceptCorridorTrapDraft(h.Current, draft, returnMove, out reason), Is.False);
+            Assert.That(reason, Is.EqualTo(DetachedCanonicalSpatialMutation.PositionInvalidReason));
+            Assert.That(draft.CommandCount, Is.Zero);
+            returnMove.Tile = before.RoomLocalPosition;
+            Assert.That(h.Service.AcceptCorridorTrapDraft(h.Current, draft, returnMove, out reason), Is.True, reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            Assert.That(h.Service.CommitDungeonDraft(h.Current, draft).IsSuccess, Is.True);
+            Assert.That(h.Current.corridorContent.Assignments, Is.Empty);
+            Assert.That(h.Current.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments
+                .Single(row => row.AssignmentId == before.AssignmentId).OptionId, Is.EqualTo(before.OptionId));
+            VerifyUnreadyAndWallet();
+            var reopened = h.Service.LoadOrCreate("cross-domain-trap-reopen", out reason);
+            Assert.That(reopened, Is.Not.Null, reason);
+            Assert.That(reopened.trapApparatus.IsReady(before.AssignmentId), Is.False);
+            Assert.That(reopened.trapApparatus.RefundBasis(before.AssignmentId), Is.EqualTo(20));
+            Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(wallet));
+
+            DetachedCanonicalSpatialSaveState sourceFloorState() => new DetachedCanonicalSpatialSaveState { Floors = new[] { sourceFloor } };
+            TransactionalDungeonDraft NewDraft() => TransactionalDungeonDraft.Create(h.Current.validatedCanonicalSpatialState,
+                h.Service.DungeonDraftContext, h.Service.CreateDungeonDraftStore());
+            void VerifyUnreadyAndWallet()
+            {
+                Assert.That(h.Current.trapApparatus.IsReady(before.AssignmentId), Is.False);
+                Assert.That(h.Current.trapApparatus.RefundBasis(before.AssignmentId), Is.EqualTo(20));
+                Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(wallet));
+            }
+        }
+
         [SetCulture("en-US")]
         [TestCase("deep-baseline")]
         [TestCase("deep-entry-spike")]

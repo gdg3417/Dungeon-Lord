@@ -509,8 +509,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.Feasibility,
                     ForegroundQualificationMetrics.Origin.FinalWrite);
-                try { DungeonBuilder.M0.Gameplay.RunSimulation.ActiveFloorRunSnapshot.Create(
-                    validated, production, configuration, limits.Canonical, runLoot); }
+                try { CaptureActiveFloorFeasibility(validated); }
                 catch { return Failure("floor.lifecycle.invalid_state"); }
             }
             // Retain the exact final candidate (including healing) before any IO.

@@ -16,7 +16,12 @@ With construction merged in [PR #278](https://github.com/gdg3417/Dungeon-Lord/pu
 
 Production Blueprint projects and full offline adventurer simulation retain their later milestone dependencies. This milestone exercises the independent Blueprint slot with test definitions and offers eligible offline Research through the existing time and persistence boundaries.
 
-The 2026-11-30 checkpoint in draft PR #279 has production Research, reached-tile trap encounters, claimed corridor capacity, canonical apparatus publication and restoration, and contextual room and corridor drafts. The deterministic assessment found higher operating costs than incremental active income in the sampled configurations, including the two-floor layout that increased adventurer deaths. Independent economy review precedes owner UAT preparation. The separate UAT-readiness review, owner acceptance and final qualification still apply. [Checkpoint and remaining coverage](../../Docs/planning/phase-8-trapcraft-checkpoint-contract.md), [economy assessment](../../Docs/planning/phase-8-trapcraft-economy-assessment.md).
+The 2026-11-30 checkpoint in draft PR #279 has production Research, reached-tile trap encounters, claimed corridor capacity, canonical apparatus publication and restoration, and contextual room and corridor drafts. The owner accepted the measured negative margins as temporary balance debt. Verify economic correctness and legitimate recovery from temporary shortages before independent UAT-readiness review. [Checkpoint and remaining coverage](../../Docs/planning/phase-8-trapcraft-checkpoint-contract.md), [economy assessment](../../Docs/planning/phase-8-trapcraft-economy-assessment.md).
+
+- During Monsterology, measure individual monster effectiveness and progression cost, death and damage income, recovery expenditure, and trap interactions against the retained Trapcraft baseline.
+- During Architecture, reconcile durable Core Level ownership, prerequisites, configuration and saves with the approved progression specifications. The passive formula consumes Core Level and active-floor contributions. Review any cap or mapping from floor progression independently.
+- After the relevant Monsterology, Architecture and Core capabilities, compare baseline sustainability, incremental trap returns, passive affordability, operating costs and Research/construction pacing. Use matched-run traces and targeted tuning if the deficits persist.
+- During MVP completion, review the complete economy including Blueprint, loot and Living Dungeon. [Owner decision](decisions/gameplay-decision-log.md#2026-11-30-owner-amendment--trapcraft-economy-acceptance).
 
 ## Historical starter Research handoff (2026-11-21)
 

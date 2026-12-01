@@ -39,7 +39,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
                 string trapError = CorridorTrapDraft.ApplyAll(owned, final, corridor, recovered.CorridorTrapIntents(),
-                    production, permission, limits.Canonical, out corridorRetirements, out _);
+                    production, permission, limits.Canonical, out corridorRetirements, out _, roomContext: draftContext);
                 if (trapError != null) return Failure(trapError);
                 corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
             }

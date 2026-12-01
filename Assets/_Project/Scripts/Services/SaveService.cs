@@ -215,11 +215,18 @@ namespace DungeonBuilder.M0
             IEnumerable<DungeonDraftCorridorTrap> intents, out string[] retired, out CorridorContentAssignment latest,
             Dictionary<string, int> acquisitions = null) =>
             CorridorTrapDraft.ApplyAll(owner, candidate, corridor, intents, _production,
-                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), _limits.Canonical, out retired, out latest, acquisitions);
+                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), _limits.Canonical, out retired, out latest,
+                acquisitions, DungeonDraftContext);
 
         internal CorridorContentAssignment[] PreviewCorridorTrapDraft(SaveData current, TransactionalDungeonDraft draft,
-            DungeonDraftCorridorTrap prospective, out CorridorContentAssignment selected, out string reason)
+            DungeonDraftCorridorTrap prospective, out CorridorContentAssignment selected, out string reason) =>
+            PreviewCorridorTrapDraft(current, draft, prospective, out selected, out reason, out _);
+
+        internal CorridorContentAssignment[] PreviewCorridorTrapDraft(SaveData current, TransactionalDungeonDraft draft,
+            DungeonDraftCorridorTrap prospective, out CorridorContentAssignment selected, out string reason,
+            out DetachedCanonicalSpatialSaveState projectedLayout)
         {
+            projectedLayout = null;
             selected = null;
             reason = TransactionalDungeonDraft.StaleReason;
             var owner = ValidateRouteDraftBaseline(current, draft);
@@ -247,7 +254,9 @@ namespace DungeonBuilder.M0
                 var projected = ProjectCorridor(owner, layout, draft.CorridorDispositions(), corridor);
                 reason = projected.Failure;
                 corridor = projected.Corridor;
+                if (reason == null) layout.LifecycleAndOwnership.ReturnedContents = projected.Returned;
             }
+            if (reason == null) projectedLayout = layout;
             return reason == null ? PhaseFiveSaveContracts.Canonicalize(corridor).Assignments :
                 Array.Empty<CorridorContentAssignment>();
         }

@@ -343,6 +343,55 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.corridorContent.Assignments.Any(row => row.EdgeId == edge.EdgeId), Is.False);
             Assert.That(root.Save.trapApparatus.Contains(replacement.AssignmentId), Is.False);
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana));
+
+            // Acquire in a room, then move before the first acquisition publishes.
+            var room = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1).Layout.Rooms[0];
+            var roomCell = ContentCell(room, 1, 2);
+            controller.EnterEdit();
+            controller.TapWorld(roomCell);
+            Assert.That(controller.OpenContentCategory(CanonicalSpatialSaveContracts.TrapCategoryId), Is.True);
+            Assert.That(controller.SelectNewContent(snare), Is.True);
+            controller.TapWorld(roomCell);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            var pending = controller.SelectedContent.AssignmentId;
+            Click(ui.Q<Button>("move"));
+            controller.TapWorld(tiles[2]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).ContentAcquisitionCost, Is.EqualTo(snarePrice));
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId).AssignmentId, Is.EqualTo(pending));
+            Assert.That(root.Save.trapApparatus.IsReady(pending), Is.True);
+            Assert.That(root.Save.trapApparatus.RefundBasis(pending), Is.EqualTo(snarePrice));
+
+            controller.EnterEdit();
+            controller.TapWorld(tiles[2]);
+            Click(ui.Q<Button>("moveCorridorTrap"));
+            controller.TapWorld(roomCell);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            Assert.That(controller.SelectedContent.AssignmentId, Is.EqualTo(pending));
+            yield return SettleContentPanel();
+            Assert.That(controller.Discard(), Is.True);
+            Assert.That(root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId).AssignmentId, Is.EqualTo(pending));
+            controller.EnterEdit();
+            controller.TapWorld(tiles[2]);
+            Click(ui.Q<Button>("moveCorridorTrap"));
+            controller.TapWorld(roomCell);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            Assert.That(quote.ContentAcquisitionCost + quote.TrapRetirementCredit, Is.Zero);
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            yield return RestartShell();
+            root = GameRoot.Instance;
+            Assert.That(root.Save.corridorContent.Assignments.Any(row => row.EdgeId == edge.EdgeId), Is.False);
+            Assert.That(root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1).RoomContents.Assignments
+                .Single(row => row.AssignmentId == pending).OptionId, Is.EqualTo(snare));
+            Assert.That(root.Save.trapApparatus.IsReady(pending), Is.True);
+            Assert.That(root.Save.trapApparatus.RefundBasis(pending), Is.EqualTo(snarePrice));
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - snarePrice));
         }
         private static void AssertReassignedIdentity(RoomContentAssignment actual, RoomContentAssignment original, string room, TileCoordinate local)
         {
