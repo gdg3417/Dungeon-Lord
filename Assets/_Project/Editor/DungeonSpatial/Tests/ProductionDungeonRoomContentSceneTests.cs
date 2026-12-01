@@ -52,10 +52,10 @@ namespace DungeonBuilder.M0.Tests
             foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
             if (landscape == null && corridorTrapMove)
             {
-                var moveFeedback=ui.Q<Label>("corridorTrapDetails");
-                Assert.That(ui.Q("corridorTrapPanel").resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),state+" corridor movement context visible");
+                var moveFeedback=ui.Q<Label>("status");
+                Assert.That(moveFeedback.resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),state+" room-to-corridor movement status visible");
                 Assert.That(moveFeedback.text,Is.Not.Empty,state+" localized corridor movement feedback");
-                Assert.That(moveFeedback.worldBound.height,Is.GreaterThan(0),state+" movement feedback occupies visible space");
+                Assert.That(moveFeedback.worldBound.height,Is.GreaterThan(0),state+" movement feedback occupies visible status space");
             }
             else if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
             if(compact)
@@ -622,9 +622,9 @@ namespace DungeonBuilder.M0.Tests
                         if(!accumulated && identity==identities[0] && text==DungeonTextSize.Default && size.x!=1024)
                             yield return RoomContentCapture(size.x==720 ? "placement-compact-portrait-move.png" : "placement-compact-landscape-move.png");
                         if (identity.CategoryId=="placement.category.trap")
-                            Assert.That(ui.Q<Label>("corridorTrapDetails").text,
+                            Assert.That(ui.Q<Label>("status").text,
                                 Is.EqualTo(root.Content.GetString("ui.dungeon.trap.move_tile",null)),
-                                "Room-to-corridor trap movement keeps its localized destination instruction visible");
+                                "Room-to-corridor trap movement keeps its localized destination instruction in the existing status area");
                         bool corridorTrap = identity.CategoryId=="placement.category.trap";
                         var valid=ContentCell(room,identity.RoomLocalPosition.X,1+iteration%2);
                         controller.TapWorld(valid);
