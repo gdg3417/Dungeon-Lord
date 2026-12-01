@@ -432,13 +432,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // Current canonical owners are not unknown preservation data, even though the
             // frozen legacy raw classifier describes them as unknown primary members.
             string[] owners = { "canonicalSpatialAuthority", "spatialFloors", "structuralLifecycleAndOwnership",
-                "structuralInvestment", "corridorContent", "sharedBranchKnowledge", "sharedFloorKnowledge", "livingDungeon", "monsterContinuity", TimeProvenance.Owner };
+                "structuralInvestment", "corridorContent", "sharedBranchKnowledge", "sharedFloorKnowledge", "livingDungeon",
+                "monsterContinuity", TimeProvenance.Owner, TrapApparatusState.Owner,
+                DetachedRecognizedSaveStateSnapshot.BlueprintMember };
             var unknown = classification.UnknownRootMembers.Concat(classification.UnknownPrimaryMembers.Where(value =>
                 !owners.Contains(value.Name))).ToArray();
             int copied = classification.Members.Where(value => value.State != RawSaveMemberState.Absent &&
                 value.Name != "corridorContent" && value.Name != "sharedBranchKnowledge" &&
-                value.Name != "sharedFloorKnowledge" && value.Name != "livingDungeon" && value.Name != "monsterContinuity" && value.Name != TimeProvenance.Owner)
-                .Sum(value => value.ByteLength);
+                value.Name != "sharedFloorKnowledge" && value.Name != "livingDungeon" && value.Name != "monsterContinuity" &&
+                value.Name != TimeProvenance.Owner && value.Name != TrapApparatusState.Owner)
+                .Sum(value => value.ByteLength) + classification.UnknownPrimaryMembers.Where(value =>
+                    value.Name == DetachedRecognizedSaveStateSnapshot.BlueprintMember).Sum(value => value.ByteLength);
             Assert.That(MinimumWhole(fixture, 0), Is.EqualTo(bytes.Length));
             Assert.That(MinimumWhole(fixture, 1), Is.EqualTo(copied));
             Assert.That(MinimumWhole(fixture, 2), Is.EqualTo(unknown.Length));

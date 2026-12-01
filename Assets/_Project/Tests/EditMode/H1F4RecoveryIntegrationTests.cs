@@ -826,19 +826,21 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.Fail("Vacating the floor and allowing normal passive generation must fund a later restoration.");
         }
 
-        [Test]
-        public void HistoricalUnprovenTrapRemainsUnprovenThroughCrossDomainMove()
+        [TestCase(CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction)]
+        [TestCase(CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction)]
+        public void HistoricalUnprovenTrapRemainsUnprovenThroughCrossDomainMove(int sourceSchema)
         {
             var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100);
             PhaseSixA4Tests.AddContent(f, 1, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
             var floor = f.State.Floors.Single(value => value.FloorIndex == 1);
             var original = floor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
             string legacy = Encoding.UTF8.GetString(f.Session.GetCurrentBytes()).Replace(
-                "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",", "\"schemaVersion\":20,");
+                "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",",
+                "\"schemaVersion\":" + sourceSchema + ",");
             int start = legacy.IndexOf(",\"trapApparatus\":", StringComparison.Ordinal);
             int end = legacy.IndexOf(",\"timeProvenance\":", start, StringComparison.Ordinal);
             Assert.That(end, Is.GreaterThan(start));
-            // A fresh schema-20 fixture has the assignment and retains no historical payment ledger.
+            // These predecessor schemas have the assignment and no historical payment ledger.
             f.FileSystem.Seed(f.ActivePath, Encoding.UTF8.GetBytes(legacy.Remove(start, end - start)));
             var h = new Harness(traps: true, preparedFixture: f);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);

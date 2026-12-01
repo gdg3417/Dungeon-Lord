@@ -32,7 +32,10 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.runHistory.NextRunSequence, Is.EqualTo(sequence+1));
             long recovery = CombatC0Diagnostics.Monsters(run).Sum(m => System.Math.Max(0,
                 MonsterRecoveryRules.Capture(root.RunSimulationConfig).Readiness(m.OptionId) - m.Health));
-            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - recovery));
+            Assert.That(run.ActiveMana, Is.Not.Null);
+            Assert.That(run.ActiveMana.Credited, Is.Positive);
+            Assert.That(root.Save.structureRuntime.ManaReserve,
+                Is.EqualTo(mana + run.ActiveMana.Credited - recovery).Within(1e-9));
             string diagnostics = RunPartyDiagnosticsPresenter.Build(run, root.Content.GetString);
             Assert.That(diagnostics, Does.Contain("E1 R").And.Contain("damage").And.Not.Contain("TileCoordinate"));
             Assert.That(controller.StartReplay(), Is.True);

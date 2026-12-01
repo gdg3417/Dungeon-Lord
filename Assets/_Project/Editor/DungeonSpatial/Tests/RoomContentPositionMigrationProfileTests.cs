@@ -422,8 +422,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void SchemaTwelveContractRemainsFrozenWhileSchemaThirteenActivatesPosition()
         {
-            Assert.That(CanonicalSaveSchemaVersions.CurrentWritableTarget, Is.EqualTo(CanonicalSaveSchemaVersions.AuthoredRouteIntroduction));
-            Assert.That(SaveMigration.LatestSchemaVersion, Is.EqualTo(CanonicalSaveSchemaVersions.AuthoredRouteIntroduction));
+            Assert.That(CanonicalSaveSchemaVersions.CurrentWritableTarget, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
+            Assert.That(SaveMigration.LatestSchemaVersion, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
             Assert.That(CanonicalSaveSchemaVersions.RoomContentPositionIntroduction, Is.EqualTo(13));
             CollectionAssert.AreEqual(new[] { "AssignmentId", "CategoryId", "OptionId",
                     "RoomInstanceId", "RoomLocalPosition", "Sequence" },
