@@ -282,7 +282,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 using var blockedMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.TransferBlocked);
                                 e.BlockTransfer(selected.due.Value, blocker.Sequence);
                             }
-                            else e.AdvanceThrough(selected.due.Value, 1, e.NextOrdinal);
+                            else
+                            {
+                                // A terminal party may have vacated this floor earlier in
+                                // the same due-time wave, or the tick may have funded it.
+                                // Apply the vacant-floor lifecycle before the new visit.
+                                if (bound?.TrapRestoration != null && TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
+                                    .Any(trap => trap.FloorId == e.TransferDestination && !owned.TrapApparatus.IsReady(trap.AssignmentId)))
+                                {
+                                    int sequence = p.Sequence;
+                                    Recover();
+                                    p = owner.Parties.Single(party => party.Sequence == sequence);
+                                }
+                                e.AdvanceThrough(selected.due.Value, 1, e.NextOrdinal);
+                            }
                         } else e.AdvanceThrough(selected.due.Value, 1, e.NextOrdinal);
                         LivingDungeonScheduling.Pin(p, e, profile); LivingDungeonScheduling.Change(owner);
                             if (e.IsTerminal) {

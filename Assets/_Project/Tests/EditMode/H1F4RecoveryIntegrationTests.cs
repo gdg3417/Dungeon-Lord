@@ -536,6 +536,184 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
+        [Test]
+        public void PassiveManaRestoresSpentTrapAfterTemporaryFundingShortage()
+        {
+            var h = new Harness(starterRoute: true, traps: true);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            h.Service.ConfigureStructuralRemovalPolicy(h.F.RemovalPolicy);
+            AcquireEconomyRoomTrap(h, MvpDungeonPlacementIds.ChillingSigilOptionId);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var trap = floor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+            var monster = floor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            h.Current.structureRuntime.ManaReserve = 0;
+            Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True, "Test starts at an exact depleted but valid wallet.");
+            var online = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
+                h.F.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
+            double passive = 0, recovery = 0, trapDebit = 0, active = 0;
+            int firstVacant = 0;
+            int nextVisit = 0;
+            for (int wall = 100; wall <= 330; wall++)
+            {
+                h.Wall.Seconds = wall;
+                var write = h.Service.AdvanceForeground(h.Current, h.Time.CaptureForegroundObservation(h.Service.CanonicalSession),
+                    h.Inputs.Bootstrap.tickSeconds, (candidate, tick) =>
+                    {
+                        var award = online.ApplyTick(candidate, h.Inputs.Configuration, tick);
+                        Assert.That(award.Applied, Is.True);
+                        passive += award.AwardedMana;
+                    });
+                Assert.That(write.IsSuccess, Is.True, write.Reason);
+                recovery += write.RecoveryManaSpent;
+                trapDebit += write.TrapRestorationManaSpent;
+                if (firstVacant == 0 && !h.Current.trapApparatus.IsReady(trap.AssignmentId) && h.Current.livingDungeon.Parties.Count == 0)
+                {
+                    firstVacant = wall;
+                    Assert.That(write.TrapRestorationManaSpent, Is.Zero);
+                    Assert.That(recovery, Is.Positive, "Monster recovery used available funds before the trap could be restored.");
+                    double wallet = h.Current.structureRuntime.ManaReserve;
+                    Assert.That(wallet - h.Service.ResearchProtectedReserve(h.Current), Is.LessThan(4));
+                    active = h.Current.runHistory.RecentOutcomes.Sum(outcome => outcome.ActiveMana?.Credited ?? 0);
+                    nextVisit = h.Current.runHistory.NextRunSequence;
+                    var suspendTraffic = h.Service.ExecuteCanonicalMutation(h.Current,
+                        DetachedCanonicalMutationRequest.Unassign(monster.AssignmentId, floor.FloorInstanceId));
+                    Assert.That(suspendTraffic.IsSuccess, Is.True, suspendTraffic.Reason);
+                    Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(wallet));
+                    Assert.That(h.Current.validatedCanonicalSpatialState.LifecycleAndOwnership.ReturnedContents
+                        .Any(row => row.AssignmentId == monster.AssignmentId), Is.True);
+                }
+                if (firstVacant == 0 || !h.Current.trapApparatus.IsReady(trap.AssignmentId)) continue;
+                Assert.That(wall, Is.GreaterThan(firstVacant));
+                Assert.That(h.Current.runHistory.NextRunSequence, Is.EqualTo(nextVisit));
+                Assert.That(trapDebit, Is.EqualTo(4));
+                Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(active + passive - recovery - trapDebit).Within(1e-8));
+                var durable = h.Service.CanonicalSession.GetCurrentBytes();
+                var reopened = h.Service.LoadOrCreate("traps-restored-from-passive", out var reason);
+                Assert.That(reopened, Is.Not.Null, reason);
+                Assert.That(reopened.trapApparatus.IsReady(trap.AssignmentId), Is.True);
+                CollectionAssert.AreEqual(durable, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+                return;
+            }
+            Assert.Fail("Vacating the floor and allowing normal passive generation must fund a later restoration.");
+        }
+
+        [Test]
+        public void HistoricalUnprovenTrapRemainsUnprovenThroughCrossDomainMove()
+        {
+            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100);
+            PhaseSixA4Tests.AddContent(f, 1, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            var floor = f.State.Floors.Single(value => value.FloorIndex == 1);
+            var original = floor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+            string legacy = Encoding.UTF8.GetString(f.Session.GetCurrentBytes()).Replace(
+                "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",", "\"schemaVersion\":20,");
+            int start = legacy.IndexOf(",\"trapApparatus\":", StringComparison.Ordinal);
+            int end = legacy.IndexOf(",\"timeProvenance\":", start, StringComparison.Ordinal);
+            Assert.That(end, Is.GreaterThan(start));
+            // A fresh schema-20 fixture has the assignment and retains no historical payment ledger.
+            f.FileSystem.Seed(f.ActivePath, Encoding.UTF8.GetBytes(legacy.Remove(start, end - start)));
+            var h = new Harness(traps: true, preparedFixture: f);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            Assert.That(h.Current.trapApparatus.RefundBasis(original.AssignmentId), Is.Zero);
+            var exit = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == exit.NodeId);
+            var draft = TransactionalDungeonDraft.Create(h.Current.validatedCanonicalSpatialState, h.Service.DungeonDraftContext,
+                h.Service.CreateDungeonDraftStore());
+            Assert.That(h.Service.AcceptCorridorTrapDraft(h.Current, draft, new DungeonDraftCorridorTrap
+            {
+                Operation = CorridorTrapOperation.Move, FloorInstanceId = floor.FloorInstanceId, EdgeId = edge.EdgeId,
+                AssignmentId = original.AssignmentId, Tile = edge.AuthoredGeometry.Passage[0]
+            }, out string reason), Is.True, reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            double wallet = h.Current.structureRuntime.ManaReserve;
+            var committed = h.Service.CommitDungeonDraft(h.Current, draft);
+            Assert.That(committed.IsSuccess, Is.True, committed.Reason);
+            Assert.That(h.Current.trapApparatus.RefundBasis(original.AssignmentId), Is.Zero);
+            Assert.That(h.Current.trapApparatus.IsReady(original.AssignmentId), Is.True);
+            Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(wallet));
+            var moved = h.Current.corridorContent.Assignments.Single();
+            Assert.That(moved.AssignmentId, Is.EqualTo(original.AssignmentId));
+            Assert.That(moved.OptionId, Is.EqualTo(original.OptionId));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OverlappingForegroundCaptureUsesLiveApparatusAfterVacancy(bool funded)
+        {
+            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, productionTrapRules: true);
+            var h = new Harness(traps: true, preparedFixture: f);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+            var entrance = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance);
+            var edge = floor.Layout.Edges.Single(link => link.SourceNodeId == entrance.NodeId);
+            var placed = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.PlaceCorridor(
+                MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId,
+                floor.FloorInstanceId, edge.EdgeId, edge.AuthoredGeometry.Passage[0]));
+            Assert.That(placed.IsSuccess, Is.True, placed.Reason);
+            string assignment = h.Current.corridorContent.Assignments.Single().AssignmentId;
+            h.Current.structureRuntime.ManaReserve = funded ? 300 : 0;
+            Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True);
+            var online = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
+                f.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
+            var context = ResearchContext(f, h.Inputs);
+            var seen = new HashSet<int>();
+            var overlapping = new HashSet<string>(StringComparer.Ordinal);
+            double restorationWhileOccupied = 0;
+            int priorNextVisit = h.Current.runHistory.NextRunSequence;
+            for (int wall = 100; wall <= 400; wall++)
+            {
+                h.Wall.Seconds = wall;
+                var write = h.Service.AdvanceForeground(h.Current, h.Time.CaptureForegroundObservation(h.Service.CanonicalSession),
+                    h.Inputs.Bootstrap.tickSeconds, (candidate, tick) => online.ApplyTick(candidate, h.Inputs.Configuration, tick));
+                Assert.That(write.IsSuccess, Is.True, write.Reason);
+                var living = h.Current.livingDungeon;
+                if (living.Parties.Count == 2 && h.Current.runHistory.NextRunSequence > priorNextVisit &&
+                    !h.Current.trapApparatus.IsReady(assignment))
+                {
+                    var profile = LivingDungeonContracts.Profile(living, context.LivingDungeonProfiles);
+                    var first = LivingDungeonContracts.Restore(living.Parties[0], profile);
+                    var second = LivingDungeonContracts.Restore(living.Parties[1], profile);
+                    try
+                    {
+                        if (first.OccupiedFloor == floor.FloorInstanceId && first.TrapDecisions.Any(decision =>
+                            decision.AssignmentId == assignment && decision.Authorized) && second.Snapshot.TrapCandidate(assignment) != null &&
+                            second.TrapDecisions.All(decision => decision.AssignmentId != assignment))
+                            overlapping.Add(second.Party.RunId);
+                    }
+                    finally { first.Abandon(); second.Abandon(); }
+                }
+                priorNextVisit = h.Current.runHistory.NextRunSequence;
+                if (living.Parties.Count > 0 && overlapping.Any(id => living.Parties.Any(p => "run-" + p.Sequence == id)))
+                    restorationWhileOccupied += write.TrapRestorationManaSpent;
+                if (overlapping.Count == 0) continue;
+                var replayProfile = LivingDungeonContracts.Profile(living, context.LivingDungeonProfiles);
+                foreach (var party in living.Parties.Where(p => !seen.Contains(p.Sequence) && overlapping.Contains("run-" + p.Sequence)))
+                {
+                    var execution = LivingDungeonContracts.Restore(party, replayProfile);
+                    try
+                    {
+                        var decisions = execution.TrapDecisions.Where(decision => decision.AssignmentId == assignment).ToArray();
+                        if (decisions.Length == 0) continue;
+                        Assert.That(decisions, Has.Length.EqualTo(1));
+                        seen.Add(party.Sequence);
+                        if (decisions[0].Authorized != funded) continue;
+                        Assert.That(decisions[0].ReasonCode, Is.EqualTo(funded ? "run.trap.activated" : "run.trap.unready"));
+                        Assert.That(h.Current.trapApparatus.IsReady(assignment), Is.False);
+                        if (funded) Assert.That(restorationWhileOccupied, Is.GreaterThanOrEqualTo(4));
+                        var bytes = h.Service.CanonicalSession.GetCurrentBytes();
+                        var durable = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
+                        Assert.That(durable.IsValid, Is.True, durable.Reason);
+                        Assert.That(durable.TrapApparatus.IsReady(assignment), Is.False);
+                        var persistedParty = durable.LivingDungeon.Parties.Single(record => record.Sequence == party.Sequence);
+                        CollectionAssert.AreEqual(party.Checkpoint, persistedParty.Checkpoint);
+                        CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(h.Service.SavePath));
+                        return;
+                    }
+                    finally { execution.Abandon(); }
+                }
+            }
+            Assert.Fail("A later visit captured while the apparatus was spent must reach it and use the live condition.");
+        }
+
         [SetCulture("en-US")]
         [TestCase("deep-baseline")]
         [TestCase("deep-entry-spike")]
