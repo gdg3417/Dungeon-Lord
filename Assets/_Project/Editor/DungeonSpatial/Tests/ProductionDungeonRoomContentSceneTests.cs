@@ -681,6 +681,12 @@ namespace DungeonBuilder.M0.Tests
                                 "Confirm restores ordinary room detail layout");
                             Assert.That(contextDetails.resolvedStyle.display,Is.EqualTo(ordinaryDetailsDisplay));
                             Assert.That(contextDetails.resolvedStyle.flexGrow,Is.EqualTo(ordinaryDetailsGrow).Within(.01f));
+                            controller.BeginMove(); controller.TapWorld(sourceCell);
+                            Assert.That(controller.ConfirmContentPlacement(),Is.True,
+                                "Returning the same apparatus to its room keeps the next layout case on its authored source tile");
+                            yield return SettleContentPanel();
+                            Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(identity.AssignmentId),
+                                "Cross-domain round trip preserves the trap assignment identity");
                         }
                         if (!accumulated && identity == identities[0] && text == DungeonTextSize.Large && size.x == 1024)
                             yield return RoomContentCapture("placement-compact-narrow-after-confirm.png");
