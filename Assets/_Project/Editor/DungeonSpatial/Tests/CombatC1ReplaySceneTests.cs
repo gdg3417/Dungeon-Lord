@@ -376,10 +376,37 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place("placement.category.monster","placement.option.monster.skeleton",room.RoomInstanceId,other.FloorInstanceId,new TileCoordinate(0,0))).IsSuccess,Is.True);
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place("placement.category.loot_node","placement.option.loot_node.hidden_cache",room.RoomInstanceId,other.FloorInstanceId,new TileCoordinate(1,1))).IsSuccess,Is.True);
             Assert.That(root.SaveService.CommitFloorLifecycle(root.Save,FloorLifecycleAction.Activate,other.FloorInstanceId).IsSuccess,Is.True);
-            CompleteForegroundTrapSceneRun();
-            Assert.That(root.Save.runHistory.LatestOutcome.PresentationSteps.Any(s=>s.Kind==RunStepKind.FloorTransfer),Is.True);
+            Assert.That(root.SimulateRunOnce(), Is.False, "Manual execution cannot bypass deployed apparatus");
             yield return StabilizeReadOnlySceneBaseline(); var bytes=File.ReadAllBytes(root.SaveService.SavePath); var live=JsonUtility.ToJson(root.Save);
-            Assert.That(controller.StartReplay(),Is.True); controller.ToggleReplayPause();
+
+            // The authored 2-HP/100-damage renderer scenario needs its exact
+            // casualty and transfer evidence. Calculate it on a detached copy
+            // and supply only the outcome during the synchronous replay start.
+            var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
+            Assert.That(owned.CurrentTargetValidated, Is.True, owned.Reason);
+            Assert.That(CanonicalMvpRouteProjection.TryPublishValidated(owned, root.ProductionSpatialContent,
+                out var detached, out string projectionReason), Is.True, projectionReason);
+            var simulation = new RunSimulationService(context.RecoveryInputs.Configuration, context.RecoveryInputs.Loot);
+            simulation.CalculatePhaseFiveBRun(detached, owned, root.ProductionSpatialContent,
+                RunPostureResolver.BalancedId, root.SaveSpatialMigrationLimits.Canonical);
+            var fixtureOutcome = detached.runHistory.LatestOutcome;
+            Assert.That(fixtureOutcome.PresentationSteps.Any(step => step.Kind == RunStepKind.FloorTransfer), Is.True);
+            fixtureOutcome.PresentationLayoutFingerprint = root.SaveService.DungeonDraftContext.Fingerprint(owned.State);
+            Assert.That(RunTransientEvidence.TryCorridorFingerprint(fixtureOutcome, owned.CorridorContent,
+                root.SaveSpatialMigrationLimits.Canonical, out var corridorFingerprint), Is.True);
+            fixtureOutcome.PresentationCorridorFingerprint = corridorFingerprint;
+            var publishedOutcome = root.Save.runHistory.LatestOutcome;
+            try
+            {
+                root.Save.runHistory.LatestOutcome = fixtureOutcome;
+                Assert.That(controller.StartReplay(), Is.True);
+            }
+            finally { root.Save.runHistory.LatestOutcome = publishedOutcome; }
+            CollectionAssert.AreEqual(bytes, root.SaveService.CanonicalSession.GetCurrentBytes());
+            Assert.That(JsonUtility.ToJson(root.Save), Is.EqualTo(live));
+            controller.ToggleReplayPause();
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             var floors=new System.Collections.Generic.HashSet<string>(); var positions=new System.Collections.Generic.HashSet<Vector2>(); bool corridor=false,captured=false,checkedHistory=false;
             while(true)
