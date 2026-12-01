@@ -285,7 +285,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     writer.Node(); writer.Token("{"); bool first = true;
                     foreach (var p in f.Value.Fields)
                     {
-                        if (p.Key == MonsterContinuity.Owner || p.Key == TimeProvenance.Owner) continue;
+                        if (p.Key == MonsterContinuity.Owner || p.Key == TimeProvenance.Owner ||
+                            p.Key == TrapApparatusState.Owner || p.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember)
+                            continue;
                         // Synthetic frozen fixtures project only legacy edges. Schema 19 writes an
                         // explicit null field for these edges which the frozen reader never accepted.
                         if (p.Key == "spatialFloors") ProjectLegacyEdgeShape(p.Value, includeAuthoredGeometry: false);

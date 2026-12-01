@@ -548,9 +548,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Node child; if (!Value(bytes, ref p, limits, budget, out child)) return Failure(budget, p, out reason, out errorOffset);
                         f.Node.Elements.Add(child); f.CanClose = true;
                         int arrayLimit = limits.MaximumArrayElements;
-                        if (limits.MaximumMonsterRecords > arrayLimit && (Find(root, "schemaVersion")?.Text == "15" ||
-                            Find(root, "schemaVersion")?.Text == "16" || Find(root, "schemaVersion")?.Text == "17" ||
-                            Find(root, "schemaVersion")?.Text == "18" || Find(root, "schemaVersion")?.Text == "19"))
+                        if (limits.MaximumMonsterRecords > arrayLimit && Find(root, "schemaVersion")?.Text is
+                            "15" or "16" or "17" or "18" or "19" or "20" or "21" or "22")
                         {
                             var primaryOwner = Find(root, "primary");
                             var monsters = primaryOwner == null ? null : Find(primaryOwner, MonsterContinuity.Owner);
