@@ -10,6 +10,7 @@ using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using DungeonBuilder.M0.Gameplay.RunSimulation;
 using NUnit.Framework;
+using UnityEngine;
 using Fixture = DungeonBuilder.M0.Tests.EditMode.DetachedCanonicalWriteAuthorityTests.Fixture;
 using Faults = DungeonBuilder.M0.Tests.EditMode.Gd66DetachedSpatialMigrationTransactionTests;
 
@@ -121,31 +122,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 throw new InvalidOperationException("phase8.uat.export_root_unowned");
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             long start = now - 1600;
-            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(start, productionTrapRules: true);
+            var f = CreateTrapWorkshopGeometry(start);
             var first = f.State.Floors.Single(floor => floor.FloorIndex == 0);
-            var room = first.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Room);
-            f.Runtime.completedResearch.ProjectIds = f.Runtime.completedResearch.ProjectIds.Append(BasicBranchingResearchAuthority.ResearchId)
-                .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-            var branch = OptionalBranchStructuralEditService.PreviewConstruction(f.State,
-                new OptionalBranchConstructionRequest { FloorInstanceId = first.FloorInstanceId, OriginNodeId = room.NodeId,
-                    OriginConnectionPointId = "east", CorridorLength = 3 }, f.Runtime.completedResearch, f.BranchingResearch,
-                f.Production, f.Configuration, f.Profile.Canonical);
-            Assert.That(branch.IsValid, Is.True, string.Join(", ", branch.ReasonCodes));
-            f.Accept(f.Execute(DetachedCanonicalMutationRequest.ConstructBranch(branch)));
-            var optional = f.State.Floors[0].Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional);
-            var tile = optional.CorridorTiles.OrderBy(cell => cell.X).First();
-            TileCoordinate At(int x, int y) => new TileCoordinate(tile.X + x, tile.Y + y);
-            var passage = new[] { tile, At(1, 0), At(2, 0), At(2, 1), At(3, 1), At(4, 1) };
-            var draft = TransactionalDungeonDraft.Create(f.State, TransactionalRoomConstructionTests.Context(f),
-                new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile));
-            Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.ConnectBranch,
-                FloorInstanceId = first.FloorInstanceId, SourceNodeId = optional.SourceNodeId, TargetId = optional.EdgeId,
-                Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "", Passage = passage } } }),
-                Is.True, draft.Reason);
-            TransactionalRoomConstructionTests.Flush(draft);
-            f.Accept(PhaseSixA4Tests.Writer(f).CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, draft));
-            f.Accept(f.Execute(DetachedCanonicalMutationRequest.PlaceCorridor(MvpDungeonPlacementIds.LootNodeCategoryId,
-                MvpDungeonPlacementIds.HiddenCacheOptionId, first.FloorInstanceId, optional.OptionalBranchId, passage.Last())));
             var h = new Harness(traps: true, preparedFixture: f, startingWall: start);
             h.Start(); h.Accept(start); h.Accept(start); h.Accept(start);
             h.Service.ConfigureStructuralRemovalPolicy(f.RemovalPolicy);
@@ -207,6 +185,149 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(validated.IsValid, Is.True, validated.Reason);
                 using var file = new FileStream(Path.Combine(output, name + ".json"), FileMode.CreateNew, FileAccess.Write);
                 file.Write(bytes, 0, bytes.Length);
+            }
+        }
+
+        private static Fixture CreateTrapWorkshopGeometry(long start)
+        {
+            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(start, productionTrapRules: true);
+            var first = f.State.Floors.Single(floor => floor.FloorIndex == 0);
+            var room = first.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Room);
+            f.Runtime.completedResearch.ProjectIds = f.Runtime.completedResearch.ProjectIds.Append(BasicBranchingResearchAuthority.ResearchId)
+                .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            var branch = OptionalBranchStructuralEditService.PreviewConstruction(f.State,
+                new OptionalBranchConstructionRequest { FloorInstanceId = first.FloorInstanceId, OriginNodeId = room.NodeId,
+                    OriginConnectionPointId = "east", CorridorLength = 3 }, f.Runtime.completedResearch, f.BranchingResearch,
+                f.Production, f.Configuration, f.Profile.Canonical);
+            Assert.That(branch.IsValid, Is.True, string.Join(", ", branch.ReasonCodes));
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.ConstructBranch(branch)));
+            var optional = f.State.Floors[0].Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional);
+            var tile = optional.CorridorTiles.OrderBy(cell => cell.X).First();
+            TileCoordinate At(int x, int y) => new TileCoordinate(tile.X + x, tile.Y + y);
+            var passage = new[] { tile, At(1, 0), At(2, 0), At(2, 1), At(3, 1), At(4, 1) };
+            var draft = TransactionalDungeonDraft.Create(f.State, TransactionalRoomConstructionTests.Context(f),
+                new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile));
+            Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.ConnectBranch,
+                FloorInstanceId = first.FloorInstanceId, SourceNodeId = optional.SourceNodeId, TargetId = optional.EdgeId,
+                Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "", Passage = passage } } }),
+                Is.True, draft.Reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            f.Accept(PhaseSixA4Tests.Writer(f).CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, draft));
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.PlaceCorridor(MvpDungeonPlacementIds.LootNodeCategoryId,
+                MvpDungeonPlacementIds.HiddenCacheOptionId, first.FloorInstanceId, optional.OptionalBranchId, passage.Last())));
+            return f;
+        }
+
+        [Test]
+        public void WorkshopForegroundRoomTrapFollowsTheRouteAndItsRenderedPositions()
+        {
+            var corner = new TileCoordinate(3, 3);
+            var baseline = Visit(null);
+            TestContext.WriteLine("Workshop steps: " + string.Join(" | ", baseline.Outcome.PresentationSteps
+                .Where(step => step.FloorIndex == 0 && step.PositionSpace != RunPositionSpace.None)
+                .Select(step => $"{step.Kind} {step.PositionSpace} ({step.Position.X},{step.Position.Y}) {step.ContinueChosen}")));
+            var offPath = Visit(corner);
+            var crossed = baseline.Outcome.PresentationSteps.First(step => step.Kind == RunStepKind.Movement &&
+                step.PositionSpace == RunPositionSpace.RoomLocal && step.FloorIndex == 0 &&
+                !step.Position.Equals(new TileCoordinate(1, 1)) && !step.Position.Equals(new TileCoordinate(0, 0))).Position;
+            var onPath = Visit(crossed);
+            Assert.That(baseline.Outcome.PresentationSteps.Count(step => step.Kind == RunStepKind.BranchDecision), Is.GreaterThanOrEqualTo(1));
+            Assert.That(baseline.Traps, Is.Empty);
+            Assert.That(offPath.Traps, Is.Empty);
+            Assert.That(offPath.Outcome.SpatialEvents.Any(step =>
+                step.Kind == RunSpatialEventKind.TrapTriggered || step.Kind == RunSpatialEventKind.TrapSuppressed), Is.False);
+            Assert.That(offPath.Restoration, Is.Zero);
+            Assert.That(offPath.Spent, Is.False);
+            Assert.That(offPath.Outcome.EncounterEvents.Any(step => step.OptionId == MvpDungeonPlacementIds.SpikeTrapOptionId), Is.False);
+            CollectionAssert.AreEqual(Roster(baseline.Outcome), Roster(offPath.Outcome));
+            CollectionAssert.AreEqual(Roster(baseline.Outcome), Roster(onPath.Outcome));
+            CollectionAssert.AreEqual(Movement(baseline.Outcome), Movement(offPath.Outcome));
+            CollectionAssert.AreEqual(baseline.Outcome.PresentationSteps.Where(step => step.Kind == RunStepKind.BranchDecision).Select(step => step.ContinueChosen),
+                offPath.Outcome.PresentationSteps.Where(step => step.Kind == RunStepKind.BranchDecision).Select(step => step.ContinueChosen));
+            Assert.That(Movement(offPath.Outcome).Any(step => step.FloorIndex == 0 &&
+                step.PositionSpace == RunPositionSpace.RoomLocal && step.Position.Equals(corner)), Is.False);
+            var activation = onPath.Traps.Single();
+            Assert.That(activation.Position, Is.EqualTo(crossed));
+            Assert.That(activation.Encounter, Is.Not.Null);
+            Assert.That(activation.Encounter.Damage, Is.Positive);
+            Assert.That(activation.TrapAuthorizationReason, Is.EqualTo("run.trap.activated"));
+            Assert.That(onPath.Spent, Is.True);
+            Assert.That(onPath.Restoration, Is.EqualTo(4));
+            CollectionAssert.AreEqual(Movement(baseline.Outcome).Take(Movement(onPath.Outcome, activation.Ordinal).Count()),
+                Movement(onPath.Outcome, activation.Ordinal));
+            TestContext.WriteLine($"Off-path Spike ({corner.X},{corner.Y}): no decision, no restoration. Crossed Spike ({crossed.X},{crossed.Y}): damage {activation.Encounter.Damage}, restoration {onPath.Restoration}.");
+
+            static IEnumerable<(int FloorIndex, RunPositionSpace PositionSpace, TileCoordinate Position)> Movement(RunOutcomeRecord outcome, long before = long.MaxValue) =>
+                outcome.PresentationSteps.Where(step => step.Kind == RunStepKind.Movement && step.Ordinal < before)
+                    .Select(step => (step.FloorIndex, step.PositionSpace, step.Position));
+            static IEnumerable<(int Ordinal, string ClassId, int MaxHealth)> Roster(RunOutcomeRecord outcome) =>
+                outcome.Party.Members.Select(member => (member.MemberOrdinal, member.ClassId, member.MaxHealth));
+
+            (RunOutcomeRecord Outcome, RunStep[] Traps, double Restoration, bool Spent) Visit(TileCoordinate? trap)
+            {
+                var f = CreateTrapWorkshopGeometry(100);
+                var h = new Harness(traps: true, preparedFixture: f);
+                h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+                var floor = h.Current.validatedCanonicalSpatialState.Floors[0];
+                var room = floor.Layout.Rooms.Single();
+                string assignment = null;
+                if (trap.HasValue)
+                {
+                    var added = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.Place(
+                        MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId,
+                        room.RoomInstanceId, floor.FloorInstanceId, trap.Value));
+                    Assert.That(added.IsSuccess, Is.True, added.Reason);
+                    floor = h.Current.validatedCanonicalSpatialState.Floors[0];
+                    assignment = floor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
+                }
+                var funded = h.Service.SetQaMana(h.Current, true);
+                Assert.That(funded.IsSuccess, Is.True, funded.Reason);
+                string run = "run-" + h.Current.runHistory.NextRunSequence;
+                var online = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
+                    f.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
+                var worldObject = new GameObject("Workshop foreground coordinate verification");
+                var policy = ScriptableObject.CreateInstance<DungeonPresentationPolicy>();
+                try
+                {
+                    var world = worldObject.AddComponent<DungeonFloorWorldView>();
+                    world.Initialize(policy);
+                    int maximumTiles = f.Profile.Canonical.Spatial.MaximumMaterializedTiles;
+                    world.Render(floor, f.Production, h.Inputs.Occupancy, maximumTiles, maximumTiles, false);
+                    var seen = new HashSet<long>();
+                    double restoration = 0;
+                    bool spent = false;
+                    for (int wall = 100; wall <= 240; wall++)
+                    {
+                        h.Wall.Seconds = wall;
+                        var result = h.Service.AdvanceForeground(h.Current, h.Time.CaptureForegroundObservation(h.Service.CanonicalSession),
+                            h.Inputs.Bootstrap.tickSeconds, (data, tick) => online.ApplyTick(data, h.Inputs.Configuration, tick));
+                        Assert.That(result.IsSuccess, Is.True, result.Reason);
+                        Assert.That(result.ForegroundAdmissionReason, Is.Null);
+                        restoration += result.TrapRestorationManaSpent;
+                        spent |= assignment != null && !h.Current.trapApparatus.IsReady(assignment);
+                        var view = h.Service.InspectForeground(h.Current, h.Inputs.Bootstrap.tickSeconds).Parties
+                            .SingleOrDefault(value => value.RunId == run && value.FloorId == floor.FloorInstanceId);
+                        if (view?.PositionStep is RunStep step && view.Members.Any(member => member.Health > 0) && seen.Add(step.Ordinal))
+                        {
+                            world.PresentForeground(view, false);
+                            Vector2 offset = step.PositionSpace == RunPositionSpace.RoomLocal ? new Vector2(room.Anchor.X, room.Anchor.Y) : Vector2.zero;
+                            Assert.That(world.ForegroundPartyVisible, Is.True);
+                            Assert.That(world.ForegroundPartyPosition, Is.EqualTo(offset + new Vector2(step.Position.X + .5f, step.Position.Y + .5f)));
+                        }
+                        var outcome = h.Current.runHistory.RecentOutcomes.FirstOrDefault(row => row.RunId == run);
+                        if (outcome == null) continue;
+                        Assert.That(seen.Count, Is.GreaterThan(3));
+                        Assert.That(assignment == null || h.Current.trapApparatus.IsReady(assignment), Is.True);
+                        return (outcome, outcome.PresentationSteps.Where(step => step.Kind == RunStepKind.TrapTrigger).ToArray(),
+                            restoration, spent);
+                    }
+                    throw new InvalidOperationException("The first workshop visit did not complete.");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(worldObject);
+                    UnityEngine.Object.DestroyImmediate(policy);
+                }
             }
         }
 

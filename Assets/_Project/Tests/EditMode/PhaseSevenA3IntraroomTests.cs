@@ -56,16 +56,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var f = Fixture.Create(null); var d = f.Production.Catalog.Rooms.Single(r => r.RoomDefinitionId == id);
             var cells = IntraroomSnapshot.DeriveTraversableTiles(d, f.Profile.Canonical.Spatial.MaximumMaterializedTiles);
             Assert.That(cells, Has.Length.EqualTo(count));
+            var displayFloor = new SavedSpatialFloor { Layout = new FloorSpatialLayout { Rooms = new[] {
+                new RoomSpatialInstance { RoomInstanceId = "display.room", RoomDefinitionId = id, Anchor = T(7, 9),
+                    Orientation = orientation } } } };
             foreach (var cell in cells)
             {
                 Assert.That(RoomLocalCoordinateTransform.TryToFloor(cell, d.GrossFootprint, T(7, 9), orientation,
                     out var global), Is.True);
                 Assert.That(d.ResolveUsableTiles(T(7, 9), orientation, new SpatialValidationWorkloadLimits(4096)),
                     Does.Contain(global));
+                Assert.That(DungeonRunReplay.TryProject(cell, RunPositionSpace.RoomLocal, "display.room",
+                    displayFloor, f.Production.Catalog, out var projected), Is.True);
+                Assert.That(projected, Is.EqualTo(new Vector2(global.X + .5f, global.Y + .5f)));
             }
             var paths = new DeterministicRoomPaths(cells, 4096);
             Assert.That(paths.TryShortest(cells.First(), new[] { cells.Last() }, out var path), Is.True);
             Assert.That(path.Length, Is.EqualTo(d.GrossFootprint.Width + d.GrossFootprint.Height - 1));
+        }
+
+        [Test]
+        public void LootDestinationRatherThanATrapCreatesTheDetour()
+        {
+            var cell = T(0, 2);
+            var ordinary = Run(Room());
+            var trapOnly = Run(Room(Trap(cell.X, cell.Y)));
+            var lootOnly = Run(Room(Loot("loot", 0, 3)));
+            var trappedLoot = Run(Room(Loot("loot", 0, 3), Trap(cell.X, cell.Y)));
+            TileCoordinate[] Path(RunOutcomeRecord run) =>
+                run.SpatialEvents.Single(step => step.Kind == RunSpatialEventKind.AdventurerTraversal).Path;
+
+            CollectionAssert.AreEqual(Path(ordinary), Path(trapOnly));
+            Assert.That(Path(trapOnly), Has.No.Member(cell));
+            Assert.That(trapOnly.EncounterEvents, Is.Empty);
+            CollectionAssert.AreEqual(Path(lootOnly), Path(trappedLoot));
+            CollectionAssert.AreEqual(new[] { T(0, 1), cell, T(0, 3) }, Path(trappedLoot).Take(3));
+            var activation = trappedLoot.SpatialEvents.Single(step => step.Kind == RunSpatialEventKind.TrapTriggered);
+            var objective = trappedLoot.SpatialEvents.Single(step => step.Kind == RunSpatialEventKind.LootReached);
+            Assert.That(activation.Position, Is.EqualTo(cell));
+            Assert.That(activation.PathStep, Is.LessThan(objective.PathStep));
+            Assert.That(trappedLoot.EncounterEvents.Single().Damage, Is.GreaterThan(0));
         }
 
         [Test]
