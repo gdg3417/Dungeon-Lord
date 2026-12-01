@@ -34,6 +34,17 @@ namespace DungeonBuilder.M0.Tests
             var actions=ui.Q("contentPlacementActions").worldBound;
             var session=ui.Q("sessionActions").worldBound; var panel=ui.Q("bottomChrome").worldBound;
             var infoLabel=ui.Q<Label>("contentPlacementInfo"); var capacityLabel=ui.Q<Label>("contentCapacity");
+            if (corridorTrapMove)
+            {
+                var actionPanel=ui.Q("contentPlacementActions"); var cancel=ui.Q<Button>("cancelContent");
+                var moveStatus=ui.Q<Label>("status"); var trapContext=ui.Q("corridorTrapPanel");
+                TestContext.WriteLine("TRAP MOVE UI "+state+" assignment="+controller.SelectedContent?.AssignmentId+
+                    " actions="+actionPanel.style.display+"/"+actionPanel.resolvedStyle.display+"/"+actions+
+                    " cancel="+cancel.style.display+"/"+cancel.resolvedStyle.display+"/"+cancel.worldBound+
+                    " status="+moveStatus.style.display+"/"+moveStatus.resolvedStyle.display+"/"+moveStatus.text+
+                    " corridor="+trapContext.style.display+"/"+trapContext.resolvedStyle.display+
+                    " details="+details.resolvedStyle.display+"/"+details.worldBound);
+            }
             var information=infoLabel.worldBound; var capacity=capacityLabel.worldBound;
             float natural=information.yMax-capacity.yMin+capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom;
             float blank=details.contentViewport.worldBound.height-natural;
