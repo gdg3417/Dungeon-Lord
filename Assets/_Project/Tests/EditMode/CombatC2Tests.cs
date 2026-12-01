@@ -346,9 +346,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase(15,165,true)] [TestCase(15,166,false)]
         [TestCase(16,165,true)] [TestCase(16,166,false)]
         [TestCase(17,165,true)] [TestCase(17,166,false)]
+        [TestCase(20,165,true)] [TestCase(20,166,false)]
+        [TestCase(21,165,true)] [TestCase(21,166,false)]
+        [TestCase(22,165,true)] [TestCase(22,166,false)]
         [TestCase(15,128,true)] [TestCase(15,129,false)]
         [TestCase(16,128,true)] [TestCase(16,129,false)]
         [TestCase(17,128,true)] [TestCase(17,129,false)]
+        [TestCase(20,128,true)] [TestCase(20,129,false)]
+        [TestCase(21,128,true)] [TestCase(21,129,false)]
+        [TestCase(22,128,true)] [TestCase(22,129,false)]
         public void RawMonsterAllowanceIsBoundedAndDoesNotExpandOrdinaryArrays(int schema,int count,bool expected)
         {
             var profile=SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;

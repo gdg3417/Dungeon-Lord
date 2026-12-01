@@ -158,9 +158,20 @@ namespace DungeonBuilder.M0
             var ui = document.rootVisualElement;
             var panel = ui.Q("corridorTrapPanel");
             var edge = SelectedPhysicalCorridor;
-            bool visible = edge != null && root.TrapRestoration != null;
+            bool roomTrapMove = edge == null && corridorIntent?.IsMove == true &&
+                selected?.CategoryId == MvpDungeonPlacementIds.TrapCategoryId;
+            bool visible = (edge != null || roomTrapMove) && root.TrapRestoration != null;
             panel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (!visible) return;
+            if (roomTrapMove)
+            {
+                ui.Q<Label>("corridorTrapCapacity").text = string.Empty;
+                ui.Q<Label>("corridorTrapDetails").text = Text(feedback ?? "ui.dungeon.trap.move_tile");
+                ui.Q("corridorTrapActions").style.display = DisplayStyle.None;
+                var pendingChoices = ui.Q("corridorTrapChoices").GetFirstAncestorOfType<ScrollView>();
+                if (pendingChoices != null) pendingChoices.style.display = DisplayStyle.None;
+                return;
+            }
             var selectedTrap = SelectedCorridorTrap;
             var onEdge = corridorContents.Where(a => a.FloorInstanceId == selectedFloor && a.EdgeId == edge.EdgeId).ToArray();
             int used = onEdge.Count(a => a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);

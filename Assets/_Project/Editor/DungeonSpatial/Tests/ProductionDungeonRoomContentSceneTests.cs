@@ -26,7 +26,7 @@ namespace DungeonBuilder.M0.Tests
                 if (trace) TraceSceneState("construction.after-yield-" + i);
             }
         }
-        private void AssertCompactContentPanel(string state, bool compact = true)
+        private void AssertCompactContentPanel(string state, bool compact = true, bool corridorTrapMove = false)
         {
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             var landscape = ui.Q<ScrollView>("landscapeContext");
@@ -50,7 +50,14 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
             Assert.That(ui.Q<Button>("cancelContent").worldBound.xMax,Is.LessThanOrEqualTo(ui.Q<Button>("confirmContent").worldBound.xMin+.5f),state);
             foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
-            if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
+            if (landscape == null && corridorTrapMove)
+            {
+                var moveFeedback=ui.Q<Label>("corridorTrapDetails");
+                Assert.That(ui.Q("corridorTrapPanel").resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),state+" corridor movement context visible");
+                Assert.That(moveFeedback.text,Is.Not.Empty,state+" localized corridor movement feedback");
+                Assert.That(moveFeedback.worldBound.height,Is.GreaterThan(0),state+" movement feedback occupies visible space");
+            }
+            else if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
             if(compact)
             {
                 if(details.contentViewport.worldBound.height<natural-.5f)
@@ -610,17 +617,24 @@ namespace DungeonBuilder.M0.Tests
                         var current=controller.Draft.ReadModel.Floors[0].RoomContents.Assignments.Single(a=>a.AssignmentId==identity.AssignmentId);
                         controller.TapWorld(ContentCell(room,current.RoomLocalPosition.X,current.RoomLocalPosition.Y)); controller.BeginMove();
                         int commands=controller.Draft.CommandCount;
-                        yield return SettleContentPanel(); AssertCompactContentPanel("Move instruction "+identity.CategoryId+" costs="+accumulated);
+                        yield return SettleContentPanel(); AssertCompactContentPanel("Move instruction "+identity.CategoryId+" costs="+accumulated,
+                            corridorTrapMove: identity.CategoryId=="placement.category.trap");
                         if(!accumulated && identity==identities[0] && text==DungeonTextSize.Default && size.x!=1024)
                             yield return RoomContentCapture(size.x==720 ? "placement-compact-portrait-move.png" : "placement-compact-landscape-move.png");
+                        if (identity.CategoryId=="placement.category.trap")
+                            Assert.That(ui.Q<Label>("corridorTrapDetails").text,
+                                Is.EqualTo(root.Content.GetString("ui.dungeon.trap.move_tile",null)),
+                                "Room-to-corridor trap movement keeps its localized destination instruction visible");
                         var valid=ContentCell(room,identity.RoomLocalPosition.X,1+iteration%2);
                         controller.TapWorld(valid); Assert.That(controller.ContentPreview.IsValid,Is.True,controller.ContentPreview.Reason);
-                        yield return SettleContentPanel(); AssertCompactContentPanel("Valid Move "+identity.CategoryId+" costs="+accumulated);
+                        yield return SettleContentPanel(); AssertCompactContentPanel("Valid Move "+identity.CategoryId+" costs="+accumulated,
+                            corridorTrapMove: identity.CategoryId=="placement.category.trap");
                         if(accumulated && identity==identities[0] && text==DungeonTextSize.Large && size.x==1024)
                         { controller.FocusRoom(); yield return RoomContentCapture("placement-compact-narrow-large.png"); }
                         controller.TapWorld(new TileCoordinate(-100,-100)); Assert.That(controller.ContentPreview.IsValid,Is.False);
                         Assert.That(controller.World.ConstructionPreviewTileCount,Is.Zero);
-                        yield return SettleContentPanel(); AssertCompactContentPanel("Invalid Move "+identity.CategoryId+" costs="+accumulated);
+                        yield return SettleContentPanel(); AssertCompactContentPanel("Invalid Move "+identity.CategoryId+" costs="+accumulated,
+                            corridorTrapMove: identity.CategoryId=="placement.category.trap");
                         Assert.That(controller.Draft.CommandCount,Is.EqualTo(commands)); controller.CancelContentPlacement();
                         yield return SettleContentPanel(); Assert.That(controller.IsPlacingContent,Is.False);
                         Assert.That(controller.SafeRoot.ClassListContains("placing-content"),Is.False);
