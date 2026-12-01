@@ -16,6 +16,8 @@ With construction merged in [PR #278](https://github.com/gdg3417/Dungeon-Lord/pu
 
 Production Blueprint projects and full offline adventurer simulation retain their later milestone dependencies. This milestone exercises the independent Blueprint slot with test definitions and offers eligible offline Research through the existing time and persistence boundaries.
 
+The 2026-11-30 checkpoint in draft PR #279 has production Research, reached-tile trap encounters, claimed corridor capacity, canonical apparatus publication and restoration, and contextual room and corridor drafts. The deterministic assessment found higher operating costs than incremental active income in the sampled configurations, including the two-floor layout that increased adventurer deaths. Independent economy review precedes owner UAT preparation. The separate UAT-readiness review, owner acceptance and final qualification still apply. [Checkpoint and remaining coverage](../../Docs/planning/phase-8-trapcraft-checkpoint-contract.md), [economy assessment](../../Docs/planning/phase-8-trapcraft-economy-assessment.md).
+
 ## Historical starter Research handoff (2026-11-21)
 
 At `9a0629c51e1ebb5eb0a39e5326c694e92c9afcff`, #272 and #271 are merged. The paid starter General project is playable. Independent General and Blueprint slots, broader catalogs, eligible offline Research and the public verification gate remain open. Construction comes next under the [active execution plan](post-gd60-mvp-execution-plan.md) and [Gameplay Decision Log v0.6](decisions/gameplay-decision-log.md). The dated November 19 sequencing and older workstream statements below retain their original baseline.
