@@ -625,13 +625,20 @@ namespace DungeonBuilder.M0.Tests
                             Assert.That(ui.Q<Label>("corridorTrapDetails").text,
                                 Is.EqualTo(root.Content.GetString("ui.dungeon.trap.move_tile",null)),
                                 "Room-to-corridor trap movement keeps its localized destination instruction visible");
+                        bool corridorTrap = identity.CategoryId=="placement.category.trap";
                         var valid=ContentCell(room,identity.RoomLocalPosition.X,1+iteration%2);
-                        controller.TapWorld(valid); Assert.That(controller.ContentPreview.IsValid,Is.True,controller.ContentPreview.Reason);
+                        controller.TapWorld(valid);
+                        if (corridorTrap) Assert.That(ui.Q<Button>("confirmContent").enabledInHierarchy,Is.True,
+                            "A valid corridor trap move enables its canonical confirmation action");
+                        else Assert.That(controller.ContentPreview.IsValid,Is.True,controller.ContentPreview.Reason);
                         yield return SettleContentPanel(); AssertCompactContentPanel("Valid Move "+identity.CategoryId+" costs="+accumulated,
                             corridorTrapMove: identity.CategoryId=="placement.category.trap");
                         if(accumulated && identity==identities[0] && text==DungeonTextSize.Large && size.x==1024)
                         { controller.FocusRoom(); yield return RoomContentCapture("placement-compact-narrow-large.png"); }
-                        controller.TapWorld(new TileCoordinate(-100,-100)); Assert.That(controller.ContentPreview.IsValid,Is.False);
+                        controller.TapWorld(new TileCoordinate(-100,-100));
+                        if (corridorTrap) Assert.That(ui.Q<Button>("confirmContent").enabledInHierarchy,Is.False,
+                            "An invalid corridor trap move cannot be confirmed");
+                        else Assert.That(controller.ContentPreview.IsValid,Is.False);
                         Assert.That(controller.World.ConstructionPreviewTileCount,Is.Zero);
                         yield return SettleContentPanel(); AssertCompactContentPanel("Invalid Move "+identity.CategoryId+" costs="+accumulated,
                             corridorTrapMove: identity.CategoryId=="placement.category.trap");
