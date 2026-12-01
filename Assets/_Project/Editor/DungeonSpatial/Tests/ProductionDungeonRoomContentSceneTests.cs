@@ -34,17 +34,6 @@ namespace DungeonBuilder.M0.Tests
             var actions=ui.Q("contentPlacementActions").worldBound;
             var session=ui.Q("sessionActions").worldBound; var panel=ui.Q("bottomChrome").worldBound;
             var infoLabel=ui.Q<Label>("contentPlacementInfo"); var capacityLabel=ui.Q<Label>("contentCapacity");
-            if (corridorTrapMove)
-            {
-                var actionPanel=ui.Q("contentPlacementActions"); var cancel=ui.Q<Button>("cancelContent");
-                var moveStatus=ui.Q<Label>("status"); var trapContext=ui.Q("corridorTrapPanel");
-                TestContext.WriteLine("TRAP MOVE UI "+state+" assignment="+controller.SelectedContent?.AssignmentId+
-                    " actions="+actionPanel.style.display+"/"+actionPanel.resolvedStyle.display+"/"+actions+
-                    " cancel="+cancel.style.display+"/"+cancel.resolvedStyle.display+"/"+cancel.worldBound+
-                    " status="+moveStatus.style.display+"/"+moveStatus.resolvedStyle.display+"/"+moveStatus.text+
-                    " corridor="+trapContext.style.display+"/"+trapContext.resolvedStyle.display+
-                    " details="+details.resolvedStyle.display+"/"+details.worldBound);
-            }
             var information=infoLabel.worldBound; var capacity=capacityLabel.worldBound;
             float natural=information.yMax-capacity.yMin+capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom;
             float blank=details.contentViewport.worldBound.height-natural;
@@ -623,20 +612,30 @@ namespace DungeonBuilder.M0.Tests
                 foreach(var text in new[] {DungeonTextSize.Small,DungeonTextSize.Default,DungeonTextSize.Large})
                 {
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(size.x,size.y); controller.SetTextSize(text);
+                    yield return SettleContentPanel();
                     foreach(var identity in identities)
                     {
                         var current=controller.Draft.ReadModel.Floors[0].RoomContents.Assignments.Single(a=>a.AssignmentId==identity.AssignmentId);
-                        controller.TapWorld(ContentCell(room,current.RoomLocalPosition.X,current.RoomLocalPosition.Y)); controller.BeginMove();
+                        var contextDetails=ui.Q<ScrollView>("contextDetails");
+                        var ordinaryDetailsDisplay=contextDetails.resolvedStyle.display;
+                        float ordinaryDetailsGrow=contextDetails.resolvedStyle.flexGrow;
+                        var sourceCell=ContentCell(room,current.RoomLocalPosition.X,current.RoomLocalPosition.Y);
+                        controller.TapWorld(sourceCell);
+                        Assert.That(controller.SelectedContent?.AssignmentId,Is.EqualTo(identity.AssignmentId),
+                            "The current map cell selects the expected assignment before Move: "+identity.AssignmentId+" at "+sourceCell);
+                        controller.BeginMove();
+                        bool corridorTrap = identity.CategoryId=="placement.category.trap";
+                        if(corridorTrap) Assert.That(controller.SafeRoot.ClassListContains("moving-room-trap"),Is.True,
+                            "Room trap movement applies its bounded details layout only while active");
                         int commands=controller.Draft.CommandCount;
                         yield return SettleContentPanel(); AssertCompactContentPanel("Move instruction "+identity.CategoryId+" costs="+accumulated,
-                            corridorTrapMove: identity.CategoryId=="placement.category.trap");
+                            corridorTrapMove: corridorTrap);
                         if(!accumulated && identity==identities[0] && text==DungeonTextSize.Default && size.x!=1024)
                             yield return RoomContentCapture(size.x==720 ? "placement-compact-portrait-move.png" : "placement-compact-landscape-move.png");
                         if (identity.CategoryId=="placement.category.trap")
                             Assert.That(ui.Q<Label>("status").text,
                                 Is.EqualTo(root.Content.GetString("ui.dungeon.trap.move_tile",null)),
                                 "Room-to-corridor trap movement keeps its localized destination instruction in the existing status area");
-                        bool corridorTrap = identity.CategoryId=="placement.category.trap";
                         var valid=ContentCell(room,identity.RoomLocalPosition.X,1+iteration%2);
                         controller.TapWorld(valid);
                         if (corridorTrap) Assert.That(ui.Q<Button>("confirmContent").enabledInHierarchy,Is.True,
@@ -656,6 +655,13 @@ namespace DungeonBuilder.M0.Tests
                         Assert.That(controller.Draft.CommandCount,Is.EqualTo(commands)); controller.CancelContentPlacement();
                         yield return SettleContentPanel(); Assert.That(controller.IsPlacingContent,Is.False);
                         Assert.That(controller.SafeRoot.ClassListContains("placing-content"),Is.False);
+                        if(corridorTrap)
+                        {
+                            Assert.That(controller.SafeRoot.ClassListContains("moving-room-trap"),Is.False,
+                                "Cancel restores ordinary room detail layout");
+                            Assert.That(contextDetails.resolvedStyle.display,Is.EqualTo(ordinaryDetailsDisplay));
+                            Assert.That(contextDetails.resolvedStyle.flexGrow,Is.EqualTo(ordinaryDetailsGrow).Within(.01f));
+                        }
                         Assert.That(controller.World.RoomPlacementGridTileCount,Is.Zero);
                         var saveButton = ui.Q<Button>("save");
                         // An empty draft has nothing to publish. After the first
@@ -669,6 +675,13 @@ namespace DungeonBuilder.M0.Tests
                         controller.TapWorld(valid); Assert.That(controller.ConfirmContentPlacement(),Is.True);
                         yield return SettleContentPanel(); Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(identity.AssignmentId));
                         Assert.That(controller.IsPlacingContent,Is.False); Assert.That(controller.SafeRoot.ClassListContains("placing-content"),Is.False);
+                        if(corridorTrap)
+                        {
+                            Assert.That(controller.SafeRoot.ClassListContains("moving-room-trap"),Is.False,
+                                "Confirm restores ordinary room detail layout");
+                            Assert.That(contextDetails.resolvedStyle.display,Is.EqualTo(ordinaryDetailsDisplay));
+                            Assert.That(contextDetails.resolvedStyle.flexGrow,Is.EqualTo(ordinaryDetailsGrow).Within(.01f));
+                        }
                         if (!accumulated && identity == identities[0] && text == DungeonTextSize.Large && size.x == 1024)
                             yield return RoomContentCapture("placement-compact-narrow-after-confirm.png");
                         AssertReachable(ui.Q<Button>("save")); AssertReachable(ui.Q<Button>("discard")); AssertCanonicalUnchanged(before,mana);
