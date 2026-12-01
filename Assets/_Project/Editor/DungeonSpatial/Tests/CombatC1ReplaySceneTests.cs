@@ -47,7 +47,7 @@ namespace DungeonBuilder.M0.Tests
         [UnityTest]
         public IEnumerator CombatC1MultiDefenderPlaybackControlsAndResponsiveEvidence()
         {
-            var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
+            var root=GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             var floor=root.Save.validatedCanonicalSpatialState.Floors[0]; var room=floor.Layout.Rooms[0];
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place(
                 "placement.category.monster","placement.option.monster.skeleton",room.RoomInstanceId,floor.FloorInstanceId,new TileCoordinate(0,3))).IsSuccess,Is.True);
@@ -117,7 +117,7 @@ namespace DungeonBuilder.M0.Tests
         [UnityTest]
         public IEnumerator CombatC1EditSuspensionLayoutInvalidationAndPinnedRun()
         {
-            var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
+            var root=GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             Assert.That(root.SimulateRunOnce(),Is.True); Assert.That(controller.StartReplay(),Is.True);
             var replay=controller.Replay;
             while(replay.Current.Combat?.Kind!=CombatC0EventKind.Attack) controller.NextReplay();
@@ -138,7 +138,7 @@ namespace DungeonBuilder.M0.Tests
         public IEnumerator CombatC1FloorSelectionDoesNotAnimateOffscreenOrInterpolateTransfers()
         {
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720,1280);
-            var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
+            var root=GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             root.Save.completedResearch=new CompletedResearchState { ProjectIds=new[]{"ac_100"} };
             Assert.That(root.SaveService.CommitFloorConstruction(root.Save,root.SaveService.PreviewFloorConstruction(root.Save)).IsSuccess,Is.True);
             string other=root.Save.validatedCanonicalSpatialState.Floors.Single(f=>f.FloorIndex==1).FloorInstanceId;
@@ -271,7 +271,7 @@ namespace DungeonBuilder.M0.Tests
         public IEnumerator CombatC1TargetFeedbackTracksRecordedHitsAndDefeats()
         {
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720,1280);
-            var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
+            var root=GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             bool monsterDefeat=false,memberDefeat=false,zero=false;
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             foreach(int scenario in new[]{0,1,2})
@@ -282,7 +282,7 @@ namespace DungeonBuilder.M0.Tests
                     // save owner with its authored inputs; no context rebinding.
                     yield return TearDown(); combatFeedbackScenario = scenario; yield return SetUp();
                     root = GameRoot.Instance; ui = controller.GetComponent<UIDocument>().rootVisualElement;
-                    root.Save.structureRuntime.ManaReserve = 1000;
+                    Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
                 }
                 Assert.That(root.SimulateRunOnce(),Is.True); yield return StabilizeReadOnlySceneBaseline(); var bytes=File.ReadAllBytes(root.SaveService.SavePath); var live=JsonUtility.ToJson(root.Save);
                 Assert.That(controller.StartReplay(),Is.True); controller.ToggleReplayPause();
@@ -376,7 +376,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place("placement.category.monster","placement.option.monster.skeleton",room.RoomInstanceId,other.FloorInstanceId,new TileCoordinate(0,0))).IsSuccess,Is.True);
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place("placement.category.loot_node","placement.option.loot_node.hidden_cache",room.RoomInstanceId,other.FloorInstanceId,new TileCoordinate(1,1))).IsSuccess,Is.True);
             Assert.That(root.SaveService.CommitFloorLifecycle(root.Save,FloorLifecycleAction.Activate,other.FloorInstanceId).IsSuccess,Is.True);
-            Assert.That(root.SimulateRunOnce(),Is.True);
+            CompleteForegroundTrapSceneRun();
             Assert.That(root.Save.runHistory.LatestOutcome.PresentationSteps.Any(s=>s.Kind==RunStepKind.FloorTransfer),Is.True);
             yield return StabilizeReadOnlySceneBaseline(); var bytes=File.ReadAllBytes(root.SaveService.SavePath); var live=JsonUtility.ToJson(root.Save);
             Assert.That(controller.StartReplay(),Is.True); controller.ToggleReplayPause();
@@ -423,7 +423,7 @@ namespace DungeonBuilder.M0.Tests
         public IEnumerator CombatC1LocalizedNamesKeepHealthVisibleWithoutOverflow()
         {
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(720,1280);
-            var root=GameRoot.Instance; root.Save.structureRuntime.ManaReserve=1000;
+            var root=GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             var strings=(System.Collections.Generic.Dictionary<string,string>)typeof(ContentService).GetField("_stringMap",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(root.Content);
             const string longName="A very long localized name that must remain safely bounded in the dungeon view";
             strings["placement.option.monster.skeleton.display_name"]=longName;

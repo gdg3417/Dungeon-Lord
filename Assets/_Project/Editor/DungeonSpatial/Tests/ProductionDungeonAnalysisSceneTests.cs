@@ -128,7 +128,7 @@ namespace DungeonBuilder.M0.Tests
 
         [UnityTest] public IEnumerator AnalysisPhoneNavigationSafeAreaAndCoveredInput()
         {
-            var root = GameRoot.Instance; root.Save.structureRuntime.ManaReserve = 1000;
+            var root = GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             Assert.That(root.SimulateRunOnce(), Is.True);
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             yield return StabilizeReadOnlySceneBaseline(); var before = File.ReadAllBytes(root.SaveService.SavePath); string live = JsonUtility.ToJson(root.Save);
@@ -297,7 +297,7 @@ namespace DungeonBuilder.M0.Tests
 
         [UnityTest] public IEnumerator AnalysisPhoneOpeningDuringReplayClosesPresentationOnly()
         {
-            var root = GameRoot.Instance; root.Save.structureRuntime.ManaReserve = 1000;
+            var root = GameRoot.Instance; Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             Assert.That(root.SimulateRunOnce(), Is.True); var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             yield return StabilizeReadOnlySceneBaseline(); var before = File.ReadAllBytes(root.SaveService.SavePath); string live = JsonUtility.ToJson(root.Save);
             foreach (var size in new[] {DungeonTextSize.Default,DungeonTextSize.Large})
@@ -376,7 +376,7 @@ namespace DungeonBuilder.M0.Tests
         [UnityTest] public IEnumerator AnalysisNavigationRetainsFloorAndReadOnlySaveAcrossShellReopen()
         {
             var root = GameRoot.Instance;
-            root.Save.structureRuntime.ManaReserve = 1000;
+            Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             Assert.That(root.SimulateRunOnce(), Is.True);
             yield return StabilizeReadOnlySceneBaseline(); var before = File.ReadAllBytes(root.SaveService.SavePath);
             var history = JsonUtility.ToJson(root.Save.runHistory);
@@ -548,7 +548,7 @@ namespace DungeonBuilder.M0.Tests
 
         [UnityTest] public IEnumerator AnalysisResponsiveSafeAreaLocalizationAndScroll()
         {
-            GameRoot.Instance.Save.structureRuntime.ManaReserve = 1000;
+            Assert.That(GameRoot.Instance.TrySetQaManaFromDevPanel(true), Is.True);
             Assert.That(GameRoot.Instance.SimulateRunOnce(), Is.True);
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             foreach (var resolution in new[] { new Vector2Int(720,1280), new Vector2Int(1280,720), new Vector2Int(1920,1080) })
@@ -590,7 +590,7 @@ namespace DungeonBuilder.M0.Tests
 
         [UnityTest] public IEnumerator AnalysisReplayEntryImmediatelyUsesCompactHeader()
         {
-            GameRoot.Instance.Save.structureRuntime.ManaReserve = 1000;
+            Assert.That(GameRoot.Instance.TrySetQaManaFromDevPanel(true), Is.True);
             Assert.That(GameRoot.Instance.SimulateRunOnce(), Is.True);
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280,720);
             controller.SetTextSize(DungeonTextSize.Large);

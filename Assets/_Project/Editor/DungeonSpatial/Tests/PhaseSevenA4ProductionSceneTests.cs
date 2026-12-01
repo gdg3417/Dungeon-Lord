@@ -317,6 +317,20 @@ namespace DungeonBuilder.M0.Tests
             Assert.Fail("Controlled scene failed to close its existing cut/recovery within the fixture bound");
         }
 
+        private void CompleteForegroundTrapSceneRun()
+        {
+            var root = GameRoot.Instance;
+            string expected = "run-" + root.Save.runHistory.NextRunSequence;
+            Assert.That(root.SimulateRunOnce(), Is.False, "The manual path cannot bypass deployed trap readiness");
+            for (int second = 0; second < 600; second++)
+            {
+                sceneClock.Advance(1);
+                PumpSceneToClosed(establishForeground: true);
+                if (root.Save.runHistory.LatestOutcome?.RunId == expected) return;
+            }
+            Assert.Fail("The expected canonical foreground run did not settle: " + expected);
+        }
+
         [UnityTest] public IEnumerator SceneClockNativeFractionAndOwnerRemainBound()
         {
             var root = GameRoot.Instance; var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;

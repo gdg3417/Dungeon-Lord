@@ -928,9 +928,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             Assert.Fail("The bounded automatic production arrivals must exercise a surviving Floor 1 EXIT; no decision/HP/timing tuning may be overridden");
         }
-        internal static Fixture ProductionDungeon(long? initialTime = null)
+        internal static Fixture ProductionDungeon(long? initialTime = null, bool productionTrapRules = false)
         {
-            var f = PhaseSixA4Tests.Eligible(initialTime: initialTime);
+            var f = PhaseSixA4Tests.Eligible(initialTime: initialTime, productionTrapRules: productionTrapRules);
             CollectionAssert.AreEqual(File.ReadAllBytes("Assets/_Project/Data/Bootstrap/run_simulation_config.json"),
                 f.Context.RecoveryInputs.Identity.GetInput(0));
             PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
@@ -1161,7 +1161,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             string directory = CreateTwoFloorFixtureDirectory();
             var utc = authoredUtc ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var f = ProductionDungeon(utc); string second = PhaseSixA4Tests.FloorTwo(f);
+            var f = ProductionDungeon(utc, productionTrapRules: true); string second = PhaseSixA4Tests.FloorTwo(f);
             for (int index = 0; index < H1F4RecoveryContractTests.Paths.Length; index++) {
                 var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(H1F4RecoveryContractTests.Paths[index]);
                 Assert.That(asset, Is.Not.Null);

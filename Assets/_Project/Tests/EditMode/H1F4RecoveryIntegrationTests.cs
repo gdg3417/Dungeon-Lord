@@ -841,7 +841,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int end = legacy.IndexOf(",\"timeProvenance\":", start, StringComparison.Ordinal);
             Assert.That(end, Is.GreaterThan(start));
             // These predecessor schemas have the assignment and no historical payment ledger.
-            f.FileSystem.Seed(f.ActivePath, Encoding.UTF8.GetBytes(legacy.Remove(start, end - start)));
+            legacy = legacy.Remove(start, end - start);
+            if (sourceSchema == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction)
+            {
+                var legacyBinding = f.Runtime.timeProvenance.RecoveryContextSha256;
+                Assert.That(legacy, Does.Contain("\"RecoveryContextSha256\":\"" + legacyBinding + "\""));
+                legacy = legacy.Replace("\"RecoveryContextSha256\":\"" + legacyBinding + "\"",
+                    "\"RecoveryContextSha256\":\"" + WithActiveMana(f).Identity.Digest + "\"");
+            }
+            f.FileSystem.Seed(f.ActivePath, Encoding.UTF8.GetBytes(legacy));
             var h = new Harness(traps: true, preparedFixture: f);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
             Assert.That(h.Current.trapApparatus.RefundBasis(original.AssignmentId), Is.Zero);

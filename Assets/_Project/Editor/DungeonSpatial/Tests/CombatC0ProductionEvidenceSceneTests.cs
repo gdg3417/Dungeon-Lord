@@ -21,7 +21,7 @@ namespace DungeonBuilder.M0.Tests
         public IEnumerator CombatC0ProductionEvidenceExport()
         {
             var root = GameRoot.Instance;
-            root.Save.structureRuntime.ManaReserve = 1000; // Existing isolated fixture QA funding.
+            Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             var config = root.RunSimulationConfig.CombatC0;
             Assert.That(root.SimulateRunOnce(), Is.True);
             var run = root.Save.runHistory.LatestOutcome;
