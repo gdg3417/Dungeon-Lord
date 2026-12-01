@@ -41,23 +41,27 @@ namespace DungeonBuilder.M0.Tests
                 " panel="+panel.height+" natural="+natural+" details="+details.contentViewport.worldBound.height+
                 " blank="+blank+" map="+ui.Q("viewport").worldBound.height+" safe="+controller.SafeRoot.worldBound.height+
                 " line="+capacity.height+" top="+ui.Q("topChrome").worldBound.height);
-            Assert.That(details.contentViewport.worldBound.height,Is.GreaterThan(0),state);
-            float lineHeight = capacityLabel.MeasureTextSize("Ag", 0, VisualElement.MeasureMode.Undefined,
-                0, VisualElement.MeasureMode.Undefined).y;
-            Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(lineHeight*2+
-                capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom),state+" two complete information lines");
-            Assert.That(details.contentViewport.worldBound.yMax,Is.LessThanOrEqualTo(actions.yMin+.5f),state);
             Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
             Assert.That(ui.Q<Button>("cancelContent").worldBound.xMax,Is.LessThanOrEqualTo(ui.Q<Button>("confirmContent").worldBound.xMin+.5f),state);
             foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
             if (landscape == null && corridorTrapMove)
             {
+                Assert.That(details.resolvedStyle.display,Is.EqualTo(DisplayStyle.None),state+" irrelevant room details are hidden during corridor placement");
                 var moveFeedback=ui.Q<Label>("status");
                 Assert.That(moveFeedback.resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),state+" room-to-corridor movement status visible");
                 Assert.That(moveFeedback.text,Is.Not.Empty,state+" localized corridor movement feedback");
                 Assert.That(moveFeedback.worldBound.height,Is.GreaterThan(0),state+" movement feedback occupies visible status space");
             }
-            else if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
+            else
+            {
+                Assert.That(details.contentViewport.worldBound.height,Is.GreaterThan(0),state);
+                float lineHeight = capacityLabel.MeasureTextSize("Ag", 0, VisualElement.MeasureMode.Undefined,
+                    0, VisualElement.MeasureMode.Undefined).y;
+                Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(lineHeight*2+
+                    capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom),state+" two complete information lines");
+                Assert.That(details.contentViewport.worldBound.yMax,Is.LessThanOrEqualTo(actions.yMin+.5f),state);
+                if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
+            }
             if(compact)
             {
                 if(details.contentViewport.worldBound.height<natural-.5f)

@@ -292,6 +292,10 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("lootCategory").EnableInClassList("selected-floor", activeCategory == MvpDungeonPlacementIds.LootNodeCategoryId);
             ui.Q("roomContentPanel").style.display = managing ? DisplayStyle.Flex : DisplayStyle.None;
             if (managing) sheet.style.display = DisplayStyle.None;
+            bool movingRoomTrap = corridorIntent?.IsMove == true &&
+                selected?.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
+                !string.IsNullOrEmpty(selected.RoomInstanceId);
+            if (movingRoomTrap) ui.Q("contextDetails").style.display = DisplayStyle.None;
             safe.EnableInClassList("placing-content", IsPlacingContent || reassigning != null || corridorIntent != null);
             if (managing && draft.Durability == DraftDurability.Acknowledged && draft.StructuralReason == null)
                 status.style.display = DisplayStyle.None;
