@@ -35,12 +35,17 @@ namespace DungeonBuilder.M0.EditorTools
             BuildDevelopment(BuildTarget.Android, "Builds/Development/Android/DungeonLord-development.apk");
         }
 
-        public static void BuildDevelopment(BuildTarget target, string outputPath)
+        public static void BuildDevelopment(BuildTarget target, string outputPath) =>
+            BuildDevelopment(target, outputPath, ProductName);
+
+        internal static void BuildDevelopment(BuildTarget target, string outputPath, string expectedProduct)
         {
             ValidateEditModeTestsEditorGuarded();
             ValidateBuildSupport(target);
             EnsureActiveBuildTarget(target);
-            ValidateProjectIdentity(PlayerSettings.companyName, PlayerSettings.productName, PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone));
+            if (!string.Equals(PlayerSettings.productName, expectedProduct, StringComparison.Ordinal))
+                throw new InvalidOperationException("development.build.product_mismatch");
+            ValidateProjectIdentity(PlayerSettings.companyName, ProductName, PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Standalone));
             if (target == BuildTarget.Android)
             {
                 ValidateProjectIdentity(PlayerSettings.companyName, PlayerSettings.productName, PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.Android));

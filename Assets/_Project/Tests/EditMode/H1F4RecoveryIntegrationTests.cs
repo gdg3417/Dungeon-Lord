@@ -35,7 +35,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal SaveData Current;
             internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
                 bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false, bool traps = false,
-                Fixture preparedFixture = null)
+                Fixture preparedFixture = null, long startingWall = 100)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = preparedFixture ?? Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -55,8 +55,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 }
                 Inputs = activeMana || traps ? WithActiveMana(F, traps) : projectCatalog ? CatalogBundle(F) :
                     offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
+                Wall.Seconds = startingWall;
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
-                    Wall, () => Wall.Seconds - 100d + Wall.Fraction / 10000000d);
+                    Wall, () => Wall.Seconds - (double)startingWall + Wall.Fraction / 10000000d);
                 Time.BeginRecoveryForeground(Inputs.TwoFloor.UnitsPerSecond);
                 Service = CreateService(F, Inputs, Time);
                 Current = Service.LoadOrCreate("h1f4-owned-test", out var banner);
@@ -105,6 +106,109 @@ namespace DungeonBuilder.M0.Tests.EditMode
             service.ConfigureRecovery(inputs, time); return service;
         }
         static void Expected(Harness h, double wallet) => Assert.That(h.Current.structureRuntime.ManaReserve, Is.EqualTo(wallet));
+
+        // Editor-only owner handoff producer. The qualification supervisor owns
+        // the destination and records exact test inputs and resulting file hashes.
+        public static void ExportPhaseEightOwnerUatScenarios()
+        {
+            string requested = Environment.GetEnvironmentVariable("DUNGEON_PHASE8_UAT_EXPORT_ROOT");
+            string campaignRoot = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "../TestResults/qualification-supervisor"));
+            if (string.IsNullOrEmpty(requested) || !Path.IsPathRooted(requested))
+                throw new InvalidOperationException("phase8.uat.export_root_missing");
+            string output = Path.GetFullPath(requested);
+            if (!output.StartsWith(campaignRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(Path.Combine(output, "ownership.json")))
+                throw new InvalidOperationException("phase8.uat.export_root_unowned");
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            long start = now - 1600;
+            var f = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(start, productionTrapRules: true);
+            var first = f.State.Floors.Single(floor => floor.FloorIndex == 0);
+            var room = first.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Room);
+            f.Runtime.completedResearch.ProjectIds = f.Runtime.completedResearch.ProjectIds.Append(BasicBranchingResearchAuthority.ResearchId)
+                .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            var branch = OptionalBranchStructuralEditService.PreviewConstruction(f.State,
+                new OptionalBranchConstructionRequest { FloorInstanceId = first.FloorInstanceId, OriginNodeId = room.NodeId,
+                    OriginConnectionPointId = "east", CorridorLength = 3 }, f.Runtime.completedResearch, f.BranchingResearch,
+                f.Production, f.Configuration, f.Profile.Canonical);
+            Assert.That(branch.IsValid, Is.True, string.Join(", ", branch.ReasonCodes));
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.ConstructBranch(branch)));
+            var optional = f.State.Floors[0].Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional);
+            var tile = optional.CorridorTiles.OrderBy(cell => cell.X).First();
+            TileCoordinate At(int x, int y) => new TileCoordinate(tile.X + x, tile.Y + y);
+            var passage = new[] { tile, At(1, 0), At(2, 0), At(2, 1), At(3, 1), At(4, 1) };
+            var draft = TransactionalDungeonDraft.Create(f.State, TransactionalRoomConstructionTests.Context(f),
+                new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile));
+            Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.ConnectBranch,
+                FloorInstanceId = first.FloorInstanceId, SourceNodeId = optional.SourceNodeId, TargetId = optional.EdgeId,
+                Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "", Passage = passage } } }),
+                Is.True, draft.Reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            f.Accept(PhaseSixA4Tests.Writer(f).CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, draft));
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.PlaceCorridor(MvpDungeonPlacementIds.LootNodeCategoryId,
+                MvpDungeonPlacementIds.HiddenCacheOptionId, first.FloorInstanceId, optional.OptionalBranchId, passage.Last())));
+            var h = new Harness(traps: true, preparedFixture: f, startingWall: start);
+            h.Start(); h.Accept(start); h.Accept(start); h.Accept(start);
+            h.Service.ConfigureStructuralRemovalPolicy(f.RemovalPolicy);
+            var completed = h.Service.CommitPhaseFiveBRun(h.Current, new RunSimulationService(h.Inputs.Configuration, h.Inputs.Loot),
+                RunPostureResolver.BalancedId);
+            Assert.That(completed.IsSuccess, Is.True, completed.Reason);
+            Assert.That(RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory), Is.True);
+            Export("analysis-available");
+            var monster = h.Current.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single(row =>
+                row.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            Apply(DetachedCanonicalMutationRequest.Unassign(monster.AssignmentId, first.FloorInstanceId));
+            using var scope = new RootScope(h);
+            scope.Pulse(start);
+            long wall = start;
+            string analysis = h.Inputs.Configuration.MvpFirstSessionObjective.AnalysisResearchProjectId;
+            Earn(analysis);
+            Assert.That(scope.Root.ClaimProductionResearch(analysis).Succeeded, Is.True);
+            Earn(CapacityI);
+            Assert.That(h.Inputs.ResearchProjects.CorridorTrapCapacity(6, h.Current.completedResearch), Is.EqualTo(1));
+            Export("capacity-i-ready");
+            Assert.That(scope.Root.ClaimProductionResearch(CapacityI).Succeeded, Is.True);
+            Earn(CapacityII);
+            Apply(DetachedCanonicalMutationRequest.Redeploy(monster.AssignmentId, monster.RoomInstanceId,
+                first.FloorInstanceId, monster.RoomLocalPosition));
+            Assert.That(h.Inputs.ResearchProjects.CorridorTrapCapacity(6, h.Current.completedResearch), Is.EqualTo(2));
+            Export("capacity-ii-ready");
+            Assert.That(scope.Root.ClaimProductionResearch(CapacityII).Succeeded, Is.True);
+            Assert.That(h.Inputs.ResearchProjects.CorridorTrapCapacity(6, h.Current.completedResearch), Is.EqualTo(3));
+            Export("trap-workshop");
+
+            void Apply(DetachedCanonicalMutationRequest request)
+            {
+                var result = h.Service.ExecuteCanonicalMutation(h.Current, request);
+                Assert.That(result.IsSuccess, Is.True, result.Reason);
+            }
+            void Earn(string project)
+            {
+                var started = scope.Root.StartProductionResearch(project);
+                Assert.That(started.Succeeded, Is.True, started.FeedbackLocalizationKey);
+                Assert.That(h.Inputs.ResearchProjects.TryProject(project, out var definition), Is.True);
+                long seconds = definition.Timing.RequiredUnits / h.Inputs.ResearchProjects.UnitsPerSecond;
+                long end = wall + seconds + h.Inputs.Bootstrap.tickSeconds;
+                while (wall < end)
+                {
+                    wall = Math.Min(wall + 200, end);
+                    scope.Pulse(wall);
+                }
+                Assert.That(h.Current.researchProgress.ProjectId, Is.EqualTo(project));
+                Assert.That(h.Current.researchProgress.CompletionPending, Is.True);
+            }
+            void Export(string name)
+            {
+                Assert.That(h.Current.timeProvenance.Episode, Is.Null);
+                Assert.That(h.Current.livingDungeon.IsClosed, Is.True);
+                Assert.That(h.Current.livingDungeon.Parties, Is.Empty);
+                var bytes = h.Service.CanonicalSession.GetCurrentBytes();
+                CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(h.Service.SavePath));
+                var validated = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, ResearchContext(f, h.Inputs));
+                Assert.That(validated.IsValid, Is.True, validated.Reason);
+                using var file = new FileStream(Path.Combine(output, name + ".json"), FileMode.CreateNew, FileAccess.Write);
+                file.Write(bytes, 0, bytes.Length);
+            }
+        }
 
         private const string ResearchRulePath = "Assets/_Project/Resources/ResearchTiming/adventurer_analysis_v1.json";
         private const string StarterSelectionPath = "Assets/_Project/Resources/research_starter_selection.json";

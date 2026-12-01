@@ -87,9 +87,32 @@ namespace DungeonBuilder.M0.EditorTools
             => BuildWindowsAt("Builds/Development/Windows-living-dungeon-b3b2-20261019-live-marker-rendered/Dungeon Lord.exe");
         public static void BuildLivingDungeonB3B2LiveMarkerRenderedFinalWindows()
             => BuildWindowsAt("Builds/Development/Windows-living-dungeon-b3b2-20261019-live-marker-rendered-final/Dungeon Lord.exe");
+        public static void BuildPhaseEightTrapcraftUatWindows()
+        {
+            string output = Environment.GetEnvironmentVariable("DUNGEON_PHASE8_UAT_BUILD_ROOT");
+            string product = PlayerSettings.productName;
+            string campaigns = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "../TestResults/qualification-supervisor"));
+            if (string.IsNullOrEmpty(output) || !Path.IsPathRooted(output) ||
+                !LivingDungeonForegroundDevelopmentSmoke.IsPhaseEightUatProduct(product))
+                throw new InvalidOperationException("phase8.uat.build_isolation");
+            output = Path.GetFullPath(output);
+            if (Path.GetFileName(output) != "build" ||
+                !string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(output)), campaigns, StringComparison.OrdinalIgnoreCase) ||
+                !Directory.Exists(output) || Directory.Exists(Path.Combine(output, "player")))
+                throw new InvalidOperationException("phase8.uat.build_path");
+            string executable = Path.Combine(output, "player", "Dungeon Lord.exe");
+            DevelopmentBuildUtility.BuildDevelopment(BuildTarget.StandaloneWindows64, executable, product);
+            VerifyPackedDungeonArt(executable);
+        }
+
         private static void BuildWindowsAt(string outputPath)
         {
             DevelopmentBuildUtility.BuildDevelopment(BuildTarget.StandaloneWindows64, outputPath);
+            VerifyPackedDungeonArt(outputPath);
+        }
+
+        private static void VerifyPackedDungeonArt(string outputPath)
+        {
             var report = BuildReport.GetLatestReport();
             if (report == null || report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException("production.dungeon.build_report_missing");
