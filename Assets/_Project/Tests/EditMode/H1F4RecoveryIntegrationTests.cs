@@ -292,7 +292,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var world = worldObject.AddComponent<DungeonFloorWorldView>();
                     world.Initialize(policy);
                     int maximumTiles = f.Profile.Canonical.Spatial.MaximumMaterializedTiles;
-                    world.Render(floor, f.Production, h.Inputs.Occupancy, maximumTiles, maximumTiles, false);
+                    var presentationLimits = ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(
+                        "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json"));
+                    Assert.That(presentationLimits.Success, Is.True);
+                    world.Render(floor, f.Production, h.Inputs.Occupancy, maximumTiles,
+                        presentationLimits.Limits.MaximumMaterializedTiles, false);
                     var seen = new HashSet<long>();
                     double restoration = 0;
                     bool spent = false;
