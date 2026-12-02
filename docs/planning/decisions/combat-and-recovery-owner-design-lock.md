@@ -154,6 +154,8 @@ DL-GAME-030 and [Milestone 3](../phase-8-dependency-roadmap.md#milestone-3-comba
 
 ## 2026-12-02 Adventurer and Combat successor
 
+Under the December 2 withdrawal amendment, the triggering round completes and defenders hold their final positions without obstructing the retreat path. Resolve pending reached traps, then retrace the occupied floor to its Entrance Hall. Same-room pursuit is post-MVP. [Owner amendment](gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)
+
 DL-GAME-039–042 specify the successor stat authority, typed pipeline and actual mitigation evidence, round effects and three-complete-round party retreat. The initial no-progress rule is reset by actual party-inflicted defender HP loss. Distinct authenticated technical retreat needs proven recoverable exhaustion and lawful bounded continuation. Neither rule rewrites the frozen B1/C0 detached no-damage/technical-limit behavior or #279's original captures, trap/HP and settlement semantics. Keep actual-level reserve, injury/identity, authorized effects, old replay and reviewed save compatibility. See [successor acceptance](../phase-8-dependency-roadmap.md#milestone-3-successor-acceptance).
 
 [Canonical supplement decisions](gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

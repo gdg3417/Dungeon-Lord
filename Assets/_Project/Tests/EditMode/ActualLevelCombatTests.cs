@@ -16,9 +16,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var rules = ActualLevelCombatRules.Load();
             Assert.That(rules.ProfileIds.Count(), Is.EqualTo(28));
+            var resolved = new System.Text.StringBuilder();
             foreach (string id in rules.ProfileIds)
                 foreach (int level in new[] { 1, 5, 10, 15, 20 })
-                    Assert.That(rules.Resolve(id, level).MaxHealth, Is.Positive);
+                {
+                    var stats = rules.Resolve(id, level);
+                    var numbers = stats.Attributes.Concat(new[] { stats.MaxHealth, stats.Attack, stats.Initiative,
+                        stats.PhysicalDefense, stats.MagicalDefense });
+                    resolved.Append(id).Append('|').Append(level).Append('|')
+                        .Append(string.Join(",", numbers)).Append('\n');
+                }
+            // SHA-256 of the original combat workbook’s 140 canonical Curves rows,
+            // with attributes/attack/initiative/defenses expressed in integer tenths.
+            Assert.That(RunCheckpointCodec.Identity(System.Text.Encoding.UTF8.GetBytes(resolved.ToString())),
+                Is.EqualTo("bd8151414c52a0ccbe5ff9cbb096c95b3e608150049f4eb72e784c5a3ccd2f3e"));
 
             var goblinOne = rules.Resolve(MvpDungeonPlacementIds.GoblinOptionId, 1);
             var goblinFive = rules.Resolve(MvpDungeonPlacementIds.GoblinOptionId, 5);
@@ -35,7 +46,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void WithdrawnPartyRetracesAdmittedRouteAndReplaysWithAuthenticReceipts()
         {
             var rules = ActualLevelCombatRules.Load();
-            var fixture = PhaseSixA4Tests.Eligible(PhaseFourTestSupport.AuthoredInputs());
+            var fixture = PhaseSixA4Tests.Eligible(PhaseFourTestSupport.AuthoredInputs(null));
             fixture.Accept(PhaseSixA4Tests.Writer(fixture).SaveQaMana(fixture.ActivePath, fixture.FileSystem,
                 fixture.Session, fixture.Runtime, true));
             const string skeleton = MvpDungeonPlacementIds.SkeletonOptionId;

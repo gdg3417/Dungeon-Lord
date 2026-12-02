@@ -12,6 +12,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
+        private const string AuthoredRulesSha256 = "2a94d3edd849076667870a86b335b5413deeed26d19a20dac10aa3a21fcc9446";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
         private static readonly string[] Subtypes = { "Slashing", "Piercing", "Bludgeoning", "Arcane", "Fire", "Ice",
@@ -58,9 +59,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal ActualLevelCombatRules(byte[] bytes)
         {
             if (bytes == null || bytes.Length == 0 || bytes.Length > 64 * 1024) throw new ArgumentException(Invalid);
-            source = (byte[])bytes.Clone();
+            // This executable admits only the reviewed authored rules. Normalize Git's
+            // line endings so the captured identity is portable across checkouts.
+            string authored = new UTF8Encoding(false, true).GetString(bytes).Replace("\r\n", "\n");
+            source = Encoding.UTF8.GetBytes(authored);
             Identity = RunCheckpointCodec.Identity(source);
-            data = JsonUtility.FromJson<Data>(new UTF8Encoding(false, true).GetString(source));
+            if (Identity != AuthoredRulesSha256) throw new ArgumentException(Invalid);
+            data = JsonUtility.FromJson<Data>(authored);
             if (data == null || data.Version != 1 || data.WorkbookSha256 != Workbook ||
                 data.Subtypes == null || !data.Subtypes.SequenceEqual(Subtypes) ||
                 data.Profiles?.Length != 28 || data.Profiles.Any(p => p == null) ||
