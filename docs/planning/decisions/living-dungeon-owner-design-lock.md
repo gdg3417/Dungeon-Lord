@@ -110,3 +110,9 @@ The [Combat and Reserve-Backed Floor Recovery Owner Design Lock](combat-and-reco
 Apply DL-GAME-030–036 as later foreground mechanics land. Preserve authentic HP/level/injury through transfer, pinned admitted rules and separate live continuity of mutable paid stock and Ward custody. Exact offline adventurers follow Architecture and playable loot/Ward, and must requalify real chronological evidence, causal settlements and recovery. #279 supplies eligible offline Research and canonical trap/restoration state. It does not establish full offline adventurer processing. H2 remains paused.
 
 [Canonical workshop decisions](<gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 preserve existing cadence, canonical occupancy and genuine observable scope under future statistical recruitment. Pin actual admitted levels and resolved stats across floors and reopen. No hidden expedition report or nonreturn inference from a technical interruption. Terminal action and death evidence follows the appropriate current or successor rules once only. Preserve lawful committed time and evidence during reviewed recoverable continuation. Exact offline adoption and eligibility/parity are Milestone 6.
+
+[Canonical supplement decisions](gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

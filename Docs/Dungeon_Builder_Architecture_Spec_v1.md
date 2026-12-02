@@ -137,3 +137,9 @@ D174 **supersedes the former future design** of independent `ac_100` Floor 2 per
 DL-GAME-031–032 govern §§2–6 for the successor catalog. Supersede separate environmental unlocks in the October precedence note with one Environmental Architecture I grant. Keep distinct profiles and the conditional A2.C2 gate. Floor permits require prior active built floor at Start, separately paid fixed shell and explicit activation. Section 6 Room Reinforcement I (ac_200) is historical only, removed from planned adoption with no repurposing or destruction of evidence. Verify legacy ac_100 without duplicate charge or entitlement loss. Retain existing legal ordinary branch boundaries. A5 supplies provisional profiles and prices. MVP uses local Start/Claim under Spec 09.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037 refines A3/A5: preserve fixed shells, actual route eligibility and the equal target prior before joint suitability. Realized mode share may shift. Local availability or legitimate reach may respond to credible opportunities, with no constructed-floor multiplier or implicit level gate. A2.C2 remains conditional on actual authoritative movement support and separate review.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

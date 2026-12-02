@@ -332,3 +332,9 @@ Phase 8 owner scope **adds** future Floors 3–5 (up to five total), with review
 For Milestones 3–5 under DL-GAME-029–035, supersede any earlier MVP option for mutable floor envelopes/caps or floor-based monster level cap. Use fixed authored floor shells with separate physical and structural capacity. Environmental batch unlocks distinct rooms; solid pillars block movement and LOS, transparent shallow water requires dry placement and least logical-time traversal. Apply conditional affinities only through the reviewed timing contract. Category capacity remains separate from node stock capacity. Preserve room-only combat, legal six-tile routes, authored sockets and #279 corridor capacity. Ward overlap applies only to one legal same-tile room node and separate categories. Validate actual legal simultaneous geometry.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037 and DL-GAME-042 preserve authored geometry, one real occupancy authority, reachability and eligible target/opportunity identity. Constructed depth neither assigns level nor independently increases demand. A retreat follows the reviewed lawful route/outcome contract, with no teleport or geometry bypass. Existing room-local combat, legal range/LOS and conditional A2.C2 timing remain applicable.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

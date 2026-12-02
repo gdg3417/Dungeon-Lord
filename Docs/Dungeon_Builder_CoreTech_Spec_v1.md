@@ -129,3 +129,9 @@ MVP includes a minimal, readable node set that demonstrates the branch fantasy a
 DL-GAME-031 supersedes an independent additive Mana Reservoir I path for the successor. Baseline Core 1 and sequential paid ranks accrue by constructed-floor milestones, irrespective of later deactivation. One effective claimed rank drives all cap and Core passive use. Retain original ct_100 meaning and safely review supported rights without stacking, free grants or duplicate debit. Historical Efficiency/Reserve Buffer are not new effects. Advanced floor Analysis needs Core 3. Follow Spec 09 local MVP Start/Claim.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037 preserves the separate permit and researched Core capacity/passive progression. Claimed Core, shell count or constructed depth do not directly determine adventurer levels or statistical demand. Keep the same canonical wallet, cap and reserve for successor action spill under DL-GAME-041.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

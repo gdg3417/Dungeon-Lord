@@ -116,3 +116,9 @@ None.
 For DL-GAME-029–035, equivalent cumulative progression uses one price path. Resolve both sides' actual combat stats centrally, author form/class growth and effect semantics, and review integer rounding, damage floors, mitigation attribution and strongest same named effect. Stage-specific single-rank cap and passive contribution apply once. Expected extraction and actual tradeable Heat are separate consumers. Item cost/value and original payment do not share a multiplier chain. Preserve approved numeric packages and review exact receipt precision without global rounding changes.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-039–041 define successor formula order. Direct profile attribute resolution to tenths yields tenths for attack/defense/initiative and whole HP. Sum distinct strongest-eligible outgoing effects, quantize effective attack, subtract eligible typed fixed absorption, cap signed subtype contributions, add eligible tactical mitigation, clamp and apply once, then round final loss half-up and clip to actual HP. Read pre-target power for damaging-action spill and actual actor level for eligible non-damaging spill. Preserve historical arithmetic and existing wallet precision. The exact outgoing bounds and deterministic numeric encoding remain implementation gates.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

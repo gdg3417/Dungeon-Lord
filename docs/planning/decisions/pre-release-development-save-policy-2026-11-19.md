@@ -18,3 +18,9 @@ The 2026-11-29 Research integration uses native schema 20 with spatial registrat
 The [merged #279 contract](../../../Docs/planning/phase-8-trapcraft-checkpoint-contract.md) writes schema 22 at spatial registration 19 and supports validated schema 19–21 at a closed, episode-free boundary with no active visit. Preserve bound active Research and any lawful apparatus ownership. Historical or returned apparatus with unproven actual payment carries no refund basis. Preserve exact originals on refusal. No future workshop schema is approved; public support is a release decision.
 
 [Canonical workshop decisions](<gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 require separately reviewed supported version rules if successor stat/knowledge/capture/receipt state changes authority. Preserve exact refusal inputs, legitimate supported ownership and historical artifacts. A verified bounded technical retreat does not create a new migration exception or authorize guessed results. Screen invalid or unavailable committed data through the existing fail-closed policy.
+
+[Canonical supplement decisions](gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

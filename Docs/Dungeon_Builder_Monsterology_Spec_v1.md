@@ -211,3 +211,9 @@ The historical Monsterology v1 roster, post-MVP elite deferral and blanket evolu
 DL-GAME-029–030 govern the future MVP roster and paid progression. Supersede older conflicting summon minimums, price/stat assumptions, upkeep profiles as a second reserve, and any universal class upgrade or mixed-family bonus. Keep D-series family/class prerequisites and real achievements, use M6 provisional configurations and level-cap ranks, and resolve root/family access and historical mon_300/obsolete Shaman dependency before authoring. Authentic combat stats on both sides and meaningful level distinctions are Milestone 3 acceptance requirements.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-039–042 replace M6 direct-stat combat figures, universal minimum hit and old percentage cap for the successor. The AP7 combat workbook has the provisional 23 Monsterology profiles plus five human comparators under the shared actual-level resolver. Preserve M6 authored investment, roles, permissions, qualifying evidence, four signatures and ordinary Shaman support. Resolve effect duration/cooldown, resilience credit and genuine no-damage retreat by AP5/AP6. Historical C0/B1 and #279 retain their own semantics.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

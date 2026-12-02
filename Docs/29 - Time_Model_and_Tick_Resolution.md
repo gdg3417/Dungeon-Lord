@@ -140,3 +140,9 @@ The currently approved Living Dungeon time lock continues to govern online logic
 DL-GAME-030/032/034–036 require deterministic combat-round effect lifetimes, actual logical terrain time with canonical ties, distinct causal opportunities and vacant active-floor spending in canonical order. No frame-driven application, mid-occupancy stocking or new tactical movement phase. Use #279 pinned Research timing and exact future offline processing. Author and review clock precision, tie and same-boundary rules before executable changes.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+Under DL-GAME-042, effects apply immediately to eligible later actions plus N complete subsequent rounds, and cooldown N blocks the next N complete rounds. Terminate effects with the encounter. Gameplay inability to harm is counted from complete rounds. Technical retreat and legitimate known nonreturn use reviewed canonical logical boundaries. No wall-clock failure or time advance is inferred.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

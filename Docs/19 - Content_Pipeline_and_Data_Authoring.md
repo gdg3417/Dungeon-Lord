@@ -182,3 +182,9 @@ Phase 8 expands **future authored domains**, not the permitted number of writabl
 The M6/A5/L7 workbooks linked by [workshop traceability](../docs/planning/decisions/phase-8-decision-traceability-index.md#workshop-source-traceability) are immutable authoring evidence. Dated approvals govern which values are provisional. Keep original proposal labels, illustrations and unselected gates as evidence. Future production uses validated versioned repository authoring with independent editable configured inputs and stable IDs. Do not assign IDs from workshop labels or load workbooks as runtime config. Any permanent retuning requires owner approval and applicable requalification.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+The Adventurer and Combat v0.1 and Recruitment v0.1 workbooks are immutable approved initial test inputs within the dated AP scope. Retain original earlier review labels. Earlier combat Population presets are superseded only by the recruitment workbook. M6 reference, example opportunity inputs, future sensitivities and arithmetic tests are not production defaults. Use the existing versioned canonical content authoring and approved IDs. [Source and sheet mapping](../docs/planning/decisions/phase-8-decision-traceability-index.md#adventurer-and-combat-supplement-traceability).
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

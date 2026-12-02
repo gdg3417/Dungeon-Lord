@@ -453,3 +453,9 @@ The historical **room-editable loot table**, ongoing reserve and per-room genera
 DL-GAME-033–035 supersede the future MVP room-table/roll and valuation rules in §§2–3 and 6–7, the floor-only extraction rounding for new paid stock in §4, and the guaranteed boss loot/minimum Rare and sets in §§5 and 6.7. Preserve old executable versions. Use an authorized catalog of 31 definitions and 106 independently priced and valued legal outcomes. Stock is paid per unit by node. Collection consumes genuine stock, and seeded survivor rounding selects disjoint extracted/lost units. Terminal refund is provisional 30% of original actual paid cost on collected loss, once. Expected legitimately knowable extraction feeds attraction. Actual extracted tradeable value feeds loot Heat. Never stack abstract room roles/rolls, reserve cost or signals as a second source. Boss-exclusive items, themed sets and bonuses are outside MVP. Keep optional boss encounters and [L8-S09](../docs/planning/phase-8-dependency-roadmap.md#workshop-qualification-and-milestone-gates) for premium normal paid stock.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–038 consume legitimate opportunity evidence, while DL-GAME-034 provides expected effectively extracted loot as a reward signal when paid stock exists. Keep one admission/traffic authority and do not apply the same expected reward more than once. An approved recruitment workbook equivalent is not a floor or monster level, or a requirement to implement future loot before real ordinary level reachability. Keep actual tradeable extraction as the existing separate Heat cause. Ward applicability to typed defense remains a Milestone 5 gate with DL-GAME-040.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

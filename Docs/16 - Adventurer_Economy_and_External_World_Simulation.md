@@ -38,3 +38,9 @@ See the [Living Dungeon Owner Design Lock](../docs/planning/decisions/living-dun
 DL-GAME-033–034 govern the MVP world-economy boundary. Independent authored world value and creation mana cost allow legitimate extracted goods to drive the approved attraction and tradeable Heat channels. Actual world value grants no mana. War/famine/demand modifiers and markets remain future options. Keep production value authoring separate from historical payments and only reward genuinely observed extraction.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–038 use statistical rarity, legitimate accessibility and opportunity suitability. Private discovery/report sale and Guild discovery/reward/dispatch are lore for the distinction between shared reports, a known dispatch and an unreported visit. No physical Guild payments, literal travel, persistent individual population or market in MVP. Legitimate scope and confidence are required for observations and nonreturn. Absolute traffic stays with existing admission authorities.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

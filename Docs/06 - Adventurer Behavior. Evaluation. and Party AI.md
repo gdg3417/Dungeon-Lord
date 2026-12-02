@@ -304,3 +304,9 @@ The [Combat and Reserve-Backed Floor Recovery Owner Design Lock](../docs/plannin
 DL-GAME-030/032–035 govern future evaluation and party AI. Preserve legitimate formation and survival decisions, then consume actual admitted member level, HP, damage and applicable class stats. Affinity is authored multi-class reward appeal with no guaranteed slot and no duplicate multiplier. Discovery uses genuine adverse events and separate source profiles. Earlier boss-set party behavior is outside MVP. Keep optional bosses and evaluate risk with paid normal stock. No general in-run equipment, potion use or new persistent adventurer XP follows from these changes.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 govern successor formation, actual stats and retreat. Keep 3–5 and existing class selection while anchoring a reference level in one shared bounded companion window. Preserve heterogeneous lawful capabilities and individual actual stats through descent, reopen and replay. An objective is intent, with no guarantee, automatic difficulty match or hidden knowledge. After the configured complete rounds without actual party-inflicted defender HP loss, use lawful party retreat. Distinguish it from technical retreat, ordinary interruption and existing injury/defeat outcomes.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

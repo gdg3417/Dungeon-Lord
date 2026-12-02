@@ -151,3 +151,9 @@ The [owner decision record](planning/decisions/gameplay-decision-log.md#2026-11-
 DL-GAME-029–035 extend the existing #279 lifecycle. General owns level-cap, floor permit, Core, environmental batch, analysis, Arcanology and Ward permissions. Blueprint owns each analyzed nonstarter item-tier, never its rarities. Floor permit Start requires preceding rank claimed and floor constructed and active. Later deactivation preserves valid paid work and rights. Advanced Analysis needs introductory Analysis and Core 3. Iron/Steel require counted distinct claimed relevant Blueprints and Core 3/5 respectively, not additional floor gates. Start and Claim remain local for MVP, with genuine remote verification at release. Keep immutable active rule versions and upfront actual payment. Exact legacy root/permit/family mappings require review.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-039–040 preserve authentic D182–185/D201 achievement semantics under the successor. Wounded Sentinel/Reaper credit measures actual incremental rounded and HP-capped prevention by the qualifying contribution. Attack release, fully absorbed hits, flat absorption and an irreversible threshold do not invent positive damage or independent research progress. Keep verified Research and #279 starter claims unchanged. Qualify achievement reachability before dependent unlocks.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

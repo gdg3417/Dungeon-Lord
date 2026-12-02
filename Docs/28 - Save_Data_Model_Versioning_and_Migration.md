@@ -213,3 +213,9 @@ See [qualification evidence](testing/evidence/h1-f1-frozen-schema15/implementati
 The [merged #279 checkpoint](planning/phase-8-trapcraft-checkpoint-contract.md) binds schema 22, spatial 19 and compatible upgrades from supported schema 19–21 under the closed boundary. Preserve historical active research rules and run codecs, supported legal ownership and unproven payment as unproven. DL-GAME-029–036 require a separately reviewed successor save/rule plan for exact actual stats and injury, research/permissions, chosen rank and stock/collection/refund receipts, with immutable admitted rules and live identity/availability checks. No schema or migration is selected here. Preserve originals on policy refusal.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 require explicit successor rules for admitted roster, actual stats and effects, authorized action evidence and separate retreat classifications. Preserve B1/C0/#279 historical versions, current supported upgrades/refusal, original provenance and atomic transactions. Technical retreat requires verified committed state and bounded lawful continuation. No new schema, round-local durable save or assumed work reserve is selected.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

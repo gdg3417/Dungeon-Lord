@@ -115,3 +115,9 @@ For future Phase 8, the older loot-table edit reserve-pressure model is supersed
 DL-GAME-029/031/034–035 distinguish old paid base, permanent advancement (including dormant history), operating cost, stock, Ward rank and protected reserve. Separate actual receipts and exclude reactivation/recovery/permission and current prices from permanent monster investment refunds. Rank reserve is not expense, no Ward recharge, and node retirement forfeits uncollected stock. Actual original paid collected loss can receive a separate capped exact-once terminal credit. Preserve structural reuse and settlement. Model operating margin across combat, Architecture, Trapcraft and loot at their checkpoints before final release acceptance.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-041 changes the successor’s spill source. Retain authenticated death mana and historical #279 HP-loss-based receipts. Use observed gross and capacity-clipped credits, reserve and actual operating expenses to qualify economics, particularly repeated absorbed hits and support before lawful retreat. No separate per-action wallet grant, reserve sink or universal ratio/profit target.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

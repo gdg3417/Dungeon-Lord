@@ -209,3 +209,9 @@ This system is intentionally probabilistic to encourage experimentation and emer
 Under DL-GAME-030/032/034, preserve survivability refusal, legitimate knowledge and uncertainty with one authored weighted eligible depth target. No automatic floor-count attractiveness or hidden-layout knowledge. Reward appeal uses legitimately knowable expected extraction and bounded affinity once. Use actual admitted class/level combat stats in applicable threat and survival decisions. Review priors and normalizations during implementation.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–038 refine the existing opportunity and depth assessment for the successor. Select ordinary human levels 1–20 jointly with legitimate opportunity and intent. Keep 20/50/30 as base priors before suitability, one pinned target and existing actual continuation. Wider-world rarity, local accessibility and legitimate public reach are distinct model inputs. No secret layout knowledge or automatic floor/monster/Core matching. Share only legitimately observed applicable information. Known-dispatch nonreturn is uncertain after a deterministic reviewed boundary; private losses and technical interruption do not report. Keep evidence mapping and absolute traffic coupling as implementation gates.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

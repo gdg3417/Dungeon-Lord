@@ -170,3 +170,9 @@ Production active-mana coefficients are validated from a separate resource bound
 Apply DL-GAME-029–035 for the new milestones. The reserve is derived from readiness and other expressly approved placed obligations. Theoretical faster-than-linear upkeep or old loot reserve fees do not add obligations. Keep the M6 cap of 1,000 until the A5 ranked Core model governs all wallet consumers. Upgrades raise capacity without awarding mana. Discretionary purchases use usable mana. After monster recovery apply eligible Trapcraft restoration then authorized paid stock refill on the vacant active floor. Ward selected-rank allocation protects mana without a recurring debit. Original payments and capped exact-once refunds stay separate from active expedition mana and passive generation.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-041 supersedes the 2026-11-30 actual-HP-loss spill rule only for the future combat successor. Authenticated executed damaging actions use effective outgoing attack power before target defenses, while eligible non-damaging abilities use actual actor level. Apply the action coefficient and actor-source factor, including the reduced monster source factor. Preserve the #279 payout under its original versions, existing death/elite policy, pre-own-Heat sampling, fractional terminal settlement and one cap/reserve. A fully absorbed action can earn successor spill without actual injury credit. No idle replays, synthetic awards or routine monster wallet expense.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

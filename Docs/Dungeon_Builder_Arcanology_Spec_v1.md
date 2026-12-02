@@ -135,3 +135,9 @@ For future Phase 8, Arcanology permissions and discovered analysis evidence gate
 DL-GAME-033–034 supersede historical Steel, calibration and reserve-efficiency plans (ar_100/ar_200/ar_300) for the new catalog. Preserve IDs and compatible claimed/paid rights under explicit mapping. Fundamentals grants Bronze and free explicit analysis. Iron/Steel require sequential permissions, Core 3/5 and distinct claimed equipment Blueprints by approved counts. Specialization applies to future purchases; Craft Efficiency discounts future creation, never reserve or original paid cost. Two independent slots, local Start/Claim in MVP, genuine remote verification at release.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037 supplies ordinary level availability for genuine discovery when implemented. Use actual individual levels under DL-GAME-033 and the independent causal sample source contract, including later Steel eligibility. No approved discovery weight or real Steel pacing follows from the recruitment worksheet. L7 retains trade, stock, extraction and Heat rules.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

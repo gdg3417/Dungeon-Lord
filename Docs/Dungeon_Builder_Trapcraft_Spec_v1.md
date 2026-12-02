@@ -153,3 +153,9 @@ The [owner decision record](planning/decisions/gameplay-decision-log.md#2026-11-
 #279 governs playable ordinary Trapcraft and its actual paid reset/recharge under the [merged checkpoint](planning/phase-8-trapcraft-checkpoint-contract.md). DL-GAME-035 governs future Ward separately. Claimed ranks grant permission, purchased and selected ranks remain distinct, active selected rank contributes only its specified reserve, one related room node/visit attempt, failure damages the eligible participant and denies linked stock only. No per-visit recharge. Review unimplemented Fundamentals prerequisite rather than repurposing old Research. Research uses local MVP Start/Claim under Spec 09.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-040 requires explicit source-specific applicability before a typed defense change. Preserve #279 trap authorization, existing damage/expertise and restoration. Ward has separate reviewed failure damage, exactly one attempt and selected-rank economics. Qualify real L7D band survivability using successor actual class and level HP, with no automatic typed defense reduction or Ward-specific HP curve. The AP workshop approves no changed trap or Ward values.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

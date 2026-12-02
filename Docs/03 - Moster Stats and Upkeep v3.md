@@ -115,3 +115,9 @@ The [Combat and Reserve-Backed Floor Recovery Owner Design Lock](../docs/plannin
 For the successor combat milestone, DL-GAME-029–030 supersede the draft summon price and stat formulas, minimum summon levels, floor-based progression caps and faster-than-linear upkeep aspirations. Use equivalent cumulative standard cost, paid individual progression at shared claimed caps, authored profile-specific linear monster growth and actual combat stats for both sides. Preserve identity and proportional injury. Readiness reserve derives from actual scaled max HP. Historical executable semantics stay frozen. The approved M6 baseline and missing adventurer curves/level generation and rounding gates are linked from the decision log.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-039–040 replace direct M6 combat growth, minimum damage 1 and its shared 65% mitigation cap in the successor. Profile-specific linear attributes derive actual HP, attack, defenses and initiative under the shared formula contract. Keep M6 as comparison and retain approved lineage, costs, readiness/recovery and tactical roles. The wallet reserve uses real max HP through the existing authority. Qualify injury preservation and historical versions.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

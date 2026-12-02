@@ -42,3 +42,9 @@ Draft edits remain possible during incomplete catch-up, with ordered canonical c
 Under DL-GAME-036, preserve #279 eligible offline Research on pinned released rules and current passive handling. Full exact offline adventurers follow Milestone 6 after the foreground contracts. Apply genuine combat, discovery, stock custody, vacancy and terminal settlement in causal order using bounded resumable exact processing. No extrapolated effects or duplicate Research, mana or loot receipts. Follow the supported-save version and refusal policy.
 
 [Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 require immutable admission identities and stats, checkpoint integrity, versioned effects and actual receipts. Ordinary interruptions resume. A verified recoverable exhaustion may use a bounded lawful technical continuation only after review. Preserve committed logical time and actual causes, and fail closed if authenticity or continuation is not proven. Exact offline adventurers and successor action eligibility remain Milestone 6, distinct from existing eligible offline Research.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).
