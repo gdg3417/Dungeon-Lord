@@ -115,3 +115,9 @@ These are future interaction requirements, not implemented or finally designed m
 ## Owner-approved starter Research prerequisite (2026-11-19)
 
 For Adventurer Activity Analysis, the owner clarified section 5.2 in [PR #271 Review 2](https://github.com/gdg3417/Dungeon-Lord/pull/271). The starter project's run prerequisite is met after one genuine, canonically completed adventurer run, regardless of whether the adventurers successfully cleared the dungeon. The authoritative run record must have a valid allocated identity and a confirmed outcome. An admission alone, an unfinished run, or fabricated or uncommitted evidence cannot meet the prerequisite. Sections 4.3 and 6.1 retain their separate successful-run requirements.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+Use DL-GAME-028–035 for progressive, contextual explanation of recruitment level, individual advances, research prerequisites and actual progress. Start with essential/aggregate Analysis, then per-floor advanced reports after Core 3 and claimed Research. Expansion purchase preview shows price, eligibility and activation needs and reveals exact envelope/capacity after building. Show silhouettes before legitimate item discovery and free explicit analysis before paid Blueprint Research. Preserve localization and optional guided onboarding sequence.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

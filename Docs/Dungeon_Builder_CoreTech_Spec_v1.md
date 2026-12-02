@@ -123,3 +123,9 @@ MVP includes a minimal, readable node set that demonstrates the branch fantasy a
 4.  Run lint checks, fix FAIL items.
 
 5.  Add one test scenario verifying the modifier applies in the correct formula layer.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-031 supersedes an independent additive Mana Reservoir I path for the successor. Baseline Core 1 and sequential paid ranks accrue by constructed-floor milestones, irrespective of later deactivation. One effective claimed rank drives all cap and Core passive use. Retain original ct_100 meaning and safely review supported rights without stacking, free grants or duplicate debit. Historical Efficiency/Reserve Buffer are not new effects. Advanced floor Analysis needs Core 3. Follow Spec 09 local MVP Start/Claim.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

@@ -203,3 +203,9 @@ Surviving full party runs reduce heat based on:
 **Design Notes**
 
 This system is intentionally probabilistic to encourage experimentation and emergent outcomes rather than deterministic farming.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+Under DL-GAME-030/032/034, preserve survivability refusal, legitimate knowledge and uncertainty with one authored weighted eligible depth target. No automatic floor-count attractiveness or hidden-layout knowledge. Reward appeal uses legitimately knowable expected extraction and bounded affinity once. Use actual admitted class/level combat stats in applicable threat and survival decisions. Review priors and normalizations during implementation.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

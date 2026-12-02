@@ -32,3 +32,9 @@ The world economy is a background approximation with visible effects only.
 ## Owner-approved living-dungeon scope addendum (2026-10-12)
 
 See the [Living Dungeon Owner Design Lock](../docs/planning/decisions/living-dungeon-owner-design-lock.md). Spec 16's pooled/cohort lifecycle is explicitly **deferred for MVP**. Its locked v1 language about persisted ordinary-adventurer regional counts, progression, gear distribution, retirement, death/circulation and cooldown does not authorize implementing regional cohorts as part of the MVP living-dungeon work. A bounded waiting queue, deterministic party scheduler, or stable run identities are not cohorts and do not satisfy those lifecycle requirements. The future living dungeon may create independent dungeon parties from configured conditions; region-wide cohort simulation requires separate scope approval. Historical Spec 16 language remains traceability and is superseded only for MVP implementation scope as stated here.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-033–034 govern the MVP world-economy boundary. Independent authored world value and creation mana cost allow legitimate extracted goods to drive the approved attraction and tradeable Heat channels. Actual world value grants no mana. War/famine/demand modifiers and markets remain future options. Keep production value authoring separate from historical payments and only reward genuinely observed extraction.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

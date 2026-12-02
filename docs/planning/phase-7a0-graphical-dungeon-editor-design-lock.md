@@ -1275,3 +1275,9 @@ The third owner UAT accepted the placement, map sequence, automatic proposal and
 8. Preserve the existing eligibility, validation, economy, draft and canonical publication authorities.
 
 The proposed route remains transient until Accept Route. Save Changes publishes accepted draft geometry. Doorway-only edits with a pinned opposite endpoint may be physically unable to convert a valid adjacent direct connection to a corridor, or a valid corridor to a direct connection. The opposite doorway opens straight into either a room wall or corridor space in those cases. Reject infeasible moves through the existing geometry rules without altering the other door.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-028–035 extend contextual inspection and atomic Save Changes for individual monster progression, stock/focus/refill and explicit Ward consequences. Preserve genuine state and cost history on supported moves. Shell purchase shows eligibility, affordability and activation requirements before construction, then shows actual bounds and capacity when built. Keep essential and aggregate analysis visible, with advanced reporting after the paid Core 3 and Analysis gate. No broad UI redesign or bulk upgrade scope.
+
+[Canonical workshop decisions](<decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

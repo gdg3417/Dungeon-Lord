@@ -134,3 +134,9 @@ The third owner UAT accepted the placement, map sequence, automatic proposal and
 8. Preserve the existing eligibility, validation, economy, draft and canonical publication authorities.
 
 The proposed route remains transient until Accept Route. Save Changes publishes accepted draft geometry. Doorway-only edits with a pinned opposite endpoint may be physically unable to convert a valid adjacent direct connection to a corridor, or a valid corridor to a direct connection. The opposite doorway opens straight into either a room wall or corridor space in those cases. Reject infeasible moves through the existing geometry rules without altering the other door.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-029/031–035 govern later owning milestones. Keep spatial composition and atomic Save Changes, preserved same-floor structural investment and existing ownership evidence. Successor placements apply explicit monster progression, dry tile and capacity, paid stock and Ward disposition requirements only when their implementations are accepted. No change to historical construction contracts.
+
+[Canonical workshop decisions](<gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

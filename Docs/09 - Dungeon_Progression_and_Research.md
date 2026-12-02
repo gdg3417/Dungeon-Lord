@@ -145,3 +145,9 @@ The starter project uses the schema 18 timing contract merged in #272. The start
 ## 2026-11-29 initial Research amendment
 
 The [owner decision record](planning/decisions/gameplay-decision-log.md#2026-11-29-owner-amendment--initial-research-and-playable-trapcraft) governs the initial General catalog, independent slot occupancy, local MVP Start and Claim, and eligible offline progression for new paid starts. Already-active projects retain their timing releases. The initial Blueprint catalog is empty, and genuine remote verification remains required before public production release.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-029–035 extend the existing #279 lifecycle. General owns level-cap, floor permit, Core, environmental batch, analysis, Arcanology and Ward permissions. Blueprint owns each analyzed nonstarter item-tier, never its rarities. Floor permit Start requires preceding rank claimed and floor constructed and active. Later deactivation preserves valid paid work and rights. Advanced Analysis needs introductory Analysis and Core 3. Iron/Steel require counted distinct claimed relevant Blueprints and Core 3/5 respectively, not additional floor gates. Start and Claim remain local for MVP, with genuine remote verification at release. Keep immutable active rule versions and upfront actual payment. Exact legacy root/permit/family mappings require review.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

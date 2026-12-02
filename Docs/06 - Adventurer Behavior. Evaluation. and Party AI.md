@@ -298,3 +298,9 @@ Phase 5B uses configurable class-based formation and content-owned targeting. Th
 ### Owner-approved monster combat and occupancy clarification (2026-10-14)
 
 The [Combat and Reserve-Backed Floor Recovery Owner Design Lock](../docs/planning/decisions/combat-and-recovery-owner-design-lock.md) governs future monster combat and living-dungeon floor occupancy. Existing Phase 5B transient adventurer HP, casualty, formation, and mana authorities remain unchanged. Future combat starts with deterministic one-action rounds, basic attacks, simple class-aware targeting, eligible overlapping monsters, and legal geometry/range/line of sight; this does not authorize complex abilities or a second casualty/reward authority. MVP allows at most one party per floor, with multiple parties on different floors. No gameplay implementation is claimed by this addendum.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-030/032–035 govern future evaluation and party AI. Preserve legitimate formation and survival decisions, then consume actual admitted member level, HP, damage and applicable class stats. Affinity is authored multi-class reward appeal with no guaranteed slot and no duplicate multiplier. Discovery uses genuine adverse events and separate source profiles. Earlier boss-set party behavior is outside MVP. Keep optional bosses and evaluate risk with paid normal stock. No general in-run equipment, potion use or new persistent adventurer XP follows from these changes.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

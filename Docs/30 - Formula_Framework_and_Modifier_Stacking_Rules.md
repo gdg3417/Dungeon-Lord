@@ -110,3 +110,9 @@ Upkeep curves should scale reasonably with progression and are not intended to h
 # 11. Open questions
 
 None.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+For DL-GAME-029–035, equivalent cumulative progression uses one price path. Resolve both sides' actual combat stats centrally, author form/class growth and effect semantics, and review integer rounding, damage floors, mitigation attribution and strongest same named effect. Stage-specific single-rank cap and passive contribution apply once. Expected extraction and actual tradeable Heat are separate consumers. Item cost/value and original payment do not share a multiplier chain. Preserve approved numeric packages and review exact receipt precision without global rounding changes.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

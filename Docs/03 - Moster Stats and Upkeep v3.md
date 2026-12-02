@@ -109,3 +109,9 @@ Monster deaths do not directly create penalties. The cost is implicit through up
 ### Owner-approved recovery clarification (2026-10-14)
 
 The [Combat and Reserve-Backed Floor Recovery Owner Design Lock](../docs/planning/decisions/combat-and-recovery-owner-design-lock.md) supersedes the future-facing automatic replacement and empty-slot rules above. On vacant floors, approved recovery first restores eligible injured or defeated existing monsters toward configured functional readiness, preserving monster identity and committed progression. Insufficient funding leaves an inactive pending defense and pending recovery; automatic creation of a replacement identity is not the default. New-identity replacement remains a separate future option. Stable monster HP/level persistence, slot representation, and migration require save-design review. The wording above remains historical design evidence and describes no shipped recovery implementation.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+For the successor combat milestone, DL-GAME-029–030 supersede the draft summon price and stat formulas, minimum summon levels, floor-based progression caps and faster-than-linear upkeep aspirations. Use equivalent cumulative standard cost, paid individual progression at shared claimed caps, authored profile-specific linear monster growth and actual combat stats for both sides. Preserve identity and proportional injury. Readiness reserve derives from actual scaled max HP. Historical executable semantics stay frozen. The approved M6 baseline and missing adventurer curves/level generation and rounding gates are linked from the decision log.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
