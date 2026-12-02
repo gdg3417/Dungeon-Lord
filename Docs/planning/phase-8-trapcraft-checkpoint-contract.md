@@ -74,3 +74,79 @@ The live production marker's sampled tile centers matched each case's committed 
 Campaign `d7ad8f698155496188feb707107fd5ca` at `b7efe131f8440b0b419cc7af663ffd2f1050c756` retains its failed verdict. Seven EditMode cases passed, covering the loot comparison, authored room projections including rotations, and the bent optional corridor. The workshop case stopped before traversal because the test supplied the simulation floor limit to the renderer. The three predeclared inputs were restored with exact preservation. The focused retry `d2ea8ef3f6df484aa539946cc9beca79` at `f79420e9381a620728f8a95b9d874396bc9d1072` passed the workshop comparison and the production PlayMode interpolation test with zero skips and final preservation. Results are under `TestResults/qualification-supervisor` for those campaign identities.
 
 The investigation changed tests and documentation only. The qualified owner player and its artifact hashes still apply. Save, replay, admission and workload contracts and production tuning are unchanged. The observed comparison awaits independent disposition before final integrated qualification. No targeted owner retest is required by the current evidence.
+
+## Final evidence reconciliation, 2026-12-01
+
+Independent review accepted the traversal disposition, the production layout correction at `f44602f4` and the fixture sequencing correction at `100868b3`. Owner gameplay UAT remains accepted at player source `99c41efadc01dfe2d34327f88dcc83a81747e33f`. The optional branch approach explains the observed detour. Strategic variety, placement incentives and clearer branch decision feedback remain refinement observations. Broader profitability acceptance remains deferred under the [economy assessment](phase-8-trapcraft-economy-assessment.md).
+
+The final qualified executable source is `100868b3abf69f88cd5a66f12483362a6ad7a2ea`, with Unity 6000.3.2f1. This closeout changes only this Markdown checkpoint. The player, tests, tools, project settings and content inputs retain their qualified identities. Unit and SIT are applicable and passed. Owner UAT is applicable and accepted. Independent final merge approval remains pending.
+
+| Campaign | Terminal evidence | Wall time |
+| --- | --- | ---: |
+| `571a2d48eda146dc8d87d140bc4b8360` | Discovery and preservation passed. 2,967 EditMode and 4,425 PlayMode cases. | |
+| `14d93214514544e5b85760e1a6341fed` | Focused EditMode 25 passed, no skips. Includes schemas 20–22 classifier boundaries and compact movement. | |
+| `5285262b45574c1b89303f81efb695ae` | Complete EditMode 2,966 passed, 0 failed, 1 expected skip. Preflight and preservation passed. | 78m 26s |
+| `a24cd9ffd55f4ddeb04ce5b8f0fcb2e0` | Complete PlayMode 4,415 passed, 0 failed, 10 expected skips. Preflight and preservation passed. | 32m 11s |
+| `7cfbc0d47479498093a700f427c5bca0` | Windows x64 Development Build succeeded with 0 errors and 0 warnings. Native preflight, migration and reopen, checkpoint preflight, deterministic replay and preservation passed. | 2m 55s |
+| `36152a0e9faf4ee1a576db314f03dc2c` | Retained Windows Player filesystem case passed 1/1 and preserved inputs at `2b12bc8f0150e895608b13768b03c72a9ecd8395`. The isolated fixture, filesystem selector and primitive implementations, platform and settings inputs remain applicable. The later raw save classifier correction is outside that fixture's filesystem contract. | 1m 37s |
+
+Repository validation includes a clean `git diff --check` and retained syntax checks of all 71 tracked Python and eight PowerShell scripts. The script set and bytes match the syntax check's source. The recovered supervisor helper run passed all 47 cases and remains applicable to unchanged tools. Unity compilation passed in exact discovery and both suites. The production spatial export (112), loading (37 in each suite), recovery (57) and build gate (65) cases passed, as did the PlayMode loot configuration group (14), migration localization group (4) and scalability group (4). The ordinary Windows build also exercised production content and Bootstrap validation. Research diagnostics, production trap instructions, validation feedback and compact layout restoration passed in the current source. This reconciles repository, content, localization and platform gates without another execution.
+
+Schemas 19, 20 and 21 each migrated to schema 22 on the isolated Windows player and reopened with the same completed run ID, contiguous save hashes, expected claimed corridor capacity of 1, 1 and 2, and two zero exits per schema. All four EditMode-exported checkpoints matched the standalone deterministic replay results. Full-suite controls cover refusal and exact preservation for unsupported schemas 17/18, historical Research rules and checkpoint readers, replacement/readback/partial/rollback failures and deterministic continuation. The schema 20–22 classifier cases establish 165/166 at the continuity owner path and 128/129 for ordinary arrays. These results do not extend the supported development-save boundary.
+
+### Authorized NUnit skips
+
+The executed skip identities and reasons equal the pinned full-suite allowlists inherited from the passing PR #278 qualification selections. The two inverse cases are applicable to non-Windows runtimes. The eight synchronous boot cases guard against PlayMode and have separate production integration coverage in the suites. The Windows Player-only case ran in the retained native filesystem campaign.
+
+| Suite | NUnit identity | Disposition |
+| --- | --- | --- |
+| EditMode | `DungeonBuilder.M0.Editor.Tests.PhaseSevenA2WindowsSpatialMigration.CurrentNonWindowsRuntimeFailsClosed` | `gd66.test.windows_only_inverse` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66WindowsSpatialMigrationFileSystemTests.CurrentNonWindowsRuntimeFailsClosed` | `gd66.test.windows_only_inverse` |
+| PlayMode | `DungeonBuilder.M0.Tests.PlayMode.Gd66WindowsStandaloneQualificationTests.WindowsStandalonePreflightAndNativeFilesystemQualification` | `gd66.test.windows_player_only`. Passed separately on Windows Player. |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.BootstrapDeletionPresentationLocalizesReturnedRemovedAndAllBlockingContentWithoutRawIds` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.BootstrapRenovationPresentationDisclosesLocalizedMovementReplacementAndCapacityConsequences` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.StructuralConstructionThroughRealRootPersistsPublishesAndClearsPreview` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.StructuralDeletionMissingRuntimePolicyFailsClosedThroughRealRoot` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.StructuralDeletionThroughRealRootPersistsPublishesAndPresents(6,"north",DirectDoorway,"Direct Doorway","")` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.StructuralDeletionThroughRealRootPersistsPublishesAndPresents(7,"east",PhysicalCorridor,"Straight Stone Corridor","(1,6)")` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.StructuralReplacementThroughRealRootPersistsPublishesAndReopens(False)` | `gd66.test.synchronous_edit_mode_fixture` |
+| PlayMode | `DungeonBuilder.M0.Tests.EditMode.Gd66GameRootBootIntegrationTests.StructuralReplacementThroughRealRootPersistsPublishesAndReopens(True)` | `gd66.test.synchronous_edit_mode_fixture` |
+
+### Sustained workload and limits
+
+All five profile rows ran in the same complete EditMode campaign. The binding sustained target was 68 completions within 40,000 sampled frames without foreground failure or a pending retry. The focused profile target was four. Update timing below is nearest-rank p95 and maximum over admission, event, settlement and passive write frames. These timings describe the measured Windows Editor workloads. The tests enforce completion and runtime structural limits. They do not impose a frame latency or memory target.
+
+| Exact NUnit identity (ID) | Runs / sampled frames | Peak retained parties / aggregate checkpoint bytes | Update p95 / max (ms) |
+| --- | ---: | ---: | ---: |
+| `DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests.PhaseSevenA4ProductionScene.ForegroundPerformanceSustainedProduction68Runs` (4061) | 68 / 8,444 | 1 / 23,767 | 379.91 / 525.72 |
+| `DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonSingleFloorEditorProductionProfile` (1003) | 68 / 8,344 | 1 / 24,388 | 442.74 / 627.92 |
+| `DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonTwoFloorEditorProductionProfile` (1002) | 68 / 12,540 | 2 / 73,987 | 733.02 / 1,404.51 |
+| `DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonSingleFloorFocusedFourRuns` (1004) | 4 / 664 | 1 / 24,371 | 281.22 / 329.75 |
+| `DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonTwoFloorFocusedFourRuns` (1005) | 4 / 1,020 | 2 / 73,866 | 484.69 / 782.19 |
+
+Production runtime profiles enforce 2 simultaneous gameplay parties, 4 retained records, 65,536 bytes per checkpoint, 2,048 replay events per party, 8,192 aggregate replay events and 1,000,000 combat work units. Aggregate checkpoint measurements above sum all retained checkpoints. The admission and rejection assertions and production profile completions passed within their applicable runtime contracts. Both suites passed `SyntheticTaggedFloorScaleRetainsEngineOrderingAndReconstruction(25,20)` and `(100,5)` (EditMode 3699/3700, PlayMode 4183/4184). They observed 8,021 and 8,006 events and peak individual checkpoint sizes of 69,158 and 225,904 bytes against their synthetic 262,144-byte limit. They require identical monolithic and segmented replay within a 257-event split budget and do not qualify those sizes for production saves. PlayMode IDs 5205–5208 passed the 80-floor catalog and 4,096/4,097 footprint boundary checks. Both suites passed the complete-save workload and lifecycle limits, including the historical 64-record boundary and the production 128-element custody envelope.
+
+The 1920×1080 sustained report is linked from NUnit case 4061 at `TestResults/foreground-profile-b7ac09c820ff4b8ebc6925c7b9ad86e7.json` (SHA-256 `47b8f1945eda6a7e6a56b80e7a1a13f03fd09365a1a6a068c19d51dc21147e35`). The other profiles are linked by exact path in their NUnit outputs and sealed under the full EditMode stage's `fixture-inputs/two-floor`. These results do not establish native sustained latency, mobile performance or release balance.
+
+### Preservation and operational history
+
+Evidence is retained under `TestResults/qualification-supervisor/<campaign>/<stage>`. The supervisor revalidated the passing final campaign evidence at the executable source before the Markdown closeout. No matching supervisor, stage host or workload process was alive. The reservation was released and the worktree was clean. The current four-root original inventory has 1,559 files and digest `35bd14aead57ac67a50e7d6cd55271b379f4c25a319958fb587b1c067b406c3b`.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Full EditMode NUnit XML | `973367e500b80ccd46c18f589da032fc4177eab8814a536b539a83ee9187db51` |
+| Full PlayMode NUnit XML | `c459f82f9ffaa3a884a902b5f280a13d14d4e9c01c77b224b5589d1f28dac54e` |
+| EditMode and PlayMode preservation | `1175b34214cf8d282697cc33481a3d34bbdf2d141e3388cc717af311c9fed0d7` and `166850808c148d5af8a221b318f2d71f346c1173048db91078ce77334b16e985` |
+| Windows executable (303-file player inventory) | `abc8179e345b70c9d7ca423c54e02739ed9b9adca668c2c745ffb81aadc05cc6` |
+| Player identity and native migration receipt | `7fe3c76e0247e4fdcf4727d60b49ce7c90d2b2a3c8b1ef832c0b3627d0e827ca` and `49fc1969961398a0eb71fef62e195c71642738d7ca96e41e3b706c3f69e6fb24` |
+| Standalone checkpoint replay result | `a0f12fe9fda93aec5594e1cc5f3d598a762e90d3c5b6670d8ff27b40fa9a5f1a` |
+| Windows build restoration and final preservation | `4c0346a7250c22e8ab73c370f1843aaffa7c8fc1d276622900ac7ce057b5f822` and `2d6f058c69e99c3354c4fc7a02e36ebe980dc84aa5a3655c88d748071f08a25d` |
+| Retained native filesystem preservation | `919c455238b46457193850b418bcdae6fc5dee77e6343c416f9c7408f642b2a0` |
+
+Prior FAILED and INCOMPLETE verdicts remain attached to their original artifacts. Final qualification corrections addressed obsolete schema, provenance, wallet and renderer fixtures, an artifact-retention casing mismatch, the continuity owner path classifier limit, compact panel sizing, and the stale trap location between viewport cases. Full EditMode `169939db4f2541df9dcc33ec52919495` and `1ec7f0c2e6e4496eb488c57da19319fc` retain their failed verdicts and restoration receipts. The independently accepted exceptional recovery of `d64ce3d5c77f49e3864385aee3ea413a` retains its INCOMPLETE verdict and receipt `743a045e11fdfc8bd7f57694f003b6ebf4e6d841a179f1e4958430c4b45ca8de`. The owner-player recovery described above remains a separate retained operation. Historically protected fixtures, owner saves and checkout, and accepted and failed build evidence were covered by the preservation authorities.
+
+### Qualification efficiency
+
+Final integrated campaigns consumed 113m 33s of elapsed campaign wall time, including 77m 56s for the EditMode test stage and 31m 41s for PlayMode. The three sustained methods took 24m 50s, 5m 27s and 3m 22s of individual NUnit case time (33m 39s combined). Unity logged 0.874s and 0.893s for the initial CompileScripts phases. Campaign preflight, preservation and individual build stages have separate terminal timestamps. The EditMode NUnit root duration omits time across domain reloads and is unsuitable as full execution time.
+
+The retained audit `TestResults/phase8-final-authority/qualification-efficiency-through-inv04.md` and JSON companion record historical stage timings, 20 slowest methods, failure groups and 38m 12.9s of repeated stages within that measurement window. The final companion `qualification-efficiency-final.json` records per-stage times, the 20 slowest distinct methods by slowest case, and profile identities and hashes (SHA-256 `0846e5a275e47841a528bb9f117aa911725470948505ca52fc0886d5aad73280`). Model usage is owner reported and cannot be attributed per campaign. For subsequent work, audit shared schema fixtures before a full suite, check preservation ownership fields before launch, verify actual selected identity and fixture reset in the focused UI case, and reuse the embedded workload output for analysis. The detached dependency sequence completed all final gates without repeated full runs at the accepted source.
