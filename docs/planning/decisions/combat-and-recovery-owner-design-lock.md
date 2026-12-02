@@ -145,3 +145,15 @@ Approved config-owned limits: 32 rounds/encounter, 64 participants/run, 30 encou
 - Gameplay-experience review confirms the intended fast, readable, D&D-like fantasy and that a party waits at an occupied destination floor.
 
 Passing these criteria is future implementation acceptance, not evidence that the approved gameplay is currently implemented.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-030 and [Milestone 3](../phase-8-dependency-roadmap.md#milestone-3-combat-stat-dependency) govern successor stat resolution for actual adventurer and monster class/form/species/level. Use the canonical stat source in combat, defensive effects, applicable projections and readiness reserve. Preserve injury and admitted stats through transfers and reopen. A complete round with no HP change may legally advance an effect or cooldown. That is insufficient evidence for successor stalemate. Define deterministic bounded failure on actual nonprogress or technical exhaustion before implementation. Section 8 C0 failure behavior remains frozen for its executable and replay contract. A miss was illustrative and authorizes no new accuracy system.
+
+[Canonical workshop decisions](<gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-039–042 specify the successor stat authority, typed pipeline and actual mitigation evidence, round effects and three-complete-round party retreat. The initial no-progress rule is reset by actual party-inflicted defender HP loss. Distinct authenticated technical retreat needs proven recoverable exhaustion and lawful bounded continuation. Neither rule rewrites the frozen B1/C0 detached no-damage/technical-limit behavior or #279's original captures, trap/HP and settlement semantics. Keep actual-level reserve, injury/identity, authorized effects, old replay and reviewed save compatibility. See [successor acceptance](../phase-8-dependency-roadmap.md#milestone-3-successor-acceptance).
+
+[Canonical supplement decisions](gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

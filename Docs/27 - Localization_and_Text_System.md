@@ -129,3 +129,9 @@ The future pipeline suite must test production language-table accounting, ordina
 ### Phase 8 owner-approved design precedence (2026-10-20; after merged PR #245)
 
 Phase 8 adds future localized player-readable states for ranked floor permits, separate General/Blueprint research, actual class-count prerequisites and combat achievements, monster form/class/skills, trap readiness/restoration fee, Ward challenge/outcome, Pillar LOS denial, Flooded slower traversal, per-node stock/waiting and original-paid-cost extraction recovery. Reuse the existing stable key and English fallback owners and **do not derive keys from IDs or hardcode English in presenters**. Missing keys should be diagnosed; exact additional language packs/translation choices remain release qualification, not a second writable localization source. UI must accommodate expanded strings and all text scaling; player-facing outcome reasons should arise from actual authoritative event evidence rather than synthesized replay narrative. See [Phase 8 owner lock](../docs/planning/decisions/phase-8-owner-design-lock.md).
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+For DL-GAME-028–035, use stable content-owned localization keys and existing Spec 27 fallback for item and profile names, legal blockers, selection, configured costs, readiness, pause/refill and rarity/level/stat explanations. Distinguish unknown or unavailable evidence from measured zero. Use readable accessible state cues in addition to color. No model-generated English or analytics inference as production fallback.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).

@@ -207,3 +207,15 @@ The structural overload proves the byte/structural contract only. The contextual
 The 14→15 transformation retains its bytes and rejection behavior, with only its output limits/validation bound to frozen 15. In particular, the baseline output check has no executable profiles and rejects active schema-14 owners even when source preparation receives profiles; H1-F1 preserves this behavior. Dormant empty and populated candidates are pinned byte-for-byte. Exact predecessor/candidate comparison, atomic replacement, readback and uncertainty handling retain their existing authorities.
 
 See [qualification evidence](testing/evidence/h1-f1-frozen-schema15/implementation-evidence.md). Remaining H1 work includes the separately reviewed provenance representation/target, legacy activation mapping, ordinary-save/passive-time integration, and recovery/transition qualification. This prerequisite does not implement the H1 owner decisions, H2 retention/batching, or O1 simulation. No player-visible gameplay behavior or Windows filesystem primitive changes, so this change alone requires no manual gameplay UAT or additional native Windows durability qualification; automated migration qualification remains required before merge.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+The [merged #279 checkpoint](planning/phase-8-trapcraft-checkpoint-contract.md) binds schema 22, spatial 19 and compatible upgrades from supported schema 19–21 under the closed boundary. Preserve historical active research rules and run codecs, supported legal ownership and unproven payment as unproven. DL-GAME-029–036 require a separately reviewed successor save/rule plan for exact actual stats and injury, research/permissions, chosen rank and stock/collection/refund receipts, with immutable admitted rules and live identity/availability checks. No schema or migration is selected here. Preserve originals on policy refusal.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 require explicit successor rules for admitted roster, actual stats and effects, authorized action evidence and separate retreat classifications. Preserve B1/C0/#279 historical versions, current supported upgrades/refusal, original provenance and atomic transactions. Technical retreat requires verified committed state and bounded lawful continuation. No new schema, round-local durable save or assumed work reserve is selected.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

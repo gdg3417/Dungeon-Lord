@@ -137,3 +137,15 @@ Offline adventurer outcomes may change numeric Heat but must remain in the Heat 
 The -15 minimum above is historical design text, not the current active Heat domain. The active run-simulation configuration sets `HeatPeaceMinimum` to 0, and the current tier resolver rejects values below that configured minimum. Continuous tier membership applies to finite Heat values valid under the applicable configured Heat range and tier definitions: each configured tier lower threshold is inclusive, and the next tier's lower threshold is exclusive. The final tier remains bounded by the configured valid maximum. The existing fractional Heat values are preserved without rounding or arbitrary epsilon, and fully foreground behavior is unchanged.
 
 Negative-Heat support and its tier mapping are a separate future design and configuration decision. They are not currently activated. This document does not extend Peace below its configured threshold, clamp or discard negative values, or authorize any migration or runtime configuration change. All tuning and workload limits remain config-owned.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+For future paid stock under DL-GAME-034, only actual successfully extracted tradeable value contributes to loot Heat cooling, once at terminal run settlement. Expected extraction is an attraction input. Bronze Relic contributes when extracted, Basic Rations does not. Preserve death/survival Heat, offline restrictions and the #279 active mana sample from before that run's own Heat changes. No duplicate synthetic room or Ward loot Heat signal.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-041 applies action spill to the existing efficiency sample before that run’s own Heat changes. Preserve qualified #279 behavior for existing executable versions and keep actual death and successfully extracted tradeable value as distinct Heat causes. Legitimate knowledge and public reach under DL-GAME-037–038 introduce no duplicate Heat signal. Technical interruption or retreat creates no fabricated Heat, report or outcome.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

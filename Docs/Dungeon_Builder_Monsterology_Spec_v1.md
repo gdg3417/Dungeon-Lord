@@ -205,3 +205,15 @@ This checklist is the repeatable authoring workflow. It is intended to be mechan
 ### Phase 8 owner-approved design precedence (2026-10-20; after merged PR #245)
 
 The historical Monsterology v1 roster, post-MVP elite deferral and blanket evolution parent checks are superseded **only for the approved future Phase 8 roster**. Family→form/species→individual class→level remain distinct; **each named class has its own research**, with no grant simply from unlocking a form; valid per-instance evolution/recruitment and paid respecialization preserve stable identity, level and proportional injury (D09–D44, D144–D173). Goblinoid: basic Goblin Archer/Spearman/Rogue/Shaman; Hobgoblin Tactician, Bugbear Crusher, Hobgoblin Warlord. Undead: Skeleton Warrior/Archer, Zombie Ravager/Bulwark, Wight Sentinel/Reaper, Ghoul distinct baseline, Wight Lord. Goblin Warrior **is not newly available in MVP**; current `mon_300` and obsolete Shaman prereqs require explicit historical saved-state compatibility. Hobgoblin and Bugbear each require any **two distinct researched basic Goblin classes**; Wight both basic Skeleton classes; Ghoul any **two distinct researched Zombie classes**; Warlord any one Hobgoblin class plus coordination achievement; Wight Lord any one Wight class plus real prevented-damage achievement. Advanced branches nonexclusive; only eligible chosen classes/form choices receive authored abilities. Exact research node identities/costs, migration mapping and target validation remain technical/content gates. See [Phase 8 owner lock](../docs/planning/decisions/phase-8-owner-design-lock.md).
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+DL-GAME-029–030 govern the future MVP roster and paid progression. Supersede older conflicting summon minimums, price/stat assumptions, upkeep profiles as a second reserve, and any universal class upgrade or mixed-family bonus. Keep D-series family/class prerequisites and real achievements, use M6 provisional configurations and level-cap ranks, and resolve root/family access and historical mon_300/obsolete Shaman dependency before authoring. Authentic combat stats on both sides and meaningful level distinctions are Milestone 3 acceptance requirements.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-039–042 replace M6 direct-stat combat figures, universal minimum hit and old percentage cap for the successor. The AP7 combat workbook has the provisional 23 Monsterology profiles plus five human comparators under the shared actual-level resolver. Preserve M6 authored investment, roles, permissions, qualifying evidence, four signatures and ordinary Shaman support. Resolve effect duration/cooldown, resilience credit and genuine no-damage retreat by AP5/AP6. Historical C0/B1 and #279 retain their own semantics.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

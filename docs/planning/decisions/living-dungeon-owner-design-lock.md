@@ -104,3 +104,15 @@ Do not start simulation implementation from this documentation change. The next 
 The [Cross-Spec Glossary addendum](../../../Docs/Cross_Spec_Glossary_of_Invariants_UPDATED.md#living-dungeon-owner-approved-amendments-2026-10-12) is the concise precedence authority. Narrow addenda are appended to Specs 2, 16, 17, 25, 28, 29 and 36; the [Phase 7A0 design lock](../phase-7a0-graphical-dungeon-editor-design-lock.md#living-dungeon-owner-approved-scope-addendum-2026-10-12) and [M6-FU0 decision](M6-FU0-active-run-cooling-composition.md#owner-approved-living-dungeon-addendum-2026-10-12) retain their historical records and state their supersedence. Older text remains evidence of prior decisions; only the identified future living-dungeon clauses are superseded. Unrelated online behavior and current shipped behavior remain in force.
 
 The [Combat and Reserve-Backed Floor Recovery Owner Design Lock](combat-and-recovery-owner-design-lock.md), approved 2026-10-14, further governs future monster combat, per-floor party occupancy, monster recovery, and reserve-backed affordability. It supplements this Living Dungeon lock and the cross-spec glossary without changing its offline Heat, exact-event progression, canonical ordering, or no-offline-permanent-loss decisions.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+Apply DL-GAME-030–036 as later foreground mechanics land. Preserve authentic HP/level/injury through transfer, pinned admitted rules and separate live continuity of mutable paid stock and Ward custody. Exact offline adventurers follow Architecture and playable loot/Ward, and must requalify real chronological evidence, causal settlements and recovery. #279 supplies eligible offline Research and canonical trap/restoration state. It does not establish full offline adventurer processing. H2 remains paused.
+
+[Canonical workshop decisions](<gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 preserve existing cadence, canonical occupancy and genuine observable scope under future statistical recruitment. Pin actual admitted levels and resolved stats across floors and reopen. No hidden expedition report or nonreturn inference from a technical interruption. Terminal action and death evidence follows the appropriate current or successor rules once only. Preserve lawful committed time and evidence during reviewed recoverable continuation. Exact offline adoption and eligibility/parity are Milestone 6.
+
+[Canonical supplement decisions](gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

@@ -36,3 +36,15 @@ See the [Living Dungeon Owner Design Lock](../docs/planning/decisions/living-dun
 Automatic arrivals are allowed during valid offline periods. Party outcomes and objectives must be individually classified for offline eligibility; restricted rewards, research completion and gated actions retain verification. Applicable survivor knowledge and abstract loot extraction can result from eligible offline outcomes. No unrestricted settlement helper is authorized.
 
 Draft edits remain possible during incomplete catch-up, with ordered canonical commits that cannot affect an earlier run. Active parties, scheduler and catch-up progress eventually use one versioned canonical save authority; schema 14 is provisional, not a selected schema or field plan. Catch-up resumes from its proven committed prefix. Exact deterministic processing is the reference; sampling/extrapolation is not gameplay authority.
+
+## 2026-12-01 Phase 8 workshop reconciliation
+
+Under DL-GAME-036, preserve #279 eligible offline Research on pinned released rules and current passive handling. Full exact offline adventurers follow Milestone 6 after the foreground contracts. Apply genuine combat, discovery, stock custody, vacancy and terminal settlement in causal order using bounded resumable exact processing. No extrapolated effects or duplicate Research, mana or loot receipts. Follow the supported-save version and refusal policy.
+
+[Canonical workshop decisions](<../docs/planning/decisions/gameplay-decision-log.md#2026-12-01-phase-8-workshop-adoption>).
+
+## 2026-12-02 Adventurer and Combat successor
+
+DL-GAME-037–042 require immutable admission identities and stats, checkpoint integrity, versioned effects and actual receipts. Ordinary interruptions resume. A verified recoverable exhaustion may use a bounded lawful technical continuation only after review. Preserve committed logical time and actual causes, and fail closed if authenticity or continuation is not proven. Exact offline adventurers and successor action eligibility remain Milestone 6, distinct from existing eligible offline Research.
+
+[Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).
