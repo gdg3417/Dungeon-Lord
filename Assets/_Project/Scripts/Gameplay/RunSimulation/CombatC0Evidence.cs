@@ -9,7 +9,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         Legal, MeleePositionUnavailable, OutOfRange, LineOfSightBlocked, Unreachable,
         DefeatedBeforeAction, NoLivingLegalTarget, DefendersDefeated, PartyWiped, NoParticipants,
-        ZeroDamageRound, RoundLimit, PartyAnchorConflict
+        ZeroDamageRound, RoundLimit, PartyAnchorConflict, IneffectiveCombatWithdrawal
     }
 
     // Immutable values only. No serializer, player text, playback timing or save owner.
@@ -38,11 +38,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public int HealthBefore { get; }
         public int HealthAfter { get; }
         public int Damage { get; }
+        internal TypedAttack TypedAttack { get; }
         public bool Defeated => Kind == CombatC0EventKind.Attack && HealthBefore > 0 && HealthAfter == 0;
         internal CombatC0Event(string run, string encounter, int ordinal, int action, int round,
             string floor, string room, CombatC0EventKind kind, CombatC0Reason reason, string actor = null,
             string target = null, string attack = null, TileCoordinate? source = null, TileCoordinate? destination = null,
-            int before = 0, int after = 0, string executable = null, string targeting = null, long runOrdinal = -1)
+            int before = 0, int after = 0, string executable = null, string targeting = null, long runOrdinal = -1, TypedAttack typedAttack = null)
         {
             RunId = run; EncounterId = encounter; Ordinal = ordinal; ActionOrdinal = action; Round = round;
             FloorId = floor; RoomId = room; Kind = kind; Reason = reason; ActorId = actor; TargetId = target;
@@ -50,11 +51,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             HealthBefore = before; HealthAfter = after; Damage = before - after;
             ExecutableId = executable ?? CombatC0QualificationConfig.Rules;
             RuleSourceId = ExecutableId == MonsterRecoveryRules.Executable ? MonsterRecoveryRules.Rule : ExecutableId == CombatC0Config.Executable ? CombatC0Config.Rule : ExecutableId;
+            TypedAttack = typedAttack;
             TargetingId = targeting ?? CombatC0QualificationConfig.Targeting; RunOrdinal = runOrdinal;
         }
         internal CombatC0Event AtBoundary(long ordinal) => new CombatC0Event(RunId, EncounterId, Ordinal, ActionOrdinal,
             Round, FloorId, RoomId, Kind, Reason, ActorId, TargetId, AttackId, SourcePosition, TargetPosition,
-            HealthBefore, HealthAfter, ExecutableId, TargetingId, ordinal);
+            HealthBefore, HealthAfter, ExecutableId, TargetingId, ordinal, TypedAttack);
     }
 
     internal sealed class CombatC0EncounterResult

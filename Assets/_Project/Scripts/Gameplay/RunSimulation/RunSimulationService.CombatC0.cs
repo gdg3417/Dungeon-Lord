@@ -46,7 +46,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     positions = lastGroup.Positions;
                     foreach (var id in lastGroup.Participating)
                     {
-                        if (!resolved.Add(id)) throw new InvalidOperationException(CombatC0Kernel.InvalidState);
+                        if (fight.Completion != CombatC0Reason.IneffectiveCombatWithdrawal && !resolved.Add(id)) throw new InvalidOperationException(CombatC0Kernel.InvalidState);
                         var a = monsters.Single(m => m.AssignmentId == id);
                         reached.Add(new MvpDungeonPlacementEntry(a.CategoryId, a.OptionId, reached.Count));
                         var e = RecordSpatial(room, evidence, RunSpatialEventKind.MonsterEngaged, step, plan.Path[step], a);
@@ -58,11 +58,19 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         BuildCompositionOutcomeSummary(MvpPlacementEffectsResolver.ResolvePlacements(reached.ToArray(), _config), mana), posture));
                     yield return new RunStep(RunStepKind.MonsterEngagement, room.FloorIndex, room.RoomInstanceId,
                         lastGroup.Participating[0], plan.Path[step], space: RunPositionSpace.RoomLocal, combatEvents: fight.Events);
+                    if (fight.Completion != CombatC0Reason.IneffectiveCombatWithdrawal) continue;
+                    result.WithdrawalPath = plan.Path;
+                    result.WithdrawalAnchor = step;
+                    foreach (var boundary in RunStep.Pure(new RunStep(RunStepKind.WithdrawalStarted,
+                        room.FloorIndex, room.RoomInstanceId, position: plan.Path[step], space: RunPositionSpace.RoomLocal)))
+                        yield return boundary;
+                    break;
                 }
                 while (interaction < plan.Interactions.Length && plan.Interactions[interaction].Step == step && !party.IsWiped)
                 {
                     var scheduled = plan.Interactions[interaction++]; var a = scheduled.Assignment;
                     bool trap = scheduled.Reached && a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId;
+                    if (result.WithdrawalPath != null && !trap) continue;
                     yield return trap ? execution.BeforeTrap(a.AssignmentId) :
                         RunStep.Before(scheduled.Reached ? InteractionStep(room, a, null).Kind : RunStepKind.UnreachableInteraction);
                     if (trap && !execution.TrapEffectAuthorized)
@@ -88,8 +96,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     var encounter = RunEncounterResolver.Resolve(party, _config.PhaseFiveB, a, room.FloorIndex, room.RoomIndex, pressure);
                     traps.Add(encounter); yield return InteractionStep(room, a, encounter, plan.Path[step]);
                 }
+                if (result.WithdrawalPath != null) break;
             }
-            if (!party.IsWiped)
+            if (!party.IsWiped && result.WithdrawalPath == null)
             {
                 foreach (var a in monsters.Where(a => !resolved.Contains(a.AssignmentId)))
                 {
@@ -104,7 +113,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
             var traversal = RecordSpatial(room, evidence, RunSpatialEventKind.AdventurerTraversal, last, plan.Path[last]);
             traversal.Path = plan.Path.Take(last + 1).ToArray();
-            if (!party.IsWiped)
+            if (!party.IsWiped && result.WithdrawalPath == null)
             {
                 yield return RunStep.Before(RunStepKind.RoomEgress);
                 RecordSpatial(room, evidence, RunSpatialEventKind.RoomEgressReached, last, plan.Path[last]);

@@ -170,6 +170,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     continue;
                 }
 
+                var spatial = new SpatialRoomResolution();
                 bool localActiveEncounter = routeRoom.Spatial == null;
                 RunCompositionOutcomeSummary composition = BuildCompositionOutcomeSummary(localEffects, manaAtStart);
                 finalHeatPenalty = runtime.Heat * _config.HeatPenaltyPerPoint;
@@ -183,7 +184,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     executed.Add(new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.RoomCategoryId, routeRoom.RoomOptionId, 0));
                 if (routeRoom.Spatial != null)
                 {
-                    var spatial = new SpatialRoomResolution();
                     foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, spatial, state)) yield return step;
                     localEffects = spatial.Effects; pressure = spatial.MaximumPressure;
                     composition = BuildCompositionOutcomeSummary(localEffects, manaAtStart);
@@ -193,7 +193,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     finalManaBonus = composition.EffectiveManaReserve * _config.ManaReserveBonusPerPoint;
                     finalChance = Math.Max(0d, Math.Min(1d, _config.BaseSuccessChance - finalHeatPenalty +
                         finalManaBonus - finalCrisisPenalty + composition.SuccessChanceDelta));
-                    cleared = (!localActiveEncounter || finalChance >= _config.SuccessThreshold) && !party.IsWiped;
+                    cleared = spatial.WithdrawalPath == null && (!localActiveEncounter || finalChance >= _config.SuccessThreshold) && !party.IsWiped;
                 }
                 else foreach (RunRoomAssignment assignment in assignments)
                 {
@@ -255,7 +255,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     FloorIndex = routeRoom.FloorIndex, RoomIndex = routeRoom.RoomIndex, RoomOptionId = routeRoom.RoomOptionId,
                     Reached = true, Cleared = cleared, PartyEntering = entrants, SurvivorsLeaving = currentSurvivors,
                     Deaths = roomSurvival.DeathCount, StoppedRoute = stopped,
-                    StopReasonKey = stopped ? (currentSurvivors <= 0 ? RouteWipedKey : RouteRetreatedKey) : string.Empty,
+                    StopReasonKey = stopped ? (currentSurvivors <= 0 ? RouteWipedKey : spatial.WithdrawalPath != null ? IneffectiveCombatReasonKey : RouteRetreatedKey) : string.Empty,
                     LocalPlacementEffects = localEffects, GeneratedLootValue = roomLoot?.TotalGeneratedWorldValue ?? 0,
                     CarriedLootValueAfterRoom = generatedValue + (traversal?.Value ?? 0), LocalHeatPressureDelta = composition.HeatDeltaOffset,
                     CasualtyPressureHeatDelta = roomSurvival.CasualtyHeatDelta, CasualtyPressure = roomSurvival.CasualtyPressure,
@@ -264,6 +264,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 finalComposition = composition;
                 finalSuccess = cleared;
                 yield return new RunStep(RunStepKind.RoomComplete, routeRoom.FloorIndex, routeRoom.RoomInstanceId);
+                if (spatial.WithdrawalPath != null)
+                {
+                    if (!party.IsWiped)
+                        foreach (var step in snapshot.Floors[floorOrdinal].RetraceRequired(route, i,
+                            spatial.WithdrawalPath, spatial.WithdrawalAnchor, state.Combat.Kernel.ChargeGeometry))
+                            yield return step;
+                    break;
+                }
                 if (traversal != null)
                 {
                     foreach (var step in VisitFork(state, traversal, routeRoom, party, stopped, events, posture, manaAtStart)) yield return step;
@@ -348,8 +356,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             bool partyWiped = currentSurvivors <= 0;
             bool allRoomsReached = rooms.Count == configuredRoomCount;
             bool allReachedRoomsCleared = rooms.Count > 0 && rooms.TrueForAll(room => room.Cleared);
+            bool withdrawn = rooms.Any(room => room.StopReasonKey == IneffectiveCombatReasonKey);
             bool fullClear = !deliberateExit && !partyWiped && allRoomsReached && allReachedRoomsCleared;
-            string routeKey = partyWiped ? RouteWipedKey : deliberateExit ? "run.route.floor_exit" : fullClear ? RouteClearedKey :
+            string routeKey = partyWiped ? RouteWipedKey : withdrawn ? RouteRetreatedKey : deliberateExit ? "run.route.floor_exit" : fullClear ? RouteClearedKey :
                 rooms[rooms.Count - 1].RoomIndex == 0 ? RouteStoppedRoomOneKey :
                 rooms[rooms.Count - 1].RoomIndex == 1 ? RouteStoppedRoomTwoKey : RouteRetreatedKey;
             state.Outcome = new RunOutcomeRecord {
@@ -357,7 +366,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 FloorTransitions = transitions.ToArray(), DepthObjective = objective,
                 RunId = RunId(runSequence), TickStarted = tickStarted, Success = fullClear,
                 Score = fullClear ? _config.BaseScoreOnSuccess + (int)Math.Round(aggregateComposition.EffectiveManaReserve * _config.ScorePerManaPoint) : 0,
-                ReasonKey = partyWiped ? PartyWipedReasonKey : deliberateExit ? "run.reason.floor_exit" : fullClear ? "run.reason.success" : (runtime.IsHeatCrisisActive ? "run.reason.crisis_failure" : "run.reason.failed_threshold"),
+                ReasonKey = partyWiped ? PartyWipedReasonKey : withdrawn ? IneffectiveCombatReasonKey : deliberateExit ? "run.reason.floor_exit" : fullClear ? "run.reason.success" : (runtime.IsHeatCrisisActive ? "run.reason.crisis_failure" : "run.reason.failed_threshold"),
                 HeatAtStart = heatAtStart, ManaAtStart = manaAtStart, CrisisActiveAtStart = runtime.IsHeatCrisisActive, HasBreakdown = true,
                 BaseChance = _config.BaseSuccessChance, HeatPenaltyApplied = finalHeatPenalty,
                 ManaBonusApplied = finalManaBonus, CrisisPenaltyApplied = finalCrisisPenalty, FinalChance = finalChance,
@@ -392,6 +401,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public const string RouteStoppedRoomOneKey = "run.route.outcome.stopped_room_one";
         public const string RouteStoppedRoomTwoKey = "run.route.outcome.stopped_room_two";
         public const string RouteWipedKey = "run.route.outcome.wiped";
+        internal const string IneffectiveCombatReasonKey = "run.reason.ineffective_combat_withdrawal";
         public const string RouteRetreatedKey = "run.route.outcome.retreated";
         public const string RouteNoEncounterKey = "run.route.outcome.no_encounter";
         public const string PartyWipedReasonKey = "run.reason.party_wiped";

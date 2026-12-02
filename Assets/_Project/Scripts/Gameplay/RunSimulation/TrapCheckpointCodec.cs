@@ -300,7 +300,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         internal static RunCheckpointRestoreResult Restore(byte[] bytes, string identity, string startIdentity,
-            long ordinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation)
+            long ordinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation, bool allowActual = false)
         {
             RunExecution execution = null;
             try {
@@ -314,7 +314,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 var inner = RunCheckpointCodec.Blob(r);
                 if (inner.Length < 32) throw new InvalidDataException();
                 int innerFormat = BitConverter.ToInt32(inner, 0);
-                if (innerFormat != CombatCheckpointCodec.Format && innerFormat != TransferCheckpointCodec.Format)
+                if (innerFormat != CombatCheckpointCodec.Format && innerFormat != TransferCheckpointCodec.Format &&
+                    !(allowActual && innerFormat == TransferCheckpointCodec.ActualFormat))
                     throw new InvalidDataException();
                 int count = r.ReadInt32();
                 if (count < 0 || count > ordinal || count > (payload.Length - r.BaseStream.Position) / 9)
@@ -327,7 +328,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 }
                 RunCheckpointCodec.End(r);
                 var restored = CombatCheckpointCodec.RestoreSupported(inner, RunCheckpointCodec.Identity(inner),
-                    startIdentity, ordinal, limits, presentation, preparation, decisions);
+                    startIdentity, ordinal, limits, presentation, preparation, decisions, allowActual);
                 if (!restored.IsValid) return restored;
                 execution = restored.Execution;
                 if (execution.Party.RunId != run || !execution.ExportCheckpoint(limits).GetBytes().SequenceEqual(bytes))

@@ -10,7 +10,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         RoomEntry = 0, Movement = 1, MonsterEngagement = 2, TrapTrigger = 3, LootInteraction = 4, UnreachableInteraction = 5,
         RoomEgress = 6, RoomComplete = 7, BranchDecision = 8, BranchReturn = 9, FloorDecision = 10, FloorTransfer = 11, Terminal = 12,
-        FloorTransferBlocked = 13, FloorTransferReleased = 14
+        FloorTransferBlocked = 13, FloorTransferReleased = 14,
+        WithdrawalStarted = 15, WithdrawalArrived = 16
     }
     public enum RunPositionSpace { None, RoomLocal, Floor }
 
@@ -138,6 +139,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public bool IsTerminal { get; private set; }
         public long NextOrdinal => ordinal;
         internal bool OutcomeTaken => taken;
+        internal RunLogicalTiming CapturedTiming => timing;
         internal long MaximumEvents => maximumEvents;
         internal long AcceptedDeadline => acceptedDeadline;
         internal bool TimingMatches(RunLogicalTiming other) => timing != null && other != null &&

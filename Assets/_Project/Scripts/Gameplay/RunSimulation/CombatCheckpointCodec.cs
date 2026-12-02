@@ -16,6 +16,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal static byte[] Inspection(RunExecution execution) => RunCheckpointCodec.Bytes(w => {
             var v = execution.Inspect();
             RunCheckpointCodec.Text(w, Evidence); RunCheckpointCodec.Text(w, v.RunId);
+            if (execution.Combat.Kernel.ActualRules != null) RunCheckpointCodec.Text(w, execution.Combat.Kernel.ActualRules.Identity);
             w.Write(v.NextOrdinal); w.Write(v.LogicalTime); w.Write(v.HasTiming); w.Write(v.Terminal);
             w.Write(v.CarriedLootValue); w.Write(v.ResolvedEncounters); w.Write(v.ReachedLootInteractions);
             w.Write(v.Members.Count);
@@ -51,6 +52,18 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 w.Write(e.TargetPosition.HasValue);
                 if (e.TargetPosition.HasValue) { w.Write(e.TargetPosition.Value.X); w.Write(e.TargetPosition.Value.Y); }
                 w.Write(e.HealthBefore); w.Write(e.HealthAfter); w.Write(e.Damage); w.Write(e.Defeated);
+                if (execution.Combat.Kernel.ActualRules != null)
+                {
+                    var typed = e.TypedAttack;
+                    w.Write(typed != null);
+                    if (typed != null)
+                    {
+                        RunCheckpointCodec.Text(w, typed.Action); RunCheckpointCodec.Text(w, typed.Subtype);
+                        RunCheckpointCodec.Text(w, typed.Category);
+                        w.Write(typed.Level); w.Write(typed.Power); w.Write(typed.Defense);
+                        w.Write(typed.SubtypeReduction); w.Write(typed.AppliedReduction);
+                    }
+                }
             }
             capturedInspection = Inspection(execution);
             RunCheckpointCodec.Blob(w, capturedInspection);
@@ -77,7 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         internal static RunCheckpointRestoreResult RestoreSupported(byte[] source, string checkpointIdentity, string startIdentity,
             long expectedOrdinal, RunCheckpointLimits limits, bool retainPresentation = false,
-            CombatStartCapture.AdmissionPreparation preparation = null, IReadOnlyList<TrapDecision> trapDecisions = null)
+            CombatStartCapture.AdmissionPreparation preparation = null, IReadOnlyList<TrapDecision> trapDecisions = null, bool allowActual = false)
         {
             using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.SupportedReader, depth: expectedOrdinal);
             using var replayMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.CheckpointReplay);
@@ -87,8 +100,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var bytes = (byte[])source.Clone();
             int format = BitConverter.ToInt32(bytes, 0);
             if (format == TrapCheckpointCodec.Format && trapDecisions == null)
-                return TrapCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits, retainPresentation, preparation);
-            if (format == TransferCheckpointCodec.Format) return TransferCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits, retainPresentation, preparation, trapDecisions);
+                return TrapCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits, retainPresentation, preparation, allowActual);
+            if (format == TransferCheckpointCodec.Format || allowActual && format == TransferCheckpointCodec.ActualFormat)
+                return TransferCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits,
+                    retainPresentation, preparation, trapDecisions, allowActual);
             if (format == RunCheckpointCodec.Format && trapDecisions == null) return RunCheckpointCodec.Restore(bytes, checkpointIdentity, startIdentity, expectedOrdinal, limits);
             if (format != Format) return Failed("run.checkpoint.unsupported_format");
             RunExecution candidate = null;

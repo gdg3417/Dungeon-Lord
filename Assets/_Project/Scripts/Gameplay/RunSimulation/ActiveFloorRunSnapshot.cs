@@ -164,6 +164,60 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (execution.Party.IsWiped) yield break;
             }
         }
+        internal void ValidateWithdrawalJoins(CombatC0RoomBounds[] bounds)
+        {
+            var floor = InspectSpatialInputs();
+            var captured = JsonUtility.FromJson<RunConnectionSnapshot>(connections);
+            var rooms = MaterializePlan().RequiredRooms.Select(r => r.Room).ToArray();
+            if (!RequiredFloorTraversal.TryResolve(floor.Layout, out var nodes) || nodes.Length != rooms.Length + 2 ||
+                nodes[0].Kind != FloorRouteNodeKind.Entrance) throw new InvalidDataException("run.withdrawal.invalid_path");
+            for (int i = 0; i < captured.Required.Length; i++)
+            {
+                var link = captured.Required[i];
+                if (!floor.Layout.Edges.Any(edge => edge.EdgeId == link.Id && edge.SourceNodeId == nodes[i].NodeId &&
+                    edge.DestinationNodeId == nodes[i + 1].NodeId && edge.Classification == RouteClassification.Required))
+                    throw new InvalidDataException("run.withdrawal.invalid_path");
+            }
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                var room = rooms[i];
+                var placed = floor.Layout.Rooms.Single(r => r.RoomInstanceId == room.RoomInstanceId);
+                var box = bounds.Single(b => b.FloorId == FloorInstanceId && b.RoomId == room.RoomInstanceId);
+                var shape = new RectangularFootprintDefinition(box.Width, box.Height);
+                TileCoordinate World(TileCoordinate local)
+                {
+                    var tile = StructuralEditService.TransformConnectionPointOffset(local, placed.Orientation, shape);
+                    return new TileCoordinate(checked(placed.Anchor.X + tile.X), checked(placed.Anchor.Y + tile.Y));
+                }
+                if (nodes[i + 1].RoomInstanceId != room.RoomInstanceId ||
+                    !World(room.Spatial.Ingress).Equals(captured.Required[i].Path.Last()) ||
+                    !World(room.Spatial.Egress).Equals(captured.Required[i + 1].Path[0]))
+                    throw new InvalidDataException("run.withdrawal.invalid_path");
+            }
+        }
+
+        internal IEnumerable<RunStep> RetraceRequired(MvpOrderedRouteRoom[] rooms, int roomIndex,
+            TileCoordinate[] initiatingPath, int cursor, Action<long> charge)
+        {
+            var paths = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required;
+            for (int i = roomIndex; i >= 0; i--)
+            {
+                var room = rooms[i];
+                var path = i == roomIndex ? initiatingPath : IntraroomTraversal.Plan(room, false, charge).Path;
+                int last = i == roomIndex ? cursor : path.Length - 1;
+                for (int tile = last - 1; tile >= 0; tile--)
+                    foreach (var step in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex,
+                        room.RoomInstanceId, position: path[tile], distance: 1, space: RunPositionSpace.RoomLocal)))
+                        yield return step;
+                var link = paths[i];
+                for (int tile = link.Path.Length - 2; tile >= 0; tile--)
+                    foreach (var step in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex, link.RoomId,
+                        link.Id, link.Path[tile], 1, space: RunPositionSpace.Floor))) yield return step;
+            }
+            foreach (var step in RunStep.Pure(new RunStep(RunStepKind.WithdrawalArrived, FloorIndex, null,
+                paths[0].Id, paths[0].Path[0], space: RunPositionSpace.Floor))) yield return step;
+        }
+
         internal IEnumerable<RunStep> TraverseBranchApproach(string branch, bool returning)
         {
             var path = JsonUtility.FromJson<RunConnectionSnapshot>(connections).BranchApproach.Single(p => p.Id == branch);
