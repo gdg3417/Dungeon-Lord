@@ -25,7 +25,8 @@ namespace DungeonBuilder.M0
         {
             if (!view.RecentInteraction.HasValue) return string.Empty;
             var step = view.RecentInteraction.Value;
-            string name = view.InteractionOption == null ? text(step.Kind == RunStepKind.TrapTrigger ? "ui.living.trap" : "ui.living.encounter") : contentName(view.InteractionOption);
+            string option = step.TrapOptionId ?? view.InteractionOption;
+            string name = option == null ? text(step.Kind == RunStepKind.TrapTrigger ? "ui.living.trap" : "ui.living.encounter") : contentName(option);
             if (step.Kind == RunStepKind.MonsterEngagement) {
                 var attacks = view.InteractionCombat.Where(e => e.Kind == CombatC0EventKind.Attack).ToArray();
                 if (attacks.Length == 0) {
@@ -40,16 +41,30 @@ namespace DungeonBuilder.M0
             if (step.Kind == RunStepKind.TrapTrigger && step.Encounter != null)
                 return Format(text, culture, "ui.living.trap_result", name, step.Encounter.HealthBefore - step.Encounter.HealthAfter,
                     step.Encounter.HealthAfter == 0 ? text("ui.living.casualty") : string.Empty);
+            if (step.TrapAuthorizationReason != null)
+                return Format(text, culture, "ui.living.trap_skipped", name, text(step.TrapAuthorizationReason));
             return step.Kind == RunStepKind.LootInteraction ? Format(text, culture, "ui.living.loot_result", step.CarriedLootValueAfter) :
                 text("ui.living.action." + step.Kind);
         }
 
-        public static string ForegroundOutcome(RunOutcomeRecord outcome, Func<string,string> text, IFormatProvider culture)
+        public static string ForegroundOutcome(RunOutcomeRecord outcome, Func<string,string> text, IFormatProvider culture,
+            Func<string, string> contentName = null)
         {
             string result = Format(text, culture, "ui.living.latest", outcome.RunId, outcome.SurvivalSummary.SurvivorCount, outcome.SurvivalSummary.DeathCount);
             if (!string.IsNullOrEmpty(outcome.FinalRouteOutcomeKey)) result += " " + text(outcome.FinalRouteOutcomeKey);
             if (outcome.LootExtractionSummary?.RuleResolved == true)
                 result += "\n" + Format(text, culture, "ui.living.extracted", outcome.LootExtractionSummary.TotalExtractedWorldValue);
+            if (outcome.ActiveMana is { } mana)
+                result += "\n" + Format(text, culture, "ui.living.active_mana", mana.Credited, mana.DeathMana, mana.DamageMana);
+            if (contentName != null && outcome.PresentationSteps != null)
+                foreach (var step in outcome.PresentationSteps.Where(step => step.TrapAuthorizationReason != null))
+                {
+                    string name = contentName(step.TrapOptionId);
+                    result += "\n" + (step.Encounter != null
+                        ? Format(text, culture, "ui.living.trap_result", name, step.Encounter.HealthBefore - step.Encounter.HealthAfter,
+                            step.Encounter.HealthAfter == 0 ? text("ui.living.casualty") : string.Empty)
+                        : Format(text, culture, "ui.living.trap_skipped", name, text(step.TrapAuthorizationReason)));
+                }
             return result;
         }
         public static string ReplayPartyIdentity(Func<string,string> text,IFormatProvider culture,string className,string capturedNameOrTitle=null) =>

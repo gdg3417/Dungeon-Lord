@@ -28,6 +28,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public DetachedCompleteSaveValidationResult Validation { get; }
         public SaveData RuntimeProjection { get; }
         public double RecoveryManaSpent { get; }
+        internal double TrapRestorationManaSpent { get; set; }
         internal RecoveryGrantReceipt RecoveryReceipt { get; set; }
         public string ForegroundAdmissionReason { get; internal set; }
         public byte[] GetPersistedBytes() => persistedBytes == null ? null : (byte[])persistedBytes.Clone();
@@ -178,12 +179,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCanonicalMutationResult mutation = DetachedCanonicalSpatialMutation.Prepare(owned.State,
                 request, production, compatibility, configuration, limits.Canonical, removalPolicy,
                 owned.CorridorContent, owned.BranchKnowledge, currentRuntime.completedResearch,
-                branchingResearch, context.RoomContentOccupancy);
+                branchingResearch, context.RoomContentOccupancy,
+                context.RecoveryInputs?.TrapPermission(owned.CompletedResearch));
             if (mutation.IsNoOp) return new DetachedCanonicalWriteResult(false, mutation.Reason, true,
                 false, null, null, null, null);
             if (!mutation.IsSuccess) return Failure(mutation.Reason);
             StructuralInvestmentRecord[] investment = owned.Investment;
             bool ordinarySpend = false;
+            Dictionary<string, double> trapPayments = null;
             DetachedRecognizedSaveStateSnapshotResult snapshot;
             if (StructuralEconomyService.IsStructural(request))
             {
@@ -221,13 +224,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (mana < price) return Failure(ContentAcquisitionEconomySnapshot.InsufficientReason);
                     ordinarySpend = price > 0;
                     snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, mana - price, limits);
+                    if (request.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId)
+                    {
+                        var installed = owned.TrapApparatus.NewDeployments(mutation.State,
+                            mutation.CorridorContent ?? owned.CorridorContent).ToArray();
+                        if (installed.Length != 1 || installed[0].OptionId != request.OptionId)
+                            return Failure(TrapApparatusState.Invalid);
+                        trapPayments = new Dictionary<string, double>(StringComparer.Ordinal) { [installed[0].AssignmentId] = price };
+                    }
                 }
                 else snapshot = DetachedRecognizedSaveStateSnapshot.Capture(currentRuntime, limits);
             }
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
             DetachedCanonicalSaveSessionResult prepared =
                 session.PrepareLiveReplacement(snapshot, mutation.State, investment,
-                    mutation.CorridorContent, mutation.BranchKnowledge);
+                    mutation.CorridorContent, mutation.BranchKnowledge, trapPayments: trapPayments);
             return PrepareAndPersist(activePath, fileSystem, session, prepared, mutation.ApplyExplicitRoomEffect, ordinarySpend);
         }
 
@@ -295,6 +306,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (owned.LivingDungeon?.IsDormant == false &&
                 (!owned.LivingDungeon.IsClosed || !LivingDungeonScheduling.AllocatorValid(currentRuntime.runHistory, owned.LivingDungeon, true)))
                 return Failure(LivingDungeonScheduling.Invalid);
+            if (context.RecoveryInputs?.TrapRestoration != null)
+            {
+                var active = owned.State.Floors.Where(floor => floor.ActivationState == FloorActivationState.Active)
+                    .Select(floor => floor.FloorInstanceId).ToHashSet(StringComparer.Ordinal);
+                if (TrapApparatusState.Deployed(owned.State, owned.CorridorContent).Any(trap => active.Contains(trap.FloorId)))
+                    return Failure("living.foreground.admission_unavailable");
+            }
             try
             {
                 if (!session.GetCurrentBytes().SequenceEqual(fileSystem.ReadAllBytes(activePath)))
@@ -307,6 +325,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 candidate = UnityEngine.JsonUtility.FromJson<SaveData>(UnityEngine.JsonUtility.ToJson(currentRuntime));
                 if (currentRuntime.researchPending == null) candidate.researchPending = null;
                 if (currentRuntime.researchProgress == null) candidate.researchProgress = null;
+                if (currentRuntime.researchBlueprint == null) candidate.researchBlueprint = null;
                 if (currentRuntime.lastOfflineSummary == null) candidate.lastOfflineSummary = null;
                 DungeonBuilder.M0.Gameplay.RunSimulation.RunTransientEvidence.Retain(currentRuntime, candidate);
                 candidate.validatedCanonicalSpatialState = owned.State;
@@ -316,7 +335,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 candidate.livingDungeon = owned.LivingDungeon;
                 candidate.monsterContinuity = owned.MonsterContinuity.Copy();
                 candidate.lastSavedUtcUnix = savedUtcUnix;
-                simulation.CalculatePhaseFiveBRun(candidate, owned, production, postureId, limits.Canonical);
+                if (context.RecoveryInputs?.ActiveMana != null)
+                {
+                    if (!CanonicalMvpRouteProjection.TryPublishValidated(owned, production, out var predecessor, out _) ||
+                        candidate.structureRuntime.ManaReserve != predecessor.structureRuntime.ManaReserve ||
+                        candidate.structureRuntime.Heat != predecessor.structureRuntime.Heat)
+                        return Failure(ActiveManaRules.Invalid);
+                }
+                simulation.CalculatePhaseFiveBRun(candidate, owned, production, postureId, limits.Canonical, context.RecoveryInputs);
                 var completed = candidate.runHistory.LatestOutcome;
                 if (DungeonBuilder.M0.Gameplay.RunSimulation.CombatC0Diagnostics.IsCombatC2(completed))
                 {
@@ -483,8 +509,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.Feasibility,
                     ForegroundQualificationMetrics.Origin.FinalWrite);
-                try { DungeonBuilder.M0.Gameplay.RunSimulation.ActiveFloorRunSnapshot.Create(
-                    validated, production, configuration, limits.Canonical, runLoot); }
+                try { CaptureActiveFloorFeasibility(validated); }
                 catch { return Failure("floor.lifecycle.invalid_state"); }
             }
             // Retain the exact final candidate (including healing) before any IO.

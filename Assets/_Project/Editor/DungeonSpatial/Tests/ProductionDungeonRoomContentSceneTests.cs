@@ -26,7 +26,7 @@ namespace DungeonBuilder.M0.Tests
                 if (trace) TraceSceneState("construction.after-yield-" + i);
             }
         }
-        private void AssertCompactContentPanel(string state, bool compact = true)
+        private void AssertCompactContentPanel(string state, bool compact = true, bool corridorTrapMove = false)
         {
             var ui=controller.GetComponent<UIDocument>().rootVisualElement;
             var landscape = ui.Q<ScrollView>("landscapeContext");
@@ -41,16 +41,23 @@ namespace DungeonBuilder.M0.Tests
                 " panel="+panel.height+" natural="+natural+" details="+details.contentViewport.worldBound.height+
                 " blank="+blank+" map="+ui.Q("viewport").worldBound.height+" safe="+controller.SafeRoot.worldBound.height+
                 " line="+capacity.height+" top="+ui.Q("topChrome").worldBound.height);
+            Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
+            Assert.That(ui.Q<Button>("cancelContent").worldBound.xMax,Is.LessThanOrEqualTo(ui.Q<Button>("confirmContent").worldBound.xMin+.5f),state);
+            foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
             Assert.That(details.contentViewport.worldBound.height,Is.GreaterThan(0),state);
             float lineHeight = capacityLabel.MeasureTextSize("Ag", 0, VisualElement.MeasureMode.Undefined,
                 0, VisualElement.MeasureMode.Undefined).y;
             Assert.That(details.contentViewport.worldBound.height,Is.GreaterThanOrEqualTo(lineHeight*2+
                 capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom),state+" two complete information lines");
             Assert.That(details.contentViewport.worldBound.yMax,Is.LessThanOrEqualTo(actions.yMin+.5f),state);
-            Assert.That(actions.yMax,Is.LessThanOrEqualTo(session.yMin+.5f),state);
-            Assert.That(ui.Q<Button>("cancelContent").worldBound.xMax,Is.LessThanOrEqualTo(ui.Q<Button>("confirmContent").worldBound.xMin+.5f),state);
-            foreach(string id in new[] {"cancelContent","confirmContent","save","discard"}) AssertReachable(ui.Q<Button>(id));
-            if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
+            if (landscape == null && corridorTrapMove)
+            {
+                var moveFeedback=ui.Q<Label>("status");
+                Assert.That(moveFeedback.resolvedStyle.display,Is.EqualTo(DisplayStyle.Flex),state+" room-to-corridor movement status visible");
+                Assert.That(moveFeedback.text,Is.Not.Empty,state+" localized corridor movement feedback");
+                Assert.That(moveFeedback.worldBound.height,Is.GreaterThan(0),state+" movement feedback occupies visible status space");
+            }
+            else if (landscape == null) Assert.That(blank,Is.LessThanOrEqualTo(2),state+" no unused information region");
             if(compact)
             {
                 if(details.contentViewport.worldBound.height<natural-.5f)
@@ -167,6 +174,7 @@ namespace DungeonBuilder.M0.Tests
         }
         private IEnumerator RepeatedContentProduction(string category,string option,int width,int height,string capture)
         {
+            bool traps = category == "placement.category.trap";
             yield return PrepareCanonicalLootRooms(); var root=GameRoot.Instance; var rooms=root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms;
             var a=rooms[0]; var b=rooms[1]; var before=File.ReadAllBytes(root.SaveService.SavePath); double mana=root.Save.structureRuntime.ManaReserve;
             DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(width,height); yield return SettleContentPanel(); controller.EnterEdit();
@@ -192,9 +200,18 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.structureRuntime.ManaReserve,Is.EqualTo(mana-2*price)); yield return RestartShell(); root=GameRoot.Instance;
             before=File.ReadAllBytes(root.SaveService.SavePath); mana=root.Save.structureRuntime.ManaReserve;
             controller.EnterEdit(); AssertInstanceCapacity(a,category,2);
-            controller.TapWorld(ContentCell(a,2,1)); Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(sibling.AssignmentId)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel();
-            AssertInstanceCapacity(a,category,1); Assert.That(controller.SelectContentBrowser(true),Is.True); Assert.That(controller.SelectReturnedContent(sibling.AssignmentId),Is.True);
-            controller.TapWorld(ContentCell(a,2,2)); Assert.That(controller.ContentPreview.IsValid,Is.True); Assert.That(controller.ConfirmContentPlacement(),Is.True); yield return SettleContentPanel(); AssertInstanceCapacity(a,category,2);
+            if (traps)
+            {
+                Assert.That(controller.SelectContentBrowser(true), Is.False);
+                Assert.That(controller.GetComponent<UIDocument>().rootVisualElement.Q("contentBrowserSelector").resolvedStyle.display,
+                    Is.EqualTo(DisplayStyle.None));
+            }
+            else
+            {
+                controller.TapWorld(ContentCell(a,2,1)); Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(sibling.AssignmentId)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel();
+                AssertInstanceCapacity(a,category,1); Assert.That(controller.SelectContentBrowser(true),Is.True); Assert.That(controller.SelectReturnedContent(sibling.AssignmentId),Is.True);
+                controller.TapWorld(ContentCell(a,2,2)); Assert.That(controller.ContentPreview.IsValid,Is.True); Assert.That(controller.ConfirmContentPlacement(),Is.True); yield return SettleContentPanel(); AssertInstanceCapacity(a,category,2);
+            }
             foreach(var target in new[] {first,sibling})
             {
                 var current=controller.Draft.ReadModel.Floors[0].RoomContents.Assignments.Single(x=>x.AssignmentId==target.AssignmentId);
@@ -210,11 +227,180 @@ namespace DungeonBuilder.M0.Tests
             controller.EnterEdit(); AssertInstanceCapacity(b,category,2); assigned=root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Where(x=>x.CategoryId==category).ToArray();
             AssertReassignedIdentity(assigned.Single(x=>x.AssignmentId==first.AssignmentId),first,b.RoomInstanceId,new TileCoordinate(1,1));
             AssertReassignedIdentity(assigned.Single(x=>x.AssignmentId==sibling.AssignmentId),sibling,b.RoomInstanceId,new TileCoordinate(2,1));
-            controller.TapWorld(ContentCell(b,1,1)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel(); Assert.That(controller.Discard(),Is.True); AssertCanonicalUnchanged(before,mana);
-            TestContext.WriteLine("MULTIPLICITY "+category+" paid twice, map selection, sibling isolation, free redeployment and matching-option map reassignment, recovery/save/reopen/discard");
+            if (!traps)
+            {
+                controller.TapWorld(ContentCell(b,1,1)); Assert.That(controller.UnassignSelectedContent(),Is.True); yield return SettleContentPanel(); Assert.That(controller.Discard(),Is.True); AssertCanonicalUnchanged(before,mana);
+                TestContext.WriteLine("Repeated loot preserves sibling identity, custody redeployment and room moves");
+                yield break;
+            }
+
+            controller.TapWorld(ContentCell(b, 1, 1));
+            var document = controller.GetComponent<UIDocument>().rootVisualElement;
+            Assert.That(document.Q<Label>("trapDetails").text, Does.Contain(root.Content.GetString("ui.dungeon.trap.ready", null)));
+            Click(document.Q<Button>("replaceTrapContent"));
+            const string sigilOption = "placement.option.trap.chilling_sigil";
+            Assert.That(controller.SelectNewContent(sigilOption), Is.True);
+            controller.TapWorld(ContentCell(b, 1, 1));
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            Assert.That(quote.TrapRetirementCredit, Is.EqualTo(price));
+            Assert.That(quote.ContentAcquisitionCost, Is.EqualTo(price));
+            AssertCanonicalUnchanged(before, mana);
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana));
+            var replacement = root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single(a => a.OptionId == sigilOption);
+            Assert.That(replacement.AssignmentId, Is.Not.EqualTo(first.AssignmentId));
+            Assert.That(root.Save.trapApparatus.RefundBasis(sibling.AssignmentId), Is.EqualTo(price));
+            controller.EnterEdit();
+            controller.TapWorld(ContentCell(b, 1, 1));
+            Assert.That(controller.UnassignSelectedContent(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana + price));
+            Assert.That(root.Save.trapApparatus.Contains(replacement.AssignmentId), Is.False);
+            Assert.That(root.Save.validatedCanonicalSpatialState.LifecycleAndOwnership.ReturnedContents, Is.Empty);
+            TestContext.WriteLine("Repeated traps preserve sibling identity and settle replacement and retirement through Save Changes");
         }
         [UnityTest] public IEnumerator RoomContentRepeatedTrapInstances() { yield return RepeatedContentProduction("placement.category.trap","placement.option.trap.spike",1920,1080,"content-multiplicity-traps.png"); }
         [UnityTest] public IEnumerator RoomContentRepeatedLootInstances() { yield return RepeatedContentProduction("placement.category.loot_node","placement.option.loot_node.glittering_hoard",720,1280,"content-multiplicity-loot.png"); }
+        [UnityTest]
+        public IEnumerator RequiredCorridorTrapManagementPersistsThroughSaveChanges()
+        {
+            const string snare = "placement.option.trap.snare";
+            const string spike = "placement.option.trap.spike";
+            var root = GameRoot.Instance;
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1);
+            var exit = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == exit.NodeId);
+            var tiles = edge.AuthoredGeometry.Passage;
+            Assert.That(tiles.Length, Is.EqualTo(6));
+            Assert.That(edge.Classification, Is.EqualTo(RouteClassification.Required));
+            Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
+            Assert.That(root.SaveService.TryContentAcquisitionCost(CanonicalSpatialSaveContracts.TrapCategoryId, snare,
+                out double snarePrice), Is.True);
+            Assert.That(root.SaveService.TryContentAcquisitionCost(CanonicalSpatialSaveContracts.TrapCategoryId, spike,
+                out double spikePrice), Is.True);
+            double mana = root.Save.structureRuntime.ManaReserve;
+            byte[] saved = File.ReadAllBytes(root.SaveService.SavePath);
+            controller.SelectFloor(floor.FloorInstanceId);
+            controller.EnterEdit();
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            controller.TapWorld(tiles[0]);
+            Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("0 of 1"));
+            Click(ui.Q<Button>("addCorridorTrap"));
+            Click(ui.Q("corridorTrapChoices").Query<Button>().ToList().Single(button => Equals(button.userData, snare)));
+            controller.TapWorld(new TileCoordinate(-100, -100));
+            Assert.That(controller.ConfirmContentPlacement(), Is.False);
+            controller.TapWorld(tiles[0]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            AssertCanonicalUnchanged(saved, mana);
+            Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("1 of 1"));
+            Assert.That(ui.Q<Label>("corridorTrapCapacity").text, Does.Contain("Claim Corridor Trap Capacity I"));
+            Assert.That(ui.Q<Button>("addCorridorTrap").enabledSelf, Is.False);
+
+            Click(ui.Q<Button>("moveCorridorTrap"));
+            controller.TapWorld(tiles[4]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            yield return RestartShell();
+            root = GameRoot.Instance;
+            ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            Click(ui.Q<Button>("confirm"));
+            yield return SettleContentPanel();
+            Assert.That(root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).ContentAcquisitionCost, Is.EqualTo(snarePrice));
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - snarePrice));
+            var original = root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId);
+            Assert.That(original.Tile, Is.EqualTo(tiles[4]));
+            Assert.That(root.Save.trapApparatus.RefundBasis(original.AssignmentId), Is.EqualTo(snarePrice));
+
+            controller.SelectFloor(floor.FloorInstanceId);
+            controller.EnterEdit();
+            controller.TapWorld(tiles[4]);
+            Assert.That(ui.Q<Label>("corridorTrapDetails").text, Does.Contain(root.Content.GetString("ui.dungeon.trap.ready", null)));
+            Click(ui.Q<Button>("replaceCorridorTrap"));
+            Click(ui.Q("corridorTrapChoices").Query<Button>().ToList().Single(button => Equals(button.userData, spike)));
+            controller.TapWorld(tiles[4]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            var quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            Assert.That(quote.TrapRetirementCredit, Is.EqualTo(snarePrice));
+            Assert.That(quote.ContentAcquisitionCost, Is.EqualTo(spikePrice));
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            yield return RestartShell();
+            root = GameRoot.Instance;
+            ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var replacement = root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId);
+            Assert.That(replacement.AssignmentId, Is.Not.EqualTo(original.AssignmentId));
+            Assert.That(replacement.Tile, Is.EqualTo(tiles[4]));
+            Assert.That(root.Save.trapApparatus.RefundBasis(replacement.AssignmentId), Is.EqualTo(spikePrice));
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - spikePrice));
+
+            controller.SelectFloor(floor.FloorInstanceId);
+            controller.EnterEdit();
+            controller.TapWorld(tiles[4]);
+            Click(ui.Q<Button>("retireCorridorTrap"));
+            yield return SettleContentPanel();
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.corridorContent.Assignments.Any(row => row.EdgeId == edge.EdgeId), Is.False);
+            Assert.That(root.Save.trapApparatus.Contains(replacement.AssignmentId), Is.False);
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana));
+
+            // Acquire in a room, then move before the first acquisition publishes.
+            var room = root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1).Layout.Rooms[0];
+            var roomCell = ContentCell(room, 1, 2);
+            controller.EnterEdit();
+            controller.TapWorld(roomCell);
+            Assert.That(controller.OpenContentCategory(CanonicalSpatialSaveContracts.TrapCategoryId), Is.True);
+            Assert.That(controller.SelectNewContent(snare), Is.True);
+            controller.TapWorld(roomCell);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            var pending = controller.SelectedContent.AssignmentId;
+            Click(ui.Q<Button>("move"));
+            controller.TapWorld(tiles[2]);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft).ContentAcquisitionCost, Is.EqualTo(snarePrice));
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            Assert.That(root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId).AssignmentId, Is.EqualTo(pending));
+            Assert.That(root.Save.trapApparatus.IsReady(pending), Is.True);
+            Assert.That(root.Save.trapApparatus.RefundBasis(pending), Is.EqualTo(snarePrice));
+
+            controller.EnterEdit();
+            controller.TapWorld(tiles[2]);
+            Click(ui.Q<Button>("moveCorridorTrap"));
+            controller.TapWorld(roomCell);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            Assert.That(controller.SelectedContent.AssignmentId, Is.EqualTo(pending));
+            yield return SettleContentPanel();
+            Assert.That(controller.Discard(), Is.True);
+            Assert.That(root.Save.corridorContent.Assignments.Single(row => row.EdgeId == edge.EdgeId).AssignmentId, Is.EqualTo(pending));
+            controller.EnterEdit();
+            controller.TapWorld(tiles[2]);
+            Click(ui.Q<Button>("moveCorridorTrap"));
+            controller.TapWorld(roomCell);
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return SettleContentPanel();
+            quote = root.SaveService.PreviewDungeonDraft(root.Save, controller.Draft);
+            Assert.That(quote.ContentAcquisitionCost + quote.TrapRetirementCredit, Is.Zero);
+            Assert.That(controller.Commit(), Is.True);
+            yield return SettleContentPanel();
+            yield return RestartShell();
+            root = GameRoot.Instance;
+            Assert.That(root.Save.corridorContent.Assignments.Any(row => row.EdgeId == edge.EdgeId), Is.False);
+            Assert.That(root.Save.validatedCanonicalSpatialState.Floors.Single(value => value.FloorIndex == 1).RoomContents.Assignments
+                .Single(row => row.AssignmentId == pending).OptionId, Is.EqualTo(snare));
+            Assert.That(root.Save.trapApparatus.IsReady(pending), Is.True);
+            Assert.That(root.Save.trapApparatus.RefundBasis(pending), Is.EqualTo(snarePrice));
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - snarePrice));
+        }
         private static void AssertReassignedIdentity(RoomContentAssignment actual, RoomContentAssignment original, string room, TileCoordinate local)
         {
             Assert.That(actual.AssignmentId,Is.EqualTo(original.AssignmentId));
@@ -426,25 +612,56 @@ namespace DungeonBuilder.M0.Tests
                 foreach(var text in new[] {DungeonTextSize.Small,DungeonTextSize.Default,DungeonTextSize.Large})
                 {
                     DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(size.x,size.y); controller.SetTextSize(text);
+                    yield return SettleContentPanel();
                     foreach(var identity in identities)
                     {
                         var current=controller.Draft.ReadModel.Floors[0].RoomContents.Assignments.Single(a=>a.AssignmentId==identity.AssignmentId);
-                        controller.TapWorld(ContentCell(room,current.RoomLocalPosition.X,current.RoomLocalPosition.Y)); controller.BeginMove();
+                        var contextDetails=ui.Q<ScrollView>("contextDetails");
+                        var ordinaryDetailsDisplay=contextDetails.resolvedStyle.display;
+                        float ordinaryDetailsGrow=contextDetails.resolvedStyle.flexGrow;
+                        var sourceCell=ContentCell(room,current.RoomLocalPosition.X,current.RoomLocalPosition.Y);
+                        controller.TapWorld(sourceCell);
+                        Assert.That(controller.SelectedContent?.AssignmentId,Is.EqualTo(identity.AssignmentId),
+                            "The current map cell selects the expected assignment before Move: "+identity.AssignmentId+" at "+sourceCell);
+                        controller.BeginMove();
+                        bool corridorTrap = identity.CategoryId=="placement.category.trap";
+                        if(corridorTrap) Assert.That(controller.SafeRoot.ClassListContains("moving-room-trap"),Is.True,
+                            "Room trap movement applies its bounded details layout only while active");
                         int commands=controller.Draft.CommandCount;
-                        yield return SettleContentPanel(); AssertCompactContentPanel("Move instruction "+identity.CategoryId+" costs="+accumulated);
+                        yield return SettleContentPanel(); AssertCompactContentPanel("Move instruction "+identity.CategoryId+" costs="+accumulated,
+                            corridorTrapMove: corridorTrap);
                         if(!accumulated && identity==identities[0] && text==DungeonTextSize.Default && size.x!=1024)
                             yield return RoomContentCapture(size.x==720 ? "placement-compact-portrait-move.png" : "placement-compact-landscape-move.png");
+                        if (identity.CategoryId=="placement.category.trap")
+                            Assert.That(ui.Q<Label>("status").text,
+                                Is.EqualTo(root.Content.GetString("ui.dungeon.trap.move_tile",null)),
+                                "Room-to-corridor trap movement keeps its localized destination instruction in the existing status area");
                         var valid=ContentCell(room,identity.RoomLocalPosition.X,1+iteration%2);
-                        controller.TapWorld(valid); Assert.That(controller.ContentPreview.IsValid,Is.True,controller.ContentPreview.Reason);
-                        yield return SettleContentPanel(); AssertCompactContentPanel("Valid Move "+identity.CategoryId+" costs="+accumulated);
+                        controller.TapWorld(valid);
+                        if (corridorTrap) Assert.That(ui.Q<Button>("confirmContent").enabledInHierarchy,Is.True,
+                            "A valid corridor trap move enables its canonical confirmation action");
+                        else Assert.That(controller.ContentPreview.IsValid,Is.True,controller.ContentPreview.Reason);
+                        yield return SettleContentPanel(); AssertCompactContentPanel("Valid Move "+identity.CategoryId+" costs="+accumulated,
+                            corridorTrapMove: identity.CategoryId=="placement.category.trap");
                         if(accumulated && identity==identities[0] && text==DungeonTextSize.Large && size.x==1024)
                         { controller.FocusRoom(); yield return RoomContentCapture("placement-compact-narrow-large.png"); }
-                        controller.TapWorld(new TileCoordinate(-100,-100)); Assert.That(controller.ContentPreview.IsValid,Is.False);
+                        controller.TapWorld(new TileCoordinate(-100,-100));
+                        if (corridorTrap) Assert.That(ui.Q<Button>("confirmContent").enabledInHierarchy,Is.False,
+                            "An invalid corridor trap move cannot be confirmed");
+                        else Assert.That(controller.ContentPreview.IsValid,Is.False);
                         Assert.That(controller.World.ConstructionPreviewTileCount,Is.Zero);
-                        yield return SettleContentPanel(); AssertCompactContentPanel("Invalid Move "+identity.CategoryId+" costs="+accumulated);
+                        yield return SettleContentPanel(); AssertCompactContentPanel("Invalid Move "+identity.CategoryId+" costs="+accumulated,
+                            corridorTrapMove: identity.CategoryId=="placement.category.trap");
                         Assert.That(controller.Draft.CommandCount,Is.EqualTo(commands)); controller.CancelContentPlacement();
                         yield return SettleContentPanel(); Assert.That(controller.IsPlacingContent,Is.False);
                         Assert.That(controller.SafeRoot.ClassListContains("placing-content"),Is.False);
+                        if(corridorTrap)
+                        {
+                            Assert.That(controller.SafeRoot.ClassListContains("moving-room-trap"),Is.False,
+                                "Cancel restores ordinary room detail layout");
+                            Assert.That(contextDetails.resolvedStyle.display,Is.EqualTo(ordinaryDetailsDisplay));
+                            Assert.That(contextDetails.resolvedStyle.flexGrow,Is.EqualTo(ordinaryDetailsGrow).Within(.01f));
+                        }
                         Assert.That(controller.World.RoomPlacementGridTileCount,Is.Zero);
                         var saveButton = ui.Q<Button>("save");
                         // An empty draft has nothing to publish. After the first
@@ -458,6 +675,19 @@ namespace DungeonBuilder.M0.Tests
                         controller.TapWorld(valid); Assert.That(controller.ConfirmContentPlacement(),Is.True);
                         yield return SettleContentPanel(); Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(identity.AssignmentId));
                         Assert.That(controller.IsPlacingContent,Is.False); Assert.That(controller.SafeRoot.ClassListContains("placing-content"),Is.False);
+                        if(corridorTrap)
+                        {
+                            Assert.That(controller.SafeRoot.ClassListContains("moving-room-trap"),Is.False,
+                                "Confirm restores ordinary room detail layout");
+                            Assert.That(contextDetails.resolvedStyle.display,Is.EqualTo(ordinaryDetailsDisplay));
+                            Assert.That(contextDetails.resolvedStyle.flexGrow,Is.EqualTo(ordinaryDetailsGrow).Within(.01f));
+                            controller.BeginMove(); controller.TapWorld(sourceCell);
+                            Assert.That(controller.ConfirmContentPlacement(),Is.True,
+                                "Returning the same apparatus to its room keeps the next layout case on its authored source tile");
+                            yield return SettleContentPanel();
+                            Assert.That(controller.SelectedContent.AssignmentId,Is.EqualTo(identity.AssignmentId),
+                                "Cross-domain round trip preserves the trap assignment identity");
+                        }
                         if (!accumulated && identity == identities[0] && text == DungeonTextSize.Large && size.x == 1024)
                             yield return RoomContentCapture("placement-compact-narrow-after-confirm.png");
                         AssertReachable(ui.Q<Button>("save")); AssertReachable(ui.Q<Button>("discard")); AssertCanonicalUnchanged(before,mana);

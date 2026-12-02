@@ -150,6 +150,7 @@ namespace DungeonBuilder.M0.Tests.PlayMode
         [UnityTest] public IEnumerator RoomContentSequentialLootSaveBetween() { yield return Invoke("RoomContentSequentialLootSaveBetween"); }
         [UnityTest] public IEnumerator RoomContentLootRejectionReasons() { yield return Invoke("RoomContentLootRejectionReasons"); }
         [UnityTest] public IEnumerator RoomContentRepeatedTrapInstances() { yield return Invoke("RoomContentRepeatedTrapInstances"); }
+        [UnityTest] public IEnumerator RequiredCorridorTrapManagementPersistsThroughSaveChanges() { yield return Invoke("RequiredCorridorTrapManagementPersistsThroughSaveChanges"); }
         [UnityTest] public IEnumerator RoomContentRepeatedLootInstances() { yield return Invoke("RoomContentRepeatedLootInstances"); }
         [UnityTest]
         public IEnumerator RoomContentMapReassignmentCategories()

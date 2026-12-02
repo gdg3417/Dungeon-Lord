@@ -9,7 +9,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     public sealed partial class RunSimulationService
     {
         internal void CalculatePhaseFiveBRun(SaveData candidate, DetachedCompleteSaveValidationResult owned,
-            ProductionSpatialContentSnapshot production, string postureId, CanonicalSpatialSerializationLimits limits)
+            ProductionSpatialContentSnapshot production, string postureId, CanonicalSpatialSerializationLimits limits,
+            RecoveryRuntimeInputs settlementRules = null)
         {
             if (!PhaseFiveBConfigValidation.IsValid(_config.PhaseFiveB)) throw new ArgumentException(BranchDecisionResolver.InvalidConfiguration);
             var snapshot = ActiveFloorRunSnapshot.Create(owned, production, _config, limits, _lootConfig, _lootTableId, candidate, postureId);
@@ -23,6 +24,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             else sequence = Math.Max(1, candidate.runHistory.NextRunSequence);
             var execution = StartManualSnapshot(sequence, snapshot);
             var outcome = execution.DrainToCompletion(retainPresentationSteps: true);
+            settlementRules?.ActiveMana?.Stage(candidate, outcome, _config, settlementRules.Passive, settlementRules.Economy);
             BranchTraversal traversal = execution.Traversal;
             if (outcome.RunHeatApplicationSummary?.RuleResolved == true)
                 candidate.structureRuntime.Heat = outcome.RunHeatApplicationSummary.HeatAfter;
@@ -96,7 +98,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var allEffects = MvpPlacementEffectsResolver.ResolvePlacements(fork.Assignments.Select((a, i) =>
                 new MvpDungeonPlacementEntry(a.CategoryId, a.OptionId, i)).ToArray(), _config);
             double pressure = ResolveCasualtyPressure(BuildCompositionOutcomeSummary(allEffects, mana), posture);
-            state.MaximumPressure = Math.Max(state.MaximumPressure, pressure);
+            bool liveTraps = execution.Snapshot?.HasTrapAuthorization == true;
+            if (!liveTraps) state.MaximumPressure = Math.Max(state.MaximumPressure, pressure);
             int pathCursor = -1;
             foreach (var a in fork.Assignments)
             {
@@ -108,23 +111,27 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     foreach (var boundary in RunStep.Pure(new RunStep(RunStepKind.Movement, room.FloorIndex, room.RoomInstanceId,
                         fork.OptionalBranchId, fork.Tiles[++pathCursor], 1, space: RunPositionSpace.Floor))) yield return boundary;
                 }
-                yield return RunStep.Before(a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId ? RunStepKind.TrapTrigger : RunStepKind.LootInteraction);
+                bool trap = a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId;
+                yield return trap ? execution.BeforeTrap(a.AssignmentId) : RunStep.Before(RunStepKind.LootInteraction);
                 state.Workload.Assignment();
+                if (trap && !execution.TrapEffectAuthorized)
+                {
+                    yield return new RunStep(RunStepKind.TrapTrigger, room.FloorIndex, room.RoomInstanceId,
+                        a.AssignmentId, a.Tile, space: RunPositionSpace.Floor);
+                    continue;
+                }
                 if (a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId && a.CategoryId != MvpDungeonPlacementIds.LootNodeCategoryId)
                     throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
                 state.HasEncounter = true; reached.Add(a.AssignmentId);
                 var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] { new MvpDungeonPlacementEntry(a.CategoryId, a.OptionId, 0) }, _config);
                 AddPlacementEffects(observed, effects); AddPlacementEffects(state.Reached, effects);
-                if (a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId)
+                if (trap)
                 {
-                    int before = party.ActiveCount;
-                    var encounter = RunEncounterResolver.Resolve(party, _config.PhaseFiveB, new RunRoomAssignment {
-                        AssignmentId = a.AssignmentId, CategoryId = a.CategoryId, OptionId = a.OptionId, Sequence = a.Sequence },
-                        fork.FloorIndex, fork.RoomIndex, pressure);
+                    double trapPressure = liveTraps
+                        ? ResolveCasualtyPressure(BuildCompositionOutcomeSummary(observed, mana), posture) : pressure;
+                    var encounter = ResolveCorridorTrap(state, party, a.AssignmentId, a.OptionId,
+                        fork.FloorIndex, fork.RoomIndex, trapPressure);
                     events.Add(encounter); encounters.Add(encounter);
-                    var casualty = party.DeriveSurvival(true); casualty.DeathCount = before - party.ActiveCount;
-                    ApplyCasualtyEvidence(casualty, pressure);
-                    state.CasualtyHeat += casualty.CasualtyHeatDelta; state.CasualtyPenalty += casualty.CasualtyLootExtractionPenalty;
                     yield return new RunStep(RunStepKind.TrapTrigger, room.FloorIndex, room.RoomInstanceId,
                         a.AssignmentId, a.Tile, encounter: encounter, space: RunPositionSpace.Floor);
                 }
@@ -172,6 +179,22 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             e.ActualDanger = BranchDecisionResolver.Clamp(observed.Danger / _config.PhaseFiveB.BranchDecision.DangerReferenceValue);
             if (!party.IsWiped) yield return new RunStep(RunStepKind.BranchReturn, room.FloorIndex, room.RoomInstanceId, fork.OptionalBranchId);
             // Automatic return is a control-flow transition only; no content, roll or workload repeats.
+        }
+
+        private RunEncounterEvent ResolveCorridorTrap(BranchTraversal traversal, RunParty party, string assignment,
+            string option, int floorIndex, int roomIndex, double pressure)
+        {
+            int before = party.ActiveCount;
+            var encounter = RunEncounterResolver.Resolve(party, _config.PhaseFiveB, new RunRoomAssignment {
+                AssignmentId = assignment, CategoryId = MvpDungeonPlacementIds.TrapCategoryId, OptionId = option
+            }, floorIndex, roomIndex, pressure);
+            var casualty = party.DeriveSurvival(true);
+            casualty.DeathCount = before - party.ActiveCount;
+            ApplyCasualtyEvidence(casualty, pressure);
+            traversal.MaximumPressure = Math.Max(traversal.MaximumPressure, pressure);
+            traversal.CasualtyHeat += casualty.CasualtyHeatDelta;
+            traversal.CasualtyPenalty += casualty.CasualtyLootExtractionPenalty;
+            return encounter;
         }
 
         public static int BranchLootSeed(string run, string floor, string branch, string assignment)

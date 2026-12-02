@@ -32,6 +32,47 @@ namespace DungeonBuilder.M0
             public long ResearchStartCut, ResearchEarned;
             public double ResearchWalletBefore, ResearchWalletAfterAction;
         }
+
+        internal IEnumerator QualifyPhaseEightUatReopen(ForegroundSmokeReport report, string scenario)
+        {
+            if (!LivingDungeonForegroundDevelopmentSmoke.IsPhaseEightUatProduct(Application.productName))
+                throw new InvalidOperationException("phase8.uat.native_product");
+            string path = SaveService?.SavePath;
+            string expected = Path.Combine(Application.persistentDataPath, "save_primary.json");
+            if (string.IsNullOrEmpty(path) ||
+                !string.Equals(Path.GetFullPath(path), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("phase8.uat.native_save_path");
+            var preparation = PrepareForegroundQualification();
+            while (preparation.MoveNext()) yield return preparation.Current;
+            var controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
+            for (int frame = 0; controller?.World == null && frame < 120; frame++) yield return null;
+            if (controller?.World == null || !HasValidAdventurerRun() ||
+                !Save.validatedCanonicalSpatialState.Floors.Any(floor => floor.FloorIndex == 1 && floor.ActivationState == FloorActivationState.Active) ||
+                !Save.corridorContent.Assignments.Any(row => row.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId))
+                throw new InvalidOperationException("phase8.uat.native_fixture");
+            var catalog = SaveService.ResearchProjects;
+            int capacity = catalog.CorridorTrapCapacity(6, Save.completedResearch);
+            bool valid = scenario switch
+            {
+                "analysis-available" => Save.researchPending == null && capacity == 1,
+                "capacity-i-ready" => Ready(1) && capacity == 1,
+                "capacity-ii-ready" => Ready(2) && capacity == 2,
+                "trap-workshop" => Save.researchPending == null && capacity == 3,
+                _ => false
+            };
+            if (!valid) throw new InvalidOperationException("phase8.uat.native_scenario");
+            report.Product = Application.productName;
+            report.SavePath = SaveService.SavePath;
+            report.RecoveryContext = Save.timeProvenance.RecoveryContextSha256;
+            report.ResearchProject = scenario;
+            report.ResearchEarned = capacity;
+            report.RunId = Save.runHistory.LatestOutcome?.RunId;
+            report.Mana = Save.structureRuntime.ManaReserve;
+            report.Passed = true;
+
+            bool Ready(int tier) => Save.researchProgress?.CompletionPending == true &&
+                catalog.TryProject(Save.researchProgress.ProjectId, out var project) && project.CorridorTrapCapacityTier == tier;
+        }
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD
         internal IEnumerator QualifyStarterResearch(string phase, ForegroundSmokeReport report, string destination, string previous)
         {
@@ -555,6 +596,10 @@ namespace DungeonBuilder.M0
                 root.buildConfigJson = new TextAsset(JsonUtility.ToJson(config));
             }
         }
+
+        internal static bool IsPhaseEightUatProduct(string product) => !string.IsNullOrEmpty(product) &&
+            System.Text.RegularExpressions.Regex.IsMatch(product,
+                @"\ADungeon Lord B3B2 Smoke H1F4 20261027 phase8-owner-[0-9a-f]{8}\z");
         private IEnumerator Start()
         {
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD
@@ -567,13 +612,15 @@ namespace DungeonBuilder.M0
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD
             research = IsResearchPhase(phase);
 #endif
-            if (File.Exists(destination) || !Directory.Exists(Path.GetDirectoryName(destination)) || !research &&
+            bool phaseEight = phase == "phase8-uat-reopen" && IsPhaseEightUatProduct(Application.productName);
+            if (File.Exists(destination) || !Directory.Exists(Path.GetDirectoryName(destination)) || !research && !phaseEight &&
                 phase != "admit" && phase != "settle" && phase != "finish" && phase != "profile" &&
                 phase != "two-floor-wait" && phase != "two-floor-release" && phase != "two-floor-finish" && phase != "two-floor-profile" && phase != "v1-upgrade") { Application.Quit(2); yield break; }
             for (int frame = 0; frame < 600 && GameRoot.Instance?.TimeService?.HasForegroundClock != true; frame++) yield return null;
             var report = new GameRoot.ForegroundSmokeReport { Phase = phase };
             var profile = phase == "profile" || phase == "two-floor-profile" ? new GameRoot.ForegroundProfileReport() : null;
             IEnumerator test = profile != null ? GameRoot.Instance?.ProfileForeground(profile) :
+                phaseEight ? GameRoot.Instance?.QualifyPhaseEightUatReopen(report, Path.GetFileName(previous)) :
                 phase.StartsWith("two-floor-", StringComparison.Ordinal) || phase == "v1-upgrade"
                     ? GameRoot.Instance?.QualifyTwoFloor(phase, report, previous) : GameRoot.Instance?.QualifyForeground(phase, report, previous);
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD

@@ -15,17 +15,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public const int AtomicRecoveryIntroduction = 17;
         public const int ResearchTimingIntroduction = 18;
         public const int AuthoredRouteIntroduction = 19;
-        public const int CurrentWritableTarget = AuthoredRouteIntroduction;
+        public const int IndependentResearchSlotsIntroduction = 20;
+        public const int ActiveExpeditionEconomyIntroduction = 21;
+        public const int TrapApparatusIntroduction = 22;
+        public const int CurrentWritableTarget = TrapApparatusIntroduction;
 
-        internal static bool HasAuthoredRoutes(int schema) => schema == AuthoredRouteIntroduction;
+        internal static bool HasTrapApparatus(int schema) => schema == TrapApparatusIntroduction;
 
-        internal static bool HasResearchTiming(int schema) =>
-            schema == ResearchTimingIntroduction || schema == AuthoredRouteIntroduction;
+        internal static bool HasAuthoredRoutes(int schema) =>
+            schema == AuthoredRouteIntroduction || HasIndependentResearchSlots(schema);
+
+        internal static bool HasResearchTiming(int schema) => schema == ResearchTimingIntroduction || HasAuthoredRoutes(schema);
+
+        internal static bool HasIndependentResearchSlots(int schema) =>
+            schema == IndependentResearchSlotsIntroduction || schema == ActiveExpeditionEconomyIntroduction || HasTrapApparatus(schema);
 
         internal static bool HasPreciseTime(int schema) =>
             schema == AtomicRecoveryIntroduction || HasResearchTiming(schema);
 
-        internal static int SpatialRegistration(int schema) =>
-            schema == ResearchTimingIntroduction ? AtomicRecoveryIntroduction : schema;
+        internal static int SpatialRegistration(int schema) => schema switch
+        {
+            ResearchTimingIntroduction => AtomicRecoveryIntroduction,
+            IndependentResearchSlotsIntroduction => AuthoredRouteIntroduction,
+            ActiveExpeditionEconomyIntroduction => AuthoredRouteIntroduction,
+            TrapApparatusIntroduction => AuthoredRouteIntroduction,
+            _ => schema
+        };
     }
 }

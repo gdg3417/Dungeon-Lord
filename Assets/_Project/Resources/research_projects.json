@@ -1,0 +1,37 @@
+{
+  "formatVersion": 1,
+  "tilesPerPotentialTrapSlot": 2,
+  "initialTrapSlots": 1,
+  "projects": [
+    {
+      "projectId": "research.project.m7_a2_scaffold",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.adventurer_analysis.v2.d49b83ba5733db85dc4778072f62fcef752e5568f5f71a2c37f790f92ba9eb70",
+      "requiresCompletedRun": true,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "nameKey": "ui.research.starter.name",
+      "descriptionKey": "ui.research.starter.description"
+    },
+    {
+      "projectId": "research.project.corridor_trap_capacity_i",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.corridor_trap_capacity_i.v1.da45440ba8cb83b30bd6d03cf87bda6d60df58a4c485703b1c4ba90006126e79",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.m7_a2_scaffold",
+      "corridorTrapCapacityTier": 1,
+      "nameKey": "ui.research.corridor_trap_capacity_i.name",
+      "descriptionKey": "ui.research.corridor_trap_capacity_i.description"
+    },
+    {
+      "projectId": "research.project.corridor_trap_capacity_ii",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.corridor_trap_capacity_ii.v1.bff063f827fc4f349aa85e382b7e012ed445d360a1a25df16e268ae6682b9fd4",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.corridor_trap_capacity_i",
+      "corridorTrapCapacityTier": 2,
+      "nameKey": "ui.research.corridor_trap_capacity_ii.name",
+      "descriptionKey": "ui.research.corridor_trap_capacity_ii.description"
+    }
+  ]
+}

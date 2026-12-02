@@ -12,7 +12,7 @@ namespace DungeonBuilder.M0.Tests
         [UnityTest] public IEnumerator CombatC2ConsecutiveRunsStartFromCommittedIndividualsAndReplayRemainsReadOnly()
         {
             var root=GameRoot.Instance;
-            root.Save.structureRuntime.ManaReserve=0;
+            Assert.That(root.TrySetQaManaFromDevPanel(false), Is.True);
             Assert.That(root.SimulateRunOnce(),Is.True);
             var committed=root.Save.monsterContinuity.Inspect().ToDictionary(r=>r.AssignmentId,r=>(r.Health,r.RevivalRequired));
             Assert.That(committed.Count,Is.GreaterThan(0));

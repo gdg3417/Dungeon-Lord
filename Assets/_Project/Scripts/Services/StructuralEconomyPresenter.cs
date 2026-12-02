@@ -30,13 +30,15 @@ namespace DungeonBuilder.M0
                 return text(StructuralEconomyService.InvalidReason);
             if (preview.UsesNetSettlement)
             {
+                string trapRefund = preview.TrapRetirementCredit > 0 ? "\n" + string.Format(CultureInfo.InvariantCulture,
+                    text("ui.dungeon.trap.refund"), FormatTransactionAmount(preview.TrapRetirementCredit)) : string.Empty;
                 return string.Format(CultureInfo.InvariantCulture, text("ui.dungeon.route.settlement"),
                     FormatTransactionAmount(preview.GrossCost), FormatTransactionAmount(preview.ReusedInvestment),
                     FormatTransactionAmount(preview.CreditedRefund), FormatTransactionAmount(preview.Refund - preview.CreditedRefund),
                     FormatTransactionAmount(preview.Cost - preview.CreditedRefund), FormatTransactionAmount(preview.ResultingMana),
                     FormatTransactionAmount(preview.RequiredReserveAfter),
                     FormatTransactionAmount(preview.RetainedInvestment), FormatTransactionAmount(preview.Cost),
-                    FormatTransactionAmount(preview.RefundBasis), FormatTransactionAmount(preview.ForfeitedInvestment)) + "\n" +
+                    FormatTransactionAmount(preview.RefundBasis), FormatTransactionAmount(preview.ForfeitedInvestment)) + trapRefund + "\n" +
                     text(preview.IsAffordable ? "ui.structural.economy.affordable" : preview.Reason);
             }
             bool hasFractionalTransaction = HasMeaningfulFraction(preview.BaseCost) ||

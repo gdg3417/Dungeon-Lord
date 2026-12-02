@@ -94,11 +94,25 @@
             </ui:VisualElement>
             <ui:VisualElement name="contextSheet" class="sheet">
                 <ui:Label name="selectedName" class="mode" />
+                <ui:Label name="trapDetails" />
                 <ui:Label name="inspectionInfo" />
+                <ui:VisualElement name="corridorTrapPanel">
+                    <ui:Label name="corridorTrapCapacity" />
+                    <ui:Label name="corridorTrapDetails" />
+                    <ui:VisualElement name="corridorTrapActions" class="row">
+                        <ui:Button name="addCorridorTrap" tooltip="ui.dungeon.content.add_trap" />
+                        <ui:Button name="moveCorridorTrap" tooltip="ui.dungeon.move" />
+                        <ui:Button name="replaceCorridorTrap" tooltip="ui.dungeon.trap.replace" />
+                        <ui:Button name="retireCorridorTrap" tooltip="ui.dungeon.trap.remove" />
+                    </ui:VisualElement>
+                    <ui:ScrollView mode="Horizontal" horizontal-scroller-visibility="Auto" vertical-scroller-visibility="Hidden">
+                        <ui:VisualElement name="corridorTrapChoices" class="row" />
+                    </ui:ScrollView>
+                </ui:VisualElement>
             </ui:VisualElement>
             </ui:ScrollView>
             <ui:VisualElement name="contentPlacementActions" class="row"><ui:Button name="cancelContent" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="confirmContent" tooltip="ui.dungeon.construction.confirm" /></ui:VisualElement>
-            <ui:VisualElement name="inspectionActions" class="row"><ui:Button name="focusRoom" tooltip="ui.dungeon.focus_room" /><ui:Button name="move" tooltip="ui.dungeon.move" /><ui:Button name="reassignContent" tooltip="ui.dungeon.content.reassign" /><ui:Button name="unassignContent" tooltip="ui.dungeon.content.unassign" /><ui:Button name="closeSheet" tooltip="ui.dungeon.floor_summary" /></ui:VisualElement>
+            <ui:VisualElement name="inspectionActions" class="row"><ui:Button name="focusRoom" tooltip="ui.dungeon.focus_room" /><ui:Button name="move" tooltip="ui.dungeon.move" /><ui:Button name="reassignContent" tooltip="ui.dungeon.content.reassign" /><ui:Button name="replaceTrapContent" tooltip="ui.dungeon.trap.replace" /><ui:Button name="unassignContent" tooltip="ui.dungeon.content.unassign" /><ui:Button name="closeSheet" tooltip="ui.dungeon.floor_summary" /></ui:VisualElement>
             <ui:VisualElement name="sessionActions" class="row session-actions">
                 <ui:Button name="buildFirstRoom" tooltip="ui.dungeon.first_room.action" />
                 <ui:Button name="edit" tooltip="ui.dungeon.edit" />
@@ -132,7 +146,13 @@
                 <ui:Button name="researchDisplay" tooltip="ui.dungeon.display" />
             </ui:VisualElement>
             <ui:ScrollView name="researchScroll" mode="Vertical" class="analysis-scroll">
+                <ui:Label name="generalResearchHeading" class="mode" />
+                <ui:VisualElement name="researchCatalog" />
+                <ui:Label name="blueprintResearchHeading" class="mode" />
+                <ui:Label name="blueprintResearchStatus" />
+                <ui:VisualElement name="blueprintResearchCatalog" />
                 <ui:Label name="researchProject" class="mode" />
+                <ui:Label name="researchDescription" />
                 <ui:Label name="researchPrerequisite" />
                 <ui:Label name="researchCost" />
                 <ui:Label name="researchDuration" />

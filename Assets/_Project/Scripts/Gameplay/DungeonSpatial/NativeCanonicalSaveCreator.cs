@@ -63,12 +63,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // Detached initialization only: loading or migrating existing saves never enters here.
                 bool pendingAbsent = recognizedState.researchPending == null;
                 bool progressAbsent = recognizedState.researchProgress == null;
+                bool blueprintAbsent = recognizedState.researchBlueprint == null;
                 bool summaryAbsent = recognizedState.lastOfflineSummary == null;
                 recognizedState = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(recognizedState));
                 if (precise) {
                     recognizedState.lastSavedUtcUnix = creation.Seconds;
                     if (pendingAbsent) recognizedState.researchPending = null;
                     if (progressAbsent) recognizedState.researchProgress = null;
+                    if (blueprintAbsent) recognizedState.researchBlueprint = null;
                     if (summaryAbsent) recognizedState.lastOfflineSummary = null;
                 }
                 if (recognizedState.structureRuntime == null) recognizedState.structureRuntime = new StructureRuntimeState();
@@ -102,7 +104,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"primary\":{");
                 bool first = true;
-                foreach (string name in RawSavePayloadClassifier.RecognizedSaveDataMemberNames)
+                foreach (string name in DetachedCanonicalSaveSession.RecognizedMembers(
+                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(CanonicalSaveSchemaVersions.CurrentWritableTarget)))
                 {
                     if (!DetachedCanonicalSaveSession.IsLiveRecognizedMember(name)) continue;
                     ContractJsonNode value = null;
@@ -114,7 +117,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     // Preserve the caller's actual absence in a new schema-17 save.
                     // This neither changes frozen native bytes nor repairs a saved shell.
                     if (precise && (name == "researchPending" && pendingAbsent ||
-                        name == "researchProgress" && progressAbsent || name == "lastOfflineSummary" && summaryAbsent))
+                        name == "researchProgress" && progressAbsent || name == "lastOfflineSummary" && summaryAbsent ||
+                        name == DetachedRecognizedSaveStateSnapshot.BlueprintMember && blueprintAbsent))
                     { writer.Node(); writer.Token("null"); }
                     else DetachedCompleteSaveContract.WriteCanonicalNode(writer, value);
                 }
@@ -141,6 +145,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 LivingDungeonContracts.Write(writer, LivingDungeonState.Empty());
                 writer.Token(","); writer.String(MonsterContinuity.Owner); writer.Token(":");
                 MonsterContinuity.Write(writer, MonsterContinuityState.Empty());
+                writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
+                TrapApparatusState.Initialize(state, PhaseFiveSaveContracts.EmptyCorridor()).Write(writer);
                 writer.Token(","); writer.String(TimeProvenance.Owner); writer.Token(":");
                 if (precise) new TimeProvenance(creation, recoveryInputs.Identity.Digest, null).Write(writer);
                 else TimeProvenance.WriteLegacy(writer);

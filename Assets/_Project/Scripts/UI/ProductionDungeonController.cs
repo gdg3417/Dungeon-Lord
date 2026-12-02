@@ -262,6 +262,7 @@ namespace DungeonBuilder.M0
         {
             var cell = new TileCoordinate(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
             if (!initialized || !HasCanonicalRuntime() || legacy || IsAnalysis || IsResearch || modal.style.display == DisplayStyle.Flex) return;
+            if (IsEditing && corridorIntent != null) { PreviewCorridorTrap(cell); return; }
             if (IsEditing && reassigning != null) { SelectContentDestinationAt(cell); return; }
             if (IsPlacingContent) { PreviewRoomContent(cell); return; }
             if (constructionRequest != null && IsEditing) { PlaceConstructionAt(cell); return; }
@@ -305,6 +306,7 @@ namespace DungeonBuilder.M0
                     world.TryRouteLocationBounds(value.FixedStructureInstanceId, out var bounds) && bounds.Contains(point))
                     ?.FixedStructureInstanceId : null;
             selectedEdgeId = selected == null && selectedRoomId == null && selectedFixedId == null ? world.SelectCorridor(cell) : null;
+            selectedCorridorTile = selectedEdgeId == null ? (TileCoordinate?)null : cell;
             world.ClearMoveGuidance();
             if (selected == null && selectedRoomId == null && selectedEdgeId == null && selectedFixedId == null) CloseSheet();
             else
@@ -349,7 +351,8 @@ namespace DungeonBuilder.M0
                 selected.OptionId, (key, fallback) => root.Content.GetString(key, fallback));
         }
         private bool UnfinishedGeometry => structureDragging || routeDragging && routeDrag != null ||
-            draggingIndependentPlacement || PendingDoorways != null || manualRoute != null || attemptReason != null;
+            draggingIndependentPlacement || PendingDoorways != null || manualRoute != null || attemptReason != null ||
+            corridorIntent != null || corridorChoice.HasValue;
 
         private bool CanPublishDraft => draft?.CanSave == true && !UnfinishedGeometry && corridorRenovationBlocker == null &&
             economicPreview?.IsAffordable == true &&
@@ -364,7 +367,8 @@ namespace DungeonBuilder.M0
             RefreshEconomy();
             if (!CanPublishDraft) { Present(); return; }
             bool consequential = economicPreview.ForfeitedInvestment > 0 || economicPreview.RefundBasis > 0 ||
-                economicPreview.ContentAcquisitions > 0 || draft.ExplicitStructuralRetirements.Length != 0 || draft.CorridorDispositions().Any();
+                economicPreview.ContentAcquisitions > 0 || draft.ExplicitStructuralRetirements.Length != 0 ||
+                draft.TrapRetirements().Length != 0 || draft.CorridorDispositions().Any();
             if (consequential) ShowDraftSaveReview();
             else Commit();
         }
@@ -473,6 +477,9 @@ namespace DungeonBuilder.M0
             }
             if (IsEditing && draftContext.Fingerprint(save.validatedCanonicalSpatialState) != draft.BaselineFingerprint)
                 feedback = TransactionalDungeonDraft.StaleReason;
+            if (!IsEditing && (!ReferenceEquals(displayedCorridor, save.corridorContent) ||
+                !ReferenceEquals(displayedApparatus, save.trapApparatus)))
+                RefreshCorridorContent();
             RefreshReplayAvailability();
             Present();
         }
@@ -482,10 +489,12 @@ namespace DungeonBuilder.M0
             if (!initialized || !HasCanonicalRuntime()) return;
             if (reset) { autoFit = true; interactionFocus = null; }
             if (IsEditing) renderState = draft.ReadModel;
+            RefreshCorridorContent(showMarkers: false);
             var selectedValue = renderState.Floors.SingleOrDefault(f => f.FloorInstanceId == selectedFloor);
             if (selectedValue == null) { selectedValue = renderState.Floors.FirstOrDefault(); selectedFloor = selectedValue?.FloorInstanceId; }
             world.Render(selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
                 root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles, floorPresentationLimits.MaximumMaterializedTiles, IsEditing);
+            world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
             world.PresentRoomIntents(draft?.InvalidMovements);
             world.PresentConstructionIntents(draft?.InvalidConstructions);
             RefreshRouteProposal();
@@ -499,8 +508,14 @@ namespace DungeonBuilder.M0
             world.PresentReplay(replay, IsEditing || legacy);
         }
         public void SelectFloor(string id)
-        { if (!HasCanonicalRuntime() || !renderState.Floors.Any(f => f.FloorInstanceId == id)) return;
-          selectedFloor = id; ClearConstructionSelection(); CloseSheet(); RebuildFloor(true); Present(); Layout(); }
+        {
+            if (!HasCanonicalRuntime() || !renderState.Floors.Any(f => f.FloorInstanceId == id)) return;
+            var movingTrap = corridorIntent?.IsMove == true ? corridorIntent : null;
+            selectedFloor = id; ClearConstructionSelection(); CloseSheet();
+            corridorIntent = movingTrap;
+            if (movingTrap != null) feedback = "ui.dungeon.trap.move_tile";
+            RebuildFloor(true); Present(); Layout();
+        }
         private void Present()
         {
             using var measurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.Present);
@@ -550,6 +565,7 @@ namespace DungeonBuilder.M0
             PresentComposition();
             PresentFloorManagement();
             PresentRoomContent();
+            PresentCorridorTraps();
             if (IsEditing) replay?.Suspend();
             world.PresentReplay(replay, IsEditing || legacy);
             PresentReplayControls();

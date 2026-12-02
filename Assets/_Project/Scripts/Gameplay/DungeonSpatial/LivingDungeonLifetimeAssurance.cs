@@ -5,8 +5,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     internal static class LivingDungeonLifetimeAssurance
     {
-        internal static void Check(RunExecution probe, LivingDungeonProfile profile)
+        internal static void Check(RunExecution probe, LivingDungeonProfile profile, int maximumEventsPerBoundary = 0)
         {
+            if (probe.Snapshot?.HasTrapAuthorization == true)
+            {
+                TrapAdmissionAssurance.Check(probe, profile, maximumEventsPerBoundary);
+                return;
+            }
             using var preparation = new CombatStartCapture.AdmissionPreparation();
             Check(probe, profile, false, preparation);
         }
@@ -37,7 +42,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         alternativeWork = e.CommittedCombatWork;
                     } finally { alternative.Execution.Abandon(); }
                 }
-                probe.AdvanceThrough(due.Value, 1, probe.NextOrdinal); Verify(probe, profile, preparation);
+                probe.AdvanceThrough(due.Value, 1, probe.NextOrdinal);
+                Verify(probe, profile, preparation);
             }
             if (alternativeWork.HasValue && alternativeWork.Value != probe.CommittedCombatWork)
                 throw new InvalidOperationException("living.transfer.invalid_probe_work");

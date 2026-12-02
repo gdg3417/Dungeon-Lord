@@ -141,3 +141,7 @@ Research projects belong to meaningful progression tiers. Higher tiers increase 
 ### Starter Research slice (2026-11-20)
 
 The starter project uses the schema 18 timing contract merged in #272. The starter selection enables an immutable archived rule for 10 usable mana and 120 seconds of eligible foreground activity. An active project retains the rule it started with. The local MVP authorizes Start and Claim without connectivity, subject to the same save and foreground barriers. The initial rule excludes absence from Research progress. Exact eligible offline progression, a separate Blueprint slot, production backend verification, and further tier content remain future work.
+
+## 2026-11-29 initial Research amendment
+
+The [owner decision record](planning/decisions/gameplay-decision-log.md#2026-11-29-owner-amendment--initial-research-and-playable-trapcraft) governs the initial General catalog, independent slot occupancy, local MVP Start and Claim, and eligible offline progression for new paid starts. Already-active projects retain their timing releases. The initial Blueprint catalog is empty, and genuine remote verification remains required before public production release.

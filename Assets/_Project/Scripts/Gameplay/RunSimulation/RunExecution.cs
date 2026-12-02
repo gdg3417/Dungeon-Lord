@@ -54,22 +54,30 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         // Resolver evidence is already read-only to callers; includes exact HP/death causality.
         public RunEncounterEvent Encounter { get; }
         internal bool IsAnnouncement { get; }
+        internal CapturedTrap TrapCandidate { get; }
+        public string TrapAuthorizationReason { get; }
+        public string TrapOptionId { get; }
         internal IReadOnlyList<CombatC0Event> CombatEvents { get; }
         internal static RunStep Before(RunStepKind kind, int distance = 0) =>
             new RunStep(kind, -1, null, distance: distance, announcement: true);
+        internal static RunStep BeforeTrap(CapturedTrap trap) =>
+            new RunStep(RunStepKind.TrapTrigger, -1, null, announcement: true, trapCandidate: trap);
         internal static IEnumerable<RunStep> Pure(RunStep step)
         { yield return Before(step.Kind, step.Distance); yield return step; }
         internal RunStep(RunStepKind kind, int floor, string room, string assignment = null,
             TileCoordinate position = default, int distance = 0, RunEncounterEvent encounter = null,
             string run = null, long ordinal = 0, long time = 0, RunPositionSpace space = RunPositionSpace.None,
             bool? continueChosen = null, int carriedLootValue = 0, bool announcement = false,
-            IReadOnlyList<CombatC0Event> combatEvents = null)
+            IReadOnlyList<CombatC0Event> combatEvents = null, CapturedTrap trapCandidate = null,
+            string trapReason = null, string trapOption = null)
         { Kind = kind; FloorIndex = floor; RoomId = room; AssignmentId = assignment;
           Position = position; Distance = distance; Encounter = encounter; RunId = run; Ordinal = ordinal; LogicalTime = time;
-          PositionSpace = space; ContinueChosen = continueChosen; CarriedLootValueAfter = carriedLootValue; IsAnnouncement = announcement; CombatEvents = combatEvents; }
-        internal RunStep Stamp(string run, long ordinal, long time, int carriedLootValue) =>
+          PositionSpace = space; ContinueChosen = continueChosen; CarriedLootValueAfter = carriedLootValue; IsAnnouncement = announcement; CombatEvents = combatEvents;
+          TrapCandidate = trapCandidate; TrapAuthorizationReason = trapReason; TrapOptionId = trapOption; }
+        internal RunStep Stamp(string run, long ordinal, long time, int carriedLootValue,
+            string trapReason = null, string trapOption = null) =>
             new RunStep(Kind, FloorIndex, RoomId, AssignmentId, Position, Distance, Encounter, run, ordinal, time,
-                PositionSpace, ContinueChosen, carriedLootValue, combatEvents: CombatEvents);
+                PositionSpace, ContinueChosen, carriedLootValue, combatEvents: CombatEvents, trapReason: trapReason, trapOption: trapOption);
     }
 
     public readonly struct RunMemberState
@@ -121,6 +129,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         // Never serialized, hashed, or consulted by execution/settlement rules.
         internal List<RunStep> PresentationSteps;
         internal RunStepKind? AnnouncedAction => pending?.Kind;
+        internal CapturedTrap AnnouncedTrap => pending?.TrapCandidate;
         internal RunOutcomeRecord Outcome;
         internal RunSimulationService.BranchTraversal Traversal;
         internal ActiveFloorRunSnapshot Snapshot;
@@ -179,7 +188,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             pending = cursor.Current;
         }
 
-        private RunStep[] AdvanceCore(int eventBudget, long expectedNextOrdinal, bool observe, long? deadline = null)
+        private RunStep[] AdvanceCore(int eventBudget, long expectedNextOrdinal, bool observe, long? deadline = null,
+            Func<CapturedTrap, TrapAuthorization> authorizeTrap = null)
         {
             if (eventBudget <= 0 || eventBudget > maximumEvents) throw new ArgumentException("run.execution.invalid_budget");
             if (expectedNextOrdinal != ordinal || advancing) throw new InvalidOperationException("run.execution.stale_cursor");
@@ -195,15 +205,24 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (TransferWaiting) break;
                     long due = TransferReleased ? logicalTime : checked(logicalTime + (timing?.Duration(pending.Value.Kind, pending.Value.Distance) ?? 0));
                     if (deadline.HasValue && due > deadline.Value) break;
+                    var candidate = pending.Value.TrapCandidate;
+                    var trapDecision = candidate == null ? null : DecideTrap(candidate, authorizeTrap);
                     if (!cursor.MoveNext()) throw new InvalidOperationException("run.execution.invalid_cursor");
                     var step = cursor.Current;
                     if (step.IsAnnouncement || step.Kind != pending.Value.Kind || step.Distance != pending.Value.Distance)
                         throw new InvalidOperationException("run.execution.invalid_cursor");
+                    if (trapDecision != null)
+                    {
+                        if (step.AssignmentId != candidate.AssignmentId || !trapDecision.Authorized && step.Encounter != null)
+                            throw new InvalidOperationException("run.trap.invalid_evidence");
+                        trapDecisions.Add(trapDecision);
+                        currentTrapDecision = null;
+                    }
                     pending = null; logicalTime = due;
                     if (TransferContract && step.Kind == RunStepKind.FloorTransfer) CompleteTransfer(step);
                     // Ordinal advancement explicitly authorizes this committed prefix too.
                     if (!deadline.HasValue && acceptedDeadline >= 0) acceptedDeadline = Math.Max(acceptedDeadline, logicalTime);
-                    last = step.Stamp(Party.RunId, ordinal++, logicalTime, CarriedLootValue);
+                    last = step.Stamp(Party.RunId, ordinal++, logicalTime, CarriedLootValue, trapDecision?.ReasonCode, candidate?.OptionId);
                     if (step.CombatEvents != null) Combat.Record(step.CombatEvents, last.Value.Ordinal);
                     if (step.Encounter != null) encounters++;
                     if (step.CombatEvents != null && step.CombatEvents.Any(e => e.Kind == CombatC0EventKind.EncounterStart)) encounters++;
@@ -221,6 +240,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         PrefixDigest = TransferContract ? TransferCheckpointCodec.Fold(PrefixDigest, last.Value, this) :
                             Combat == null ? RunCheckpointCodec.Fold(PrefixDigest, last.Value, Inspect()) :
                             CombatCheckpointCodec.Fold(PrefixDigest, last.Value, this);
+                        if (trapDecision != null) PrefixDigest = TrapCheckpointCodec.Fold(PrefixDigest, trapDecision);
                     }
                 }
                 return batch?.ToArray() ?? Array.Empty<RunStep>();
@@ -263,9 +283,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (Combat != null && StartInputs == null) throw new InvalidOperationException("combat.c0.checkpoint_contract_unapproved");
             if (failure != null || advancing || StartInputs == null)
                 throw new InvalidOperationException("run.checkpoint.unavailable");
-            return TransferContract ? TransferCheckpointCodec.Export(this, limits) :
+            var checkpoint = TransferContract ? TransferCheckpointCodec.Export(this, limits) :
                 Combat == null ? RunCheckpointCodec.Export(this, acceptedDeadline, taken, PrefixDigest, limits) :
                 CombatCheckpointCodec.Export(this, acceptedDeadline, taken, limits);
+            return Snapshot?.HasTrapAuthorization == true
+                ? TrapCheckpointCodec.Export(this, checkpoint, limits)
+                : checkpoint;
         }
         internal void RestoreMetadata(long deadline, bool consumed)
         { acceptedDeadline = deadline; taken = consumed; }

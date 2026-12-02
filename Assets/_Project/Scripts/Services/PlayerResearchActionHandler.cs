@@ -60,6 +60,7 @@ namespace DungeonBuilder.M0
         private const string ForegroundPendingReason = "living.foreground.boundary_pending";
 
         internal ResearchTimingRules TimingRules { get; set; }
+        internal ResearchProjectCatalog.Project Project { get; set; }
         internal Func<bool> PaidStartAllowed { get; set; }
         internal Func<SaveData, long> ProtectedResearchReserve { get; set; }
         internal bool AllowLocalMvpActions { get; set; }
@@ -68,6 +69,9 @@ namespace DungeonBuilder.M0
         private readonly Func<SaveData> _currentSave;
         private readonly Func<bool> _recoveryRequired;
         private SaveData _save => _currentSave == null ? _initialSave : _currentSave();
+        private bool IsBlueprint => Project?.SlotId == ResearchProjectCatalog.BlueprintSlotId;
+        private ResearchPendingState Pending => IsBlueprint ? _save?.researchBlueprint?.Pending : _save?.researchPending;
+        private ResearchProgressState Progress => IsBlueprint ? _save?.researchBlueprint?.Progress : _save?.researchProgress;
         private readonly ResearchPendingScaffoldConfig _pendingConfig;
         private readonly ResearchProgressScaffoldConfig _progressConfig;
         private readonly ResearchCompletionEligibilityScaffoldConfig _eligibilityConfig;
@@ -147,6 +151,7 @@ namespace DungeonBuilder.M0
             _configuredProjectId, _restrictedActionGate, _hasValidRun, _isOnline, _verificationPending, null)
         {
             TimingRules = TimingRules,
+            Project = Project,
             PaidStartAllowed = PaidStartAllowed,
             ProtectedResearchReserve = ProtectedResearchReserve,
             AllowLocalMvpActions = AllowLocalMvpActions
@@ -163,6 +168,9 @@ namespace DungeonBuilder.M0
                 _ => PersistenceFailedKey
             }
         };
+
+        internal static PlayerResearchActionResult UnavailableProject() =>
+            Result(false, false, PlayerResearchState.Blocked, BlockedInvalidKey, 0, 0);
 
         private PlayerResearchActionResult StageStart(bool paid)
         {
@@ -196,14 +204,22 @@ namespace DungeonBuilder.M0
                 _save.structureRuntime.ManaReserve = remaining;
             }
 
-            _save.researchPending = new ResearchPendingState { SlotId = pending.SlotId, ProjectId = pending.ProjectId };
-            _save.researchProgress = new ResearchProgressState
+            var pendingState = new ResearchPendingState { SlotId = pending.SlotId, ProjectId = pending.ProjectId };
+            var progressState = new ResearchProgressState
             {
                 SlotId = pending.SlotId,
                 ProjectId = pending.ProjectId,
                 RuleSourceIdUsed = rule?.Reference ?? _progressConfig.ruleSourceId,
-                StartClosedThrough = start
+                StartClosedThrough = start,
+                UsesOfflineTiming = rule?.AllowsOffline == true
             };
+            if (IsBlueprint)
+                _save.researchBlueprint = new ActiveResearchSlot { Pending = pendingState, Progress = progressState };
+            else
+            {
+                _save.researchPending = pendingState;
+                _save.researchProgress = progressState;
+            }
             PlayerResearchActionResult started = FromAuthority(ResolveAuthority(), true, true);
             started.FeedbackLocalizationKey = StartSucceededKey;
             started.WouldChargeCosts = paid;
@@ -259,7 +275,7 @@ namespace DungeonBuilder.M0
             }
 
             ResearchCompletionClaimApplySummary claim = ResearchCompletionClaimApplyResolver.Resolve(
-                _save.researchPending, _save.researchProgress, _save.completedResearch, EligibilityForSave(), _claimConfig);
+                Pending, Progress, _save.completedResearch, EligibilityForSave(), _claimConfig);
             if (!claim.WouldRecordCompletedResearch)
                 return Result(false, false, PlayerResearchState.Blocked, NotReadyKey, state.ProgressUnits, state.RequiredProgressUnits);
 
@@ -272,8 +288,13 @@ namespace DungeonBuilder.M0
             completed.LastCompletedProjectId = claim.ProjectId;
             completed.LastCompletionRuleSourceId = claim.RuleSourceIdUsed;
             _save.completedResearch = completed;
-            _save.researchPending = null;
-            _save.researchProgress = null;
+            if (IsBlueprint)
+                _save.researchBlueprint = null;
+            else
+            {
+                _save.researchPending = null;
+                _save.researchProgress = null;
+            }
             PlayerResearchActionResult claimed = FromAuthority(ResolveAuthority(), true, true);
             claimed.FeedbackLocalizationKey = ClaimSucceededKey;
             return claimed;
@@ -284,7 +305,7 @@ namespace DungeonBuilder.M0
         internal PlayerResearchAuthoritySummary ResolvePaidAuthority()
         {
             var authority = ResolveAuthority();
-            var progress = _save?.researchProgress;
+            var progress = Progress;
             if (ResearchTimingRules.IsPaidReference(progress?.RuleSourceIdUsed))
             {
                 if (TimingRules != null && TimingRules.Resolve(progress.RuleSourceIdUsed, out var activeRule) == null &&
@@ -334,8 +355,15 @@ namespace DungeonBuilder.M0
             usable = remaining = 0;
             affordable = false;
             if (TimingRules == null) return ResearchTimingRules.Disabled;
-            string reason = TimingRules.Select(project, out rule);
-            if (reason != null) return reason;
+            if (Project == null)
+            {
+                string reason = TimingRules.Select(project, out rule);
+                if (reason != null) return reason;
+            }
+            else if (Project.Id == project)
+                rule = Project.Timing;
+            else
+                return ResearchTimingRules.Mismatch;
             if (rule.SlotId != slot || ProtectedResearchReserve == null || _save?.structureRuntime == null)
                 return ResearchTimingRules.Mismatch;
             long reserve = ProtectedResearchReserve(_save);
@@ -356,7 +384,8 @@ namespace DungeonBuilder.M0
             GateEvaluationResult startGate = EvaluateGate(RestrictedActionType.ResearchStart);
             GateEvaluationResult claimGate = EvaluateGate(RestrictedActionType.ResearchComplete);
             var authority = PlayerResearchClaimAuthorityResolver.Resolve(
-                _configuredProjectId, hasValidRun, _save?.researchPending, _save?.researchProgress, _save?.completedResearch,
+                _configuredProjectId, Project?.MeetsPrerequisites(_save) ?? hasValidRun,
+                Pending, Progress, _save?.completedResearch,
                 _pendingConfig, _progressConfig, EligibilityForSave(), _claimConfig, _verificationConfig, startGate, claimGate);
             authority.HasCompletedRun = hasValidRun;
             return authority;
@@ -364,7 +393,7 @@ namespace DungeonBuilder.M0
 
         private ResearchCompletionEligibilityScaffoldConfig EligibilityForSave()
         {
-            var progress = _save?.researchProgress;
+            var progress = Progress;
             if (!ResearchTimingRules.IsPaidReference(progress?.RuleSourceIdUsed)) return _eligibilityConfig;
             if (TimingRules == null || TimingRules.Resolve(progress.RuleSourceIdUsed, out var rule) != null ||
                 rule.ProjectId != progress.ProjectId || rule.SlotId != progress.SlotId || _eligibilityConfig == null)

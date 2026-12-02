@@ -10,8 +10,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         private IEnumerable<RunStep> ResolveCombatRoom(MvpOrderedRouteRoom room, RunParty party,
             List<RunEncounterEvent> traps, List<RunSpatialEvent> evidence, RunPostureConfig posture,
-            double mana, SpatialRoomResolution result, CombatC0ExecutionState combat)
+            double mana, SpatialRoomResolution result, RunExecution execution)
         {
+            var combat = execution.Combat;
             var kernel = combat.Kernel;
             var plan = IntraroomTraversal.Plan(room, false, kernel.ChargeGeometry);
             var geometry = combat.Geometry(room);
@@ -61,7 +62,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 while (interaction < plan.Interactions.Length && plan.Interactions[interaction].Step == step && !party.IsWiped)
                 {
                     var scheduled = plan.Interactions[interaction++]; var a = scheduled.Assignment;
-                    yield return RunStep.Before(scheduled.Reached ? InteractionStep(room, a, null).Kind : RunStepKind.UnreachableInteraction);
+                    bool trap = scheduled.Reached && a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId;
+                    yield return trap ? execution.BeforeTrap(a.AssignmentId) :
+                        RunStep.Before(scheduled.Reached ? InteractionStep(room, a, null).Kind : RunStepKind.UnreachableInteraction);
+                    if (trap && !execution.TrapEffectAuthorized)
+                    {
+                        RecordSpatial(room, evidence, RunSpatialEventKind.TrapSuppressed, step, plan.Path[step], a);
+                        yield return InteractionStep(room, a, null, plan.Path[step]);
+                        continue;
+                    }
                     var e = RecordSpatial(room, evidence, scheduled.Kind, step, plan.Path[step], a);
                     e.ConfiguredStart = a.RoomLocalPosition; e.Path = scheduled.Movement;
                     if (!scheduled.Reached)
@@ -76,8 +85,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         MvpPlacementEffectsResolver.ResolvePlacements(reached.ToArray(), _config), mana), posture);
                     result.MaximumPressure = Math.Max(result.MaximumPressure, pressure);
                     e.EncounterOrdinal = traps.Count;
-                    var trap = RunEncounterResolver.Resolve(party, _config.PhaseFiveB, a, room.FloorIndex, room.RoomIndex, pressure);
-                    traps.Add(trap); yield return InteractionStep(room, a, trap, plan.Path[step]);
+                    var encounter = RunEncounterResolver.Resolve(party, _config.PhaseFiveB, a, room.FloorIndex, room.RoomIndex, pressure);
+                    traps.Add(encounter); yield return InteractionStep(room, a, encounter, plan.Path[step]);
                 }
             }
             if (!party.IsWiped)

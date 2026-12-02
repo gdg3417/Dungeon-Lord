@@ -74,7 +74,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     /// </summary>
     public sealed class FileDungeonDraftStore : IDungeonDraftStore
     {
-        private const int RecordVersion = 6;
+        private const int RecordVersion = 8;
         private readonly string path, directory, prefix;
         private readonly ISpatialMigrationFileSystem files;
         private readonly SaveSpatialMigrationLimitsProfile limits;
@@ -125,7 +125,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         !CompatibleVocabulary(previous.FormatVersion, previous.RuleIdentity, intended.FormatVersion, intended.RuleIdentity) ||
                         sequence != previous.PrefixSequence + 1 ||
                         previous.Commands.Where((command, index) =>
-                            !Encode(command).SequenceEqual(Encode(intended.Commands[index]))).Any())
+                            !Encode(DungeonDraftV9Command.From(command)).SequenceEqual(
+                                Encode(DungeonDraftV9Command.From(intended.Commands[index])))).Any())
                         return false;
                 }
                 string stem = Stem(intended.DraftId, sequence);
@@ -147,7 +148,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         RuleIdentity = candidate.RuleIdentity, Commands = candidate.Commands.Select(DungeonDraftV3Command.From).ToArray() })
                     : intended.FormatVersion == 4 ? Encode(DungeonDraftV3Candidate.From(candidate))
                     : intended.FormatVersion == 5 ? Encode(DungeonDraftV4Candidate.From(candidate))
-                    : intended.FormatVersion == 6 ? Encode(DungeonDraftV5Candidate.From(candidate)) : Encode(candidate);
+                    : intended.FormatVersion == 6 ? Encode(DungeonDraftV5Candidate.From(candidate))
+                    : intended.FormatVersion == TransactionalDungeonDraft.CorridorTrapFormatVersion
+                        ? Encode(DungeonDraftV8Candidate.From(candidate)) : Encode(candidate);
                 var commit = new DungeonDraftCommitRecord { Version = recordVersion, DraftId = candidate.DraftId,
                     Baseline = candidate.Baseline, Sequence = sequence, PredecessorCommit = candidate.PredecessorCommit,
                     CandidateHash = SpatialContractSha256.Compute(payload),
@@ -325,12 +328,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (previous == 2 || previous >= 3 && previous <= next && previousRules == nextRules);
 
         private static bool Permits(int format, DungeonDraftCommand command) =>
-            format == 2 ? command.Kind == DungeonDraftCommandKind.ContentReposition :
+            (format >= TransactionalDungeonDraft.CorridorTrapFormatVersion || command.CorridorTrap == null) &&
+            (format >= TransactionalDungeonDraft.TrapDispositionFormatVersion ||
+                command.RoomContentChanges.All(intent => !intent.RetiresTrap)) &&
+            (format == 2 ? command.Kind == DungeonDraftCommandKind.ContentReposition :
             format == 3 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RoomMovement :
             format == 4 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RoomConstruction :
             format == 5 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RoomContent :
             format == 6 ? (int)command.Kind <= (int)DungeonDraftCommandKind.RouteInsertion :
-            format == TransactionalDungeonDraft.CurrentFormatVersion;
+            format == TransactionalDungeonDraft.RouteRenovationFormatVersion ||
+            format == TransactionalDungeonDraft.TrapDispositionFormatVersion ||
+            format == TransactionalDungeonDraft.CorridorTrapFormatVersion);
 
         private DungeonDraftCandidate ParseCandidate(byte[] bytes)
         {
@@ -339,8 +347,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var probe = JsonUtility.FromJson<DungeonDraftCandidate>(new UTF8Encoding(false, true).GetString(bytes));
             if (probe?.Version == RecordVersion)
             {
+                var value = Parse<DungeonDraftV8Candidate>(bytes);
+                if (value.JournalFormatVersion != TransactionalDungeonDraft.CorridorTrapFormatVersion) throw new IOException();
+                return value.Expand();
+            }
+            if (probe?.Version == 6 || probe?.Version == 7)
+            {
                 var value = Parse<DungeonDraftCandidate>(bytes);
-                if (value.JournalFormatVersion != TransactionalDungeonDraft.CurrentFormatVersion) throw new IOException();
+                if (value.JournalFormatVersion != value.Version + 1) throw new IOException();
                 return value;
             }
             if (probe?.Version == 5)

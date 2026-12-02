@@ -38,6 +38,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             RunLogicalTiming timing, long? eventLimit, bool manual, bool persistent = true)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (snapshot.HasTrapAuthorization && (!manual || snapshot.CombatRules == null))
+                throw new ArgumentException("run.trap.unsupported_execution");
             var config = snapshot.Configuration;
             var engine = new RunSimulationService(config, snapshot.LootConfiguration, snapshot.LootTableId);
             var first = snapshot.Floors[0].MaterializePlan();
@@ -110,8 +112,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     bound = checked(bound + 2 + fork.Assignments.LongLength + 2 * (fork.Tiles?.LongLength ?? 0));
             }
             // Geometry-only bounds are conservative cardinalities, not gameplay tuning.
-            if (snapshot != null) bound = checked(bound + snapshot.ConnectionWorkBound);
-            if (eventLimit.HasValue && eventLimit.Value > bound) throw new ArgumentException("run.execution.invalid_limit");
+            if (snapshot != null) bound = checked(bound + snapshot.ConnectionWorkBound + snapshot.RequiredTrapVisits.LongCount());
+            if (eventLimit.HasValue && (eventLimit.Value > bound ||
+                snapshot?.HasTrapAuthorization == true && eventLimit.Value != bound))
+                throw new ArgumentException("run.execution.invalid_limit");
             var state = new RunExecution(RunPartyGenerator.Create(capturedConfig.PhaseFiveB, RunId(sequence)), timing,
                 eventLimit ?? bound) { Traversal = traversal, Snapshot = snapshot };
             if (combatRules != null)

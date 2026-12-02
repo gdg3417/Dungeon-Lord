@@ -16,11 +16,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static string Acquire(DetachedCanonicalSpatialSaveState spatial,
             CorridorContentAuthority corridor, string categoryId, string optionId,
             string floorInstanceId, string optionalBranchId, TileCoordinate tile,
-            ProductionSpatialContentSnapshot production)
+            ProductionSpatialContentSnapshot production, CorridorTrapPermission? trapPermission = null)
         {
             if (!TryTarget(spatial, corridor, categoryId, optionId, floorInstanceId,
                     optionalBranchId, tile, production, out SavedSpatialFloor floor,
-                    out FloorRouteEdge edge, out string reason)) return reason;
+                    out FloorRouteEdge edge, out string reason, trapPermission)) return reason;
             long sequence = floor.RoomContents.NextSequence;
             if (sequence < 0 || sequence == long.MaxValue) return InvalidTargetReason;
             string shortCategory = categoryId == CanonicalSpatialSaveContracts.TrapCategoryId
@@ -33,14 +33,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 AssignmentId = assignmentId, CategoryId = categoryId, OptionId = optionId,
                 Sequence = sequence, FloorInstanceId = floor.FloorInstanceId,
-                OptionalBranchId = edge.OptionalBranchId, EdgeId = edge.EdgeId, Tile = tile
+                OptionalBranchId = edge.OptionalBranchId ?? string.Empty, EdgeId = edge.EdgeId, Tile = tile
             }}).ToArray();
             return null;
         }
 
         internal static string Redeploy(DetachedCanonicalSpatialSaveState spatial,
             CorridorContentAuthority corridor, string assignmentId, string floorInstanceId,
-            string optionalBranchId, TileCoordinate tile, ProductionSpatialContentSnapshot production)
+            string optionalBranchId, TileCoordinate tile, ProductionSpatialContentSnapshot production,
+            CorridorTrapPermission? trapPermission = null)
         {
             ReturnedStructuralContent[] matches = (spatial.LifecycleAndOwnership?.ReturnedContents ??
                 Array.Empty<ReturnedStructuralContent>()).Where(value => value != null &&
@@ -49,13 +50,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ReturnedStructuralContent owned = matches[0];
             if (!TryTarget(spatial, corridor, owned.CategoryId, owned.OptionId, floorInstanceId,
                     optionalBranchId, tile, production, out SavedSpatialFloor floor,
-                    out FloorRouteEdge edge, out string reason)) return reason;
+                    out FloorRouteEdge edge, out string reason, trapPermission)) return reason;
             if (owned.Sequence == long.MaxValue) return InvalidTargetReason;
             corridor.Assignments = corridor.Assignments.Concat(new[] { new CorridorContentAssignment
             {
                 AssignmentId = owned.AssignmentId, CategoryId = owned.CategoryId,
                 OptionId = owned.OptionId, Sequence = owned.Sequence,
-                FloorInstanceId = floor.FloorInstanceId, OptionalBranchId = edge.OptionalBranchId,
+                FloorInstanceId = floor.FloorInstanceId, OptionalBranchId = edge.OptionalBranchId ?? string.Empty,
                 EdgeId = edge.EdgeId, Tile = tile
             }}).ToArray();
             floor.RoomContents.NextSequence = Math.Max(floor.RoomContents.NextSequence,
@@ -96,24 +97,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static string PlaceExisting(DetachedCanonicalSpatialSaveState spatial, CorridorContentAuthority corridor,
             CorridorContentAssignment owned, string floorId, string branchId, TileCoordinate tile,
-            ProductionSpatialContentSnapshot production)
+            ProductionSpatialContentSnapshot production, CorridorTrapPermission? trapPermission = null)
         {
             if (owned == null || owned.FloorInstanceId != floorId)
                 return DetachedCanonicalSpatialMutation.ActiveAssignmentMissingReason;
             if (!TryTarget(spatial, corridor, owned.CategoryId, owned.OptionId, floorId, branchId, tile,
-                production, out _, out var edge, out string reason)) return reason;
+                production, out _, out var edge, out string reason, trapPermission)) return reason;
             owned.EdgeId = edge.EdgeId;
-            owned.OptionalBranchId = branchId;
+            owned.OptionalBranchId = edge.OptionalBranchId ?? string.Empty;
             owned.Tile = tile;
             corridor.Assignments = corridor.Assignments.Append(owned).ToArray();
             return null;
         }
 
-        private static bool TryTarget(DetachedCanonicalSpatialSaveState spatial,
+        internal static bool TryTarget(DetachedCanonicalSpatialSaveState spatial,
             CorridorContentAuthority corridor, string categoryId, string optionId,
             string floorInstanceId, string optionalBranchId, TileCoordinate tile,
             ProductionSpatialContentSnapshot production, out SavedSpatialFloor floor,
-            out FloorRouteEdge edge, out string reason)
+            out FloorRouteEdge edge, out string reason, CorridorTrapPermission? trapPermission = null)
         {
             floor = null; edge = null; reason = InvalidTargetReason;
             if (!MvpDungeonPlacements.MvpDungeonPlacementIds.TryGetCategoryForOption(optionId,
@@ -123,10 +124,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { reason = CategoryReason; return false; }
             floor = (spatial.Floors ?? Array.Empty<SavedSpatialFloor>()).SingleOrDefault(value =>
                 value != null && value.FloorInstanceId == floorInstanceId);
+            bool trap = categoryId == CanonicalSpatialSaveContracts.TrapCategoryId;
             edge = (floor?.Layout?.Edges ?? Array.Empty<FloorRouteEdge>()).SingleOrDefault(value =>
-                value != null && value.OptionalBranchId == optionalBranchId &&
-                value.Classification == RouteClassification.Optional &&
-                value.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
+                value != null && value.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor &&
+                (value.Classification == RouteClassification.Optional &&
+                    (value.OptionalBranchId == optionalBranchId || trapPermission.HasValue && value.EdgeId == optionalBranchId) ||
+                 trap && trapPermission.HasValue && value.Classification == RouteClassification.Required && value.EdgeId == optionalBranchId));
             TileCoordinate[] tiles = edge?.CorridorTiles ?? Array.Empty<TileCoordinate>();
             if (edge == null) return false;
             FloorRouteEdge targetEdge = edge;
@@ -139,16 +142,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Array.Empty<CorridorSpatialDefinition>()).SingleOrDefault(value => value != null &&
                 value.CorridorDefinitionId == targetEdge.CorridorDefinitionId);
             if (definition == null) return false;
-            int capacity = categoryId == CanonicalSpatialSaveContracts.TrapCategoryId
-                ? definition.TrapCapacity : definition.LootCapacity;
-            if (corridor.Assignments.Count(value => value != null && value.EdgeId == targetEdge.EdgeId &&
+            int capacity = trap ? trapPermission?.Capacity(tiles.Distinct().Count()) ?? definition.TrapCapacity : definition.LootCapacity;
+            if (corridor.Assignments.Count(value => value != null && value.FloorInstanceId == floorInstanceId && value.EdgeId == targetEdge.EdgeId &&
                     value.CategoryId == categoryId) >= capacity)
             { reason = CapacityReason; return false; }
-            if (!OptionalBranchGeometry.TryResolveSourceTile(floor, targetEdge, production.Catalog,
+            if (!trap || !trapPermission.HasValue)
+            {
+                if (!OptionalBranchGeometry.TryResolveSourceTile(floor, targetEdge, production.Catalog,
                     out TileCoordinate sourceTile)) return false;
-            TileCoordinate terminal = PhaseFiveSaveContracts.TerminalTile(edge, sourceTile);
-            if (categoryId == CanonicalSpatialSaveContracts.LootNodeCategoryId && !tile.Equals(terminal))
-            { reason = LootTerminalReason; return false; }
+                if (!trap && !tile.Equals(PhaseFiveSaveContracts.TerminalTile(edge, sourceTile)))
+                { reason = LootTerminalReason; return false; }
+            }
             reason = null; return true;
         }
 

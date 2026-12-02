@@ -20,28 +20,45 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal static CorridorContentAssignment[] Displaced(DetachedCompleteSaveValidationResult owned,
-            DetachedCanonicalSpatialSaveState final, ProductionSpatialContentSnapshot production)
+            DetachedCanonicalSpatialSaveState final, ProductionSpatialContentSnapshot production,
+            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null)
         {
-            return owned.CorridorContent.Assignments.Where(assignment =>
+            var assignments = (source ?? owned.CorridorContent).Assignments;
+            var misplaced = assignments.Where(assignment =>
             {
                 var floor = final.Floors.Single(value => value.FloorInstanceId == assignment.FloorInstanceId);
                 var edge = floor.Layout.Edges.SingleOrDefault(value => value.EdgeId == assignment.EdgeId &&
-                    value.OptionalBranchId == assignment.OptionalBranchId &&
-                    value.Classification == RouteClassification.Optional);
-                if (edge == null || !edge.CorridorTiles.Contains(assignment.Tile)) return true;
+                    (value.OptionalBranchId ?? string.Empty) == assignment.OptionalBranchId &&
+                    (value.Classification == RouteClassification.Optional ||
+                     trapPermission.HasValue && assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId));
+                if (edge?.ConnectionKind != FloorRouteConnectionKind.PhysicalCorridor ||
+                    !edge.CorridorTiles.Contains(assignment.Tile)) return true;
                 if (assignment.CategoryId != CanonicalSpatialSaveContracts.LootNodeCategoryId) return false;
                 return !OptionalBranchGeometry.TryResolveSourceTile(floor, edge, production.Catalog, out var start) ||
                     !assignment.Tile.Equals(PhaseFiveSaveContracts.TerminalTile(edge, start));
             }).ToArray();
+            if (!trapPermission.HasValue) return misplaced;
+            var invalid = misplaced.Select(a => a.AssignmentId).ToHashSet(StringComparer.Ordinal);
+            var excess = assignments.Where(a =>
+                a.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId && !invalid.Contains(a.AssignmentId))
+                .GroupBy(a => (a.FloorInstanceId, a.EdgeId)).SelectMany(group =>
+                {
+                    var edge = final.Floors.Single(floor => floor.FloorInstanceId == group.Key.FloorInstanceId)
+                        .Layout.Edges.Single(link => link.EdgeId == group.Key.EdgeId);
+                    int capacity = trapPermission.Value.Capacity(edge.CorridorTiles.Distinct().Count());
+                    return group.OrderBy(a => a.Sequence).ThenBy(a => a.AssignmentId, StringComparer.Ordinal).Skip(capacity);
+                });
+            return misplaced.Concat(excess).ToArray();
         }
 
         internal static Projection Project(DetachedCompleteSaveValidationResult owned, DetachedCanonicalSpatialSaveState final,
             StructuralRouteRenovation[] dispositions, ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
-            StructuralContentRemovalPolicySnapshot removalPolicy, CanonicalSpatialSaveWorkloadLimits limits)
+            StructuralContentRemovalPolicySnapshot removalPolicy, CanonicalSpatialSaveWorkloadLimits limits,
+            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null)
         {
             var result = new Projection
             {
-                Corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent),
+                Corridor = PhaseFiveSaveContracts.Canonicalize(source ?? owned.CorridorContent),
                 Knowledge = PhaseFiveSaveContracts.Canonicalize(owned.BranchKnowledge)
             };
             var assignments = result.Corridor.Assignments.ToDictionary(item => item.AssignmentId, StringComparer.Ordinal);
@@ -66,7 +83,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     ReturnedContents = final.LifecycleAndOwnership.ReturnedContents
                 }
             };
-            var displaced = new HashSet<string>(Displaced(owned, final, production)
+            var displaced = new HashSet<string>(Displaced(owned, final, production, trapPermission, source)
                 .Select(item => item.AssignmentId), StringComparer.Ordinal);
             foreach (var item in assignments.Values.Where(item => displaced.Contains(item.AssignmentId) &&
                 !decisions.ContainsKey(item.AssignmentId)))
@@ -87,7 +104,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .OrderBy(intent => intent.TargetId, StringComparer.Ordinal))
             {
                 string failure = CorridorContentMutationService.PlaceExisting(spatial, result.Corridor, assignments[intent.TargetId],
-                    intent.FloorInstanceId, intent.DestinationNodeId, intent.Anchor, production);
+                    intent.FloorInstanceId, intent.DestinationNodeId, intent.Anchor, production, trapPermission);
                 if (failure != null) result.Unresolved.Add(intent.TargetId, failure);
             }
 
@@ -96,7 +113,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             result.Knowledge.Records = result.Knowledge.Records.Where(record => final.Floors.Any(floor =>
                 floor.FloorInstanceId == record.FloorInstanceId && floor.Layout.Edges.Any(edge =>
                     edge.EdgeId == record.EdgeId && edge.OptionalBranchId == record.OptionalBranchId))).ToArray();
-            if (!PhaseFiveSaveContracts.Validate(result.Corridor, result.Knowledge, spatial, production, configuration, limits))
+            if (!PhaseFiveSaveContracts.Validate(result.Corridor, result.Knowledge, spatial, production, configuration, limits, trapPermission))
                 result.Failure = InvalidDispositionReason;
             return result;
         }

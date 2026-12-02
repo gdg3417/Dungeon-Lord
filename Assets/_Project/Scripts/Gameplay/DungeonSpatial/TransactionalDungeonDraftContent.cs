@@ -4,7 +4,10 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    public enum DungeonDraftContentOperation { Acquire = 1, Unassign = 2, Redeploy = 3, Reassign = 4, Reposition = 5 }
+    public enum DungeonDraftContentOperation
+    {
+        Acquire = 1, Unassign = 2, Redeploy = 3, Reassign = 4, Reposition = 5, RetireTrap = 6, ReplaceTrap = 7
+    }
 
     [Serializable]
     public sealed class DungeonDraftRoomContent
@@ -18,14 +21,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public TileCoordinate RoomLocalPosition;
         // Bind custody transitions to their actual policy without changing frozen A5 rule hashes.
         public string RemovalPolicyIdentity;
+        internal bool RetiresTrap => Operation == DungeonDraftContentOperation.RetireTrap ||
+            Operation == DungeonDraftContentOperation.ReplaceTrap;
         internal bool HasExactPayload => Enum.IsDefined(typeof(DungeonDraftContentOperation), Operation) &&
             !string.IsNullOrWhiteSpace(FloorInstanceId) &&
-            (Operation == DungeonDraftContentOperation.Unassign
+            (Operation == DungeonDraftContentOperation.Unassign || Operation == DungeonDraftContentOperation.RetireTrap
                 ? string.IsNullOrEmpty(RoomInstanceId) && RoomLocalPosition.Equals(default(TileCoordinate))
                 : !string.IsNullOrWhiteSpace(RoomInstanceId)) &&
             (Operation == DungeonDraftContentOperation.Acquire
                 ? string.IsNullOrEmpty(AssignmentId) && !string.IsNullOrWhiteSpace(CategoryId) && !string.IsNullOrWhiteSpace(OptionId)
-                : !string.IsNullOrWhiteSpace(AssignmentId) && string.IsNullOrEmpty(CategoryId) && string.IsNullOrEmpty(OptionId)) &&
+                : !string.IsNullOrWhiteSpace(AssignmentId) &&
+                    (Operation == DungeonDraftContentOperation.ReplaceTrap
+                        ? CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId && !string.IsNullOrWhiteSpace(OptionId)
+                        : string.IsNullOrEmpty(CategoryId) && string.IsNullOrEmpty(OptionId))) &&
             (Operation == DungeonDraftContentOperation.Unassign || Operation == DungeonDraftContentOperation.Reassign
                 ? !string.IsNullOrWhiteSpace(RemovalPolicyIdentity) : string.IsNullOrEmpty(RemovalPolicyIdentity));
         internal DungeonDraftRoomContent Copy() => JsonUtility.FromJson<DungeonDraftRoomContent>(JsonUtility.ToJson(this));
@@ -61,10 +69,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var floor = state.Floors.SingleOrDefault(f => f.FloorInstanceId == intent.FloorInstanceId);
             // All placement is explicitly room scoped; never reach the compatibility starter path.
             if (floor == null || intent.Operation != DungeonDraftContentOperation.Unassign &&
+                intent.Operation != DungeonDraftContentOperation.RetireTrap &&
                 !floor.Layout.Rooms.Any(r => r.RoomInstanceId == intent.RoomInstanceId))
             { result.Reason = DetachedCanonicalSpatialMutation.TargetRoomMissingReason; return result; }
             var prior = state.Floors.SelectMany(f => f.RoomContents.Assignments).SingleOrDefault(a => a.AssignmentId == intent.AssignmentId);
             var candidate = state;
+            if (intent.RetiresTrap)
+            {
+                if (prior?.CategoryId != CanonicalSpatialSaveContracts.TrapCategoryId ||
+                    !floor.RoomContents.Assignments.Any(a => a.AssignmentId == prior.AssignmentId) ||
+                    intent.Operation == DungeonDraftContentOperation.ReplaceTrap && intent.RoomInstanceId != prior.RoomInstanceId)
+                    return result;
+                candidate = Copy(state);
+                var target = candidate.Floors.Single(value => value.FloorInstanceId == intent.FloorInstanceId);
+                target.RoomContents.Assignments = target.RoomContents.Assignments.Where(a => a.AssignmentId != prior.AssignmentId).ToArray();
+                if (intent.Operation == DungeonDraftContentOperation.RetireTrap)
+                {
+                    if (!Validate(candidate)) return result;
+                    result.Candidate = candidate;
+                    result.Assignment = JsonUtility.FromJson<RoomContentAssignment>(JsonUtility.ToJson(prior));
+                    result.Reason = null;
+                    return result;
+                }
+            }
             if (intent.Operation == DungeonDraftContentOperation.Reposition)
             {
                 var command = new DungeonDraftCommand { Kind = DungeonDraftCommandKind.ContentReposition,
@@ -84,7 +111,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     candidate = returned.State;
                     request = DetachedCanonicalMutationRequest.Redeploy(intent.AssignmentId, intent.RoomInstanceId, intent.FloorInstanceId, intent.RoomLocalPosition);
                 }
-                else if (intent.Operation == DungeonDraftContentOperation.Acquire)
+                else if (intent.Operation == DungeonDraftContentOperation.Acquire || intent.Operation == DungeonDraftContentOperation.ReplaceTrap)
                     request = DetachedCanonicalMutationRequest.Place(intent.CategoryId, intent.OptionId, intent.RoomInstanceId, intent.FloorInstanceId, intent.RoomLocalPosition);
                 else if (intent.Operation == DungeonDraftContentOperation.Redeploy)
                     request = DetachedCanonicalMutationRequest.Redeploy(intent.AssignmentId, intent.RoomInstanceId, intent.FloorInstanceId, intent.RoomLocalPosition);
@@ -100,7 +127,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!Validate(candidate)) return result;
             result.Candidate = Copy(candidate); result.Reason = null;
             var assignment = intent.Operation == DungeonDraftContentOperation.Unassign ? prior :
-                candidate.Floors.SelectMany(f => f.RoomContents.Assignments).Single(a => intent.Operation == DungeonDraftContentOperation.Acquire
+                candidate.Floors.SelectMany(f => f.RoomContents.Assignments).Single(a =>
+                    intent.Operation == DungeonDraftContentOperation.Acquire || intent.Operation == DungeonDraftContentOperation.ReplaceTrap
                     ? !state.Floors.SelectMany(f => f.RoomContents.Assignments).Any(old => old.AssignmentId == a.AssignmentId)
                     : a.AssignmentId == intent.AssignmentId);
             result.Assignment = JsonUtility.FromJson<RoomContentAssignment>(JsonUtility.ToJson(assignment));
@@ -123,11 +151,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var preview = context.PreviewContent(presented, command.RoomContentChanges[0]);
             if (!preview.IsValid) { Reason = preview.Reason; return false; }
             commands.Add(command); presented = preview.Candidate;
-            formatVersion = Math.Max(formatVersion, RoomContentFormatVersion);
+            formatVersion = Math.Max(formatVersion, intent.RetiresTrap ? TrapDispositionFormatVersion : RoomContentFormatVersion);
             ruleIdentity = context.RuleIdentity(formatVersion);
             if (Durability != DraftDurability.Failed) Durability = DraftDurability.Pending;
             Reason = Durability == DraftDurability.Failed ? FailedReason : PendingReason;
             return true;
         }
+
+        internal string[] TrapRetirements() => commands.Where(command => command.Kind == DungeonDraftCommandKind.RoomContent)
+            .SelectMany(command => command.RoomContentChanges).Where(intent => intent.RetiresTrap)
+            .Select(intent => intent.AssignmentId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
     }
 }

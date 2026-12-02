@@ -24,12 +24,13 @@ namespace DungeonBuilder.M0
         private Tilemap rooms, fixedStructures, corridors, grid, invalidRooms, selectedRoom, moveAnchors, constructionPreview, invalidConstruction, perimeter, surrounding;
         private readonly List<SpriteRenderer> fixedPool = new List<SpriteRenderer>();
         private readonly List<SpriteRenderer> connectionPool = new List<SpriteRenderer>();
+        private readonly List<SpriteRenderer> corridorContentPool = new List<SpriteRenderer>();
         private readonly List<DungeonConnectionVisual> connections = new List<DungeonConnectionVisual>();
         public IReadOnlyList<DungeonConnectionVisual> ConnectionVisuals => connections;
         private Dictionary<(string, TileCoordinate), int> roomPassages = new Dictionary<(string, TileCoordinate), int>();
         private readonly Dictionary<(Sprite, Color, float), Tile> cachedTiles = new Dictionary<(Sprite, Color, float), Tile>();
         public int ReconstructionCount { get; private set; }
-        public int PooledEntityCount => pool.Count + fixedPool.Count + connectionPool.Count;
+        public int PooledEntityCount => pool.Count + fixedPool.Count + connectionPool.Count + corridorContentPool.Count;
         private readonly SpriteRenderer[] floorBoundary = new SpriteRenderer[4];
         private Texture2D anchorTexture;
         private Sprite anchorSprite;
@@ -137,6 +138,7 @@ namespace DungeonBuilder.M0
             foreach (var view in pool) view.gameObject.SetActive(false);
             foreach (var view in fixedPool) view.gameObject.SetActive(false);
             foreach (var view in connectionPool) view.gameObject.SetActive(false);
+            foreach (var view in corridorContentPool) view.gameObject.SetActive(false);
             connections.Clear();
             if (selected == null) { Bounds = LegalBounds = new Rect(0, 0, 1, 1); SetEdit(false); return; }
             var art = policy.Visuals;
@@ -253,6 +255,28 @@ namespace DungeonBuilder.M0
                 view.color = art != null ? Color.white : trap ? policy.TrapColor : loot ? policy.LootColor : policy.MonsterColor;
             }
             SetEdit(edit);
+        }
+        internal void PresentCorridorContents(IEnumerable<CorridorContentAssignment> assignments, TrapApparatusState state)
+        {
+            int index = 0;
+            var art = policy.Visuals;
+            foreach (var assignment in assignments.Where(value => value.FloorInstanceId == FloorInstanceId))
+            {
+                if (index == corridorContentPool.Count) corridorContentPool.Add(Entity("CorridorContent", 2));
+                var view = corridorContentPool[index++];
+                bool trap = assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId;
+                view.sprite = art?.Resolve(assignment.CategoryId, assignment.OptionId) ?? sprite;
+                view.transform.localPosition = new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
+                view.transform.localScale = Vector3.one * policy.EntitySize;
+                view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
+                var color = art != null ? Color.white : trap ? policy.TrapColor : policy.LootColor;
+                if (trap && state?.Contains(assignment.AssignmentId) == true && !state.IsReady(assignment.AssignmentId))
+                    color.a *= .55f;
+                view.color = color;
+                view.gameObject.SetActive(true);
+            }
+            for (; index < corridorContentPool.Count; index++)
+                corridorContentPool[index].gameObject.SetActive(false);
         }
         private static readonly TileCoordinate[] BoundarySteps = {
             new TileCoordinate(0,1), new TileCoordinate(1,0), new TileCoordinate(0,-1), new TileCoordinate(-1,0) };

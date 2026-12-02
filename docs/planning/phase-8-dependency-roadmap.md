@@ -10,6 +10,19 @@ The [active execution plan](post-gd60-mvp-execution-plan.md#active-product-miles
 - Place floor and environmental progression in Architecture. Schedule environmental opacity and movement effects when the combat, pathing and exact elapsed-time authorities can support them.
 - Place the remaining exact offline and return experience in Complete Living Dungeon. Place broad production UI, onboarding, external playtests, public save support, genuine remote Research verification and mobile/release gates in MVP completion and release preparation.
 
+## Research and playable Trapcraft intake (2026-11-29)
+
+With construction merged in [PR #278](https://github.com/gdg3417/Dungeon-Lord/pull/278), the next integrated product milestone delivers the [2026-11-29 owner amendment](decisions/gameplay-decision-log.md#2026-11-29-owner-amendment--initial-research-and-playable-trapcraft). The dependency order within this milestone is independent Research slots and pinned timing, claimed capacity and physical placement, reached-tile encounters and canonical apparatus settlement, then production presentation and qualified gameplay evidence. Complete-save validation and recovery apply at each authority boundary. Record implementation, balance evidence and owner acceptance against the candidate that earned them.
+
+Production Blueprint projects and full offline adventurer simulation retain their later milestone dependencies. This milestone exercises the independent Blueprint slot with test definitions and offers eligible offline Research through the existing time and persistence boundaries.
+
+The 2026-11-30 checkpoint in draft PR #279 has production Research, reached-tile trap encounters, claimed corridor capacity, canonical apparatus publication and restoration, and contextual room and corridor drafts. The owner accepted the measured negative margins as temporary balance debt. Verify economic correctness and legitimate recovery from temporary shortages before independent UAT-readiness review. [Checkpoint and remaining coverage](../../Docs/planning/phase-8-trapcraft-checkpoint-contract.md), [economy assessment](../../Docs/planning/phase-8-trapcraft-economy-assessment.md).
+
+- During Monsterology, measure individual monster effectiveness and progression cost, death and damage income, recovery expenditure, and trap interactions against the retained Trapcraft baseline.
+- During Architecture, reconcile durable Core Level ownership, prerequisites, configuration and saves with the approved progression specifications. The passive formula consumes Core Level and active-floor contributions. Review any cap or mapping from floor progression independently.
+- After the relevant Monsterology, Architecture and Core capabilities, compare baseline sustainability, incremental trap returns, passive affordability, operating costs and Research/construction pacing. Use matched-run traces and targeted tuning if the deficits persist.
+- During MVP completion, review the complete economy including Blueprint, loot and Living Dungeon. [Owner decision](decisions/gameplay-decision-log.md#2026-11-30-owner-amendment--trapcraft-economy-acceptance).
+
 ## Historical starter Research handoff (2026-11-21)
 
 At `9a0629c51e1ebb5eb0a39e5326c694e92c9afcff`, #272 and #271 are merged. The paid starter General project is playable. Independent General and Blueprint slots, broader catalogs, eligible offline Research and the public verification gate remain open. Construction comes next under the [active execution plan](post-gd60-mvp-execution-plan.md) and [Gameplay Decision Log v0.6](decisions/gameplay-decision-log.md). The dated November 19 sequencing and older workstream statements below retain their original baseline.

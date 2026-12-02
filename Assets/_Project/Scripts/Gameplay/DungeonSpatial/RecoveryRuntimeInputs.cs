@@ -13,12 +13,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal RecoveryContextIdentity Identity { get; }
         internal ResearchTimingRules ResearchTiming { get; }
+        internal ResearchProjectCatalog ResearchProjects { get; }
         internal RunSimulationConfig Configuration { get; }
         internal LootConfig Loot { get; }
         internal ContentBootstrap Bootstrap { get; }
         internal PassiveOnlineManaConfigurationSnapshot Passive { get; }
         internal StructuralEconomySnapshot Economy { get; }
         internal MonsterRecoveryRules Monsters { get; }
+        internal ActiveManaRules ActiveMana { get; }
+        internal TrapRestorationRules TrapRestoration { get; }
         internal LivingDungeonForegroundConfig OneFloor { get; }
         internal LivingDungeonForegroundConfig TwoFloor { get; }
         internal RoomContentSpatialOccupancySnapshot Occupancy { get; }
@@ -28,9 +31,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal RecoveryRuntimeInputs(byte[][] bytes, ProductionSpatialContentSnapshot production,
             SpatialContentValidationWorkloadLimits structuralLimits, CanonicalSpatialSerializationLimits limits,
             IEnumerable<byte[]> researchRules = null, IEnumerable<string> researchSelections = null,
-            byte[] starterResearchSelection = null)
+            byte[] starterResearchSelection = null, byte[] researchProjects = null, byte[] activeMana = null, byte[] trapRestoration = null)
         {
-            Identity = new RecoveryContextIdentity(bytes);
+            byte[] retainedActiveMana = activeMana == null ? null : (byte[])activeMana.Clone();
+            if (retainedActiveMana != null) ActiveMana = new ActiveManaRules(retainedActiveMana, limits.Serialized);
+            byte[] retainedTraps = trapRestoration == null ? null : (byte[])trapRestoration.Clone();
+            if (retainedTraps != null) TrapRestoration = new TrapRestorationRules(retainedTraps, limits.Serialized);
+            Identity = new RecoveryContextIdentity(bytes, retainedActiveMana, retainedTraps);
             string Text(int index) => new UTF8Encoding(false, true).GetString(Identity.GetInput(index));
             if (!BootstrapConfigValidationService.TryParseRunSimulationConfig(Text(0), out var config) ||
                 production == null ||
@@ -65,6 +72,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 researchSelections ?? Array.Empty<string>(), OneFloor.UnitsPerSecond, limits.Serialized,
                 starterResearchSelection, config.MvpFirstSessionObjective?.AnalysisResearchProjectId,
                 Bootstrap.researchPendingScaffold?.slotId);
+            if (researchProjects != null)
+                ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized);
+            if (TrapRestoration != null && ResearchProjects == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             // Derived process-local mutation guards, never digest inputs or save
             // authority. Identity continues to bind the exact validated bytes.
             configurationValues = JsonUtility.ToJson(Configuration);
@@ -73,6 +83,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             lootValues = JsonUtility.ToJson(Loot);
             occupancyValues = JsonUtility.ToJson(Occupancy.Value);
         }
+
+        internal CorridorTrapPermission? TrapPermission(CompletedResearchState completed) =>
+            TrapRestoration == null ? (CorridorTrapPermission?)null : ResearchProjects.TrapPermission(completed);
 
         // These legacy DTOs expose mutable fields. Reference identity alone must
         // not let a changed value execute under the original immutable digest.
@@ -107,13 +120,34 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal string ValidateCurrentResearch(SaveData save, ContractJsonNode wire, LivingDungeonState living)
         {
-            const string invalid = ResearchTimingRules.StateInvalid;
             var progress = save.researchProgress;
             var pending = save.researchPending;
             if (pending == null || progress == null)
-                return pending == null && progress == null && ResearchValid(save) ? null : invalid;
-            if (pending.SlotId != Bootstrap.researchPendingScaffold.slotId ||
-                pending.ProjectId != Configuration.MvpFirstSessionObjective?.AnalysisResearchProjectId ||
+                return pending == null && progress == null && ResearchValid(save) ? null : ResearchTimingRules.StateInvalid;
+            return ValidateResearchSlot(save, pending, progress, wire, living, Bootstrap.researchPendingScaffold.slotId);
+        }
+
+        internal string ValidateBlueprintResearch(SaveData save, ContractJsonNode wire, LivingDungeonState living)
+        {
+            if (wire == null || wire.Kind == ContractJsonKind.Null) return null;
+            var issues = new SpatialIssueCollector(4);
+            if (save.researchBlueprint?.Pending == null || save.researchBlueprint.Progress == null ||
+                !ContractJson.ValidateShape(wire, new[] { "Pending", "Progress" }, issues) ||
+                wire.Fields[0].Value.Kind != ContractJsonKind.Object)
+                return ResearchTimingRules.StateInvalid;
+            return ValidateResearchSlot(save, save.researchBlueprint.Pending, save.researchBlueprint.Progress,
+                wire.Fields[1].Value, living, ResearchProjectCatalog.BlueprintSlotId);
+        }
+
+        private string ValidateResearchSlot(SaveData save, ResearchPendingState pending, ResearchProgressState progress,
+            ContractJsonNode wire, LivingDungeonState living, string slot)
+        {
+            const string invalid = ResearchTimingRules.StateInvalid;
+            bool starter = slot == Bootstrap.researchPendingScaffold.slotId &&
+                pending.ProjectId == Configuration.MvpFirstSessionObjective?.AnalysisResearchProjectId;
+            if (pending.SlotId != slot ||
+                !starter && (ResearchProjects == null || !ResearchProjects.TryProject(pending.ProjectId, out var project) ||
+                    project.SlotId != pending.SlotId) ||
                 progress.SlotId != pending.SlotId || progress.ProjectId != pending.ProjectId ||
                 save.completedResearch?.ProjectIds?.Contains(pending.ProjectId, StringComparer.Ordinal) == true ||
                 wire?.Kind != ContractJsonKind.Object)
@@ -122,7 +156,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var cut = wire.Fields.SingleOrDefault(field =>
                 string.Equals(field.Key, "StartClosedThrough", StringComparison.OrdinalIgnoreCase));
             if (cut.Value == null && progress.RuleSourceIdUsed == Bootstrap.researchProgressScaffold.ruleSourceId)
-                return ResearchValid(save) && (!progress.CompletionPending ||
+                return starter && !progress.UsesOfflineTiming && progress.OfflineEligible100ns == 0 &&
+                    ResearchValid(save) && (!progress.CompletionPending ||
                     progress.ProgressUnits >= Bootstrap.researchCompletionEligibilityScaffold.requiredProgressUnits)
                     ? null : invalid;
 
@@ -135,17 +170,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return invalid;
             var known = wire.Fields.Where(field => DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers
                 .Any(member => string.Equals(field.Key, member, StringComparison.OrdinalIgnoreCase))).ToArray();
-            if (!known.Select(field => field.Key).SequenceEqual(DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers) ||
+            var expected = DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers.Take(rule.AllowsOffline ? 8 : 6);
+            if (!known.Select(field => field.Key).SequenceEqual(expected) ||
                 !RecoveryEpisode.TryInteger(known[2].Value, out long earned) ||
                 earned > ResearchTimingRule.MaximumExactUnits || progress.ProgressUnits != earned ||
-                !ContractJson.String(known[0].Value, out string slot) || slot != progress.SlotId ||
-                !ContractJson.String(known[1].Value, out string project) || project != progress.ProjectId ||
+                !ContractJson.String(known[0].Value, out string wireSlot) || wireSlot != progress.SlotId ||
+                !ContractJson.String(known[1].Value, out string wireProject) || wireProject != progress.ProjectId ||
                 known[3].Value.Kind != ContractJsonKind.Boolean || (known[3].Value.Text == "true") != progress.CompletionPending ||
                 !ContractJson.String(known[4].Value, out string reference) || reference != rule.Reference)
                 return invalid;
 
+            if (rule.AllowsOffline != progress.UsesOfflineTiming ||
+                rule.AllowsOffline && (known[6].Value.Kind != ContractJsonKind.Boolean || known[6].Value.Text != "true" ||
+                    !RecoveryEpisode.TryInteger(known[7].Value, out long offline) || offline != progress.OfflineEligible100ns ||
+                    offline > rule.MaximumOfflineEligible100ns) ||
+                !rule.AllowsOffline && progress.OfflineEligible100ns != 0)
+                return invalid;
             long tickWidth = (long)Bootstrap.tickSeconds * OneFloor.UnitsPerSecond;
-            return earned == rule.EarnedThrough(start, living.Scheduler.ClosedThrough, tickWidth) &&
+            return earned == rule.EarnedThrough(start, living.Scheduler.ClosedThrough, tickWidth, progress.OfflineEligible100ns) &&
                 progress.CompletionPending == (earned == rule.RequiredUnits) ? null : invalid;
         }
 

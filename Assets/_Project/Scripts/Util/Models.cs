@@ -495,6 +495,7 @@ namespace DungeonBuilder.M0
         [field: NonSerialized] internal Gameplay.RunSimulation.CombatC0MonsterState[] CombatMonsters { get; set; }
         [field: NonSerialized] internal string CombatExecutable { get; set; }
         [field: NonSerialized] internal long CombatWork { get; set; }
+        [field: NonSerialized] internal Economy.RunActiveManaReport ActiveMana { get; set; }
         // Properties are transient: Unity and the strict public-field save contract omit them.
         public Gameplay.RunSimulation.RunParty Party { get; internal set; }
         public Gameplay.RunSimulation.RunEncounterEvent[] EncounterEvents { get; internal set; }
@@ -959,6 +960,15 @@ namespace DungeonBuilder.M0
         public bool CompletionPending = false;
         public string RuleSourceIdUsed;
         public long StartClosedThrough;
+        public bool UsesOfflineTiming;
+        public long OfflineEligible100ns;
+    }
+
+    [Serializable]
+    public sealed class ActiveResearchSlot
+    {
+        public ResearchPendingState Pending;
+        public ResearchProgressState Progress;
     }
 
     [Serializable]
@@ -1543,12 +1553,14 @@ namespace DungeonBuilder.M0
         [NonSerialized] public SharedFloorKnowledgeAuthority sharedFloorKnowledge;
         [NonSerialized] public LivingDungeonState livingDungeon;
         [NonSerialized] public MonsterContinuityState monsterContinuity;
+        [NonSerialized] internal TrapApparatusState trapApparatus;
         [NonSerialized] public TimeProvenance timeProvenance;
         public int mvpSelectedRoomSlotIndex;
         public StructureRuntimeState structureRuntime = new StructureRuntimeState();
         public RunHistoryState runHistory = new RunHistoryState();
         public ResearchPendingState researchPending;
         public ResearchProgressState researchProgress;
+        public ActiveResearchSlot researchBlueprint;
         public CompletedResearchState completedResearch;
         public CompletedObjectiveState completedObjectives = new CompletedObjectiveState();
         public OfflineSummary lastOfflineSummary;

@@ -168,7 +168,13 @@ namespace DungeonBuilder.M0.Editor.Tests
             var issues = new SpatialIssueCollector(limits.Serialized.MaximumDiagnostics);
             Assert.That(ContractJson.TryParse(current, limits.Serialized, issues, out var root), Is.True);
             Assert.That(root.Fields.Single(field => field.Key == "schemaVersion").Value.Text,
-                Is.EqualTo("19"));
+                Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction.ToString()));
+            var primary = root.Fields.Single(field => field.Key == "primary").Value;
+            var traps = primary.Fields.Single(field => field.Key == TrapApparatusState.Owner).Value;
+            Assert.That(traps.Kind, Is.EqualTo(ContractJsonKind.Array));
+            Assert.That(traps.Items, Is.Empty);
+            Assert.That(primary.Fields.Any(field => field.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember &&
+                field.Value.Kind != ContractJsonKind.Null), Is.False);
             var writer = new ContractJsonWriter(limits.Serialized);
             writer.Node(); writer.Token("{");
             for (int index = 0; index < root.Fields.Count; index++)
@@ -180,10 +186,13 @@ namespace DungeonBuilder.M0.Editor.Tests
                 else if (field.Key == "primary")
                 {
                     writer.Node(); writer.Token("{");
-                    for (int memberIndex = 0; memberIndex < field.Value.Fields.Count; memberIndex++)
+                    bool firstMember = true;
+                    foreach (var member in field.Value.Fields)
                     {
-                        if (memberIndex != 0) writer.Token(",");
-                        var member = field.Value.Fields[memberIndex];
+                        if (member.Key == TrapApparatusState.Owner ||
+                            member.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember) continue;
+                        if (!firstMember) writer.Token(",");
+                        firstMember = false;
                         writer.String(member.Key); writer.Token(":");
                         if (member.Key == "spatialFloors") writer.Token(Encoding.UTF8.GetString(frozen.Value.Floors));
                         else if (member.Key == "canonicalSpatialAuthority")

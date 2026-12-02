@@ -149,12 +149,20 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     throw new InvalidDataException("run.checkpoint.invalid_inputs");
             }
         }
-        internal IEnumerable<RunStep> TraverseConnection(int index)
+        internal IEnumerable<RunStep> TraverseConnection(int index, RunExecution execution = null,
+            Func<CapturedTrap, string, int, RunStep> resolveTrap = null, int roomIndex = 0)
         {
             var connection = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required[index];
+            var traps = execution?.Snapshot.TrapsOnConnection(FloorInstanceId, connection.Id);
             for (int i = 1; i < connection.Path.Length; i++)
+            {
                 foreach (var boundary in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex, connection.RoomId,
                     connection.Id, connection.Path[i], 1, space: RunPositionSpace.Floor))) yield return boundary;
+                if (traps == null || !traps.TryGetValue(connection.Path[i], out var trap)) continue;
+                yield return RunStep.BeforeTrap(trap);
+                yield return resolveTrap(trap, connection.RoomId, roomIndex);
+                if (execution.Party.IsWiped) yield break;
+            }
         }
         internal IEnumerable<RunStep> TraverseBranchApproach(string branch, bool returning)
         {
@@ -165,6 +173,22 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         internal TileCoordinate BranchSocket(string branch) =>
             JsonUtility.FromJson<RunConnectionSnapshot>(connections).BranchApproach.Single(p => p.Id == branch).Path.Last();
+
+        internal bool RequiredConnectionIncludes(string edge, TileCoordinate tile) =>
+            JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required.Any(p =>
+                p.Id == edge && Array.IndexOf(p.Path, tile, 1) >= 0);
+
+        internal IEnumerable<CapturedTrap> RequiredTrapVisits(ActiveFloorRunSnapshot snapshot)
+        {
+            var links = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required;
+            foreach (var connection in links)
+            {
+                var traps = snapshot.TrapsOnConnection(FloorInstanceId, connection.Id);
+                if (traps == null) continue;
+                foreach (var tile in connection.Path.Skip(1))
+                    if (traps.TryGetValue(tile, out var trap)) yield return trap;
+            }
+        }
     }
 
     public sealed class ActiveFloorRunSnapshot
@@ -175,6 +199,33 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly string floorKnowledge;
         private readonly string initialRuntime;
         internal CombatC0QualificationConfig CombatRules { get; private set; }
+        internal string ActiveManaRuleReference { get; private set; }
+        private CapturedTraps trapInputs;
+        internal bool HasTrapAuthorization => trapInputs != null;
+        internal IEnumerable<CapturedTrap> RequiredTrapVisits => HasTrapAuthorization
+            ? Floors.SelectMany(floor => floor.RequiredTrapVisits(this)) : Enumerable.Empty<CapturedTrap>();
+
+        internal void BindTraps(CorridorContentAuthority corridor, CorridorTrapPermission permission) =>
+            BindTraps(CapturedTraps.Capture(Floors, corridor, permission));
+
+        internal void BindTraps(CapturedTraps inputs)
+        {
+            if (trapInputs != null || inputs == null) throw new ArgumentException("run.trap.invalid_capture");
+            inputs.Validate(Floors);
+            trapInputs = inputs;
+        }
+
+        internal void WriteTraps(BinaryWriter w) => trapInputs.Write(w);
+        internal CapturedTrap TrapCandidate(string assignmentId) => trapInputs?.Find(assignmentId);
+        internal IReadOnlyDictionary<TileCoordinate, CapturedTrap> TrapsOnConnection(string floor, string edge) =>
+            trapInputs?.OnConnection(floor, edge);
+
+        internal void BindActiveMana(string reference)
+        {
+            if (ActiveManaRuleReference != null || !SpatialContractSha256.IsCanonical(reference))
+                throw new ArgumentException("run.active_mana.invalid");
+            ActiveManaRuleReference = reference;
+        }
         internal CombatC0RoomBounds[] CombatBounds { get; private set; }
         private MonsterContinuityState monsterStarts;
         private string[] monsterOptions;
@@ -221,6 +272,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             floorKnowledge = source.floorKnowledge; initialRuntime = source.initialRuntime;
             TickStarted = source.TickStarted; PostureId = source.PostureId; LootTableId = source.LootTableId;
             Floors = source.Floors; CombatRules = source.CombatRules;
+            ActiveManaRuleReference = source.ActiveManaRuleReference;
+            trapInputs = source.trapInputs;
             CombatBounds = (CombatC0RoomBounds[])source.CombatBounds.Clone();
             monsterStarts = source.monsterStarts?.Copy();
             monsterOptions = source.monsterOptions == null ? null : (string[])source.monsterOptions.Clone();
@@ -244,7 +297,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
           loot = lootConfig == null ? null : JsonUtility.ToJson(lootConfig); LootTableId = lootTableId ?? config.LootTableId; }
 
         public static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
-            ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits, LootConfig lootConfig = null, string lootTableId = null, SaveData executionInputs = null, string postureId = RunPostureResolver.BalancedId)
+            ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits, LootConfig lootConfig = null, string lootTableId = null, SaveData executionInputs = null, string postureId = RunPostureResolver.BalancedId) =>
+            Create(owned, production, config, limits, lootConfig, lootTableId, executionInputs, postureId, null);
+
+        internal static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
+            ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits,
+            LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId, CorridorTrapPermission? trapPermission)
         {
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
@@ -266,6 +324,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 config.PhaseFiveB.BehaviorRuleSourceId, config.PhaseFiveB.IntelligenceRuleSourceId };
             if (independentRules.Distinct(StringComparer.Ordinal).Count() != independentRules.Length)
                 throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
+            int branchAssignments = config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch;
+            if (trapPermission.HasValue)
+                branchAssignments = Math.Max(branchAssignments, checked(trapPermission.Value.MaximumSlots +
+                    production.Catalog.Corridors.Max(corridor => corridor.LootCapacity)));
             var floors = new List<RunnableFloorSnapshot>();
             foreach (var floor in state.Floors.Where(f => f.ActivationState == FloorActivationState.Active)
                 .OrderBy(f => f.FloorIndex).ThenBy(f => f.FloorInstanceId, StringComparer.Ordinal))
@@ -287,7 +349,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         !config.PhaseFiveB.DamageProfiles.Any(p => p.OptionId == assignment.OptionId && p.CategoryId == assignment.CategoryId))
                         throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
                 if (plan.Forks.Length > config.PhaseFiveB.BranchDecision.MaximumDecisionsPerFloor ||
-                    plan.Forks.Any(f => f.Assignments.Length > config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch))
+                    plan.Forks.Any(f => f.Assignments.Length > branchAssignments))
                     throw new ArgumentException(BranchRunWorkload.WorkloadExceeded);
                 if (!FloorKnowledgeApplicability.TryCompute(state, owned.CorridorContent, limits,
                     floor.FloorInstanceId, out string fingerprint))
@@ -297,7 +359,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
             if (floors.Sum(f => f.MaterializePlan().Forks.Length) > config.PhaseFiveB.BranchDecision.MaximumDecisionsPerRun)
                 throw new ArgumentException(BranchRunWorkload.WorkloadExceeded);
-            var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), config, lootConfig, lootTableId, owned.BranchKnowledge, owned.FloorKnowledge, executionInputs, postureId);
+            var capturedConfiguration = config;
+            if (branchAssignments != config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch)
+            {
+                capturedConfiguration = JsonUtility.FromJson<RunSimulationConfig>(JsonUtility.ToJson(config));
+                capturedConfiguration.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch = branchAssignments;
+            }
+            var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), capturedConfiguration, lootConfig, lootTableId,
+                owned.BranchKnowledge, owned.FloorKnowledge, executionInputs, postureId);
+            if (trapPermission.HasValue) snapshot.BindTraps(owned.CorridorContent, trapPermission.Value);
             snapshot.CombatRules = config.CombatC0?.Capture();
             snapshot.monsterStarts = owned.MonsterContinuity?.Copy();
             if (snapshot.CombatRules != null)

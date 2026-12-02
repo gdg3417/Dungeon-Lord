@@ -12,11 +12,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         private IEnumerable<RunStep> ResolveSpatialRoom(MvpOrderedRouteRoom room, RunParty party,
             List<RunEncounterEvent> encounters, List<RunSpatialEvent> evidence, RunPostureConfig posture,
-            double mana, SpatialRoomResolution result, CombatC0ExecutionState combat = null)
+            double mana, SpatialRoomResolution result, RunExecution execution)
         {
-            if (combat != null)
+            if (execution.Combat != null)
             {
-                foreach (var step in ResolveCombatRoom(room, party, encounters, evidence, posture, mana, result, combat)) yield return step;
+                foreach (var step in ResolveCombatRoom(room, party, encounters, evidence, posture, mana, result, execution)) yield return step;
                 yield break;
             }
             var plan = IntraroomTraversal.Plan(room);

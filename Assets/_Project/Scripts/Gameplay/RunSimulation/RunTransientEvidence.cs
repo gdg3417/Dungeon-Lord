@@ -45,6 +45,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 run.PresentationCorridorFingerprint = match.PresentationCorridorFingerprint;
                 run.CombatEvents = match.CombatEvents; run.CombatMonsters = match.CombatMonsters;
                 run.CombatExecutable = match.CombatExecutable; run.CombatWork = match.CombatWork;
+                run.ActiveMana = match.ActiveMana;
             }
         }
     }

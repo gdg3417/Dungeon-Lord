@@ -14,6 +14,7 @@ namespace DungeonBuilder.M0.Economy
         public double BaseCost { get; internal set; }
         public double Cost { get; internal set; }
         public double ContentAcquisitionCost { get; internal set; }
+        public double TrapRetirementCredit { get; internal set; }
         public int ContentAcquisitions { get; internal set; }
         public double GrossCost { get; internal set; }
         public double RetainedInvestment { get; internal set; }
@@ -29,6 +30,7 @@ namespace DungeonBuilder.M0.Economy
         public bool IsAffordable => Reason == null;
         internal StructuralInvestmentRecord[] Investment { get; set; }
         internal bool UsesNetSettlement { get; set; }
+        internal Dictionary<string, double> TrapPayments { get; } = new Dictionary<string, double>(StringComparer.Ordinal);
     }
 
     public static partial class StructuralEconomyService
@@ -41,28 +43,49 @@ namespace DungeonBuilder.M0.Economy
             DetachedCanonicalSpatialSaveState candidate, StructuralInvestmentRecord[] investment,
             string[] normalizedTargets, double balance, StructuralEconomySnapshot config,
             ContentAcquisitionEconomySnapshot acquisition, IReadOnlyList<FormulaModifier> modifiers = null,
-            string[] explicitRetirements = null)
+            string[] explicitRetirements = null, string[] trapRetirements = null, TrapApparatusState apparatus = null,
+            CorridorContentAuthority existingCorridor = null, CorridorContentAuthority finalCorridor = null)
         {
             var result = explicitRetirements == null
                 ? PreviewFinalDraft(current, candidate, investment, normalizedTargets, balance, config, modifiers)
                 : PreviewFinalRenovation(current, candidate, investment, normalizedTargets, explicitRetirements, balance, config, modifiers);
             if (result.Reason != null && result.Reason != InsufficientReason) return result;
             var owned = new HashSet<string>(current.Floors.SelectMany(f => f.RoomContents.Assignments).Select(a => a.AssignmentId)
-                .Concat(current.LifecycleAndOwnership.ReturnedContents.Select(a => a.AssignmentId)), StringComparer.Ordinal);
+                .Concat(current.LifecycleAndOwnership.ReturnedContents.Select(a => a.AssignmentId))
+                .Concat(existingCorridor?.Assignments.Select(a => a.AssignmentId) ?? Enumerable.Empty<string>()), StringComparer.Ordinal);
             var additions = candidate.Floors.SelectMany(f => f.RoomContents.Assignments)
                 .Select(a => new { a.AssignmentId, a.CategoryId, a.OptionId })
                 .Concat(candidate.LifecycleAndOwnership.ReturnedContents.Select(a => new { a.AssignmentId, a.CategoryId, a.OptionId }))
+                .Concat((finalCorridor?.Assignments ?? Array.Empty<CorridorContentAssignment>())
+                    .Select(a => new { a.AssignmentId, a.CategoryId, a.OptionId }))
                 .Where(a => !owned.Contains(a.AssignmentId)).OrderBy(a => a.AssignmentId, StringComparer.Ordinal).ToArray();
             foreach (var item in additions)
             {
                 if (acquisition == null || !acquisition.TryPrice(item.CategoryId, item.OptionId, out double cost))
                 { result.Reason = ContentAcquisitionEconomySnapshot.InvalidReason; return result; }
+                if (item.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId)
+                    result.TrapPayments.Add(item.AssignmentId, cost);
                 result.ContentAcquisitionCost += cost; result.ContentAcquisitions++;
             }
             if (!StructuralEconomySnapshot.Nonnegative(result.ContentAcquisitionCost)) { result.Reason = InvalidReason; return result; }
             // Content never enters historical structural investment or its refund basis.
             result.Cost += result.ContentAcquisitionCost;
             result.GrossCost = result.Cost + result.ReusedInvestment;
+            if (trapRetirements?.Length > 0)
+            {
+                if (apparatus == null || trapRetirements.Distinct(StringComparer.Ordinal).Count() != trapRetirements.Length ||
+                    trapRetirements.Any(id => candidate.Floors.SelectMany(f => f.RoomContents.Assignments).Any(a => a.AssignmentId == id) ||
+                        candidate.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id) ||
+                        finalCorridor?.Assignments.Any(a => a.AssignmentId == id) == true))
+                { result.Reason = InvalidReason; return result; }
+                // Absence from the durable owner is valid for a draft-only
+                // acquisition that was removed again before any payment.
+                result.TrapRetirementCredit = trapRetirements.Where(apparatus.Contains).Sum(apparatus.RefundBasis);
+                if (!StructuralEconomySnapshot.Nonnegative(result.TrapRetirementCredit + result.Refund))
+                { result.Reason = InvalidReason; return result; }
+                result.Refund += result.TrapRetirementCredit;
+                result.UsesNetSettlement = true;
+            }
             result.Reason = null;
             RefreshBalance(result, balance, config); return result;
         }

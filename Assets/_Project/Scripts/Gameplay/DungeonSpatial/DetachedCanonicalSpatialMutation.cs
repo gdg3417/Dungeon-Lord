@@ -239,7 +239,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             SharedBranchKnowledgeAuthority branchKnowledge,
             CompletedResearchState completedResearch,
             BasicBranchingResearchSnapshot branchingResearch,
-            RoomContentSpatialOccupancySnapshot occupancy)
+            RoomContentSpatialOccupancySnapshot occupancy) =>
+            Prepare(current, request, production, compatibility, configuration, limits, removalPolicy,
+                corridorContent, branchKnowledge, completedResearch, branchingResearch, occupancy, null);
+
+        internal static DetachedCanonicalMutationResult Prepare(DetachedCanonicalSpatialSaveState current,
+            DetachedCanonicalMutationRequest request, ProductionSpatialContentSnapshot production,
+            SpatialLayoutCompatibilitySnapshot compatibility, RunSimulationConfig configuration,
+            CanonicalSpatialSerializationLimits limits, StructuralContentRemovalPolicySnapshot removalPolicy,
+            CorridorContentAuthority corridorContent, SharedBranchKnowledgeAuthority branchKnowledge,
+            CompletedResearchState completedResearch, BasicBranchingResearchSnapshot branchingResearch,
+            RoomContentSpatialOccupancySnapshot occupancy, CorridorTrapPermission? trapPermission)
         {
             if (current?.Authority == null || current.Floors == null || request == null ||
                 production == null || compatibility == null || configuration == null || !limits.IsValid ||
@@ -261,7 +271,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                  !DetachedCanonicalProductionSemanticValidation.Validate(current, production,
                      configuration, limits.Spatial, occupancy, true).IsValid ||
                  !PhaseFiveSaveContracts.Validate(proposedCorridor, proposedKnowledge, current,
-                     production, configuration, limits.Spatial)))
+                     production, configuration, limits.Spatial, trapPermission)))
                 return Failure(ValidationFailedReason);
             bool roomEffect = false;
             string reason;
@@ -339,11 +349,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             else if (request.Kind == DetachedCanonicalMutationKind.CorridorContentAcquisition)
                 reason = CorridorContentMutationService.Acquire(proposed, proposedCorridor,
                     request.CategoryId, request.OptionId, request.FloorInstanceId,
-                    request.OptionalBranchId, request.CorridorTile, production);
+                    request.OptionalBranchId, request.CorridorTile, production, trapPermission);
             else if (request.Kind == DetachedCanonicalMutationKind.CorridorContentRedeployment)
                 reason = CorridorContentMutationService.Redeploy(proposed, proposedCorridor,
                     request.AssignmentId, request.FloorInstanceId, request.OptionalBranchId,
-                    request.CorridorTile, production);
+                    request.CorridorTile, production, trapPermission);
             else if (request.Kind == DetachedCanonicalMutationKind.RedeployReturnedContent)
                 reason = RedeployContent(proposed, request.AssignmentId, request.RoomInstanceId,
                     production, configuration, request.FloorInstanceId, request.RoomLocalPosition);
@@ -393,7 +403,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !DetachedCanonicalProductionSemanticValidation.Validate(canonical, production,
                     configuration, limits.Spatial, occupancy, true).IsValid ||
                 !PhaseFiveSaveContracts.Validate(proposedCorridor, proposedKnowledge, canonical,
-                    production, configuration, limits.Spatial)) return Failure(ValidationFailedReason);
+                    production, configuration, limits.Spatial, trapPermission)) return Failure(ValidationFailedReason);
             return new DetachedCanonicalMutationResult(canonical, null, roomEffect,
                 proposedCorridor, proposedKnowledge);
         }
@@ -542,10 +552,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (string.IsNullOrWhiteSpace(assignmentId) || matches.Length == 0)
                 return ReturnedItemMissingReason;
             if (matches.Length != 1) return ValidationFailedReason;
+            var owned = matches[0];
+            string reason = PlaceOwnedRoomContent(state, owned, requestedRoomId, production, configuration,
+                floorInstanceId, roomLocalPosition.Value);
+            if (reason == null)
+                state.LifecycleAndOwnership.ReturnedContents = returned.Where(value => value.AssignmentId != assignmentId).ToArray();
+            return reason;
+        }
+
+        internal static string PlaceOwnedRoomContent(DetachedCanonicalSpatialSaveState state, ReturnedStructuralContent owned,
+            string requestedRoomId, ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
+            string floorInstanceId, TileCoordinate roomLocalPosition)
+        {
             if (string.IsNullOrWhiteSpace(requestedRoomId) || !TryTargetRoom(state, floorInstanceId, requestedRoomId,
                     out SavedSpatialFloor floor, out RoomSpatialInstance room, out CanonicalRoomSemantics ignored))
                 return TargetRoomMissingReason;
-            ReturnedStructuralContent owned = matches[0];
             if (!(configuration.MvpPlacementEffects ?? Array.Empty<MvpPlacementEffectConfig>()).Any(value =>
                     value != null && value.OptionId == owned.OptionId))
                 return DetachedSpatialMigrationPreparer.InvalidOptionReason;
@@ -566,10 +587,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 AssignmentId = owned.AssignmentId, RoomInstanceId = room.RoomInstanceId,
                 CategoryId = owned.CategoryId, OptionId = owned.OptionId, Sequence = sequence,
-                RoomLocalPosition = roomLocalPosition.Value
+                RoomLocalPosition = roomLocalPosition
             } }).ToArray();
-            state.LifecycleAndOwnership.ReturnedContents = returned.Where(value =>
-                value.AssignmentId != owned.AssignmentId).ToArray();
             return null;
         }
 

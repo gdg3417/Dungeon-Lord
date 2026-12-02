@@ -93,8 +93,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     {
                         // The authored prefix is already active. Validate the exact runtime snapshot
                         // without preparing replacement bytes or changing the current session.
-                        result.RunSnapshot = ActiveFloorRunSnapshot.Create(owned, production, configuration,
-                            limits.Canonical, runLoot);
+                        result.RunSnapshot = CaptureActiveFloorFeasibility(owned);
                         result.IsCommittable = true; result.IsNoOp = true; result.Reason = null;
                         return result;
                     }
@@ -116,13 +115,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var validated = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(prepared.Update.GetBytes(), context);
                 // Exactly the same authority called by real execution, including floor-local
                 // branch plans, damage profiles and the entire Active prefix.
-                result.RunSnapshot = ActiveFloorRunSnapshot.Create(validated, production, configuration, limits.Canonical, runLoot);
+                result.RunSnapshot = CaptureActiveFloorFeasibility(validated);
                 result.IsNoOp = result.Changes.Count == 0;
                 result.Prepared = prepared; result.IsCommittable = true; result.HasReserveQuote = true; result.Reason = null;
                 return result;
             }
             catch { return result; }
         }
+
+        private ActiveFloorRunSnapshot CaptureActiveFloorFeasibility(DetachedCompleteSaveValidationResult owned) =>
+            ActiveFloorRunSnapshot.Create(owned, production, configuration, limits.Canonical, runLoot, null, null,
+                RunPostureResolver.BalancedId, context.RecoveryInputs?.TrapPermission(owned.CompletedResearch));
 
         internal static IReadOnlyList<FloorLifecycleChange> DescribeChanges(
             DetachedCanonicalSpatialSaveState before, DetachedCanonicalSpatialSaveState after) =>

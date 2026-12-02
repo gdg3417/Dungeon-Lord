@@ -1,4 +1,5 @@
 using UnityEngine.UIElements;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 
 namespace DungeonBuilder.M0
 {
@@ -8,7 +9,9 @@ namespace DungeonBuilder.M0
         private bool researchRecoveryRequired;
         private Label researchStatus;
         private ResearchProgressState presentedResearchProgress;
+        private SaveData presentedResearchSave;
         private long researchDurationSeconds, lastResearchElapsed = -1;
+        private string selectedResearchProjectId;
 
         private void InitializeResearch()
         {
@@ -35,7 +38,8 @@ namespace DungeonBuilder.M0
         {
             if (!IsResearch || !HasCanonicalRuntime() || ResearchInteractionBlocked ||
                 document.rootVisualElement.Q("displayPopover").style.display == DisplayStyle.Flex) return;
-            var result = claim ? root.ClaimConfiguredPlayerResearch() : root.StartProductionResearch();
+            var result = claim ? root.ClaimProductionResearch(selectedResearchProjectId) :
+                root.StartProductionResearch(selectedResearchProjectId);
             PresentResearch();
             document.rootVisualElement.Q<Label>("researchFeedback").text =
                 PlayerResearchStatusTextPresenter.Present(result.FeedbackLocalizationKey, result.Authority, (key, _) => Text(key));
@@ -45,21 +49,41 @@ namespace DungeonBuilder.M0
         {
             if (!IsResearch) return;
             var ui = document.rootVisualElement;
-            var state = root.ResolveProductionResearchState();
+            var catalog = root.SaveService.ResearchProjects;
+            if (selectedResearchProjectId == null)
+                selectedResearchProjectId = root.Save.researchPending?.ProjectId ??
+                    root.RunSimulationConfig?.MvpFirstSessionObjective?.AnalysisResearchProjectId;
+            var state = root.ResolveProductionResearchState(selectedResearchProjectId);
             var authority = state.Authority;
             researchRecoveryRequired = state.RecoveryRequired;
-            ui.Q<Label>("researchProject").text = Text("ui.research.starter.name");
+            ResearchProjectCatalog.Project selected = null;
+            catalog?.TryProject(selectedResearchProjectId, out selected);
+            ui.Q<Label>("generalResearchHeading").text = Text("ui.research.general_heading");
+            PresentResearchCatalog(ui.Q("researchCatalog"), catalog, ResearchProjectCatalog.GeneralSlotId);
+            ui.Q<Label>("blueprintResearchHeading").text = Text("ui.research.blueprint_heading");
+            bool hasBlueprint = PresentResearchCatalog(ui.Q("blueprintResearchCatalog"), catalog,
+                ResearchProjectCatalog.BlueprintSlotId);
+            ui.Q<Label>("blueprintResearchStatus").text = hasBlueprint ? string.Empty : Text("ui.research.blueprint_unavailable");
+            ui.Q<Label>("researchProject").text = Text(selected?.NameKey ?? "ui.research.starter.name");
+            ui.Q<Label>("researchDescription").text = selected == null ? string.Empty : Text(selected.DescriptionKey);
             bool completedRun = authority?.HasCompletedRun ?? RunHistoryState.HasCompletedAdventurerRun(root.Save.runHistory);
-            ui.Q<Label>("researchPrerequisite").text = Text(completedRun ?
-                "ui.research.prerequisite_met" : "ui.player_research.blocked.prerequisite");
+            string prerequisite = selected?.RequiresCompletedRun != false ?
+                Text(completedRun ? "ui.research.prerequisite_met" : "ui.player_research.blocked.prerequisite") : string.Empty;
+            if (selected != null && catalog.TryProject(selected.PrerequisiteProjectId, out var prerequisiteProject))
+                prerequisite = Format(selected.MeetsPrerequisites(root.Save) ? "ui.research.project_prerequisite_met" :
+                    "ui.research.project_prerequisite", Text(prerequisiteProject.NameKey));
+            ui.Q<Label>("researchPrerequisite").text = prerequisite;
             bool started = state.State == PlayerResearchState.InProgress || state.State == PlayerResearchState.ReadyToClaim ||
                 authority?.State == PlayerResearchAuthorityState.ClaimBlocked;
             bool completed = state.State == PlayerResearchState.Completed;
-            ui.Q<Label>("researchCost").text = authority?.ManaCost is double cost && !completed
-                ? Format(started ? "ui.research.paid_cost" : "ui.research.start_cost", cost)
+            double? cost = authority?.ManaCost ?? (started ? null : selected?.Timing.ManaCost);
+            double? duration = authority?.DurationSeconds ??
+                (started || selected == null ? null : (double?)selected.Timing.RequiredUnits / catalog.UnitsPerSecond);
+            ui.Q<Label>("researchCost").text = cost.HasValue && !completed
+                ? Format(started ? "ui.research.paid_cost" : "ui.research.start_cost", cost.Value)
                 : started || completed ? string.Empty : Text(PlayerResearchActionHandler.CostUnavailableKey);
-            ui.Q<Label>("researchDuration").text = authority?.DurationSeconds is double duration && !completed
-                ? Format("ui.research.duration", duration) : string.Empty;
+            ui.Q<Label>("researchDuration").text = duration.HasValue && !completed
+                ? Format("ui.research.duration", duration.Value) : string.Empty;
             ui.Q<Label>("researchAffordability").text = !completed && authority?.UsableMana is double usable
                 ? Format(authority.IsAffordable ? "ui.research.affordable" : "ui.research.unaffordable", usable)
                 : string.Empty;
@@ -69,10 +93,17 @@ namespace DungeonBuilder.M0
                 status = Text(PlayerResearchActionHandler.ReadyToClaimKey) + "\n" + status;
             if (completed)
             {
-                var unlock = root.ResolveMvpPlayerLoopSummary();
-                if (unlock.HasResearchUnlock) status += "\n" + Text(unlock.ResearchUnlockSummaryKey);
+                if (selected?.CorridorTrapCapacityTier > 0)
+                    status += "\n" + Format("ui.research.capacity_claimed", catalog.MaximumCorridorTrapSlots(root.Save.completedResearch));
+                else
+                {
+                    var unlock = root.ResolveMvpPlayerLoopSummary();
+                    if (unlock.HasResearchUnlock) status += "\n" + Text(unlock.ResearchUnlockSummaryKey);
+                }
             }
-            presentedResearchProgress = root.Save.researchProgress;
+            presentedResearchSave = root.Save;
+            presentedResearchProgress = selected?.SlotId == ResearchProjectCatalog.BlueprintSlotId
+                ? root.Save.researchBlueprint?.Progress : root.Save.researchProgress;
             researchDurationSeconds = authority?.State == PlayerResearchAuthorityState.InProgress &&
                 authority.DurationSeconds is double activeDuration && authority.RemainingSeconds.HasValue
                 ? (long)activeDuration : 0;
@@ -84,10 +115,43 @@ namespace DungeonBuilder.M0
             PresentResearchCountdown();
         }
 
+        private bool PresentResearchCatalog(VisualElement list, ResearchProjectCatalog catalog, string slot)
+        {
+            list.Clear();
+            if (catalog == null) return false;
+            foreach (var project in catalog.Projects)
+            {
+                if (project.SlotId != slot) continue;
+                var button = new Button(() =>
+                {
+                    if (!IsResearch || ResearchInteractionBlocked ||
+                        document.rootVisualElement.Q("displayPopover").style.display == DisplayStyle.Flex) return;
+                    selectedResearchProjectId = project.Id;
+                    document.rootVisualElement.Q<Label>("researchFeedback").text = string.Empty;
+                    PresentResearch();
+                });
+                var state = root.ResolveProductionResearchState(project.Id);
+                string statusKey = state.State switch
+                {
+                    PlayerResearchState.Available => PlayerResearchActionHandler.AvailableKey,
+                    PlayerResearchState.InProgress => "ui.research.project_in_progress",
+                    PlayerResearchState.ReadyToClaim => PlayerResearchActionHandler.ReadyToClaimKey,
+                    PlayerResearchState.Completed => PlayerResearchActionHandler.CompletedKey,
+                    _ => state.Authority?.State == PlayerResearchAuthorityState.ClaimBlocked
+                        ? PlayerResearchActionHandler.ReadyToClaimKey : "ui.research.project_locked"
+                };
+                button.text = Format("ui.research.project_row", Text(project.NameKey), Text(statusKey));
+                button.AddToClassList("research-action");
+                button.SetEnabled(project.Id != selectedResearchProjectId);
+                list.Add(button);
+            }
+            return list.childCount != 0;
+        }
+
         private void RefreshResearchCountdown()
         {
             if (!IsResearch || !HasCanonicalRuntime()) return;
-            if (presentedResearchProgress != root.Save.researchProgress)
+            if (presentedResearchSave != root.Save)
                 PresentResearch();
             else
                 PresentResearchCountdown();

@@ -87,7 +87,13 @@ namespace DungeonBuilder.M0
                             label.text += "\n" + Text(IsEditing ? "ui.living.editing" : observingReplay ? "ui.living.replay_hidden" : "ui.living.geometry_unavailable");
                         if (!IsEditing && view.RunId == null && latest?.SurvivalSummary?.RuleResolved == true &&
                             (view.StateKey == "ui.living.awaiting" || view.StateKey == "ui.living.not_eligible")) {
-                            label.text = ProductionDungeonPresenter.ForegroundOutcome(latest, Text, Culture);
+                            label.text = ProductionDungeonPresenter.ForegroundOutcome(latest, Text, Culture, ContentName);
+                            if (root.LatestMonsterRecoveryMana > 0)
+                                label.text += "\n" + Format("ui.living.monster_recovery_spend",
+                                    PlayerManaPresentationFormatter.FormatDiscreteAmount(root.LatestMonsterRecoveryMana, Culture));
+                            if (root.LatestTrapRestorationMana > 0)
+                                label.text += "\n" + Format("ui.living.trap_restoration_spend",
+                                    PlayerManaPresentationFormatter.FormatDiscreteAmount(root.LatestTrapRestorationMana, Culture));
                         }
                     }
                 }

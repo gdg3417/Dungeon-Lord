@@ -25,8 +25,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure(RecoveryEpisode.Invalid);
                 double wallet = current.structureRuntime.ManaReserve;
                 double recoverySpent = 0;
+                double restorationSpent = 0;
                 OfflinePassiveManaResult grant = null;
                 MonsterContinuityState healed = null;
+                TrapApparatusState restoredTraps = null;
                 if (transition.Settles) {
                     if (!owned.LivingDungeon.IsClosed || owned.TimeProvenance.Episode == null || mana == null || !mana.MatchesRecoveryInputs(context.RecoveryInputs))
                         return Failure(RecoveryEpisode.Invalid);
@@ -37,6 +39,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         original && episode.OriginalMode == RecoveryEpisode.Legacy);
                     if (!grant.CalculationAccepted) return Failure(RecoveryEpisode.Invalid);
                     wallet = grant.WalletAfter;
+                    string research = SettleResearchAbsence(current.researchProgress, owned, duration) ??
+                        SettleResearchAbsence(current.researchBlueprint?.Progress, owned, duration);
+                    if (research != null) return Failure(research);
                     // Healing belongs to this same checked settlement, including
                     // original -> residualPending. An ordinary metadata rewrite
                     // of that intermediate open episode has no such capability.
@@ -45,9 +50,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         wallet, OccupiedFloors(owned));
                     recoverySpent = wallet - balance;
                     wallet = balance;
+                    if (context.RecoveryInputs.TrapRestoration != null)
+                    {
+                        restoredTraps = context.RecoveryInputs.TrapRestoration.Restore(owned.TrapApparatus, owned.State,
+                            owned.CorridorContent, OccupiedFloors(owned), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery),
+                            wallet, out wallet);
+                        restorationSpent = balance - wallet;
+                    }
                 }
                 var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(current, wallet, limits);
-                var prepared = session.PrepareRecoveryReplacement(snapshot, owned, transition, healed);
+                var prepared = session.PrepareRecoveryReplacement(snapshot, owned, transition, healed, restoredTraps);
                 RecoveryGrantReceipt receipt = null;
                 var result = PrepareAndPersist(path, fs, session, prepared, false, candidatePrepared: candidatePrepared,
                     preparedRecoveryManaSpent: recoverySpent, reportingPrepared: (candidate, time, spent, finalWallet) => {
@@ -59,8 +71,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 transition.SettlementEligible100ns, grant, spent, finalWallet);
                 });
                 result.RecoveryReceipt = receipt;
+                if (result.IsSuccess) result.TrapRestorationManaSpent = restorationSpent;
                 return result;
             } catch { return Failure(RecoveryEpisode.Invalid); }
+        }
+
+        private string SettleResearchAbsence(ResearchProgressState progress, DetachedCompleteSaveValidationResult owned, long duration)
+        {
+            if (progress?.UsesOfflineTiming != true || progress.CompletionPending) return null;
+            var inputs = context.RecoveryInputs;
+            string reason = inputs.ResearchTiming.Resolve(progress.RuleSourceIdUsed, out var rule);
+            if (reason != null) return reason;
+            progress.OfflineEligible100ns = rule.SettleOffline(progress.OfflineEligible100ns, duration);
+            long tickWidth = (long)inputs.Bootstrap.tickSeconds * inputs.OneFloor.UnitsPerSecond;
+            long earned = rule.EarnedThrough(progress.StartClosedThrough, owned.LivingDungeon.Scheduler.ClosedThrough,
+                tickWidth, progress.OfflineEligible100ns);
+            progress.ProgressUnits = earned;
+            progress.CompletionPending = earned == rule.RequiredUnits;
+            return null;
         }
     }
 }

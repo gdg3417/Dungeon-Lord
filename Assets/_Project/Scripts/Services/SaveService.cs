@@ -181,15 +181,99 @@ namespace DungeonBuilder.M0
             DetachedCompleteSaveValidationResult owned, DetachedCanonicalSpatialSaveState candidate,
             StructuralRouteRenovation prospective = null)
         {
+            var corridor = owned.CorridorContent;
+            string[] corridorRetirements = Array.Empty<string>();
+            if (draft.HasCorridorTrapIntent)
+            {
+                candidate = DungeonDraftContext.Copy(candidate);
+                corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent);
+                string reason = ApplyDraftCorridorTraps(owned, candidate, corridor,
+                    draft.CorridorTrapIntents(), out corridorRetirements, out _);
+                if (reason != null) return new StructuralEconomyPreview { Reason = reason };
+                if (draft.HasRouteRenovation || prospective != null)
+                {
+                    var projection = ProjectCorridor(owned, candidate, draft.CorridorDispositions(prospective), corridor);
+                    if (projection.Reason != null) return new StructuralEconomyPreview { Reason = projection.Reason };
+                    candidate.LifecycleAndOwnership.ReturnedContents = projection.Returned;
+                    corridor = projection.Corridor;
+                }
+            }
             var result = StructuralEconomyService.PreviewFinalContentDraft(owned.State, candidate, owned.Investment,
                 draft.FinalEconomicMovementTargets(candidate, prospective), current?.structureRuntime?.ManaReserve ?? double.NaN,
                 _economy, _acquisition, _economyModifiers,
-                draft.HasRouteRenovation || prospective != null ? draft.EconomicRetirements(prospective) : null);
+                draft.HasRouteRenovation || prospective != null ? draft.EconomicRetirements(prospective) : null,
+                draft.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
+                owned.CorridorContent, corridor);
             result.RequiredReserveBefore = MonsterContinuity.RequiredReserve(owned.State, _validationContext.MonsterRecovery);
             result.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, _validationContext.MonsterRecovery);
             StructuralEconomyService.RefreshBalance(result, current?.structureRuntime?.ManaReserve ?? double.NaN, _economy);
             return result;
         }
+
+        private string ApplyDraftCorridorTraps(DetachedCompleteSaveValidationResult owner,
+            DetachedCanonicalSpatialSaveState candidate, CorridorContentAuthority corridor,
+            IEnumerable<DungeonDraftCorridorTrap> intents, out string[] retired, out CorridorContentAssignment latest,
+            Dictionary<string, int> acquisitions = null) =>
+            CorridorTrapDraft.ApplyAll(owner, candidate, corridor, intents, _production,
+                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), _limits.Canonical, out retired, out latest,
+                acquisitions, DungeonDraftContext);
+
+        internal CorridorContentAssignment[] PreviewCorridorTrapDraft(SaveData current, TransactionalDungeonDraft draft,
+            DungeonDraftCorridorTrap prospective, out CorridorContentAssignment selected, out string reason) =>
+            PreviewCorridorTrapDraft(current, draft, prospective, out selected, out reason, out _);
+
+        internal CorridorContentAssignment[] PreviewCorridorTrapDraft(SaveData current, TransactionalDungeonDraft draft,
+            DungeonDraftCorridorTrap prospective, out CorridorContentAssignment selected, out string reason,
+            out DetachedCanonicalSpatialSaveState projectedLayout)
+        {
+            projectedLayout = null;
+            selected = null;
+            reason = TransactionalDungeonDraft.StaleReason;
+            var owner = ValidateRouteDraftBaseline(current, draft);
+            if (owner == null) return Array.Empty<CorridorContentAssignment>();
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owner.CorridorContent);
+            if (prospective != null)
+                prospective.OriginalCorridor ??= CorridorTrapDraft.Fingerprint(owner.CorridorContent, _limits.Canonical);
+            var commands = draft.CorridorTrapIntents();
+            if (prospective?.AssignmentId != null && prospective.Operation != CorridorTrapOperation.Redeploy)
+            {
+                var acquisitions = new Dictionary<string, int>(StringComparer.Ordinal);
+                var projected = PhaseFiveSaveContracts.Canonicalize(owner.CorridorContent);
+                string error = ApplyDraftCorridorTraps(owner, draft.ReadModel, projected, commands, out _, out _, acquisitions);
+                if (error == null && acquisitions.TryGetValue(prospective.AssignmentId, out int sequence))
+                {
+                    prospective.AssignmentId = null;
+                    prospective.AcquisitionIntent = sequence;
+                }
+            }
+            if (prospective != null) commands = commands.Append(prospective);
+            var layout = draft.ReadModel;
+            reason = ApplyDraftCorridorTraps(owner, layout, corridor, commands, out _, out selected);
+            if (reason == null && draft.HasRouteRenovation)
+            {
+                var projected = ProjectCorridor(owner, layout, draft.CorridorDispositions(), corridor);
+                reason = projected.Failure;
+                corridor = projected.Corridor;
+                if (reason == null) layout.LifecycleAndOwnership.ReturnedContents = projected.Returned;
+            }
+            if (reason == null) projectedLayout = layout;
+            return reason == null ? PhaseFiveSaveContracts.Canonicalize(corridor).Assignments :
+                Array.Empty<CorridorContentAssignment>();
+        }
+
+        internal bool AcceptCorridorTrapDraft(SaveData current, TransactionalDungeonDraft draft,
+            DungeonDraftCorridorTrap intent, out string reason)
+        {
+            PreviewCorridorTrapDraft(current, draft, intent, out _, out reason);
+            if (reason != null) return false;
+            if (draft.ChangeCorridorTrap(intent)) return true;
+            reason = draft.Reason;
+            return false;
+        }
+
+        internal int CorridorTrapCapacity(SaveData current, FloorRouteEdge edge) =>
+            edge?.ConnectionKind != FloorRouteConnectionKind.PhysicalCorridor ? 0 :
+            _validationContext?.RecoveryInputs?.TrapPermission(current?.completedResearch)?.Capacity(edge.CorridorTiles.Distinct().Count()) ?? 0;
         internal string[] EligibleRouteInsertions(SaveData current, TransactionalDungeonDraft draft, string floorId)
         {
             var owner = ValidateRouteDraftBaseline(current, draft);
@@ -268,7 +352,11 @@ namespace DungeonBuilder.M0
                 return Array.Empty<CorridorContentAssignment>();
             }
             var dispositions = draft.CorridorDispositions();
-            var result = ProjectCorridor(owner, draft.ReadModel, dispositions);
+            var layout = draft.ReadModel;
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owner.CorridorContent);
+            blocker = ApplyDraftCorridorTraps(owner, layout, corridor, draft.CorridorTrapIntents(), out _, out _);
+            if (blocker != null) return Array.Empty<CorridorContentAssignment>();
+            var result = ProjectCorridor(owner, layout, dispositions, corridor);
             blocker = result.Reason;
             return owner.CorridorContent.Assignments.Where(item => result.Unresolved.ContainsKey(item.AssignmentId) ||
                 dispositions.Any(intent => intent.TargetId == item.AssignmentId))
@@ -277,16 +365,21 @@ namespace DungeonBuilder.M0
         }
 
         private CorridorRenovationConsequences.Projection ProjectCorridor(DetachedCompleteSaveValidationResult owner,
-            DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation[] dispositions) =>
+            DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation[] dispositions, CorridorContentAuthority corridor = null) =>
             CorridorRenovationConsequences.Project(owner, candidate, dispositions, _production,
-                _legacyGameplayConfiguration, _removalPolicy, _limits.Canonical.Spatial);
+                _legacyGameplayConfiguration, _removalPolicy, _limits.Canonical.Spatial,
+                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), corridor);
 
         private string ValidateCorridorDisposition(DetachedCompleteSaveValidationResult owner, TransactionalDungeonDraft draft,
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation intent)
         {
             var decisions = draft.CorridorDispositions();
             var previous = decisions.SingleOrDefault(item => item.TargetId == intent.TargetId && item.FloorInstanceId == intent.FloorInstanceId);
-            var before = ProjectCorridor(owner, candidate, decisions);
+            candidate = DungeonDraftContext.Copy(candidate);
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owner.CorridorContent);
+            string trapFailure = ApplyDraftCorridorTraps(owner, candidate, corridor, draft.CorridorTrapIntents(), out _, out _);
+            if (trapFailure != null) return trapFailure;
+            var before = ProjectCorridor(owner, candidate, decisions, corridor);
             bool cancel = intent.Kind == StructuralRouteRenovationKind.CancelCorridorDisposition;
             if (!owner.CorridorContent.Assignments.Any(item => item.AssignmentId == intent.TargetId &&
                 item.FloorInstanceId == intent.FloorInstanceId) ||
@@ -296,7 +389,7 @@ namespace DungeonBuilder.M0
                         previous.DestinationNodeId == intent.DestinationNodeId && previous.Anchor.Equals(intent.Anchor))))
                 return CorridorRenovationConsequences.InvalidDispositionReason;
 
-            var after = ProjectCorridor(owner, candidate, draft.CorridorDispositions(intent));
+            var after = ProjectCorridor(owner, candidate, draft.CorridorDispositions(intent), corridor);
             if (after.Failure != null) return after.Failure;
             if (!cancel && after.Unresolved.TryGetValue(intent.TargetId, out var reason)) return reason;
             return after.Unresolved.Keys.Any(id => id != intent.TargetId && !before.Unresolved.ContainsKey(id))
@@ -580,6 +673,7 @@ namespace DungeonBuilder.M0
         }
 
         internal ResearchTimingRules ResearchTiming => recoveryInputs?.ResearchTiming;
+        internal ResearchProjectCatalog ResearchProjects => recoveryInputs?.ResearchProjects;
 
         internal bool CanStagePaidResearch => BeforeForegroundAction != null && ForegroundCurrent != null &&
             recoveryTime?.ForegroundPresentationActive == true &&

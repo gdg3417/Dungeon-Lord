@@ -98,6 +98,79 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.livingDungeonProfiles = livingDungeonProfiles == null ? null : new List<LivingDungeonProfile>(livingDungeonProfiles).AsReadOnly();
         }
 
+        private DetachedSpatialSaveLoadResult UpgradeResearchSlots(string path, ISpatialMigrationFileSystem fs,
+            byte[] original, DetachedCurrentTargetValidationContext context, int sourceSchema)
+        {
+            try
+            {
+                bool fromNineteen = sourceSchema == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction;
+                var checkedSource = fromNineteen
+                    ? DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context)
+                    : sourceSchema == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction
+                        ? DetachedCompleteSaveContract.ParseValidateResearchCheckpoint(original, context)
+                        : DetachedCompleteSaveContract.ParseValidateActiveManaCheckpoint(original, context);
+                if (!checkedSource.IsValid) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                var time = checkedSource.TimeProvenance;
+                bool rebind = !context.RecoveryContext.Matches(time);
+                if (rebind && (time.Episode != null || !checkedSource.LivingDungeon.IsClosed))
+                    return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                if (context.RecoveryInputs.TrapRestoration != null && checkedSource.LivingDungeon.Parties.Count != 0)
+                    return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                var budget = limits.Canonical.Serialized;
+                var issues = new SpatialIssueCollector(budget.MaximumDiagnostics);
+                if (!ContractJson.TryParse(original, budget, issues, out var root) ||
+                    fromNineteen && root.Fields[2].Value.Fields.Any(field => string.Equals(field.Key,
+                        DetachedRecognizedSaveStateSnapshot.BlueprintMember, StringComparison.OrdinalIgnoreCase)))
+                    return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+
+                // Preserve the exact admitted bytes and Research. Only a fully closed
+                // predecessor can adopt the new recovery input binding.
+                var writer = new ContractJsonWriter(budget);
+                writer.Node(); writer.Token("{");
+                for (int index = 0; index < root.Fields.Count; index++)
+                {
+                    if (index != 0) writer.Token(",");
+                    var field = root.Fields[index];
+                    writer.String(field.Key); writer.Token(":");
+                    if (index == 1)
+                        writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture));
+                    else if (index == 2)
+                    {
+                        writer.Node(); writer.Token("{");
+                        bool first = true;
+                        foreach (var member in field.Value.Fields)
+                        {
+                            if (!first) writer.Token(","); first = false;
+                            if (member.Key == TimeProvenance.Owner)
+                            {
+                                writer.String(TrapApparatusState.Owner); writer.Token(":");
+                                TrapApparatusState.Initialize(checkedSource.State, checkedSource.CorridorContent).Write(writer);
+                                writer.Token(",");
+                            }
+                            writer.String(member.Key); writer.Token(":");
+                            if (member.Key == TimeProvenance.Owner && rebind)
+                                new TimeProvenance(time.AccountedBoundary, context.RecoveryContext.Digest, null).Write(writer);
+                            else
+                                DetachedCompleteSaveContract.WriteCanonicalNode(writer, member.Value);
+                        }
+                        writer.Token("}");
+                    }
+                    else
+                        DetachedCompleteSaveContract.WriteCanonicalNode(writer, field.Value);
+                }
+                writer.Token("}");
+                byte[] candidate = writer.Finish();
+                var proof = PublishValidated(candidate, context, DetachedSpatialSaveLoadDisposition.Migrated, null, null);
+                if (!proof.IsSuccess) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                string reason = ExactCompleteSaveAtomicPersistence.Persist(path, fs, original, candidate,
+                    budget.MaximumCollectionRecords, bytes =>
+                        PublishValidated(bytes, context, DetachedSpatialSaveLoadDisposition.Migrated, null, null).IsSuccess);
+                return reason == null ? proof : Failure(reason);
+            }
+            catch { return Failure(DetachedCanonicalWriteAuthority.RecoveryRequiredReason); }
+        }
+
         public DetachedSpatialSaveLoadResult Load(string activePath)
         {
             string dependencyReason = ValidateDependencies();
@@ -155,6 +228,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             bool currentOnly = CanonicalSaveSchemaVersions.HasResearchTiming(CanonicalSaveSchemaVersions.CurrentWritableTarget);
             byte[] trusted = null;
+            int upgradeResearchSlots = 0;
             DetachedSpatialMigrationOutcome recovered = null;
             if (currentOnly) {
                 // The development support boundary runs before any historical recovery
@@ -166,7 +240,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var versionCheck = RawSavePayloadClassifier.Classify(trusted,
                         limits.Raw, new RawSaveEnvelopeVersionContract(1, CanonicalSaveSchemaVersions.CurrentWritableTarget), blankFloor);
                     if (!versionCheck.IsSuccess) return Failure(versionCheck.FailureReason);
-                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget)
+                    if (versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction ||
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction ||
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction)
+                        upgradeResearchSlots = versionCheck.SchemaVersion.Value;
+                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget && upgradeResearchSlots == 0)
                         return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                     if (SpatialMigrationRecoveryEvidenceProbe.HasRecoveryRelevantEvidence(activePath, preflight.FileSystem,
                         limits.Canonical.Serialized.MaximumCollectionRecords))
@@ -212,6 +290,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 SpatialContractSha256.Compute(trusted) != pending.PredecessorSha256)
                 return Failure(DetachedCanonicalWriteAuthority.RecoveryRequiredReason, recovery: recovered);
 
+            if (upgradeResearchSlots != 0)
+                return UpgradeResearchSlots(activePath, preflight.FileSystem, trusted, currentContext, upgradeResearchSlots);
             if (currentOnly)
                 return PublishValidated(trusted, currentContext, DetachedSpatialSaveLoadDisposition.CurrentTarget, null, null);
 

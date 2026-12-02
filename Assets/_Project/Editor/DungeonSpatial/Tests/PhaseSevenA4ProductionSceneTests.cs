@@ -113,6 +113,7 @@ namespace DungeonBuilder.M0.Tests
                 TestContext.CurrentContext.Test.Name == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
                 TestContext.CurrentContext.Test.Name == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
                 TestContext.CurrentContext.Test.Name == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
+                TestContext.CurrentContext.Test.Name == nameof(RequiredCorridorTrapManagementPersistsThroughSaveChanges) ||
                 TestContext.CurrentContext.Test.Name == nameof(MovesExistingStructuresWithProductionPointers))
             {
                 controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
@@ -171,12 +172,14 @@ namespace DungeonBuilder.M0.Tests
             if (isolationCallbacks == 1 && (test == nameof(ManipulatesFloorTwoDoorwaysSectionsBendsAndTiles) ||
                 test == nameof(CombinesBothCornerDoorwaysThroughMapAndSavesConvertedConnection) ||
                 test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction) ||
+                test == nameof(RequiredCorridorTrapManagementPersistsThroughSaveChanges) ||
                 test == nameof(MovesExistingStructuresWithProductionPointers)))
             {
                 string path = Path.Combine(Application.persistentDataPath, filename);
                 Assert.That(File.Exists(path), Is.False);
                 Directory.CreateDirectory(Application.persistentDataPath);
-                var fixture = EditMode.LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(sceneClock.UtcNowUnixSeconds());
+                var fixture = EditMode.LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(
+                    sceneClock.UtcNowUnixSeconds(), productionTrapRules: true);
                 if (test == nameof(CompletesNewManualFallbackAndContinuesSequentialReconstruction))
                 {
                     // Keep the baseline legal under the test's six-tile minimum before entering Edit Mode.
@@ -312,6 +315,20 @@ namespace DungeonBuilder.M0.Tests
             }
             TraceSceneState("drain.exhausted");
             Assert.Fail("Controlled scene failed to close its existing cut/recovery within the fixture bound");
+        }
+
+        private void CompleteForegroundTrapSceneRun()
+        {
+            var root = GameRoot.Instance;
+            string expected = "run-" + root.Save.runHistory.NextRunSequence;
+            Assert.That(root.SimulateRunOnce(), Is.False, "The manual path cannot bypass deployed trap readiness");
+            for (int second = 0; second < 600; second++)
+            {
+                sceneClock.Advance(1);
+                PumpSceneToClosed(establishForeground: true);
+                if (root.Save.runHistory.LatestOutcome?.RunId == expected) return;
+            }
+            Assert.Fail("The expected canonical foreground run did not settle: " + expected);
         }
 
         [UnityTest] public IEnumerator SceneClockNativeFractionAndOwnerRemainBound()

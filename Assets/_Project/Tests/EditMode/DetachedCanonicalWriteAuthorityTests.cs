@@ -1491,7 +1491,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 acquisition: Acquisition, branchingResearch: BranchingResearch);
 
             internal static Fixture Create(string primaryUnknown, string rootUnknown = null,
-                SaveSpatialMigrationLimitsProfile workloadProfile = null, byte[][] recoveryInputBytes = null)
+                SaveSpatialMigrationLimitsProfile workloadProfile = null, byte[][] recoveryInputBytes = null,
+                bool productionTrapRules = false)
             {
                 string primary = primaryUnknown == null ? string.Empty : primaryUnknown;
                 string root = rootUnknown == null ? string.Empty : "," + rootUnknown;
@@ -1507,9 +1508,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 // Explicit fresh test authorship, never production migration or
                 // rebinding of an admitted run. Immutable consumed bytes precede
                 // creation of the synthetic current-schema owner.
+                const string assets = "Assets/_Project/Resources/";
+                byte[] Resource(string name) => productionTrapRules ? File.ReadAllBytes(assets + name + ".json") : null;
                 var inputs = new RecoveryRuntimeInputs(recoveryInputBytes ?? H1F4RecoveryContractTests.Inputs(), source.Production,
                     ProductionSpatialContentWorkloadLimitParser.Parse(AssetDatabase.LoadAssetAtPath<TextAsset>(
-                        "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits, source.Limits);
+                        "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits, source.Limits,
+                    researchRules: productionTrapRules ? Directory.GetFiles(assets + "ResearchTiming", "*.json").Select(File.ReadAllBytes) : null,
+                    researchProjects: Resource("research_projects"), activeMana: Resource("active_mana"),
+                    trapRestoration: Resource("trap_restoration"));
                 candidate = PhaseFourTestSupport.SyntheticCurrent(frozenSixteen, source.Limits, inputs.Identity);
                 RoomContentSpatialOccupancySnapshot occupancy = inputs.Occupancy;
                 RoomContentPositionMigrationProfilesSnapshot positionProfiles =

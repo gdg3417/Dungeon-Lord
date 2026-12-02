@@ -19,14 +19,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     public sealed class DetachedRecognizedSaveStateSnapshot
     {
         internal static readonly string[] ResearchProgressMembers =
-            { "SlotId", "ProjectId", "ProgressUnits", "CompletionPending", "RuleSourceIdUsed", "StartClosedThrough" };
+            { "SlotId", "ProjectId", "ProgressUnits", "CompletionPending", "RuleSourceIdUsed", "StartClosedThrough",
+                "UsesOfflineTiming", "OfflineEligible100ns" };
+        internal const string BlueprintMember = "researchBlueprint";
         private readonly Dictionary<string, byte[]> values;
         internal bool HasPaidResearch { get; }
+        internal bool HasBlueprintResearch { get; }
 
-        private DetachedRecognizedSaveStateSnapshot(Dictionary<string, byte[]> source, bool hasPaidResearch)
+        private DetachedRecognizedSaveStateSnapshot(Dictionary<string, byte[]> source, SaveData save)
         {
             values = source;
-            HasPaidResearch = hasPaidResearch;
+            HasPaidResearch = ResearchTimingRules.IsPaidReference(save.researchProgress?.RuleSourceIdUsed);
+            HasBlueprintResearch = save.researchBlueprint != null;
         }
 
         public static DetachedRecognizedSaveStateSnapshotResult Capture(SaveData source,
@@ -50,15 +54,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var writer = new ContractJsonWriter(limits.Canonical.Serialized);
                     if (field.Key == "researchProgress" && source.researchProgress != null)
                         WriteResearchProgress(writer, field.Value, source.researchProgress);
+                    else if (field.Key == BlueprintMember && source.researchBlueprint != null)
+                    {
+                        writer.Node(); writer.Token("{\"Pending\":");
+                        DetachedCompleteSaveContract.WriteCanonicalNode(writer,
+                            field.Value.Fields.Single(member => member.Key == "Pending").Value);
+                        writer.Token(",\"Progress\":");
+                        WriteResearchProgress(writer, field.Value.Fields.Single(member => member.Key == "Progress").Value,
+                            source.researchBlueprint.Progress);
+                        writer.Token("}");
+                    }
                     else DetachedCompleteSaveContract.WriteCanonicalNode(writer, field.Value);
                     result.Add(field.Key, writer.Finish());
                 }
                 PreserveNullableState(result, "researchPending", source.researchPending);
                 PreserveNullableState(result, "researchProgress", source.researchProgress);
+                PreserveNullableState(result, BlueprintMember, source.researchBlueprint);
                 PreserveNullableState(result, "lastOfflineSummary", source.lastOfflineSummary);
-                return new DetachedRecognizedSaveStateSnapshotResult(
-                    new DetachedRecognizedSaveStateSnapshot(result,
-                        ResearchTimingRules.IsPaidReference(source.researchProgress?.RuleSourceIdUsed)), null);
+                return new DetachedRecognizedSaveStateSnapshotResult(new DetachedRecognizedSaveStateSnapshot(result, source), null);
             }
             catch (ContractJsonBudgetException)
             { return Failure(DetachedWholeSaveCandidateSerializer.WorkloadExceededReason); }
@@ -71,18 +84,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool paid = ResearchTimingRules.IsPaidReference(progress.RuleSourceIdUsed);
             if (paid && (!double.IsFinite(progress.ProgressUnits) || progress.ProgressUnits < 0 ||
                 progress.ProgressUnits > ResearchTimingRule.MaximumExactUnits ||
-                Math.Truncate(progress.ProgressUnits) != progress.ProgressUnits))
+                Math.Truncate(progress.ProgressUnits) != progress.ProgressUnits) ||
+                progress.UsesOfflineTiming && (!paid || progress.OfflineEligible100ns < 0) ||
+                !progress.UsesOfflineTiming && progress.OfflineEligible100ns != 0)
                 throw new ArgumentException(ResearchTimingRules.StateInvalid);
 
             writer.Node(); writer.Token("{");
-            for (int index = 0; index < ResearchProgressMembers.Length - (paid ? 0 : 1); index++) {
+            int memberCount = progress.UsesOfflineTiming ? ResearchProgressMembers.Length : paid ? 6 : 5;
+            for (int index = 0; index < memberCount; index++) {
                 string name = ResearchProgressMembers[index];
                 if (index != 0) writer.Token(",");
                 writer.String(name); writer.Token(":");
                 if (paid && name == "ProgressUnits") {
                     writer.Node(); writer.Token(((long)progress.ProgressUnits).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                } else if (name == "StartClosedThrough") {
-                    writer.Node(); writer.Token(progress.StartClosedThrough.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                } else if (name == "StartClosedThrough" || name == "OfflineEligible100ns") {
+                    long exact = name == "StartClosedThrough" ? progress.StartClosedThrough : progress.OfflineEligible100ns;
+                    writer.Node(); writer.Token(exact.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 } else DetachedCompleteSaveContract.WriteCanonicalNode(writer, node.Fields.Single(field => field.Key == name).Value);
             }
             writer.Token("}");
@@ -281,13 +298,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             CorridorContentAuthority corridorContent = null,
             SharedBranchKnowledgeAuthority branchKnowledge = null,
             SharedFloorKnowledgeAuthority floorKnowledge = null,
-            MonsterContinuityState monsterContinuity = null)
+            MonsterContinuityState monsterContinuity = null, IReadOnlyDictionary<string, double> trapPayments = null)
         {
             if (recognizedState == null || !recognizedState.IsSuccess)
                 return Failure(recognizedState?.Reason ??
                     DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
             return PrepareReplacement(recognizedState.Snapshot, replacement, investment,
-                corridorContent, branchKnowledge, floorKnowledge, monsterContinuity: monsterContinuity);
+                corridorContent, branchKnowledge, floorKnowledge, monsterContinuity: monsterContinuity,
+                trapPayments: trapPayments);
         }
 
         internal DetachedCanonicalSaveSessionResult PrepareResearchReplacement(
@@ -305,7 +323,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LivingDungeonState livingDungeon = null, bool manualRun = false,
             MonsterContinuityState monsterContinuity = null, DurableSettlementHistory settlement = null, bool foregroundStage = false,
             LivingDungeonForegroundLineage.ReleasePermit releases = null, CanonicalTimeTransition time = null,
-            ForegroundPredecessor foregroundPredecessor = null, bool researchTransition = false)
+            ForegroundPredecessor foregroundPredecessor = null, bool researchTransition = false,
+            IReadOnlyDictionary<string, double> trapPayments = null, TrapActivationBoundary trapActivation = null,
+            TrapApparatusState trapRestoration = null)
         {
             SpatialContractResult<CanonicalSpatialSaveSerializer.SerializedMembers> spatial =
                 CanonicalSpatialSaveSerializer.SerializeMembers(replacement, limits.Canonical);
@@ -326,12 +346,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     bool previouslyPaid = TryFind(primary, "researchProgress", out var progress) &&
                         progress.Kind == ContractJsonKind.Object && TryFind(progress, "RuleSourceIdUsed", out var rule) &&
                         ResearchTimingRules.IsPaidReference(rule.Text);
-                    if (previouslyPaid != recognizedState.HasPaidResearch) return Failure(ResearchTimingRules.StateInvalid);
+                    bool previouslyBlueprint = TryFind(primary, DetachedRecognizedSaveStateSnapshot.BlueprintMember, out var blueprint)
+                        && blueprint.Kind == ContractJsonKind.Object;
+                    if (previouslyPaid != recognizedState.HasPaidResearch ||
+                        CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schema) &&
+                        previouslyBlueprint != recognizedState.HasBlueprintResearch)
+                        return Failure(ResearchTimingRules.StateInvalid);
                 }
                 var nextTime = time?.Successor ?? priorTime;
+                bool hasTraps = CanonicalSaveSchemaVersions.HasTrapApparatus(schema);
+                int canonicalMemberCount = hasTraps ? 11 : 10;
+                int canonicalStart = primary.Fields.Count - canonicalMemberCount;
+                if (trapActivation != null && (!hasTraps || !foregroundStage || trapRestoration != null ||
+                    !trapActivation.Matches(currentBytes, livingDungeon))) return Failure(TrapActivationBoundary.Invalid);
+                if (trapRestoration != null && (!hasTraps || !foregroundStage && time?.Settles != true))
+                    return Failure(TrapRestorationRules.Invalid);
                 if (settlement != null && !settlement.Matches(currentBytes, livingDungeon, limits.Canonical.Serialized))
                     return Failure("living.settlement.history_invalid");
-                var retainedOwner = primary.Fields[primary.Fields.Count - 3].Value;
+                var retainedOwner = primary.Fields[canonicalStart + 7].Value;
                 bool activated = retainedOwner.Fields[2].Value.Kind != ContractJsonKind.Null;
                 bool unfinished = activated && retainedOwner.Fields[2].Value.Fields[2].Value.Text !=
                     retainedOwner.Fields[2].Value.Fields[3].Value.Text;
@@ -348,7 +380,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if ((unfinished || pendingRecovery && time?.Settles != true) && livingDungeon == null)
                 {
-                    int start = primary.Fields.Count - 10;
+                    int start = canonicalStart;
                     if (!SerializeNode(primary.Fields[start].Value).AsSpan().SequenceEqual(spatial.Value.Authority) ||
                         !SerializeNode(primary.Fields[start + 1].Value).AsSpan().SequenceEqual(spatial.Value.Floors) ||
                         !SerializeNode(primary.Fields[start + 2].Value).AsSpan().SequenceEqual(spatial.Value.LifecycleAndOwnership) ||
@@ -364,7 +396,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
                 int copiedBytes = 0, unknownBytes = 0, unknownCount = 0;
                 bool first = true;
-                IReadOnlyList<string> recognizedNames = RawSavePayloadClassifier.RecognizedSaveDataMemberNames;
+                IReadOnlyList<string> recognizedNames = RecognizedMembers(CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schema));
                 for (int nameIndex = 0; nameIndex < recognizedNames.Count; nameIndex++)
                 {
                     string name = recognizedNames[nameIndex];
@@ -382,7 +414,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         recognizedState != null && (name == "researchPending" || name == "researchProgress") &&
                         TryFind(primary, name, out var priorResearch) && priorResearch.Kind == ContractJsonKind.Object)
                     {
-                        valueBytes = MergeResearchExtensions(name, priorResearch, valueBytes);
+                        valueBytes = MergeResearchExtensions(name, priorResearch, valueBytes, time?.Settles == true);
+                        if (valueBytes == null) return Failure(ResearchTimingRules.StateInvalid);
+                    }
+                    if (name == DetachedRecognizedSaveStateSnapshot.BlueprintMember &&
+                        recognizedState != null && TryFind(primary, name, out var priorBlueprint) &&
+                        priorBlueprint.Kind == ContractJsonKind.Object)
+                    {
+                        valueBytes = MergeBlueprintResearch(priorBlueprint, valueBytes, time?.Settles == true);
                         if (valueBytes == null) return Failure(ResearchTimingRules.StateInvalid);
                     }
                     if (CanonicalSaveSchemaVersions.HasPreciseTime(schema) && name == "lastSavedUtcUnix")
@@ -433,8 +472,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         limits.Whole.MaximumCopiedValueBytes);
                     WriteRawField(writer, name, valueBytes, first); first = false;
                 }
-                const int canonicalMemberCount = 10;
-                int canonicalStart = primary.Fields.Count - canonicalMemberCount;
                 for (int index = 0; index < canonicalStart; index++)
                 {
                     KeyValuePair<string, ContractJsonNode> field = primary.Fields[index];
@@ -478,6 +515,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 var continuity = monsterContinuity ?? MonsterContinuity.Reconcile(prior.MonsterContinuity, prior.State, replacement, context.MonsterRecovery);
                 MonsterContinuity.Write(writer, continuity);
+                if (hasTraps)
+                {
+                    writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
+                    var trapNode = primary.Fields[canonicalStart + 9].Value;
+                    if (trapActivation != null)
+                        trapActivation.After.Write(writer);
+                    else if (trapRestoration != null)
+                        trapRestoration.Write(writer);
+                    else if (foregroundStage && trapPayments == null)
+                        DetachedCompleteSaveContract.WriteCanonicalNode(writer, trapNode);
+                    else
+                    {
+                        if (prior.TrapApparatus == null) return Failure(TrapApparatusState.Invalid);
+                        var traps = prior.TrapApparatus.Reconcile(replacement, corridorContent ?? prior.CorridorContent, trapPayments);
+                        traps.Write(writer);
+                    }
+                }
                 // Every writer shares this seam. In legacy mode changing the seconds
                 // advances the same boundary with an exact zero fraction; no resolver activates.
                 if (schema == CanonicalSaveSchemaVersions.FrozenSchemaSixteen && recognizedState != null && recognizedState.TryGet("lastSavedUtcUnix", out var savedBytes))
@@ -557,7 +611,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { return Failure(DetachedWholeSaveCandidateSerializer.UnknownMemberUnpreservableReason); }
         }
 
-        private byte[] MergeResearchExtensions(string name, ContractJsonNode prior, byte[] nextBytes)
+        private byte[] MergeBlueprintResearch(ContractJsonNode prior, byte[] nextBytes, bool settlesAbsence)
+        {
+            var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
+            if (!ContractJson.TryParse(nextBytes, limits.Canonical.Serialized, issues, out var next)) return null;
+            if (next.Kind == ContractJsonKind.Null) return nextBytes;
+            if (!TryFind(prior, "Pending", out var priorPending) || !TryFind(prior, "Progress", out var priorProgress) ||
+                !TryFind(next, "Pending", out var nextPending) || !TryFind(next, "Progress", out var nextProgress))
+                return null;
+            byte[] pending = MergeResearchExtensions("researchPending", priorPending, SerializeNode(nextPending), settlesAbsence);
+            byte[] progress = MergeResearchExtensions("researchProgress", priorProgress, SerializeNode(nextProgress), settlesAbsence);
+            if (pending == null || progress == null) return null;
+
+            var writer = new ContractJsonWriter(limits.Canonical.Serialized);
+            writer.Node(); writer.Token("{");
+            WriteRawField(writer, "Pending", pending, true);
+            WriteRawField(writer, "Progress", progress, false); writer.Token("}");
+            return writer.Finish();
+        }
+
+        private byte[] MergeResearchExtensions(string name, ContractJsonNode prior, byte[] nextBytes, bool settlesAbsence)
         {
             var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
             if (!ContractJson.TryParse(nextBytes, limits.Canonical.Serialized, issues, out var next) ||
@@ -568,7 +641,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool sameProject = SameMember("ProjectId") && SameMember("SlotId");
             if (name == "researchProgress" && TryFind(prior, "RuleSourceIdUsed", out var source) &&
                 ResearchTimingRules.IsPaidReference(source.Text) &&
-                (!sameProject || !SameMember("RuleSourceIdUsed") || !SameMember("StartClosedThrough")))
+                (!sameProject || !SameMember("RuleSourceIdUsed") || !SameMember("StartClosedThrough") ||
+                    TryFind(prior, "UsesOfflineTiming", out _) &&
+                    (!SameMember("UsesOfflineTiming") || !settlesAbsence && !SameMember("OfflineEligible100ns"))))
                 return null;
             if (!sameProject) return nextBytes;
 
@@ -646,22 +721,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LivingDungeonState livingDungeon, MonsterContinuityState monsters,
             SharedBranchKnowledgeAuthority branch = null, SharedFloorKnowledgeAuthority floor = null,
             DurableSettlementHistory settlement = null, LivingDungeonForegroundLineage.ReleasePermit releases = null,
-            CanonicalTimeTransition time = null, ForegroundPredecessor predecessor = null) => recognized?.IsSuccess == true
+            CanonicalTimeTransition time = null, ForegroundPredecessor predecessor = null,
+            TrapActivationBoundary trapActivation = null, TrapApparatusState trapRestoration = null) => recognized?.IsSuccess == true
                 ? PrepareReplacement(recognized.Snapshot, owned.State, null, null, branch, floor,
                     livingDungeon, monsterContinuity: monsters, settlement: settlement, foregroundStage: true, releases: releases, time: time,
-                    foregroundPredecessor: predecessor)
+                    foregroundPredecessor: predecessor, trapActivation: trapActivation, trapRestoration: trapRestoration)
                 : Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
 
         internal DetachedCanonicalSaveSessionResult PrepareRecoveryReplacement(
             DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCompleteSaveValidationResult owned,
-            CanonicalTimeTransition time, MonsterContinuityState settledMonsters = null) =>
+            CanonicalTimeTransition time, MonsterContinuityState settledMonsters = null,
+            TrapApparatusState restoredTraps = null) =>
             recognized?.IsSuccess == true && time != null && (settledMonsters == null || time.Settles)
                 // A classification/entry publication changes only the checked
                 // provenance owner and its W seconds. Copy the exact predecessor
                 // gameplay fields, including the accepted closed prefix, rather
                 // than normalizing them through a runtime projection.
                 ? PrepareReplacement(time.Settles ? recognized.Snapshot : null, owned.State, null, null, null, null,
-                    monsterContinuity: settledMonsters, time: time)
+                    monsterContinuity: settledMonsters, time: time, trapRestoration: restoredTraps)
                 : Failure(RecoveryEpisode.Invalid);
 
         private static void WriteField(ContractJsonWriter writer, string key,
@@ -691,8 +768,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static bool Contains(IReadOnlyList<string> values, string value)
         { for (int index = 0; index < values.Count; index++) if (values[index] == value) return true; return false; }
 
+        internal static IReadOnlyList<string> RecognizedMembers(bool hasIndependentResearch) => hasIndependentResearch
+            ? RawSavePayloadClassifier.RecognizedSaveDataMemberNames.Append(DetachedRecognizedSaveStateSnapshot.BlueprintMember).ToArray()
+            : RawSavePayloadClassifier.RecognizedSaveDataMemberNames;
+
         internal static bool IsLiveRecognizedMember(string name) =>
-            Contains(RawSavePayloadClassifier.RecognizedSaveDataMemberNames, name) &&
+            (name == DetachedRecognizedSaveStateSnapshot.BlueprintMember ||
+                Contains(RawSavePayloadClassifier.RecognizedSaveDataMemberNames, name)) &&
             !IsFrozenLegacySpatialMember(name) &&
             name != PhaseFiveSaveContracts.CorridorOwnerName &&
             name != PhaseFiveSaveContracts.KnowledgeOwnerName &&

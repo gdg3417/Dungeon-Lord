@@ -21,8 +21,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             acquisition: f.Acquisition, branchingResearch: f.BranchingResearch,
             floorConstructionProfiles: PhaseSixA3FloorActivationEligibilityTests.Profiles(f),
             floorConstructionResearch: PhaseSixA3FloorActivationEligibilityTests.Research(f), runLoot: f.Context.RecoveryInputs.Loot);
-        internal static Fixture Eligible(byte[][] recoveryInputBytes = null, long? initialTime = null) =>
-            PhaseSixA3FloorActivationEligibilityTests.Eligible(recoveryInputBytes, initialTime);
+        internal static Fixture Eligible(byte[][] recoveryInputBytes = null, long? initialTime = null, bool productionTrapRules = false) =>
+            PhaseSixA3FloorActivationEligibilityTests.Eligible(recoveryInputBytes, initialTime, productionTrapRules);
         private static Fixture Authored(Action<RunSimulationConfig> author, long? initialTime = null) =>
             Eligible(PhaseFourTestSupport.AuthoredInputs((config, _) => author(config)), initialTime);
         private sealed class RecoveryClock : IPreciseTimeSource

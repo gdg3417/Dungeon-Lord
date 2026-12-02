@@ -27,6 +27,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     internal sealed class CombatC0Geometry
     {
         private readonly CombatC0Kernel kernel;
+        private readonly Action<long> charge;
+        private readonly bool admissionInspection;
         private readonly CombatC0RoomBounds bounds;
         private readonly TileCoordinate[] tiles;
         private readonly Dictionary<TileCoordinate, int> index = new Dictionary<TileCoordinate, int>();
@@ -35,9 +37,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly int[] queue, distance, parent;
 
         internal CombatC0Geometry(IntraroomSnapshot spatial, CombatC0RoomBounds bounds, CombatC0Kernel kernel,
-            TileCoordinate[] confirmedSyntheticSolidCells = null)
+            TileCoordinate[] confirmedSyntheticSolidCells = null, Action<long> admissionCharge = null)
         {
             this.kernel = kernel; this.bounds = bounds;
+            charge = admissionCharge ?? kernel.ChargeGeometry;
+            admissionInspection = admissionCharge != null;
             if (spatial == null || spatial.TraversableTiles == null || bounds.FloorId != spatial.FloorInstanceId ||
                 bounds.RoomId != spatial.RoomInstanceId || bounds.Width <= 0 || bounds.Height <= 0 ||
                 (long)bounds.Width * bounds.Height > spatial.MaximumMaterializedTiles ||
@@ -66,7 +70,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
             queue = new int[tiles.Length]; distance = new int[tiles.Length]; parent = new int[tiles.Length];
         }
-        private void Charge() => kernel.ChargeGeometry(1);
+        private void Charge() => charge(1);
         private bool Inside(TileCoordinate t) => t.X >= 0 && t.Y >= 0 && t.X < bounds.Width && t.Y < bounds.Height;
         private static TileCoordinate[] Adjacent(TileCoordinate t) => new[] {
             new TileCoordinate(checked(t.X - 1), t.Y), new TileCoordinate(t.X, checked(t.Y - 1)),
@@ -76,7 +80,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             IReadOnlyDictionary<string, TileCoordinate> current, ISet<string> resolved)
         {
             if (!index.ContainsKey(anchor)) throw new ArgumentException(CombatC0Kernel.InvalidState);
-            kernel.ChargeGeometry(checked((long)assignments.Length * assignments.Length + current.Count +
+            charge(checked((long)assignments.Length * assignments.Length + current.Count +
                 (long)kernel.Party.Members.Count * kernel.Party.Members.Count));
             var candidates = assignments.Where(a => !resolved.Contains(a.AssignmentId) && kernel.MonsterHealth(a.AssignmentId) > 0)
                 .OrderBy(a => a.Sequence).ThenBy(a => a.AssignmentId, StringComparer.Ordinal).ToArray();
@@ -91,7 +95,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 {
                     var blocked = new HashSet<TileCoordinate>();
                     foreach (var other in positions)
-                    { Charge(); if (other.Key != a.AssignmentId && kernel.MonsterHealth(other.Key) > 0) blocked.Add(other.Value); }
+                    {
+                        Charge();
+                        // A continuing execution has defeated every previously resolved participant.
+                        if (other.Key != a.AssignmentId && (!admissionInspection || !resolved.Contains(other.Key)) &&
+                            kernel.MonsterHealth(other.Key) > 0)
+                            blocked.Add(other.Value);
+                    }
                     if (TryEngagement(start, anchor, blocked, out var path))
                     {
                         positions[a.AssignmentId] = path[path.Length - 1];

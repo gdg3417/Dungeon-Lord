@@ -403,8 +403,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 else if (field.Key != "primary") DetachedCompleteSaveContract.WriteCanonicalNode(w, field.Value);
                 else {
                     w.Node(); w.Token("{");
-                    for (int j = 0; j < field.Value.Fields.Count; j++) {
-                        if (j != 0) w.Token(","); var p = field.Value.Fields[j]; w.String(p.Key); w.Token(":");
+                    bool first = true;
+                    foreach (var p in field.Value.Fields) {
+                        if (p.Key == TrapApparatusState.Owner || p.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember)
+                            continue;
+                        if (!first) w.Token(","); first = false; w.String(p.Key); w.Token(":");
                         if (p.Key == TimeProvenance.Owner) w.Token(TimeProvenance.LegacyJson);
                         else if (p.Key == "livingDungeon") LivingDungeonContracts.Write(w, owner);
                         else if (p.Key == "runHistory") w.Token(Encoding.UTF8.GetString(history));

@@ -27,6 +27,20 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             ReleaseOrdinal = r.ReadInt64(), ReleaseTime = r.ReadInt64(), VacancySequence = r.ReadInt32(),
             VacancyOrdinal = r.ReadInt64(), VacancyTime = r.ReadInt64() };
         internal static byte[] ControlBytes(TransferControl gate) => RunCheckpointCodec.Bytes(w => Gate(w, gate));
+        internal static long MaximumAdmissionGrowth(RunExecution execution)
+        {
+            if (!execution.TransferContract || execution.Snapshot.Floors.Count == 1) return 0;
+            var floors = execution.Snapshot.Floors;
+            if (floors.Count != 2 || execution.NextOrdinal != 0 || execution.TransferGate != null)
+                throw new ArgumentException("run.trap.admission_invalid");
+            string source = floors[0].FloorInstanceId, destination = floors[1].FloorInstanceId;
+            int occupiedGrowth = Math.Max(0, RunCheckpointCodec.Bytes(w => RunCheckpointCodec.Text(w, destination)).Length -
+                RunCheckpointCodec.Bytes(w => RunCheckpointCodec.Text(w, source)).Length);
+            // Control is written both in the payload and in the inspection blob.
+            long controls = 2L * (ControlBytes(new TransferControl { Source = source, Destination = destination }).Length -
+                ControlBytes(null).Length);
+            return checked(controls + occupiedGrowth);
+        }
         private static byte[] Inspection(RunExecution e) => Inspection(e, CombatCheckpointCodec.Inspection(e));
         private static byte[] Inspection(RunExecution e, byte[] combatInspection) => RunCheckpointCodec.Bytes(w => {
             RunCheckpointCodec.Text(w, Evidence); RunCheckpointCodec.Blob(w, combatInspection);
@@ -53,7 +67,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return new RunCheckpoint(RunCheckpointCodec.Bytes(w => { w.Write(payload); w.Write(RunCheckpointCodec.Hash(payload)); }), e.StartIdentity, e.NextOrdinal);
         }
         internal static RunCheckpointRestoreResult Restore(byte[] bytes, string identity, string startIdentity,
-            long expectedOrdinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation = null)
+            long expectedOrdinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation = null,
+            System.Collections.Generic.IReadOnlyList<TrapDecision> trapDecisions = null)
         {
             RunExecution e = null;
             try {
@@ -81,6 +96,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (e.MaximumEvents != maximum || !e.StartInputs.SequenceEqual(start)) throw new InvalidDataException();
                 }
                 if (presentation) e.PresentationSteps = new System.Collections.Generic.List<RunStep>();
+                e.BeginTrapReplay(trapDecisions);
                 using (ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.PrefixReplay))
                 for (long i = 0; i < ordinal; i++) {
                     if (e.IsTerminal) throw new InvalidDataException();
@@ -94,6 +110,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         if (e.TransferWaiting || e.Advance(1, i).Length != 1) throw new InvalidDataException();
                     }
                 }
+                e.EndTrapReplay();
                 if (e.IsTerminal != terminal || e.Inspect().LogicalTime != time || !e.PrefixDigest.SequenceEqual(digest) ||
                     !Inspection(e).SequenceEqual(inspection)) throw new InvalidDataException();
                 e.RestoreMetadata(deadline, consumed);

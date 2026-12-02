@@ -118,6 +118,315 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 FloorLifecycleAction.Activate, PhaseSixA4Tests.FloorTwo(f)));
             f.ReopenWithSupportedForegroundProfiles(); return f;
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TrapSuccessorReplaysReachedActivationAndSuppressionWithoutLiveAuthorization(bool transfers)
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => {
+                PhaseSixA4Tests.ForceDescent(config, true);
+                foreach (var member in config.PhaseFiveB.Classes) member.LevelOneMaxHealth = 100;
+            });
+            var f = CreateAmendmentAOwnerFloorTwo(100, inputs);
+            var floor = f.State.Floors.Single(value => value.FloorIndex == 1);
+            var completion = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(e => e.DestinationNodeId == completion.NodeId);
+            Assert.That(edge.AuthoredGeometry.Passage.Length, Is.EqualTo(6));
+            var tiles = new[] { edge.AuthoredGeometry.Passage[0], edge.AuthoredGeometry.Passage[2], edge.AuthoredGeometry.Passage[5] };
+            var ids = new[] { "trap.replay.z", "trap.replay.a", "trap.replay.x" };
+            var corridor = new CorridorContentAuthority { Assignments = ids.Select((id, index) =>
+                new CorridorContentAssignment {
+                    AssignmentId = id, CategoryId = MvpDungeonPlacementIds.TrapCategoryId,
+                    OptionId = MvpDungeonPlacementIds.ChillingSigilOptionId, EdgeId = edge.EdgeId,
+                    FloorInstanceId = floor.FloorInstanceId, Tile = tiles[index]
+                }).Reverse().ToArray() };
+            var profile = Profile(f);
+            var first = Create(1);
+            var second = Create(2);
+            var spent = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+            int authorizations = 0;
+            try
+            {
+                byte[] original = first.ExportCheckpoint(profile.Checkpoints).GetBytes();
+                var bounds = TrapAdmissionAssurance.Check(first, profile, Policy.MaximumBoundaryEvents);
+                Assert.That(bounds.Decisions, Is.EqualTo(ids.Length));
+                CollectionAssert.AreEqual(original, first.ExportCheckpoint(profile.Checkpoints).GetBytes());
+                TrapAdmissionAssurance.Check(first, Sized(bounds.Bytes, profile.MaximumPartyReplay), Policy.MaximumBoundaryEvents);
+                Assert.That(Assert.Throws<InvalidOperationException>(() => TrapAdmissionAssurance.Check(
+                    first, Sized(bounds.Bytes - 1, profile.MaximumPartyReplay), Policy.MaximumBoundaryEvents)).Message,
+                    Is.EqualTo("run.checkpoint.byte_limit"));
+                Assert.That(Assert.Throws<InvalidOperationException>(() => TrapAdmissionAssurance.Check(
+                    first, Sized(bounds.Bytes, bounds.ScheduledEvents - 1), Policy.MaximumBoundaryEvents)).Message,
+                    Is.EqualTo("run.checkpoint.replay_limit"));
+                CollectionAssert.AreEqual(original, first.ExportCheckpoint(profile.Checkpoints).GetBytes());
+
+                for (int index = 0; index < ids.Length; index++)
+                {
+                    MoveToTrigger(first);
+                    MoveToTrigger(second);
+                    first = ReopenAndRetire(first);
+                    second = ReopenAndRetire(second);
+                    Assert.That(authorizations, Is.EqualTo(index * 2));
+                    var triggered = Advance(first);
+                    Assert.That(triggered.Encounter, Is.Not.Null);
+                    Assert.That(triggered.Encounter.Damage, Is.Zero, "Chilling Sigil can activate without changing HP");
+                    Assert.That(triggered.Position, Is.EqualTo(tiles[index]));
+                    Assert.That(triggered.AssignmentId, Is.EqualTo(ids[index]));
+                    Assert.That(triggered.TrapAuthorizationReason, Is.EqualTo("run.trap.activated"));
+                    first = ReopenAndRetire(first);
+                    Assert.That(first.Inspect().LastStep.Value.TrapAuthorizationReason, Is.EqualTo(triggered.TrapAuthorizationReason));
+                    var skipped = Advance(second);
+                    Assert.That(skipped.AssignmentId, Is.EqualTo(ids[index]));
+                    Assert.That(skipped.Encounter, Is.Null);
+                    Assert.That(skipped.TrapAuthorizationReason, Is.EqualTo("run.trap.unready"));
+                    second = ReopenAndRetire(second);
+                    Assert.That(second.Inspect().LastStep.Value.TrapAuthorizationReason, Is.EqualTo(skipped.TrapAuthorizationReason));
+                }
+                Assert.That(authorizations, Is.EqualTo(ids.Length * 2), "Only live reached candidate processing consulted the provider");
+                CompleteAndMeasure(first, bounds);
+                CompleteAndMeasure(second, bounds);
+
+                var mixed = Create(1);
+                try {
+                    if (transfers) {
+                        long due = ToTransfer(mixed);
+                        mixed.BlockTransfer(due, 7);
+                        Assert.That(mixed.ExportCheckpoint(profile.Checkpoints).GetBytes().LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+                        mixed.ReleaseTransfer(due + 1, 7, 1, due + 1);
+                    }
+                    CompleteAndMeasure(mixed, bounds);
+                } finally { mixed.Abandon(); }
+            }
+            finally { first.Abandon(); second.Abandon(); }
+
+            RunExecution Create(int sequence)
+            {
+                var snapshot = PhaseSixA4Tests.Snapshot(f);
+                snapshot.BindTraps(corridor, new CorridorTrapPermission(2, 3));
+                var run = new RunSimulationService(f.Configuration, PhaseSixA4Tests.Loot())
+                    .StartTimedCombatSnapshot(sequence, snapshot, Policy.Timing);
+                if (transfers) run.EnableTransfers();
+                return run;
+            }
+            RunExecution ReopenAndRetire(RunExecution execution)
+            {
+                Assert.That(BitConverter.ToInt32(execution.ExportCheckpoint(profile.Checkpoints).GetBytes(), 0), Is.EqualTo(4));
+                var reopened = Reopen(execution, profile);
+                CollectionAssert.AreEqual(execution.PrefixDigest, reopened.PrefixDigest);
+                execution.Abandon();
+                return reopened;
+            }
+            void MoveToTrigger(RunExecution execution)
+            {
+                while (!execution.IsTerminal)
+                {
+                    long next = execution.NextDueTime().Value;
+                    if (execution.AnnouncedAction == RunStepKind.TrapTrigger) return;
+                    execution.AdvanceThrough(next, 1, execution.NextOrdinal);
+                }
+                Assert.Fail("A real traversal must reach the captured physical tile");
+            }
+            RunStep Advance(RunExecution execution) =>
+                execution.AdvanceCanonicalTrapBoundary(execution.NextDueTime().Value, trap => {
+                    authorizations++;
+                    return spent.Add(trap.AssignmentId) ? TrapAuthorization.Activated : TrapAuthorization.Unready;
+                }).Single();
+            void CompleteAndMeasure(RunExecution execution, TrapAdmissionBounds bounds)
+            {
+                // First and second have different run IDs and initial party sizes.
+                // Compute their own proof before advancing if the IDs differ.
+                if (execution.Party.RunId != first.Party.RunId) bounds =
+                    ProveStart(2);
+                while (!execution.IsTerminal)
+                    execution.AdvanceCanonicalTrapBoundary(execution.NextDueTime().Value, trap =>
+                        trap.AssignmentId == ids[0] ? TrapAuthorization.Activated : TrapAuthorization.Unready);
+                Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
+                Assert.That(execution.TrapDecisions.Count, Is.LessThanOrEqualTo(bounds.Decisions));
+                Assert.That(execution.CommittedCombatWork, Is.LessThanOrEqualTo(bounds.CombatWork));
+                Assert.That(execution.Combat.Kernel.EventCount, Is.LessThanOrEqualTo(bounds.CombatEvents));
+                Assert.That(execution.Combat.Kernel.CompletedCount, Is.LessThanOrEqualTo(bounds.Encounters));
+                Assert.That(execution.ExportCheckpoint(profile.Checkpoints).GetBytes().LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+                TestContext.WriteLine($"Work {execution.CommittedCombatWork}/{bounds.CombatWork}, events " +
+                    $"{execution.NextOrdinal}/{bounds.ScheduledEvents}, combat evidence {execution.Combat.Kernel.EventCount}/{bounds.CombatEvents}.");
+            }
+            TrapAdmissionBounds ProveStart(int sequence)
+            {
+                var execution = Create(sequence);
+                try { return TrapAdmissionAssurance.Check(execution, profile, Policy.MaximumBoundaryEvents); }
+                finally { execution.Abandon(); }
+            }
+            LivingDungeonProfile Sized(long bytes, long replay) =>
+                new LivingDungeonProfile(profile.Id, profile.MaximumActive, profile.MaximumRetained, checked((int)bytes),
+                    replay, profile.MaximumTotalReplay, profile.MaximumBaseSaveBytes, profile.MaximumOwnerBytes,
+                    profile.QualificationTiming, profile.QualificationPostureId, profile.BaseBudget, profile.MaximumCombatWork);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TrapAdmissionProvesOrdinaryRoomOrRejectsUnprovenRoundBudget(bool tooFewRounds)
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => {
+                if (tooFewRounds) config.CombatC0.MaximumRounds = 1;
+            });
+            var f = PhaseSixA4Tests.Eligible(inputs);
+            FundConstruction(f);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var snapshot = PhaseSixA4Tests.Snapshot(f);
+            snapshot.BindTraps(new CorridorContentAuthority(), new CorridorTrapPermission(2, 1));
+            var profile = Profile(f);
+            var execution = new RunSimulationService(f.Configuration, PhaseSixA4Tests.Loot())
+                .StartTimedCombatSnapshot(1, snapshot, Policy.Timing);
+            try {
+                byte[] original = f.Session.GetCurrentBytes();
+                byte[] initialCheckpoint = execution.ExportCheckpoint(profile.Checkpoints).GetBytes();
+                if (tooFewRounds)
+                    Assert.That(Assert.Throws<InvalidOperationException>(() =>
+                        TrapAdmissionAssurance.Check(execution, profile, Policy.MaximumBoundaryEvents)).Message,
+                        Is.EqualTo(TrapAdmissionAssurance.Termination));
+                else
+                    Assert.DoesNotThrow(() => TrapAdmissionAssurance.Check(execution, profile, Policy.MaximumBoundaryEvents));
+                Assert.That(execution.NextOrdinal, Is.Zero);
+                CollectionAssert.AreEqual(initialCheckpoint, execution.ExportCheckpoint(profile.Checkpoints).GetBytes());
+                CollectionAssert.AreEqual(original, f.Session.GetCurrentBytes());
+            } finally { execution.Abandon(); }
+        }
+
+        [Test]
+        public void RequiredBentCorridorUsesSharedPreviewAndValidationCapacity()
+        {
+            var f = CreateAmendmentAOwnerFloorTwo(100);
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(f.Session.GetCurrentBytes(), f.Context);
+            var floor = owned.State.Floors.Single(value => value.FloorIndex == 1);
+            var destination = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == destination.NodeId);
+            var tiles = edge.CorridorTiles;
+            Assert.That(tiles.Length, Is.EqualTo(6));
+            var spatial = owned.State;
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent);
+            var unresearched = new CorridorTrapPermission(2, 1);
+            var tierOne = new CorridorTrapPermission(2, 2);
+            var tierTwo = new CorridorTrapPermission(2, 3);
+            const string trap = MvpDungeonPlacementIds.TrapCategoryId;
+            const string option = MvpDungeonPlacementIds.SpikeTrapOptionId;
+            string Acquire(int tile, CorridorTrapPermission permission) => CorridorContentMutationService.Acquire(
+                spatial, corridor, trap, option, floor.FloorInstanceId, edge.EdgeId, tiles[tile], f.Production, permission);
+            bool Valid(CorridorTrapPermission permission) => PhaseFiveSaveContracts.Validate(
+                PhaseFiveSaveContracts.Canonicalize(corridor), owned.BranchKnowledge, spatial, f.Production,
+                f.Configuration, f.Profile.Canonical.Spatial, permission);
+
+            Assert.That(Acquire(0, unresearched), Is.Null);
+            Assert.That(Valid(unresearched), Is.True);
+            Assert.That(CorridorContentMutationService.TryTarget(spatial, corridor, trap, option, floor.FloorInstanceId,
+                edge.EdgeId, tiles[1], f.Production, out _, out _, out var reason, unresearched), Is.False);
+            Assert.That(reason, Is.EqualTo(CorridorContentMutationService.CapacityReason));
+            Assert.That(Acquire(1, unresearched), Is.EqualTo(reason));
+            Assert.That(Acquire(1, tierOne), Is.Null);
+            Assert.That(Acquire(1, tierTwo), Is.EqualTo(CorridorContentMutationService.OccupiedReason));
+            Assert.That(Acquire(2, tierTwo), Is.Null);
+            Assert.That(Acquire(3, tierTwo), Is.EqualTo(CorridorContentMutationService.CapacityReason));
+            Assert.That(Valid(tierTwo), Is.True);
+            Assert.That(Valid(tierOne), Is.False);
+            Assert.That(corridor.Assignments.Select(a => a.AssignmentId).Distinct().Count(), Is.EqualTo(3));
+            Assert.That(CorridorContentMutationService.Acquire(spatial, corridor, MvpDungeonPlacementIds.MonsterCategoryId,
+                MvpDungeonPlacementIds.GoblinOptionId, floor.FloorInstanceId, edge.EdgeId, tiles[4], f.Production, tierTwo),
+                Is.EqualTo(CorridorContentMutationService.CategoryReason));
+            Assert.That(CorridorContentMutationService.Acquire(spatial, corridor, MvpDungeonPlacementIds.LootNodeCategoryId,
+                MvpDungeonPlacementIds.HiddenCacheOptionId, floor.FloorInstanceId, edge.EdgeId, tiles[5], f.Production, tierTwo),
+                Is.EqualTo(CorridorContentMutationService.InvalidTargetReason));
+        }
+
+        [Test]
+        public void CorridorDraftRecoversNewIdentityReferencesAfterOtherContentChanges()
+        {
+            var f = CreateAmendmentAOwnerFloorTwo(100);
+            var bytes = f.Session.GetCurrentBytes();
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, f.Context);
+            var floor = owned.State.Floors.Single(value => value.FloorIndex == 1);
+            var exit = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Completion);
+            var edge = floor.Layout.Edges.Single(link => link.DestinationNodeId == exit.NodeId);
+            var limits = f.Profile.Canonical;
+            var context = TransactionalRoomConstructionTests.Context(f);
+            var store = new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile);
+            var draft = TransactionalDungeonDraft.Create(owned.State, context, store);
+            string fingerprint = CorridorTrapDraft.Fingerprint(owned.CorridorContent, limits);
+            var add = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.Add,
+                FloorInstanceId = floor.FloorInstanceId, EdgeId = edge.EdgeId, Tile = edge.CorridorTiles[0],
+                OptionId = MvpDungeonPlacementIds.SpikeTrapOptionId, OriginalCorridor = fingerprint };
+            Assert.That(draft.ChangeCorridorTrap(add), Is.True);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var move = new DungeonDraftCorridorTrap { Operation = CorridorTrapOperation.Move,
+                FloorInstanceId = floor.FloorInstanceId, EdgeId = edge.EdgeId, Tile = edge.CorridorTiles[5],
+                AcquisitionIntent = 1, OriginalCorridor = fingerprint };
+            Assert.That(draft.ChangeCorridorTrap(move), Is.True);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var recovered = TransactionalDungeonDraft.Recover(store.Read(), owned.State, context, store, out string reason);
+            Assert.That(recovered, Is.Not.Null, reason);
+            var layout = recovered.ReadModel;
+            var workingFloor = layout.Floors.Single(value => value.FloorInstanceId == floor.FloorInstanceId);
+            workingFloor.RoomContents.NextSequence += 1;
+            var corridor = PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent);
+            reason = CorridorTrapDraft.ApplyAll(owned, layout, corridor, recovered.CorridorTrapIntents(),
+                f.Production, new CorridorTrapPermission(2, 1), limits, out var retired, out var moved);
+            Assert.That(reason, Is.Null);
+            Assert.That(retired, Is.Empty);
+            Assert.That(moved.Tile, Is.EqualTo(edge.CorridorTiles[5]));
+            Assert.That(moved.Sequence, Is.EqualTo(floor.RoomContents.NextSequence + 1));
+            Assert.That(corridor.Assignments.Count(row => row.AssignmentId == moved.AssignmentId), Is.EqualTo(1));
+            move.OriginalCorridor = new string('f', 64);
+            reason = CorridorTrapDraft.ApplyAll(owned, recovered.ReadModel, PhaseFiveSaveContracts.Canonicalize(owned.CorridorContent),
+                new[] { add, move }, f.Production, new CorridorTrapPermission(2, 1), limits, out _, out _);
+            Assert.That(reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
+            CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(f.ActivePath));
+        }
+
+        [Test]
+        public void RoomTrapReplacementAndRetirementSettleVerifiedInvestmentExactlyOnce()
+        {
+            var f = TransactionalRoomConstructionTests.Room();
+            FundConstruction(f);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            var floor = f.State.Floors.Single();
+            var snare = floor.RoomContents.Assignments.Single(a => a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+            Assert.That(f.Runtime.trapApparatus.RefundBasis(snare.AssignmentId), Is.EqualTo(15));
+            var context = TransactionalRoomConstructionTests.Context(f);
+            var store = new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile);
+            var draft = TransactionalDungeonDraft.Create(f.State, context, store);
+            var replacement = context.ContentIntent(DungeonDraftContentOperation.ReplaceTrap, floor.FloorInstanceId,
+                snare.RoomInstanceId, snare.AssignmentId, snare.CategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId,
+                snare.RoomLocalPosition);
+            double before = f.Runtime.structureRuntime.ManaReserve;
+            byte[] original = f.Session.GetCurrentBytes();
+            Assert.That(draft.ChangeContent(replacement), Is.True, draft.Reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            CollectionAssert.AreEqual(original, f.FileSystem.ReadAllBytes(f.ActivePath));
+            var reopenedDraft = TransactionalDungeonDraft.Recover(store.Read(), f.State, context, store, out string reason);
+            Assert.That(reopenedDraft, Is.Not.Null, reason);
+            var writer = PhaseSixA4Tests.Writer(f);
+            var purchase = new GateEvaluationInput(RestrictedActionType.Purchase, true, false);
+            f.Accept(writer.CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, reopenedDraft, purchase));
+            f.Reopen();
+            Assert.That(f.Runtime.structureRuntime.ManaReserve, Is.EqualTo(before - 5));
+            var spike = f.State.Floors.Single().RoomContents.Assignments.Single(a => a.CategoryId == snare.CategoryId);
+            Assert.That(spike.AssignmentId, Is.Not.EqualTo(snare.AssignmentId));
+            Assert.That(f.Runtime.trapApparatus.RefundBasis(spike.AssignmentId), Is.EqualTo(20));
+            Assert.That(f.Runtime.trapApparatus.Contains(snare.AssignmentId), Is.False);
+            Assert.That(f.State.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == snare.AssignmentId), Is.False);
+
+            var removal = TransactionalDungeonDraft.Create(f.State, context, store);
+            Assert.That(removal.ChangeContent(context.ContentIntent(DungeonDraftContentOperation.RetireTrap,
+                floor.FloorInstanceId, assignmentId: spike.AssignmentId)), Is.True, removal.Reason);
+            TransactionalRoomConstructionTests.Flush(removal);
+            f.Accept(writer.CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, removal));
+            f.Reopen();
+            Assert.That(f.Runtime.structureRuntime.ManaReserve, Is.EqualTo(before + 15));
+            Assert.That(f.Runtime.trapApparatus.Contains(spike.AssignmentId), Is.False);
+            byte[] retired = f.Session.GetCurrentBytes();
+            Assert.That(writer.CommitDungeonDraft(f.ActivePath, f.FileSystem, f.Session, f.Runtime, removal).IsSuccess, Is.False);
+            CollectionAssert.AreEqual(retired, f.FileSystem.ReadAllBytes(f.ActivePath));
+        }
         internal static LivingDungeonProfile Profile(Fixture f) => Policy.CreateProfile(f.Profile.Canonical.ForSchema(13).Serialized);
         internal static RunExecution Start(Fixture f, int sequence = 1)
         {
@@ -619,9 +928,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             Assert.Fail("The bounded automatic production arrivals must exercise a surviving Floor 1 EXIT; no decision/HP/timing tuning may be overridden");
         }
-        internal static Fixture ProductionDungeon(long? initialTime = null)
+        internal static Fixture ProductionDungeon(long? initialTime = null, bool productionTrapRules = false)
         {
-            var f = PhaseSixA4Tests.Eligible(initialTime: initialTime);
+            var f = PhaseSixA4Tests.Eligible(initialTime: initialTime, productionTrapRules: productionTrapRules);
             CollectionAssert.AreEqual(File.ReadAllBytes("Assets/_Project/Data/Bootstrap/run_simulation_config.json"),
                 f.Context.RecoveryInputs.Identity.GetInput(0));
             PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
@@ -722,12 +1031,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             WriteSeed(CreateAmendmentAOwnerFloorTwo(utc), directory, "aa2", null, 0);
         }
 
-        internal static Fixture CreateAmendmentAOwnerFloorTwo(long utc)
+        internal static Fixture CreateAmendmentAOwnerFloorTwo(long utc, byte[][] recoveryInputBytes = null,
+            bool productionTrapRules = false)
         {
             // Use the existing Architecture eligibility and floor-construction
             // fixture, then stage the approved diagnostic geometry as a detached
             // candidate through the complete canonical authority.
-            var floorTwo = PhaseSixA4Tests.Eligible(initialTime: utc);
+            var floorTwo = PhaseSixA4Tests.Eligible(recoveryInputBytes, utc, productionTrapRules);
             string floorTwoId = PhaseSixA4Tests.FloorTwo(floorTwo);
             FundConstruction(floorTwo);
             AppendBasicRoom(floorTwo, floorTwoId, new TileCoordinate(1, 8), "east");
@@ -851,7 +1161,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             string directory = CreateTwoFloorFixtureDirectory();
             var utc = authoredUtc ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var f = ProductionDungeon(utc); string second = PhaseSixA4Tests.FloorTwo(f);
+            var f = ProductionDungeon(utc, productionTrapRules: true); string second = PhaseSixA4Tests.FloorTwo(f);
             for (int index = 0; index < H1F4RecoveryContractTests.Paths.Length; index++) {
                 var asset = UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(H1F4RecoveryContractTests.Paths[index]);
                 Assert.That(asset, Is.Not.Null);
