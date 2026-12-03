@@ -43,6 +43,52 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void OrdinaryLevelOneAdmissionsFinishWithinTheProvedStarterBounds()
+        {
+            var fixture = PhaseSixA4Tests.Eligible(PhaseFourTestSupport.AuthoredInputs(null));
+            fixture.Accept(PhaseSixA4Tests.Writer(fixture).SaveQaMana(fixture.ActivePath, fixture.FileSystem,
+                fixture.Session, fixture.Runtime, true));
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var snapshot = PhaseSixA4Tests.Snapshot(fixture);
+            snapshot.BindTraps(new CorridorContentAuthority(), new CorridorTrapPermission(2, 1));
+            var rules = ActualLevelCombatRules.Load();
+            var engine = new RunSimulationService(fixture.Configuration, PhaseSixA4Tests.Loot());
+            var policy = LivingDungeonTwoFloorTests.Policy;
+            var profile = LivingDungeonTwoFloorTests.Profile(fixture);
+            byte[] before = fixture.Session.GetCurrentBytes();
+            long peakWork = 0, peakBytes = 0, peakEvents = 0;
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            for (int sequence = 1; sequence <= 12; sequence++)
+            {
+                var execution = engine.AdmitActualCombat(sequence, snapshot, policy.Timing, rules, profile,
+                    policy.MaximumBoundaryEvents, out var bounds);
+                try
+                {
+                    Assert.That(execution.Party.Members.All(m => m.Level == 1), Is.True);
+                    while (!execution.IsTerminal)
+                        execution.AdvanceCanonicalTrapBoundary(execution.NextDueTime().Value, _ => TrapAuthorization.Activated);
+                    var outcome = execution.TakeOutcome();
+                    Assert.That(outcome.CombatEvents.Count(e => e.TypedAttack != null), Is.Positive);
+                    Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
+                    Assert.That(outcome.CombatWork, Is.LessThanOrEqualTo(bounds.CombatWork));
+                    byte[] checkpoint = execution.ExportCheckpoint(profile.Checkpoints).GetBytes();
+                    Assert.That(checkpoint.LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+                    peakWork = Math.Max(peakWork, outcome.CombatWork);
+                    peakBytes = Math.Max(peakBytes, checkpoint.LongLength);
+                    peakEvents = Math.Max(peakEvents, execution.NextOrdinal);
+                }
+                finally { execution.Abandon(); }
+            }
+            CollectionAssert.AreEqual(before, fixture.Session.GetCurrentBytes());
+            TestContext.WriteLine($"12 ordinary runs in {stopwatch.Elapsed.TotalMilliseconds:F1} ms. " +
+                $"Peak {peakEvents} event boundaries, {peakWork} combat work, {peakBytes} checkpoint bytes.");
+        }
+
+
+        [Test]
         public void WithdrawnPartyRetracesAdmittedRouteAndReplaysWithAuthenticReceipts()
         {
             var rules = ActualLevelCombatRules.Load();
