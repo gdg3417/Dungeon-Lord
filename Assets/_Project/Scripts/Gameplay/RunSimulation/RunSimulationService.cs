@@ -153,9 +153,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 {
                     if (routeRoom.Spatial != null)
                     {
-                        var spatial = new SpatialRoomResolution();
-                        foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, spatial, state)) yield return step;
-                        localEffects = spatial.Effects;
+                        var emptyRoom = new SpatialRoomResolution();
+                        foreach (var step in ResolveSpatialRoom(routeRoom, party, events, spatialEvents, posture, manaAtStart, emptyRoom, state)) yield return step;
+                        localEffects = emptyRoom.Effects;
                     }
                     yield return RunStep.Before(RunStepKind.RoomComplete);
                     AddPlacementEffects(reachedEffects, localEffects);
