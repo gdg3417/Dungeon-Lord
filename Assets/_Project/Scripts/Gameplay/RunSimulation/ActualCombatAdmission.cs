@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
@@ -31,7 +30,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 RunCheckpointCodec.Text(w, ActualLevelCombatRules.Executable);
                 w.Write(sequence);
                 RunCheckpointCodec.Blob(w, predecessorStart);
-                RunCheckpointCodec.Blob(w, Rules.Source);
+                RunCheckpointCodec.Text(w, Rules.Identity);
                 w.Write(Levels.Length);
                 for (int i = 0; i < Levels.Length; i++) { w.Write(Levels[i]); w.Write(Elite[i]); }
                 var starts = Monsters.Records;
@@ -88,7 +87,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 throw new InvalidDataException("run.checkpoint.unsupported_rules");
             int sequence = reader.ReadInt32();
             byte[] geometry = RunCheckpointCodec.Blob(reader);
-            var rules = new ActualLevelCombatRules(RunCheckpointCodec.Blob(reader));
+            string rulesIdentity = RunCheckpointCodec.Text(reader);
+            var rules = ActualLevelCombatRules.Load();
+            if (rules.Identity != rulesIdentity)
+                throw new InvalidDataException("run.checkpoint.unsupported_rules");
             var baseline = CombatStartCapture.Recreate(geometry, limits, MonsterRecoveryRules.Executable);
             try
             {

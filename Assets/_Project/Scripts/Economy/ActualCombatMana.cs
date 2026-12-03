@@ -22,7 +22,7 @@ namespace DungeonBuilder.M0.Economy
                 throw new InvalidOperationException(ActiveManaRules.Invalid);
 
             var members = outcome.Party.Members.ToDictionary(m => CombatC0Kernel.MemberId(outcome.Party, m.MemberOrdinal));
-            var monsters = outcome.CombatMonsters.Select(m => CombatC0Kernel.MonsterId(outcome.Party, m.AssignmentId))
+            var monsters = execution.Combat.Kernel.InspectMonsters().Select(m => CombatC0Kernel.MonsterId(outcome.Party, m.AssignmentId))
                 .ToHashSet(StringComparer.Ordinal);
             var actions = new HashSet<(string Encounter, int Ordinal)>();
             decimal adventurer = 0, monster = 0, deaths = 0;
