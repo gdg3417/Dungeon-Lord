@@ -242,7 +242,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(steps[started].RoomId, Is.EqualTo(last.RoomInstanceId));
                 Assert.That(steps[arrived].Position, Is.EqualTo(new TileCoordinate(2, 1)));
                 var outward = steps.Take(started).ToArray();
-                var back = steps.Skip(started + 1).Take(arrived - started - 1).ToArray();
+                var continuation = steps.Skip(started + 1).Take(arrived - started - 1).ToArray();
+                var interruptedRoom = continuation.First();
+                Assert.That(interruptedRoom.Kind, Is.EqualTo(RunStepKind.RoomComplete));
+                Assert.That(interruptedRoom.RoomId, Is.EqualTo(last.RoomInstanceId));
+                Assert.That(interruptedRoom.LogicalTime, Is.EqualTo(steps[started].LogicalTime));
+                var back = continuation.Skip(1).ToArray();
+                TestContext.WriteLine(string.Join(" | ", back.Select(step =>
+                    $"{step.Kind} {step.FloorIndex} {step.RoomId} {step.AssignmentId} ({step.Position.X},{step.Position.Y})")));
                 Assert.That(outward.Count(step => step.Kind == RunStepKind.BranchReturn), Is.EqualTo(1));
                 Assert.That(back.All(step => step.Kind == RunStepKind.Movement && step.FloorIndex == 1), Is.True);
                 Assert.That(back.Any(step => step.AssignmentId == edge.OptionalBranchId), Is.False);
@@ -257,6 +264,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Is.EqualTo(back.Length * policy.Timing.UnitsPerTileEdge));
                 var result = execution.TakeOutcome();
                 Assert.That(result.BranchOutcomes.Single().GeneratedLootValue, Is.Positive);
+                Assert.That(result.RoomResolutions.Last().Cleared, Is.False);
                 Assert.That(result.ReasonKey, Is.EqualTo(RunSimulationService.IneffectiveCombatReasonKey));
                 Assert.That(result.CombatWork, Is.LessThanOrEqualTo(bounds.CombatWork));
                 Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
