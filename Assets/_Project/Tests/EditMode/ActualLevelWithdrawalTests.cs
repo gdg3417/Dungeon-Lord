@@ -194,11 +194,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 .Concat(new[] { BasicBranchingResearchAuthority.ResearchId }).Distinct()
                 .OrderBy(id => id, StringComparer.Ordinal).ToArray();
             var first = floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(2, 5)));
-            var last = floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(6, 5)));
+            var last = floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(7, 5)));
             var origin = floor.Layout.Nodes.Single(node => node.RoomInstanceId == first.RoomInstanceId);
             var branch = OptionalBranchStructuralEditService.PreviewConstruction(fixture.State,
                 new OptionalBranchConstructionRequest { FloorInstanceId = floor.FloorInstanceId, OriginNodeId = origin.NodeId,
-                    OriginConnectionPointId = "east.2", CorridorLength = 2 }, fixture.Runtime.completedResearch,
+                    OriginConnectionPointId = "south", CorridorLength = 2 }, fixture.Runtime.completedResearch,
                 fixture.BranchingResearch, fixture.Production, fixture.Configuration, fixture.Profile.Canonical);
             Assert.That(branch.IsSpatiallyValid, Is.True, string.Join(",", branch.ReasonCodes));
             fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.ConstructBranch(branch)));
@@ -247,7 +247,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(back.All(step => step.Kind == RunStepKind.Movement && step.FloorIndex == 1), Is.True);
                 Assert.That(back.Any(step => step.AssignmentId == edge.OptionalBranchId), Is.False);
                 Assert.That(back.Last(step => step.PositionSpace == RunPositionSpace.RoomLocal && step.RoomId == first.RoomInstanceId).Position,
-                    Is.EqualTo(new TileCoordinate(2, 3)));
+                    Is.EqualTo(new TileCoordinate(2, 1)));
                 var entranceLink = floor.Layout.Edges.Single(link => link.SourceNodeId ==
                     floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance).NodeId);
                 Assert.That(back.Where(step => step.AssignmentId == entranceLink.EdgeId).Select(step => step.Position),
