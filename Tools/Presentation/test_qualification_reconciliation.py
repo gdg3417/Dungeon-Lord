@@ -1,0 +1,386 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+from qualification_inputs import INPUT_ROOTS
+from qualification_reconciliation import reconcile
+from qualification_supervisor import signature
+
+
+SHA = "a" * 40
+RUNNER = r"C:\Tools\python.exe"
+UNITY = r"C:\Tools\Unity.exe"
+CASE_NAMES = {"a": "Fixture.Case(1)", "b": "Fixture.Case(2)", "skip": "Fixture.WindowsOnly"}
+REVIEW = dict(reviewer="Fixture reviewer", reference="Disposable contract", rationale="Exact fixture evidence")
+
+
+class ReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="qualification-reconciliation-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.project = str(self.root / "project")
+        self.files = {f"{root}/test": "a" * 64 for root in INPUT_ROOTS}
+        self.tools = {path: dict(version="1.0 revision", sha256="b" * 64) for path in (UNITY, RUNNER)}
+        self.inventory = [dict(Id=str(index), UniqueName=key, Name=value, State="Runnable", SkipReason="")
+                          for index, (key, value) in enumerate(CASE_NAMES.items())]
+        self.full = [("a", "Passed"), ("b", "Passed"), ("skip", "Skipped")]
+        self.manifest = dict(schema=1, target=dict(repository="gdg3417/Dungeon-Lord", source=SHA,
+                                                  runtime=SHA, mode="EditMode", case_count=3),
+                             discovery=self.execution("discovery", 0),
+                             executions=[], adverse=[],
+                             expected_skips={"skip": dict(**REVIEW, reason="Known platform behavior", label="Ignored")})
+
+    def ref(self, path):
+        return dict(path=path, sha256=hashlib.sha256((self.root / path).read_bytes()).hexdigest())
+
+    def write(self, path, payload):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(payload if isinstance(payload, bytes) else json.dumps(payload).encode())
+        return self.ref(path)
+
+    def execution(self, key, day, rows=None, claim=(), *, prior=False, source=SHA, original=None, tools=None):
+        discovery = rows is None
+        failed = not discovery and any(result == "Failed" for _, result in rows)
+        verdict = "FAILED" if failed else "PASSED"
+        stage = "inventory" if discovery else "tests"
+        prepared = self.files.copy()
+        original = prepared if original is None else original
+        tools = self.tools if tools is None else tools
+        isolation = dict(project=self.project, product=key, save=str(self.root / "saves" / key))
+        original_ref = self.write(f"{key}/original.json", original)
+        preservation = dict(source=source, protected_preserved=True)
+        if failed:
+            preservation = self.write(f"{key}/recovery.json", dict(
+                **preservation, status="RESTORED", verdict_preserved=verdict, lease="verified",
+                owned_processes="quiescent", campaign=str(self.root / key),
+                before=signature(prepared), after=signature(original), inputs=[]))
+        else:
+            preservation = self.write(f"{key}/final/preservation.json", dict(
+                **preservation, original_input_sha256=signature(original), prepared_input_sha256=signature(prepared),
+                product=key, restored=sorted(k for k in original if original[k] != prepared[k])))
+        filename = "inventory.json" if discovery else "results.xml"
+        report = str(self.root / key / stage / filename)
+        invocation = [UNITY, "-batchmode", "-projectPath", self.project,
+                      "-logFile", str(self.root / key / stage / "unity.log")]
+        if discovery:
+            invocation += ["-executeMethod", "DungeonBuilder.M0.EditorTools.H1F4QualificationInventory.Capture",
+                           "-h1F4Inventory", report]
+            content = dict(Product=key, Project=self.project, UnityVersion="1.0", EditMode=self.inventory)
+        else:
+            invocation += ["-runTests", "-testPlatform", "EditMode", "-testResults", report]
+            if len(rows) != len(self.inventory):
+                invocation += ["-testFilter", ";".join(CASE_NAMES.get(case, case) for case, _ in rows)]
+            counts = {name: sum(result == name for _, result in rows)
+                      for name in ("Passed", "Failed", "Skipped", "Inconclusive")}
+            root = ET.Element("test-run", {"total": str(len(rows)), "testcasecount": str(len(rows)),
+                                          "start-time": f"2026-12-{day + 1:02d} 10:10:02Z",
+                                          "end-time": f"2026-12-{day + 1:02d} 10:10:59Z",
+                                          "result": "Failed(Child)" if failed else "Passed",
+                                          **{k.lower(): str(v) for k, v in counts.items()}})
+            for i, (case, result) in enumerate(rows):
+                fullname = CASE_NAMES.get(case, case)
+                leaf = ET.SubElement(root, "test-case",
+                                     dict(id=str(i + 100), result=result, fullname=fullname,
+                                          name=fullname.split(".")[-1], classname="Fixture", methodname="Case"))
+                if result == "Skipped":
+                    leaf.set("label", "Ignored")
+            content = ET.tostring(root)
+        report_ref = self.write(f"{key}/{stage}/{filename}", content)
+        plans, records = [], {}
+        selection = ["preflight", stage, "final"]
+        for index, (name, role, artifacts) in enumerate([
+            ("preflight", "preflight", {"input-inventory.json": prepared}),
+            (stage, "report" if discovery else "test", {"invocation.json": invocation, "unity.log": b"log",
+                                                        "input-differences.json": {}, filename: content}),
+            ("final", "final", {"preservation.json": None}),
+        ]):
+            plan = dict(id=name, role=role, depends=[] if index == 0 else [selection[index - 1]],
+                        artifacts=sorted(artifacts), command=[RUNNER, name])
+            if name == "final":
+                plan["after_input_identity"] = signature(original)
+            if role == "test":
+                plan.update(expected_tests=len(rows), xml=filename,
+                            allowed_skips=[CASE_NAMES[case] for case, result in rows if result == "Skipped"])
+                plan["artifacts"].remove(filename)
+            plans.append(plan)
+            if failed and name == "final":
+                continue
+            code = 2 if failed and name == stage else 0
+            time = f"2026-12-{day + 1:02d}T10:{index * 10:02d}:"
+            command = [RUNNER, name]
+            host = dict(pid=index + 1, created=index + 10, executable=RUNNER)
+            process = dict(pid=index + 100, created=index + 1000, executable=RUNNER)
+            start = dict(campaign=key, source_sha=source, stage=name, input_identity=signature(prepared),
+                         started_utc=time + "00Z", command=command, process=host, job="Local\\fixture")
+            child = dict(command=command, process=process, started_utc=time + "01Z")
+            artifacts.update({"started.json": start, "child.json": child, "stdout.log": b"",
+                              "exit.json": dict(**child, exit_code=code, finished_utc=time + "59Z")})
+            hashes = {file: (preservation if data is None else self.write(f"{key}/{name}/{file}", data))["sha256"]
+                      for file, data in artifacts.items()}
+            row = dict(**start, status="FAILED" if code else "PASSED", failure="CHILD_NONZERO" if code else None,
+                       child_process=process, host_exit_code=0, exit_code=code, finished_utc=time + "59Z",
+                       child_started_utc=child["started_utc"], child_finished_utc=time + "59Z", evidence=hashes)
+            records[name] = row
+            self.write(f"{key}/{name}/result.json", row)
+        campaign = dict(id=key, status=verdict, schema=1, source_sha=source, project=self.project,
+                        campaign=str(self.root / key), finished_utc=f"2026-12-{day + 1:02d}T11:00:00Z",
+                        selected=selection, selection="fixture", stages=records, inputs=prepared,
+                        tools={path: pin["sha256"] for path, pin in tools.items()}, supervisor_tools={},
+                        plan=dict(purpose="qualification", source_sha=source, stages=plans, tools=tools,
+                                  isolation=isolation, selections={"fixture": selection}))
+        review = dict(**REVIEW, runtime=SHA, invocation_sha256=signature(invocation), generated_changes={})
+        if not discovery:
+            review.update(assertions="Exact fixture assertions", runtime_dependencies="Reviewed fixture dependencies",
+                          configuration="Batch Editor, isolated saves", source_changes={}, runtime_changes={},
+                          tools_changes={}, original_changes={}, prepared_changes={}, affected_cases=[])
+        return dict(campaign=self.write(f"{key}/campaign.json", campaign), stage=stage, report=report_ref,
+                    original_inputs=original_ref, preservation=preservation, review=review,
+                    selection="all" if discovery or len(rows) == len(self.inventory) else [k for k, _ in rows],
+                    credit="prior" if prior else "fresh", claim=list(claim), aliases=[])
+
+    def assess(self, *runs):
+        self.manifest["executions"] = list(runs)
+        return reconcile(self.manifest, self.root, self.root)
+
+    def all_pass(self):
+        return self.execution("passing", 1, self.full, CASE_NAMES)
+
+    def mutate_record(self, entry, mutate, extra=None):
+        ref = entry["campaign"]
+        campaign = json.loads((self.root / ref["path"]).read_bytes())
+        record = campaign["stages"][entry["stage"]]
+        if extra:
+            name, data = extra
+            path = f"{campaign['id']}/{entry['stage']}/{name}"
+            changed = self.write(path, data)
+            record["evidence"][name] = changed["sha256"]
+            if name == "results.xml":
+                entry["report"] = changed
+        mutate(record, campaign)
+        self.write(f"{campaign['id']}/{entry['stage']}/result.json", record)
+        entry["campaign"] = self.write(ref["path"], campaign)
+
+    def recovery(self):
+        failed = self.execution("failed", 1, [("a", "Passed"), ("b", "Failed"), ("skip", "Skipped")],
+                                ["a", "skip"], prior=True)
+        targeted = self.execution("targeted", 2, [("b", "Passed")], ["b"])
+        self.manifest["adverse"] = [dict(**REVIEW, campaign="failed", case="b", result="Failed",
+                                         outcome="intermittent", recovery_campaign="targeted",
+                                         risk_assessment="Fixture residual risk for independent acceptance")]
+        return failed, targeted
+
+    def test_complete_inventory_and_read_only(self):
+        run = self.all_pass()
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        matrix = self.assess(run)
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", matrix["status"])
+        self.assertEqual("REQUIRED", matrix["independent_gate_acceptance"])
+        self.assertEqual(2, matrix["counts"]["fresh_pass"])
+        self.assertEqual(1, matrix["counts"]["authorized_expected_skip"])
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+
+    def test_failed_full_suite_with_targeted_recovery(self):
+        failed, targeted = self.recovery()
+        matrix = self.assess(failed, targeted)
+        self.assertEqual(("FAILED", "COMPLETE_CANDIDATE_COVERAGE"),
+                         (matrix["executions"]["failed"]["verdict"], matrix["status"]))
+        self.assertEqual(1, matrix["counts"]["applicable_prior_pass"])
+        self.assertEqual(["Failed", "Passed"], [o["result"] for o in matrix["cases"]["b"]["observations"]])
+
+    def test_multiple_focused_runs_and_deterministic_output(self):
+        runs = [self.execution(key, 1, [(key, result)], [key], prior=index == 0)
+                for index, (key, result) in enumerate(self.full)]
+        forward = self.assess(*runs)
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", forward["status"])
+        self.assertEqual(json.dumps(forward, sort_keys=True), json.dumps(self.assess(*reversed(runs)), sort_keys=True))
+
+    def alias(self, row, key):
+        return dict(**REVIEW, id=row.get("id"), case=key, discovery_name=CASE_NAMES[key],
+                    **{field: row.get(field) for field in ("fullname", "name", "classname", "methodname")})
+
+    def test_parameterized_display_collision_and_verified_alias(self):
+        run = self.all_pass()
+        xml = ET.parse(self.root / run["report"]["path"]).getroot()
+        left, right, _ = list(xml)
+        right.set("fullname", left.get("fullname"))
+        right.set("name", left.get("name"))
+        self.mutate_record(run, lambda *_: None, ("results.xml", ET.tostring(xml)))
+        with self.assertRaisesRegex(ValueError, "Duplicate mapped case"):
+            self.assess(run)
+        run["aliases"] = [self.alias(right, "b")]
+        result = self.assess(run)
+        self.assertEqual("Fixture.Case(2)", result["cases"]["b"]["discovery"]["Name"])
+        self.assertEqual("Fixture.Case(1)", result["cases"]["b"]["observations"][0]["fullname"])
+        run["aliases"][0]["methodname"] = "Unrelated"
+        with self.assertRaisesRegex(ValueError, "Alias does not match"):
+            self.assess(run)
+
+    def test_unknown_display_alias_requires_an_exact_reviewed_mapping(self):
+        run = self.all_pass()
+        xml = ET.parse(self.root / run["report"]["path"]).getroot()
+        xml[0].set("fullname", "Fixture.UnityGeneratedAlias(1)")
+        self.mutate_record(run, lambda *_: None, ("results.xml", ET.tostring(xml)))
+        with self.assertRaisesRegex(ValueError, "Unknown or ambiguous"):
+            self.assess(run)
+        run["aliases"] = [self.alias(xml[0], "a")]
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", self.assess(run)["status"])
+
+    def test_missing_case_and_duplicate_credit(self):
+        first = self.execution("first", 1, [("a", "Passed")], ["a"])
+        matrix = self.assess(first)
+        self.assertEqual(("INCOMPLETE_ASSESSMENT", 2), (matrix["status"], matrix["counts"]["outstanding"]))
+        second = self.execution("second", 2, [("a", "Passed")], ["a"])
+        with self.assertRaisesRegex(ValueError, "Duplicate or invalid coverage"):
+            self.assess(first, second)
+        first["selection"] = ["a", "b"]
+        with self.assertRaisesRegex(ValueError, "Missing or unexpected case"):
+            self.assess(first)
+
+    def test_unexpected_case_skip_and_inconclusive(self):
+        for case, result, error in (("Extra", "Passed", "Unknown or ambiguous"), ("a", "Skipped", "Unexpected"),
+                                    ("a", "Inconclusive", "Unresolved NUnit")):
+            with self.subTest(result=result):
+                run = self.execution("bad", 2, [(case, result)])
+                with self.assertRaisesRegex(ValueError, error):
+                    self.assess(run)
+
+    def test_malformed_truncated_and_discrepant_xml(self):
+        for xml, error in ((b"<test-run", ET.ParseError),
+                           (b"<test-run />", ValueError)):
+            with self.subTest(xml=xml):
+                run = self.all_pass()
+                self.mutate_record(run, lambda *_: None, ("results.xml", xml))
+                with self.assertRaises(error):
+                    self.assess(run)
+        run = self.all_pass()
+        xml = ET.parse(self.root / run["report"]["path"]).getroot()
+        xml.set("passed", "1")
+        self.mutate_record(run, lambda *_: None, ("results.xml", ET.tostring(xml)))
+        with self.assertRaisesRegex(ValueError, "root/leaf count"):
+            self.assess(run)
+
+    def test_missing_adverse_disposition_and_earlier_recovery(self):
+        failed, targeted = self.recovery()
+        self.manifest["adverse"] = []
+        with self.assertRaisesRegex(ValueError, "Missing explicit adverse"):
+            self.assess(failed, targeted)
+        failed, _ = self.recovery()
+        early = self.execution("targeted", 0, [("b", "Passed")], ["b"])
+        with self.assertRaisesRegex(ValueError, "later recovery"):
+            self.assess(failed, early)
+
+    def test_missing_completion_and_preservation(self):
+        for missing in ("tests/exit.json", "tests/result.json", "final/preservation.json"):
+            with self.subTest(missing=missing):
+                run = self.all_pass()
+                (self.root / "passing" / missing).unlink()
+                with self.assertRaises((ValueError, FileNotFoundError)):
+                    self.assess(run)
+        failed, targeted = self.recovery()
+        failed["preservation"] = self.write("failed/replacement.json", {"source": SHA, "protected_preserved": False})
+        with self.assertRaisesRegex(ValueError, "Failed preservation"):
+            self.assess(failed, targeted)
+
+    def test_abnormal_exit_or_incomplete_campaign(self):
+        run = self.all_pass()
+        self.mutate_record(run, lambda record, _: record.update(host_exit_code=1))
+        with self.assertRaisesRegex(ValueError, "normal completion"):
+            self.assess(run)
+        run = self.all_pass()
+        self.mutate_record(run, lambda _, campaign: campaign.update(status="INCOMPLETE"))
+        with self.assertRaisesRegex(ValueError, "incomplete campaign"):
+            self.assess(run)
+
+    def test_hash_mismatch_path_escape_and_redirect(self):
+        run = self.all_pass()
+        (self.root / run["report"]["path"]).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "hash mismatch"):
+            self.assess(run)
+        run = self.all_pass()
+        path = run["original_inputs"]["path"]
+        for unsafe in ("../outside.json", "passing/../passing/original.json", path + ":alternate"):
+            with self.subTest(path=unsafe):
+                run["original_inputs"]["path"] = unsafe
+                with self.assertRaisesRegex(ValueError, "Unsafe evidence path"):
+                    self.assess(run)
+        run["original_inputs"]["path"] = "redirect.json"
+        link = self.root / "redirect.json"
+        try:
+            link.symlink_to(self.root / path)
+        except OSError:
+            # Directory junctions are available without Windows symbolic-link privilege.
+            subprocess.run(["cmd", "/d", "/c", "mklink", "/J", str(self.root / "redirect"),
+                            str(self.root / "passing")], check=True, capture_output=True)
+            run["original_inputs"]["path"] = "redirect/original.json"
+        with self.assertRaisesRegex(ValueError, "Symlink forbidden|Reparse point forbidden"):
+            self.assess(run)
+
+    def test_tool_input_and_invocation_changes_require_exact_review(self):
+        tools = copy.deepcopy(self.tools)
+        tools[UNITY]["sha256"] = "c" * 64
+        run = self.execution("tool", 1, self.full, CASE_NAMES, tools=tools)
+        with self.assertRaisesRegex(ValueError, "Unreviewed or stale tools_changes"):
+            self.assess(run)
+        original = self.files | {"Assets/test": "e" * 64}
+        run = self.execution("input", 1, self.full, CASE_NAMES, original=original)
+        with self.assertRaisesRegex(ValueError, "Unreviewed or stale original_changes"):
+            self.assess(run)
+        run = self.all_pass()
+        run["review"]["invocation_sha256"] = "1" * 64
+        with self.assertRaisesRegex(ValueError, "Unreviewed invocation change"):
+            self.assess(run)
+
+    def test_narrow_prior_source_and_dependencies(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+        git("init", "-q")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "fixture@example.invalid")
+        git("config", "commit.gpgsign", "false")
+        git("commit", "-qm", "Original", "--allow-empty")
+        original = git("rev-parse", "HEAD")
+        self.write("changed.txt", b"changed")
+        git("add", "changed.txt")
+        git("commit", "-qm", "Narrow change")
+        current = git("rev-parse", "HEAD")
+        self.manifest["target"]["source"] = current
+        self.manifest["discovery"] = self.execution("discovery", 0, source=current)
+        prior = self.execution("prior", 1, self.full, ["a", "skip"], prior=True, source=original)
+        fresh = self.execution("fresh", 2, [("b", "Passed")], ["b"], source=current)
+        with self.assertRaisesRegex(ValueError, "Unreviewed or stale source_changes"):
+            self.assess(prior, fresh)
+        prior["review"].update(source_changes={"changed.txt": "Only fixture b consumes this file"},
+                               affected_cases=["b"])
+        incomplete = self.assess(prior)
+        self.assertEqual("invalidated", incomplete["cases"]["b"]["disposition"])
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", self.assess(prior, fresh)["status"])
+        prior["claim"].append("b")
+        with self.assertRaisesRegex(ValueError, "Changed dependency requires fresh"):
+            self.assess(prior)
+
+    def test_cli_exit_behavior(self):
+        cli = Path(__file__).with_name("qualification_reconciliation.py")
+        passing = self.all_pass()
+        for runs, status, code in (([passing], "COMPLETE_CANDIDATE_COVERAGE", 0),
+                                   ([], "INCOMPLETE_ASSESSMENT", 1),
+                                   ([passing, passing], "INVALID_EVIDENCE", 2)):
+            self.manifest["executions"] = runs
+            ref = self.write("manifest.json", self.manifest)
+            result = subprocess.run([sys.executable, "-B", str(cli), str(self.root / ref["path"]),
+                                     "--evidence-root", str(self.root)], capture_output=True, text=True)
+            self.assertEqual(code, result.returncode, result.stderr)
+            self.assertEqual(status, json.loads(result.stdout)["status"])
+            self.assertTrue(result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
