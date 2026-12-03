@@ -1032,7 +1032,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         internal static Fixture CreateAmendmentAOwnerFloorTwo(long utc, byte[][] recoveryInputBytes = null,
-            bool productionTrapRules = false)
+            bool productionTrapRules = false, bool rotateFirstRoom = false)
         {
             // Use the existing Architecture eligibility and floor-construction
             // fixture, then stage the approved diagnostic geometry as a detached
@@ -1046,6 +1046,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var ordered = floor.Layout.Rooms.OrderBy(room => room.Anchor.Y).ToArray();
             ordered[0].Anchor = new TileCoordinate(2, 5);
             ordered[1].Anchor = new TileCoordinate(6, 5);
+            if (rotateFirstRoom) ordered[0].Orientation = CardinalOrientation.OneEighty;
             var entranceFixed = floor.FixedStructures.Single(structure => structure.Kind == FixedSpatialStructureKind.Entrance);
             entranceFixed.Anchor = new TileCoordinate(1, 0);
             entranceFixed.Orientation = CardinalOrientation.Zero;
@@ -1060,13 +1061,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var incoming = floor.Layout.Edges.Single(edge => edge.SourceNodeId == entrance.NodeId);
             var middle = floor.Layout.Edges.Single(edge => edge.SourceNodeId == a.NodeId);
             var outgoing = floor.Layout.Edges.Single(edge => edge.DestinationNodeId == completion.NodeId);
-            SetOwnerPassage(incoming, "route", "south", new TileCoordinate(2, 2), new TileCoordinate(3, 2),
+            SetOwnerPassage(incoming, "route", rotateFirstRoom ? "north.2" : "south",
+                new TileCoordinate(2, 2), new TileCoordinate(3, 2),
                 new TileCoordinate(3, 3), new TileCoordinate(3, 4));
             middle.DestinationNodeId = b.NodeId;
             middle.ConnectionKind = FloorRouteConnectionKind.DirectDoorway;
             middle.CorridorDefinitionId = string.Empty;
             middle.Footprint = null;
-            middle.AuthoredGeometry = new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "west" };
+            middle.AuthoredGeometry = new AuthoredRouteGeometry {
+                SourcePointId = rotateFirstRoom ? "perimeter.west.2" : "east", DestinationPointId = "west" };
             SetOwnerPassage(outgoing, "north.2", "route", new TileCoordinate(8, 9), new TileCoordinate(9, 9),
                 new TileCoordinate(10, 9), new TileCoordinate(11, 9), new TileCoordinate(11, 10), new TileCoordinate(11, 11));
             var structural = CanonicalSpatialSaveContracts.Validate(spatial, floorTwo.Profile.Canonical.Spatial, false);

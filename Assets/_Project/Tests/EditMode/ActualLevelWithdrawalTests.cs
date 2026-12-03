@@ -179,6 +179,100 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
+        [Test]
+        public void BentReturnRetracesRotatedRoomsAndOmitsCompletedOptionalDetour()
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => {
+                PhaseSixA4Tests.ForceDescent(config, true);
+                config.PhaseFiveB.BranchDecision.SkipThreshold = -1;
+                config.PhaseFiveB.BranchDecision.EnterThreshold = -.9;
+                foreach (var profile in config.PhaseFiveB.BranchDecision.ProfileMinimums) profile.MinimumSurvivability = 0;
+            });
+            var fixture = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, inputs, rotateFirstRoom: true);
+            var floor = fixture.State.Floors.Single(value => value.FloorIndex == 1);
+            fixture.Runtime.completedResearch.ProjectIds = fixture.Runtime.completedResearch.ProjectIds
+                .Concat(new[] { BasicBranchingResearchAuthority.ResearchId }).Distinct()
+                .OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            var first = floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(2, 5)));
+            var last = floor.Layout.Rooms.Single(room => room.Anchor.Equals(new TileCoordinate(6, 5)));
+            var origin = floor.Layout.Nodes.Single(node => node.RoomInstanceId == first.RoomInstanceId);
+            var branch = OptionalBranchStructuralEditService.PreviewConstruction(fixture.State,
+                new OptionalBranchConstructionRequest { FloorInstanceId = floor.FloorInstanceId, OriginNodeId = origin.NodeId,
+                    OriginConnectionPointId = "east.2", CorridorLength = 2 }, fixture.Runtime.completedResearch,
+                fixture.BranchingResearch, fixture.Production, fixture.Configuration, fixture.Profile.Canonical);
+            Assert.That(branch.IsSpatiallyValid, Is.True, string.Join(",", branch.ReasonCodes));
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.ConstructBranch(branch)));
+            var edge = fixture.State.Floors.Single(value => value.FloorIndex == 1).Layout.Edges
+                .Single(link => link.Classification == RouteClassification.Optional);
+            var branchTile = edge.AuthoredGeometry?.Passage.Last() ?? edge.Footprint.OccupiedTiles.First();
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.PlaceCorridor(MvpDungeonPlacementIds.LootNodeCategoryId,
+                MvpDungeonPlacementIds.HiddenCacheOptionId, floor.FloorInstanceId, edge.OptionalBranchId, branchTile)));
+            const string skeleton = MvpDungeonPlacementIds.SkeletonOptionId;
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(MvpDungeonPlacementIds.MonsterCategoryId,
+                skeleton, last.RoomInstanceId, floor.FloorInstanceId, new TileCoordinate(1, 2))));
+            var snapshot = PhaseSixA4Tests.Snapshot(fixture);
+            snapshot.BindTraps(new CorridorContentAuthority(), new CorridorTrapPermission(2, 1));
+            var rules = ActualLevelCombatRules.Load();
+            var defending = new MonsterContinuityState(snapshot.MonsterStarts.Records.Zip(snapshot.MonsterStartOptions,
+                (start, option) => option == skeleton
+                    ? new MonsterContinuityRecord(start.AssignmentId, 20, rules.Resolve(skeleton, 20).MaxHealth, false)
+                    : new MonsterContinuityRecord(start.AssignmentId, 1, 0, true)).ToArray());
+            const int sequence = 1;
+            const string ranger = "adventurer.class.ranger";
+            var configParty = fixture.Configuration.PhaseFiveB;
+            var ordinary = RunPartyGenerator.Create(configParty, "run-1");
+            var selected = new ActualAdmittedRoster(configParty.PartyRuleSourceId, ordinary.DeterministicSeed, ordinary.IntelligenceId,
+                Enumerable.Range(0, 5).Select(i => new ActualAdmittedMember(CombatC0Kernel.MemberId("run-1", i),
+                    ranger, configParty.Behaviors[0].Id, 1, false)));
+            var policy = LivingDungeonTwoFloorTests.Policy;
+            var profile = LivingDungeonTwoFloorTests.Profile(fixture);
+            var engine = new RunSimulationService(fixture.Configuration, PhaseSixA4Tests.Loot());
+            byte[] original = fixture.Session.GetCurrentBytes();
+            var execution = engine.AdmitActualCombat(sequence, snapshot.WithActualMonsterStarts(defending), policy.Timing,
+                rules, profile, policy.MaximumBoundaryEvents, out var bounds, selectedRoster: selected);
+            var steps = new System.Collections.Generic.List<RunStep>();
+            try
+            {
+                while (!execution.IsTerminal)
+                    steps.Add(execution.AdvanceToNextEvent(execution.NextOrdinal));
+                int started = steps.FindIndex(step => step.Kind == RunStepKind.WithdrawalStarted);
+                int arrived = steps.FindIndex(step => step.Kind == RunStepKind.WithdrawalArrived);
+                Assert.That(started, Is.GreaterThan(0));
+                Assert.That(arrived, Is.GreaterThan(started));
+                Assert.That(steps[started].RoomId, Is.EqualTo(last.RoomInstanceId));
+                Assert.That(steps[arrived].Position, Is.EqualTo(new TileCoordinate(2, 1)));
+                var outward = steps.Take(started).ToArray();
+                var back = steps.Skip(started + 1).Take(arrived - started - 1).ToArray();
+                Assert.That(outward.Count(step => step.Kind == RunStepKind.BranchReturn), Is.EqualTo(1));
+                Assert.That(back.All(step => step.Kind == RunStepKind.Movement && step.FloorIndex == 1), Is.True);
+                Assert.That(back.Any(step => step.AssignmentId == edge.OptionalBranchId), Is.False);
+                Assert.That(back.Last(step => step.PositionSpace == RunPositionSpace.RoomLocal && step.RoomId == first.RoomInstanceId).Position,
+                    Is.EqualTo(new TileCoordinate(2, 3)));
+                var entranceLink = floor.Layout.Edges.Single(link => link.SourceNodeId ==
+                    floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Entrance).NodeId);
+                Assert.That(back.Where(step => step.AssignmentId == entranceLink.EdgeId).Select(step => step.Position),
+                    Is.EqualTo(new[] { new TileCoordinate(3, 4), new TileCoordinate(3, 3), new TileCoordinate(3, 2),
+                        new TileCoordinate(2, 2), new TileCoordinate(2, 1) }));
+                Assert.That(steps[arrived].LogicalTime - steps[started].LogicalTime,
+                    Is.EqualTo(back.Length * policy.Timing.UnitsPerTileEdge));
+                var result = execution.TakeOutcome();
+                Assert.That(result.BranchOutcomes.Single().GeneratedLootValue, Is.Positive);
+                Assert.That(result.ReasonKey, Is.EqualTo(RunSimulationService.IneffectiveCombatReasonKey));
+                Assert.That(result.CombatWork, Is.LessThanOrEqualTo(bounds.CombatWork));
+                Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
+                var checkpoint = execution.ExportCheckpoint(profile.Checkpoints);
+                Assert.That(checkpoint.GetBytes().LongLength, Is.LessThanOrEqualTo(bounds.Bytes));
+                var replay = engine.RestoreActualCombat(checkpoint.GetBytes(), checkpoint.Identity, checkpoint.StartIdentity,
+                    checkpoint.NextOrdinal, profile.Checkpoints);
+                Assert.That(replay.IsValid, Is.True, replay.FailureReason);
+                replay.Execution.Abandon();
+                CollectionAssert.AreEqual(original, fixture.Session.GetCurrentBytes());
+                TestContext.WriteLine($"Multi-room withdrawal: {back.Length} return edges, {execution.NextOrdinal}/{bounds.ScheduledEvents} total events, " +
+                    $"{result.CombatWork}/{bounds.CombatWork} combat work, {checkpoint.GetBytes().LongLength}/{bounds.Bytes} checkpoint bytes.");
+            }
+            finally { execution.Abandon(); }
+        }
+
         private static int PreparedLevel(RunPartyMember member) => member.ClassId == "adventurer.class.warrior" ? 2 : 1;
     }
 }
