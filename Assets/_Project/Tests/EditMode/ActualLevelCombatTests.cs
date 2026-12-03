@@ -153,7 +153,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         run.AdvanceCanonicalTrapBoundary(run.NextDueTime().Value, _ => TrapAuthorization.Activated);
                 CollectionAssert.AreEqual(execution.ExportCheckpoint(profile.Checkpoints).GetBytes(),
                     reopened.ExportCheckpoint(profile.Checkpoints).GetBytes());
-                Assert.That(execution.TakeOutcome().CombatEvents.Count(combat => combat.TypedAttack != null), Is.Positive);
+                var outcome = execution.TakeOutcome();
+                Assert.That(outcome.CombatEvents.Count(combat => combat.TypedAttack != null), Is.Positive);
+                var defenderIds = defenders.Select(defender => CombatC0Kernel.MonsterId(execution.Party, defender.AssignmentId));
+                var eligibleGroups = outcome.CombatEvents.Where(combat =>
+                    combat.Kind == CombatC0EventKind.Eligibility && combat.Reason == CombatC0Reason.Legal)
+                    .GroupBy(combat => combat.EncounterId);
+                Assert.That(eligibleGroups.Any(group => defenderIds.All(id =>
+                    group.Any(combat => combat.ActorId == id || combat.TargetId == id))), Is.True);
                 Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
                 CollectionAssert.AreEqual(before, fixture.Session.GetCurrentBytes());
             }

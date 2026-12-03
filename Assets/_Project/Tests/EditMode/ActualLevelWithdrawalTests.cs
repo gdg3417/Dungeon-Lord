@@ -45,36 +45,78 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var policy = LivingDungeonTwoFloorTests.Policy;
             var profile = LivingDungeonTwoFloorTests.Profile(fixture);
             var engine = new RunSimulationService(fixture.Configuration, PhaseSixA4Tests.Loot());
-            var execution = engine.AdmitActualCombat(sequence, snapshot.WithActualMonsterStarts(monsters),
+            var actualSnapshot = snapshot.WithActualMonsterStarts(monsters);
+            var execution = engine.AdmitActualCombat(sequence, actualSnapshot,
                 policy.Timing, rules, profile, policy.MaximumBoundaryEvents, out var bounds);
+            RunExecution uninterrupted = null;
+            int restorations = 0;
             try
             {
+                uninterrupted = engine.AdmitActualCombat(sequence, actualSnapshot,
+                    policy.Timing, rules, profile, policy.MaximumBoundaryEvents, out _);
+                var authorization = active ? TrapAuthorization.Activated : TrapAuthorization.Unready;
+                while (!uninterrupted.IsTerminal)
+                    uninterrupted.AdvanceCanonicalTrapBoundary(uninterrupted.NextDueTime().Value, _ => authorization);
+                uninterrupted.TakeOutcome();
+
                 bool withdrawal = false, arrived = false;
                 int authorizations = 0;
                 while (!execution.IsTerminal)
                 {
-                    var step = execution.AdvanceCanonicalTrapBoundary(execution.NextDueTime().Value, candidate =>
+                    long due = execution.NextDueTime().Value;
+                    if (execution.AnnouncedAction == RunStepKind.TrapTrigger)
+                    {
+                        Assert.That(execution.TrapDecisions, Is.Empty);
+                        Reopen();
+                        Assert.That(execution.NextDueTime(), Is.EqualTo(due));
+                        Assert.That(execution.AnnouncedAction, Is.EqualTo(RunStepKind.TrapTrigger));
+                    }
+                    var step = execution.AdvanceCanonicalTrapBoundary(due, candidate =>
                     {
                         Assert.That(withdrawal, Is.True);
                         Assert.That(candidate.OptionId, Is.EqualTo(snare));
                         authorizations++;
-                        return active ? TrapAuthorization.Activated : TrapAuthorization.Unready;
+                        return authorization;
                     }).Single();
                     if (step.Kind == RunStepKind.WithdrawalStarted) withdrawal = true;
                     if (step.Kind == RunStepKind.WithdrawalArrived) arrived = true;
+                    if (step.Kind == RunStepKind.TrapTrigger)
+                    {
+                        Assert.That(step.Encounter != null, Is.EqualTo(active));
+                        Assert.That(execution.TrapDecisions, Has.Count.EqualTo(1));
+                        Reopen();
+                        Assert.That(execution.TrapDecisions, Has.Count.EqualTo(1));
+                    }
                     Assert.That(step.Kind, Is.Not.EqualTo(RunStepKind.LootInteraction));
                 }
                 Assert.That(withdrawal, Is.True);
                 Assert.That(authorizations, Is.EqualTo(1));
+                Assert.That(restorations, Is.EqualTo(2));
                 Assert.That(arrived, Is.EqualTo(!active));
                 var outcome = execution.TakeOutcome();
                 Assert.That(outcome.Party.IsWiped, Is.EqualTo(active));
+                Assert.That(outcome.Party.Members.Where(member => member.IsActive).Select(member => member.ClassId),
+                    Is.EqualTo(active ? Array.Empty<string>() : new[] { "adventurer.class.cleric" }));
                 Assert.That(outcome.EncounterEvents.Length, Is.EqualTo(active ? 1 : 0));
                 Assert.That(ActualCombatMana.Measure(execution, outcome).DeathMana, Is.EqualTo(active ? 15m : 10m));
                 Assert.That(outcome.LootExtractionSummary.ExtractedItemIds, Is.Empty);
                 Assert.That(execution.TrapDecisions.Count, Is.LessThanOrEqualTo(bounds.Decisions));
+                CollectionAssert.AreEqual(uninterrupted.ExportCheckpoint(profile.Checkpoints).GetBytes(),
+                    execution.ExportCheckpoint(profile.Checkpoints).GetBytes());
             }
-            finally { execution.Abandon(); }
+            finally { uninterrupted?.Abandon(); execution.Abandon(); }
+
+            void Reopen()
+            {
+                var checkpoint = execution.ExportCheckpoint(profile.Checkpoints);
+                var restored = engine.RestoreActualCombat(checkpoint.GetBytes(), checkpoint.Identity,
+                    checkpoint.StartIdentity, checkpoint.NextOrdinal, profile.Checkpoints);
+                Assert.That(restored.IsValid, Is.True, restored.FailureReason);
+                CollectionAssert.AreEqual(execution.PrefixDigest, restored.Execution.PrefixDigest);
+                execution.Abandon();
+                execution = restored.Execution;
+                restorations++;
+            }
         }
 
         [TestCase(false)]
@@ -264,6 +306,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Is.EqualTo(back.Length * policy.Timing.UnitsPerTileEdge));
                 var result = execution.TakeOutcome();
                 Assert.That(result.BranchOutcomes.Single().GeneratedLootValue, Is.Positive);
+                int branchLoot = steps.FindIndex(step => step.Kind == RunStepKind.LootInteraction &&
+                    step.FloorIndex == 1 && step.PositionSpace == RunPositionSpace.Floor && step.Position.Equals(branchTile));
+                Assert.That(branchLoot, Is.InRange(1, started - 1));
+                Assert.That(steps[branchLoot].CarriedLootValueAfter - steps[branchLoot - 1].CarriedLootValueAfter,
+                    Is.EqualTo(result.BranchOutcomes.Single().GeneratedLootValue));
+                Assert.That(steps[arrived].CarriedLootValueAfter, Is.EqualTo(steps[started].CarriedLootValueAfter));
+                var extraction = result.LootExtractionSummary;
+                Assert.That(extraction.TotalExtractedWorldValue, Is.Positive);
+                CollectionAssert.AreEquivalent(result.LootSummary.GeneratedItemIds,
+                    extraction.ExtractedItemIds.Concat(extraction.LostItemIds));
                 Assert.That(result.RoomResolutions.Last().Cleared, Is.False);
                 Assert.That(result.ReasonKey, Is.EqualTo(RunSimulationService.IneffectiveCombatReasonKey));
                 Assert.That(result.CombatWork, Is.LessThanOrEqualTo(bounds.CombatWork));
@@ -277,6 +329,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 CollectionAssert.AreEqual(original, fixture.Session.GetCurrentBytes());
                 TestContext.WriteLine($"Multi-room withdrawal: {back.Length} return edges, {execution.NextOrdinal}/{bounds.ScheduledEvents} total events, " +
                     $"{result.CombatWork}/{bounds.CombatWork} combat work, {checkpoint.GetBytes().LongLength}/{bounds.Bytes} checkpoint bytes.");
+                TestContext.WriteLine($"Branch generated {result.BranchOutcomes.Single().GeneratedLootValue}, " +
+                    $"party carried {steps[arrived].CarriedLootValueAfter} into the entrance and extracted {extraction.TotalExtractedWorldValue}.");
             }
             finally { execution.Abandon(); }
         }
