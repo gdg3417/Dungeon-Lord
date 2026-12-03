@@ -39,6 +39,11 @@ A PR can merge only when:
 5. All applicable final Unit, SIT, UAT, build, persistence, platform, performance and preservation gates are satisfied.
 6. Independent final review approves the exact applicable change and evidence. The owner performs the merge.
 
+An independently accepted [combined regression assessment](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification)
+may satisfy an eligible regression gate. Report the acceptance alongside the
+original campaign verdicts. Keep mandatory fresh execution and separately
+required CI, technical and owner acceptance gates.
+
 For documentation-only planning PRs, Unit and SIT evidence may be marked Not Applicable when no executable code, game content, schemas, or build configuration changed. Markdown validation and human review evidence are still required.
 
 ## 3. When a sprint can close

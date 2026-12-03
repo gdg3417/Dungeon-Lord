@@ -30,6 +30,12 @@ The earlier missing design and initial numerical inputs are resolved by the owne
 
 The owner approved two slices. 3A.1 supplies the actual-level executable, same-floor withdrawal and terminal receipts through isolated qualification. 3A.2 owns live progression, payments, retirement, recovery, settlement and contextual UI. Same-room pursuit is post-MVP. [Withdrawal amendment](decisions/gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)
 
+3A.1 merged in [PR #281](https://github.com/gdg3417/Dungeon-Lord/pull/281) at
+`71e033e5c4c31beea36b2e3199596dc34f7bfaf8`. The selective qualification and
+orchestration process improvement precedes 3A.2, the next gameplay PR. 3A.2
+must integrate the approved combat resource mapping with the authoring and
+export path before live activation.
+
 The [Adventurer and Combat supplement](decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption) supplies the previously missing initial class/level, derived-stat, recruitment, precision, damage and round inputs. The first three workshops remain independently traceable. Accept the fourth in the same documentation PR; none of its runtime gates pass by adoption. Preserve qualified #279 source and evidence, deferred profitability and sustainable operating margin, later UI refinements and outstanding workload/device qualification.
 
 ### 3A.1 inactive executable contract

@@ -18,6 +18,11 @@ Workshop adoption follows the accepted #279 baseline and precedes Milestone 3. I
 
 Each row owns its outstanding acceptance. Existing qualification receipts apply to their recorded source and scope. Use [development rules](../development/codex-development-rules.md#rule-10-gameplay-first-delivery) for PR scope and completion and the [qualification supervisor](../../Docs/testing/qualification-supervisor.md#readiness-stages) for evidence and review timing. H2 remains paused. All sub-dungeons remain outside MVP and initial release.
 
+Milestone 3A.1 merged in [PR #281](https://github.com/gdg3417/Dungeon-Lord/pull/281).
+The [3A.2 handoff](phase-8-dependency-roadmap.md#milestone-3-successor-acceptance)
+follows the bounded [qualification process improvement](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification).
+3A.2 remains the next gameplay PR.
+
 The 2026-11-30 owner amendment sets economic correctness and functional shortage recovery as Trapcraft acceptance. The measured negative returns remain open balance debt. Monsterology will measure combat, recovery and progression costs. Architecture will reconcile durable Core Level with the approved progression and passive mana rules. Conduct the interim assessment after those capabilities are available, then retain complete economy acceptance at MVP completion. [Owner decision](decisions/gameplay-decision-log.md#2026-11-30-owner-amendment--trapcraft-economy-acceptance), [follow-up checkpoints](phase-8-dependency-roadmap.md#research-and-playable-trapcraft-intake-2026-11-29).
 
 ### Construction implementation checkpoint
