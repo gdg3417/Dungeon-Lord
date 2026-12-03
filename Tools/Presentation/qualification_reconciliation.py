@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 import hashlib
 import json
+import math
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import subprocess
@@ -13,6 +14,12 @@ import xml.etree.ElementTree as ET
 
 from qualification_inputs import INPUT_ROOTS, no_redirect
 from qualification_supervisor import inside, signature, sorted_file_names
+
+SUPERVISOR_FILES = {
+    "qualification_supervisor.py", "qualification_inputs.py",
+    "qualification_windows.py", "qualification_planned_stop.py",
+}
+EMPTY_TEST_COUNTS = dict.fromkeys(("discovered", "passed", "failed", "skipped"))
 
 
 def require(condition, message):
@@ -112,7 +119,8 @@ def verify_stage_artifacts(evidence, directory, record, plan):
             evidence.read(path, digest)
 
 
-def completed_stage(evidence, campaign_dir, campaign, stage_id, statuses):
+def completed_stage(evidence, campaign_dir, campaign, plan, status):
+    stage_id = plan["id"]
     record = campaign["stages"][stage_id]
     directory = f"{campaign_dir}/{stage_id}"
     # The sealed campaign contains the entire atomic result. Separately verify its retained copy.
@@ -122,8 +130,8 @@ def completed_stage(evidence, campaign_dir, campaign, stage_id, statuses):
     evidence.read(directory + "/result.json", hashlib.sha256(raw).hexdigest())
     verdict = record["status"]
     code = record["exit_code"]
-    require(verdict in statuses and record.get("completion") is None
-            and record["host_exit_code"] == 0 and type(code) is int
+    require(verdict == status and record.get("completion") is None
+            and type(record["host_exit_code"]) is int and record["host_exit_code"] == 0 and type(code) is int
             and ((verdict == "PASSED" and code == 0 and record["failure"] is None)
                  or (verdict == "FAILED"
                      and (code == 2 and record["failure"] == "CHILD_NONZERO"
@@ -132,6 +140,9 @@ def completed_stage(evidence, campaign_dir, campaign, stage_id, statuses):
             "Stage has no supported normal completion: " + directory)
     start, child, exit_ = (stage_json(evidence, directory, record, f"{name}.json")
                            for name in ("started", "child", "exit"))
+    require(start["status"] == "RUNNING" and start["exit_code"] is None
+            and start.get("tests", EMPTY_TEST_COUNTS) == EMPTY_TEST_COUNTS,
+            "Invalid retained stage start")
     for field in ("campaign", "stage", "source_sha", "input_identity", "command", "process", "job"):
         require(start[field] == record[field], "Stage start identity mismatch: " + field)
     require(record["campaign"] == campaign["id"] and record["source_sha"] == campaign["source_sha"]
@@ -150,14 +161,74 @@ def completed_stage(evidence, campaign_dir, campaign, stage_id, statuses):
             <= timestamp(child["started_utc"]) <= timestamp(exit_["finished_utc"])
             <= timestamp(record["finished_utc"]) <= timestamp(campaign["finished_utc"]),
             "Missing or mismatched process completion")
-    plan, = [row for row in campaign["plan"]["stages"] if row["id"] == stage_id]
     command = list(plan["command"])
     for key, value in dict(project=campaign["project"], campaign=campaign["campaign"],
                            stage=str(evidence.root / directory), id=campaign["id"]).items():
         command = [arg.replace("{" + key + "}", value) for arg in command]
     require(command == record["command"], "Recorded command differs from the pinned stage plan")
+    require(windows_path(child["process"]["executable"]) == windows_path(command[0]),
+            "Recorded child executable differs from the pinned stage plan")
     verify_stage_artifacts(evidence, directory, record, plan)
+    if "xml" not in plan:
+        require(record.get("tests", EMPTY_TEST_COUNTS) == EMPTY_TEST_COUNTS,
+                "Unexpected test counts in a non-test stage")
     return record
+
+
+def selected_plans(campaign):
+    plan = campaign["plan"]
+    stages = plan["stages"]
+    by_id = {row["id"]: row for row in stages}
+    selection = unique(plan["selections"][campaign["selection"]])
+    require(len(by_id) == len(stages) and selection <= by_id.keys()
+            and campaign["selected"] == [row["id"] for row in stages if row["id"] in selection]
+            and plan["source_sha"] == campaign["source_sha"] and plan["approved_substitutions"],
+            "Campaign selection or plan identity mismatch")
+    selected = [by_id[key] for key in campaign["selected"]]
+    seen = set()
+    commands = set()
+    for stage in selected:
+        key, role = stage["id"], stage["role"]
+        depends = unique(stage["depends"])
+        command = stage["command"]
+        timeout = stage["timeout_seconds"]
+        require(re.fullmatch(r"[a-zA-Z0-9_-]+", key) and depends <= seen,
+                "Selected dependencies must precede the stage")
+        require(role in ("preflight", "report", "test", "final") and "planned_stop" not in stage
+                and (("xml" in stage) == (role == "test"))
+                and (role != "test" or type(stage["expected_tests"]) is int and stage["expected_tests"] > 0)
+                and (role != "report" or stage["artifacts"]),
+                "Unsupported selected stage arrangement: " + key)
+        require(role not in ("report", "test") or any(by_id[d]["role"] == "preflight" for d in depends),
+                "Missing direct preflight dependency: " + key)
+        require(isinstance(command, list) and command and all(isinstance(arg, str) for arg in command)
+                and tuple(command) not in commands and type(timeout) in (int, float)
+                and math.isfinite(timeout) and 0 < timeout < 4294967, "Invalid selected stage command or timeout")
+        seen.add(key)
+        commands.add(tuple(command))
+    require(selected and selected[-1]["role"] == "final"
+            and set(selected[-1]["depends"]) == selection - {selected[-1]["id"]},
+            "Final preservation must depend on every preceding selected stage")
+    return selected
+
+
+def pinned_tools(campaign, selected):
+    tools, supervisor = campaign["plan"]["tools"], campaign["supervisor_tools"]
+    chain = [windows_path(path) for path in supervisor]
+    require(len(chain) == len(SUPERVISOR_FILES)
+            and {path.name.lower() for path in chain} == SUPERVISOR_FILES
+            and len({path.parent for path in chain}) == 1
+            and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in supervisor.values()),
+            "Missing or invalid supervisor toolchain identity")
+    recorded = campaign["tools"]
+    expected = {*tools, *(stage["command"][0] for stage in selected)}
+    paths = [windows_path(path) for path in recorded]
+    require(tools and recorded.keys() == expected and len(paths) == len(set(paths))
+            and set(paths).isdisjoint(chain)
+            and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in recorded.values())
+            and all(pin["sha256"] == recorded[path] and text(pin["version"]) for path, pin in tools.items()),
+            "Invalid pinned tool identity")
+    return {**recorded, **tools, **supervisor}
 
 
 def review_record(review):
@@ -171,42 +242,46 @@ def stage_bundle(evidence, entry, mode, discovery=False):
     directory = str(PurePosixPath(entry["campaign"]["path"]).parent)
     stage = entry["stage"]
     verdict = campaign["status"]
+    project = windows_path(campaign["project"])
+    campaign_path = windows_path(campaign["campaign"])
+    key = campaign["id"]
     require(campaign["schema"] == 1 and campaign["plan"]["purpose"] == "qualification"
             and verdict in ("PASSED", "FAILED") and (not discovery or verdict == "PASSED")
-            and PurePosixPath(directory).name == campaign["id"]
-            and PureWindowsPath(campaign["campaign"]) == PureWindowsPath(evidence.root / directory)
-            and re.fullmatch(r"[a-zA-Z0-9_-]+", stage), "Unsupported or incomplete campaign")
-    plans = {row["id"]: row for row in campaign["plan"]["stages"]}
-    require(len(plans) == len(campaign["plan"]["stages"]), "Duplicate planned stage")
-    selection = campaign["selected"]
-    unique(selection)
-    require(selection == campaign["plan"]["selections"][campaign["selection"]]
-            and stage in selection and campaign["plan"]["source_sha"] == campaign["source_sha"],
-            "Campaign selection or plan identity mismatch")
+            and re.fullmatch(r"[0-9a-f]{32}", key)
+            and PurePosixPath(entry["campaign"]["path"]).name == "campaign.json"
+            and campaign_path == project / "TestResults/qualification-supervisor" / key
+            and campaign_path == PureWindowsPath(evidence.root / directory), "Unsupported or incomplete campaign")
+    selected = selected_plans(campaign)
+    tools = pinned_tools(campaign, selected)
+    plans = {row["id"]: row for row in selected}
     plan = plans[stage]
-    require(plan["role"] == ("report" if discovery else "test") and "planned_stop" not in plan,
+    require(plan["role"] == ("report" if discovery else "test"),
             "Unsupported qualification stage")
-    preflight = [key for key in plan["depends"] if plans[key]["role"] == "preflight"]
-    require(len(preflight) == 1 and {key for key in plan["depends"]} <= set(selection[:selection.index(stage)]),
-            "Missing direct preflight dependency")
-    final, = [key for key in selection if plans[key]["role"] == "final"]
-    require(selection[-1] == final, "Preservation must be the final selected stage")
-    expected = selection if verdict == "PASSED" else selection[:selection.index(stage) + 1]
-    require(set(campaign["stages"]) == set(expected)
-            and all(campaign["stages"][key]["status"] ==
-                    (verdict if key == stage else "PASSED") for key in expected)
-            and (verdict == "PASSED" or final != stage), "Incomplete or inconsistent stage sequence")
-    preflight, = preflight
-    before = completed_stage(evidence, directory, campaign, preflight, ("PASSED",))
-    result = completed_stage(evidence, directory, campaign, stage, (verdict,))
-    require(timestamp(before["finished_utc"]) <= timestamp(result["started_utc"]),
-            "Preflight did not complete before the workload")
-    prepared = stage_json(evidence, f"{directory}/{preflight}", before, "input-inventory.json")
+    preflight, final = selected[0]["id"], selected[-1]["id"]
+    require(plans[preflight]["role"] == "preflight"
+            and all(row["role"] == "test" or row["id"] == stage for row in selected[1:-1]),
+            "Unsupported additional selected stage arrangement")
+    finished = selected if verdict == "PASSED" else selected[:campaign["selected"].index(stage) + 1]
+    require(campaign["stages"].keys() == {row["id"] for row in finished},
+            "Incomplete or inconsistent stage sequence")
+    records = {}
+    previous_finish = timestamp(campaign["created_utc"])
+    for row in finished:
+        name = row["id"]
+        record = completed_stage(evidence, directory, campaign, row, verdict if name == stage else "PASSED")
+        require(previous_finish <= timestamp(record["started_utc"]), "Selected stages completed out of order")
+        previous_finish = timestamp(record["finished_utc"])
+        records[name] = record
+    result = records[stage]
+    prepared = stage_json(evidence, f"{directory}/{preflight}", records[preflight], "input-inventory.json")
     prepared_hash = inventory_hash(prepared)
     original = evidence.json(entry["original_inputs"])
     original_hash = inventory_hash(original)
     require(prepared == campaign["inputs"]
-            and before["input_identity"] == result["input_identity"] == prepared_hash
+            and all(record["input_identity"] == prepared_hash for record in records.values())
+            and all(row.get("input_identity", prepared_hash) == prepared_hash
+                    and (row["id"] == final or row.get("after_input_identity", prepared_hash) == prepared_hash)
+                    for row in selected)
             and plans[final]["after_input_identity"] == original_hash, "Input identity mismatch")
 
     isolation = campaign["plan"]["isolation"]
@@ -221,16 +296,14 @@ def stage_bundle(evidence, entry, mode, discovery=False):
     require(restore["source"] == campaign["source_sha"] and restore["protected_preserved"] is True,
             "Failed preservation or source mismatch")
     if verdict == "PASSED":
-        terminal = completed_stage(evidence, directory, campaign, final, ("PASSED",))
+        terminal = records[final]
         ref = entry["preservation"]
         require(ref["path"] == f"{directory}/{final}/preservation.json"
                 and ref["sha256"] == terminal["evidence"]["preservation.json"]
-                and terminal["input_identity"] == prepared_hash
                 and restore["original_input_sha256"] == original_hash
                 and restore["prepared_input_sha256"] == prepared_hash
                 and restore["product"] == isolation["product"]
-                and set(restore["restored"]) == differences(original, prepared)
-                and timestamp(result["finished_utc"]) <= timestamp(terminal["started_utc"]),
+                and set(restore["restored"]) == differences(original, prepared),
                 "Final preservation identity mismatch")
     else:
         require(restore["status"] == "RESTORED" and restore["verdict_preserved"] == verdict
@@ -244,25 +317,40 @@ def stage_bundle(evidence, entry, mode, discovery=False):
                 {key: (original.get(key), prepared.get(key)) for key in differences(original, prepared)},
                 "Restoration does not account for all prepared inputs")
 
+    for name in sorted(records.keys() - {preflight, final, stage}):
+        extra_dir, extra_plan, extra = f"{directory}/{name}", plans[name], records[name]
+        require(stage_json(evidence, extra_dir, extra, "input-differences.json") == {},
+                "Unsupported input changes in an additional selected stage")
+        xml = extra_plan["xml"]
+        extra_path = f"{extra_dir}/{xml}"
+        unity_invocation(evidence, extra_dir, campaign, extra, mode, extra_path)
+        verify_nunit(evidence.read(extra_path, extra["evidence"][xml]), extra_plan, extra)
+
     stage_dir = f"{directory}/{stage}"
-    invocation = stage_json(evidence, stage_dir, result, "invocation.json")
     input_changes = stage_json(evidence, stage_dir, result, "input-differences.json")
     for name, row in input_changes.items():
         require(name in prepared and row["prepared"] == prepared[name]
                 and re.fullmatch(r"[0-9a-f]{64}", row["generated"])
                 and row["generated"] != row["prepared"], "Invalid generated-input difference")
-    tools, supervisor = campaign["plan"]["tools"], campaign["supervisor_tools"]
-    pinned_tools = tools | supervisor
-    require(tools and not tools.keys() & supervisor.keys()
-            and all(re.fullmatch(r"[0-9a-f]{64}", pin["sha256"]) and text(pin["version"])
-                    for pin in tools.values())
-            and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in supervisor.values()),
-            "Invalid pinned tool identity")
-    require({path: pin["sha256"] for path, pin in tools.items()} == campaign["tools"]
-            and invocation[0] in tools
+    artifact = entry["report"]
+    require(artifact["path"] == f"{stage_dir}/{PurePosixPath(artifact['path']).name}"
+            and artifact["sha256"] == result["evidence"][PurePosixPath(artifact["path"]).name],
+            "Report is not bound to the recorded stage")
+    invocation = unity_invocation(evidence, stage_dir, campaign, result, mode, artifact["path"], discovery)
+    require(discovery or plan["xml"] == PurePosixPath(artifact["path"]).name, "Wrong NUnit report")
+    return dict(campaign=campaign, result=result, plan=plan, original=original, prepared=prepared,
+                tools=tools, invocation=invocation, isolation=isolation, input_changes=input_changes,
+                original_hash=original_hash, prepared_hash=prepared_hash,
+                report=evidence.read(artifact["path"], artifact["sha256"]))
+
+
+def unity_invocation(evidence, stage_dir, campaign, result, mode, artifact_path, discovery=False):
+    invocation = stage_json(evidence, stage_dir, result, "invocation.json")
+    require(isinstance(invocation, list) and invocation
+            and all(isinstance(arg, str) for arg in invocation)
+            and invocation[0] in campaign["plan"]["tools"]
             and PureWindowsPath(invocation[0]).name.lower() == "unity.exe"
-            and result["command"][0] in campaign["tools"]
-            and all(isinstance(arg, str) for arg in invocation), "Unpinned Unity or adapter invocation")
+            and result["command"][0] in campaign["tools"], "Unpinned Unity or adapter invocation")
     def option(name):
         require(invocation.count(name) == 1, "Missing or repeated invocation option: " + name)
         return invocation[invocation.index(name) + 1]
@@ -274,24 +362,16 @@ def stage_bundle(evidence, entry, mode, discovery=False):
     require(PureWindowsPath(option("-logFile")) == PureWindowsPath(evidence.root / stage_dir / log_name),
             "Wrong Unity log location")
     require(log_name in result["evidence"], "Missing retained Unity log")
-    artifact = entry["report"]
-    require(artifact["path"] == f"{stage_dir}/{PurePosixPath(artifact['path']).name}"
-            and artifact["sha256"] == result["evidence"][PurePosixPath(artifact["path"]).name],
-            "Report is not bound to the recorded stage")
-    report_path = PureWindowsPath(evidence.root / artifact["path"])
+    report_path = PureWindowsPath(evidence.root / artifact_path)
     if discovery:
         require(option("-executeMethod") == "DungeonBuilder.M0.EditorTools.H1F4QualificationInventory.Capture"
                 and PureWindowsPath(option("-h1F4Inventory")) == report_path and "-runTests" not in invocation,
                 "Wrong discovery invocation")
     else:
         require(invocation.count("-runTests") == 1 and option("-testPlatform") == mode
-                and PureWindowsPath(option("-testResults")) == report_path
-                and plan["xml"] == report_path.name, "Wrong NUnit invocation, mode or report")
-    return dict(campaign=campaign, result=result, plan=plan, original=original, prepared=prepared,
-                tools=pinned_tools, invocation=invocation, isolation=isolation,
-                input_changes=input_changes,
-                original_hash=original_hash, prepared_hash=prepared_hash,
-                report=evidence.read(artifact["path"], artifact["sha256"]))
+                and PureWindowsPath(option("-testResults")) == report_path,
+                "Wrong NUnit invocation, mode or report")
+    return invocation
 
 
 def differences(left, right):
@@ -305,21 +385,29 @@ def check_differences(actual, review, field):
         text(decision)
 
 
-def source_differences(repository, old, new):
-    for sha in (old, new):
-        require(re.fullmatch(r"[0-9a-f]{40}", sha), "Expected exact source SHA")
+def verify_commit(repository, sha, verified):
+    require(re.fullmatch(r"[0-9a-f]{40}", sha), "Expected exact source or runtime SHA")
+    if sha not in verified:
+        kind = subprocess.run(["git", "--no-replace-objects", "cat-file", "-t", sha],
+                              cwd=repository, capture_output=True, text=True, check=False)
+        require(kind.returncode == 0 and kind.stdout.strip() == "commit",
+                "Git identity is not a commit in the supplied repository: " + sha)
+        verified.add(sha)
+
+
+def source_differences(repository, old, new, verified):
+    verify_commit(repository, old, verified)
+    verify_commit(repository, new, verified)
     if old == new:
         return set()
-    for sha in (old, new):
-        kind = subprocess.check_output(["git", "cat-file", "-t", sha], cwd=repository, text=True)
-        require(kind.strip() == "commit", "Source comparison requires exact Git commits")
     data = subprocess.check_output(
-        ["git", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", old, new, "--"],
+        ["git", "--no-replace-objects", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", old, new, "--"],
         cwd=repository)
     return set(filter(None, data.decode("utf-8").split("\0")))
 
 
-def nunit_cases(data, expected, record):
+def verify_nunit(data, plan, record):
+    expected = plan["expected_tests"]
     failed = record["status"] == "FAILED"
     root = ET.fromstring(data)
     start, end = (timestamp(root.get(field)) for field in ("start-time", "end-time"))
@@ -343,6 +431,15 @@ def nunit_cases(data, expected, record):
             and root.get("result") in (("Failed", "Failed(Child)") if failed else
                                       ("Passed", "Skipped", "Skipped:Ignored") if counts["Skipped"] else ("Passed",)),
             "NUnit verdict does not support the campaign classification")
+    skips = [case["fullname"] for case in cases if case["result"] == "Skipped"]
+    require(sorted(skips) == sorted(plan.get("allowed_skips", [])), "Unexpected or missing expected skip")
+    if "tests" in record:
+        published = record["tests"]
+        actual = dict(discovered=len(cases), passed=counts["Passed"], failed=counts["Failed"], skipped=len(skips))
+        require(all(type(published[field]) is int and published[field] == value
+                    for field, value in actual.items())
+                and ("skips" not in published or sorted(published["skips"]) == sorted(skips)),
+                "Recorded stage counts disagree with NUnit")
     return cases
 
 
@@ -385,9 +482,11 @@ def reconcile(manifest, evidence_root, repository):
     target = manifest["target"]
     mode = target["mode"]
     require(manifest["schema"] == 1 and mode in ("EditMode", "PlayMode")
-            and target["repository"] == "gdg3417/Dungeon-Lord"
-            and all(re.fullmatch(r"[0-9a-f]{40}", target[k]) for k in ("source", "runtime")),
+            and target["repository"] == "gdg3417/Dungeon-Lord",
             "Unsupported target or manifest version")
+    verified = set()
+    for identity in ("source", "runtime"):
+        verify_commit(repository, target[identity], verified)
     discovery = stage_bundle(evidence, manifest["discovery"], mode, discovery=True)
     discovery_review = review_record(manifest["discovery"]["review"])
     require(discovery_review["runtime"] == target["runtime"]
@@ -413,6 +512,7 @@ def reconcile(manifest, evidence_root, repository):
     for review in skips.values():
         review_record(review)
         text(review["reason"])
+        text(review["label"])
 
     runs, credit, adverse = {}, {}, {}
     observations = defaultdict(list)
@@ -433,9 +533,9 @@ def reconcile(manifest, evidence_root, repository):
         used_products.add(product)
         source = campaign["source_sha"]
         review = review_record(entry["review"])
-        changed = source_differences(repository, source, target["source"])
+        changed = source_differences(repository, source, target["source"], verified)
         check_differences(changed, review, "source_changes")
-        runtime_changed = source_differences(repository, review["runtime"], target["runtime"])
+        runtime_changed = source_differences(repository, review["runtime"], target["runtime"], verified)
         check_differences(runtime_changed, review, "runtime_changes")
         for field in ("assertions", "runtime_dependencies", "configuration"):
             text(review[field])
@@ -451,8 +551,7 @@ def reconcile(manifest, evidence_root, repository):
                           and review["runtime"] == target["runtime"]
                           and run["original"] == discovery["original"] and not affected
                           and campaign["status"] == "PASSED"), "Fresh credit requires applicable target execution")
-        rows = match_cases(nunit_cases(run["report"], run["plan"]["expected_tests"],
-                                      run["result"]), inventory, entry["aliases"])
+        rows = match_cases(verify_nunit(run["report"], run["plan"], run["result"]), inventory, entry["aliases"])
         require(isinstance(entry["selection"], list) or entry["selection"] == "all",
                 "Expected a named case list or complete selection")
         selected = inventory.keys() if entry["selection"] == "all" else unique(entry["selection"])
@@ -462,8 +561,6 @@ def reconcile(manifest, evidence_root, repository):
         require(rows.keys() == selected, "Missing or unexpected case in the recorded selection")
         observed_skips = {case for case, row in rows.items() if row["result"] == "Skipped"}
         require(observed_skips <= skips.keys()
-                and sorted(rows[case]["fullname"] for case in observed_skips) ==
-                sorted(run["plan"].get("allowed_skips", []))
                 and all(rows[case]["label"] == skips[case]["label"] for case in observed_skips),
                 "Unexpected or missing expected skip")
         chosen = unique(entry["claim"])
@@ -480,7 +577,7 @@ def reconcile(manifest, evidence_root, repository):
                         and ((case in skips) == (result == "Skipped")), "Duplicate or invalid coverage credit")
                 disposition = ("authorized_expected_skip" if result == "Skipped" else
                                "applicable_prior_pass" if prior else "fresh_pass")
-                credit[case] = (disposition, key)
+                credit[case] = (disposition, key, entry["credit"])
         runs[key] = dict(source=source, verdict=campaign["status"], stage=entry["stage"],
                          finished_utc=run["result"]["finished_utc"],
                          started_utc=run["result"]["started_utc"], isolation=run["isolation"],
@@ -488,6 +585,7 @@ def reconcile(manifest, evidence_root, repository):
                          prepared_input=run["prepared_hash"], tools=run["tools"], invocation=run["invocation"],
                          generated_inputs=run["input_changes"],
                          evidence=core_references(entry),
+                         credit_kind=entry["credit"],
                          selection=sorted(selected) if entry["selection"] != "all" else "all", review=review,
                          aliases=sorted(entry["aliases"], key=lambda row: row["id"]))
 
@@ -499,7 +597,7 @@ def reconcile(manifest, evidence_root, repository):
         recovery = row["recovery_campaign"]
         outcome = row["outcome"]
         require(row["result"] == adverse[pair] and outcome in ("corrected", "intermittent")
-                and credit.get(row["case"]) == ("fresh_pass", recovery)
+                and credit.get(row["case"]) == ("fresh_pass", recovery, "fresh")
                 and timestamp(runs[recovery]["started_utc"]) > timestamp(runs[row["campaign"]]["finished_utc"])
                 and (outcome != "corrected" or runs[recovery]["source"] != runs[row["campaign"]]["source"]),
                 "Adverse disposition lacks applicable later recovery")
@@ -509,12 +607,13 @@ def reconcile(manifest, evidence_root, repository):
 
     matrix = {}
     for key, case in sorted(inventory.items()):
-        disposition, campaign = credit.get(key, ("outstanding", None))
+        disposition, campaign, credit_kind = credit.get(key, ("outstanding", None, None))
         if key in unresolved:
-            disposition, campaign = "failed", None
-        elif key in invalidated and disposition != "fresh_pass":
-            disposition, campaign = "invalidated", None
+            disposition, campaign, credit_kind = "failed", None, None
+        elif key in invalidated and credit_kind != "fresh":
+            disposition, campaign, credit_kind = "invalidated", None, None
         matrix[key] = dict(discovery=case, disposition=disposition, credit_campaign=campaign,
+                           credit_kind=credit_kind,
                            observations=sorted(observations[key], key=lambda row: row["campaign"]))
     counts = dict.fromkeys(("applicable_prior_pass", "fresh_pass", "authorized_expected_skip",
                            "outstanding", "failed", "invalidated"), 0)

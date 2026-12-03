@@ -23,8 +23,12 @@ Exit `0` means complete candidate coverage. Exit `1` means the valid evidence
 leaves missing, failed or invalidated coverage. Exit `2` means evidence or manifest
 validation failed. Every candidate requires independent gate acceptance. The
 reader opens evidence read-only and never opens a save lease or reservation.
-The default Git checkout for source comparison is the working directory.
-Use `--repository` to supply a different checkout.
+The default Git checkout for identity verification and source comparison is
+the working directory. Use `--repository` to supply a different checkout.
+The target and each execution's source and runtime identities must resolve to
+Git commit objects in that repository, including equal SHAs. Commit existence
+establishes object identity. The reviewer still verifies historical execution
+and applicability.
 
 ## Prepare the reviewed JSON
 
@@ -50,7 +54,18 @@ four-root file-to-SHA256 map), `preservation` (reference to the normal final
 `review`. The reader verifies selected stage records, command and process
 completion, recorded artifact file sets and hashes on the preflight, assessed
 stage and applicable final preservation stage, the prepared four-root map and
-its exact restoration. The normal final adapter receipt includes the source,
+its exact restoration. The recorded toolchain includes the four supervisor
+modules and the planned tool pins and selected executable hashes. The reader
+checks retained identities without requiring the historical tools to be
+installed. It checks selected dependency order and requires final preservation
+to depend on every preceding selected stage. Additional selected ordinary
+Unity Editor test stages in the assessment mode require verified normal
+completion, exact input identity, retained artifacts, and matching NUnit and
+recorded counts. These additional stages supply no coverage credit. Other
+additional stage arrangements and additional input transitions are outside
+the supported format.
+
+The normal final adapter receipt includes the source,
 product, original/prepared fingerprints, restored paths and protection result.
 Failed-campaign restoration requires the existing authority's receipt under
 the verified lease with quiescent owned processes, original verdict and exact
@@ -67,6 +82,12 @@ for exact target source, executable identity and original inputs. A focused
 report must account for the whole reviewed selection. A full report must
 account for the entire target inventory even where individual results cannot
 be credited.
+
+An authorized expected skip retains its prior or fresh credit provenance. A
+case with invalidated prior evidence can receive fresh skip credit only
+from an eligible target execution with the exact case identity and the
+current gate's reviewed skip condition and recorded label. A skip cannot
+resolve an adverse failure.
 
 An alias row has the common review fields, exact original XML `id`, `fullname`,
 `name`, `classname`, `methodname`, target inventory `case` and exact
