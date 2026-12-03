@@ -65,7 +65,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 profile.TargetClassOrder?.ToArray(), stats.Adjacent ? CombatC0Config.Melee : CombatC0Config.Ranged, stats.Range);
         internal CombatC0MonsterState[] InspectMonsters() => monsters.Select(m => new CombatC0MonsterState(
             m.Placement, m.Profile.MonsterHealth, m.Health, m.InitialHealth, m.InitialRevival)).ToArray();
-        internal static string MemberId(RunParty party, int ordinal) => party.RunId + "/member/" + ordinal.ToString(CultureInfo.InvariantCulture);
+        internal static string MemberId(RunParty party, int ordinal) => MemberId(party.RunId, ordinal);
+        internal static string MemberId(string runId, int ordinal) => runId + "/member/" + ordinal.ToString(CultureInfo.InvariantCulture);
         internal static string MonsterId(RunParty party, string assignment) => party.RunId + "/monster/" + assignment;
         internal int MonsterHealth(string assignment) => monstersByAssignment[assignment].Health;
         internal bool MonsterEligible(string assignment) => monstersByAssignment[assignment].Health > 0 && !monstersByAssignment[assignment].InitialRevival;

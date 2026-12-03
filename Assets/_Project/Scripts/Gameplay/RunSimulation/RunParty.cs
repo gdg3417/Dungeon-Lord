@@ -73,10 +73,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
     public static class RunPartyGenerator
     {
-        public static RunParty Create(PhaseFiveBConfig config, string runId) => Create(config, runId, null, null, null);
-
-        internal static RunParty Create(PhaseFiveBConfig config, string runId, ActualLevelCombatRules rules,
-            int[] levels, bool[] elite)
+        public static RunParty Create(PhaseFiveBConfig config, string runId)
         {
             if (!PhaseFiveBConfigValidation.IsValid(config) || string.IsNullOrWhiteSpace(runId))
                 throw new ArgumentException(PhaseFiveBConfigValidation.InvalidConfiguration);
@@ -88,8 +85,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             RunIntelligenceProfile[] bands = config.IntelligenceBands.OrderBy(x => x.Id, StringComparer.Ordinal).ToArray();
             uint seed = IdentityWord(config.PartyRuleSourceId, runId, "size", 0);
             int count = config.MinPartySize + (int)(seed % (uint)(config.MaxPartySize - config.MinPartySize + 1));
-            if (rules != null && (levels?.Length != count || elite?.Length != count))
-                throw new ArgumentException(ActualLevelCombatRules.Invalid);
             var members = new RunPartyMember[count];
             var behaviors = new RunBehaviorProfile[count];
             for (int i = 0; i < count; i++)
@@ -97,9 +92,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 RunClassProfile c = classes[IdentityWord(config.PartyRuleSourceId, runId, "class", i) % (uint)classes.Length];
                 behaviors[i] = profiles[Select(profiles.Select(x => x.Weight).ToArray(),
                     IdentityWord(config.BehaviorRuleSourceId, runId, "behavior", i))];
-                int level = rules == null ? config.InitialLevel : levels[i];
-                members[i] = new RunPartyMember(i, c, behaviors[i], level, rules != null && elite[i],
-                    rules?.Resolve(c.ClassId, level, requireEnabled: true));
+                members[i] = new RunPartyMember(i, c, behaviors[i], config.InitialLevel);
             }
             RunIntelligenceProfile intelligence = bands[Select(bands.Select(x => x.Weight).ToArray(),
                 IdentityWord(config.IntelligenceRuleSourceId, runId, "intelligence", 0))];

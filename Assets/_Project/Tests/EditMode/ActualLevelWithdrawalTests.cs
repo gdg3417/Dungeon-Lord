@@ -45,8 +45,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var policy = LivingDungeonTwoFloorTests.Policy;
             var profile = LivingDungeonTwoFloorTests.Profile(fixture);
             var engine = new RunSimulationService(fixture.Configuration, PhaseSixA4Tests.Loot());
-            var execution = engine.AdmitActualCombat(sequence, snapshot, policy.Timing, rules, profile,
-                policy.MaximumBoundaryEvents, out var bounds, preparedMonsters: monsters);
+            var execution = engine.AdmitActualCombat(sequence, snapshot.WithActualMonsterStarts(monsters),
+                policy.Timing, rules, profile, policy.MaximumBoundaryEvents, out var bounds);
             try
             {
                 bool withdrawal = false, arrived = false;
@@ -110,10 +110,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var policy = LivingDungeonTwoFloorTests.Policy;
             var profile = LivingDungeonTwoFloorTests.Profile(fixture);
             var engine = new RunSimulationService(fixture.Configuration, PhaseSixA4Tests.Loot());
-            var execution = engine.AdmitActualCombat(sequence, snapshot, policy.Timing, rules, profile,
+            var execution = engine.AdmitActualCombat(sequence, snapshot.WithActualMonsterStarts(monsters), policy.Timing, rules, profile,
                 policy.MaximumBoundaryEvents, out var bounds, preparedLevels: prepared,
-                preparedElite: Enumerable.Repeat(true, 5).ToArray(),
-                preparedMonsters: monsters);
+                preparedElite: Enumerable.Repeat(true, 5).ToArray());
             try
             {
                 while (true)

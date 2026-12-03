@@ -49,7 +49,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var objective = TransientDepthObjective.Select(config.PhaseSix, RunId(sequence));
             return engine.CreateExecution(snapshot.InitialRuntime, snapshot.TickStarted, sequence, snapshot.PostureId,
                 first.RequiredRooms.Select(r => r.Room).ToArray(), traversal, snapshot, objective, timing, eventLimit,
-                manual ? snapshot.CombatRules : null, manual ? snapshot.CombatBounds : null, manual && persistent ? admission?.Monsters ?? snapshot.MonsterStarts : null, admission);
+                manual ? snapshot.CombatRules : null, manual ? snapshot.CombatBounds : null,
+                manual && persistent ? snapshot.MonsterStarts : null, admission);
         }
 
         public RunExecution StartRoute(StructureRuntimeState runtime, long tickStarted, int sequence,
@@ -119,7 +120,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (eventLimit.HasValue && (eventLimit.Value > bound ||
                 snapshot?.HasTrapAuthorization == true && eventLimit.Value != bound))
                 throw new ArgumentException("run.execution.invalid_limit");
-            var state = new RunExecution(RunPartyGenerator.Create(capturedConfig.PhaseFiveB, RunId(sequence), admission?.Rules, admission?.Levels, admission?.Elite), timing,
+            var party = admission == null ? RunPartyGenerator.Create(capturedConfig.PhaseFiveB, RunId(sequence)) :
+                admission.Roster.CreateParty(capturedConfig.PhaseFiveB, RunId(sequence), admission.Rules);
+            var state = new RunExecution(party, timing,
                 eventLimit ?? bound) { Traversal = traversal, Snapshot = snapshot };
             if (combatRules != null)
             {

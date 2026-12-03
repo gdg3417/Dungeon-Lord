@@ -1,11 +1,13 @@
 #if UNITY_EDITOR
 using System;
+using System.IO;
 using System.Linq;
 using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using DungeonBuilder.M0.Gameplay.RunSimulation;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
@@ -87,6 +89,128 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 $"Peak {peakEvents} event boundaries, {peakWork} combat work, {peakBytes} checkpoint bytes.");
         }
 
+        [Test]
+        public void ActualConditionsAndSelectedRosterAreTheOnlyStartUsedByReplay()
+        {
+            var fixture = PhaseSixA4Tests.Eligible(PhaseFourTestSupport.AuthoredInputs(null));
+            fixture.Accept(PhaseSixA4Tests.Writer(fixture).SaveQaMana(fixture.ActivePath, fixture.FileSystem,
+                fixture.Session, fixture.Runtime, true));
+            string goblin = MvpDungeonPlacementIds.GoblinOptionId, skeleton = MvpDungeonPlacementIds.SkeletonOptionId;
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, goblin);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, skeleton);
+            var rules = ActualLevelCombatRules.Load();
+            byte[] before = fixture.Session.GetCurrentBytes();
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(before, fixture.Context);
+            var starts = new MonsterContinuityState(MonsterContinuity.Owned(owned.State).OrderBy(value => value.Id, StringComparer.Ordinal)
+                .Select(value => new MonsterContinuityRecord(value.Id, 5,
+                    rules.Resolve(value.Option, 5).MaxHealth - 1, false)).ToArray());
+            var snapshot = ActiveFloorRunSnapshot.Create(owned, fixture.Production, fixture.Configuration, fixture.Profile.Canonical,
+                fixture.Context.RecoveryInputs.Loot, null, fixture.Runtime, RunPostureResolver.BalancedId,
+                new CorridorTrapPermission(2, 1), actualMonsterStarts: starts);
+            Assert.That(snapshot.MonsterStartLevel, Is.Zero);
+            Assert.That(snapshot.MonsterStarts.Records.All(record => record.Level == 5), Is.True);
+
+            const int sequence = 1;
+            const string runId = "run-1";
+            var config = fixture.Configuration.PhaseFiveB;
+            var ordinary = RunPartyGenerator.Create(config, runId);
+            string intelligence = config.IntelligenceBands.First(profile => profile.Id != ordinary.IntelligenceId).Id;
+            var members = ordinary.Members.Select((member, i) => new ActualAdmittedMember(CombatC0Kernel.MemberId(runId, i),
+                config.Classes.First(profile => profile.ClassId != member.ClassId).ClassId,
+                config.Behaviors.First(profile => profile.Id != member.BehaviorProfileId).Id,
+                i == 0 ? 5 : i == 1 ? 2 : 1, i == 1)).ToArray();
+            var selected = new ActualAdmittedRoster(config.PartyRuleSourceId, ordinary.DeterministicSeed, intelligence, members);
+            var policy = LivingDungeonTwoFloorTests.Policy;
+            var profile = LivingDungeonTwoFloorTests.Profile(fixture);
+            var engine = new RunSimulationService(fixture.Configuration, PhaseSixA4Tests.Loot());
+            Assert.Throws<ArgumentException>(() => engine.StartTimedCombatSnapshot(sequence, snapshot, policy.Timing));
+            var execution = engine.AdmitActualCombat(sequence, snapshot, policy.Timing, rules, profile,
+                policy.MaximumBoundaryEvents, out var bounds, selectedRoster: selected);
+            RunExecution reopened = null;
+            try
+            {
+                var defenders = execution.Combat.Kernel.InspectMonsters();
+                Assert.That(defenders.Length, Is.EqualTo(2));
+                foreach (var defender in defenders)
+                {
+                    Assert.That(defender.MaxHealth, Is.EqualTo(rules.Resolve(defender.OptionId, 5).MaxHealth));
+                    Assert.That(defender.InitialHealth, Is.EqualTo(defender.MaxHealth - 1));
+                }
+                var checkpoint = execution.ExportCheckpoint(profile.Checkpoints);
+                var restored = engine.RestoreActualCombat(checkpoint.GetBytes(), checkpoint.Identity,
+                    checkpoint.StartIdentity, checkpoint.NextOrdinal, profile.Checkpoints);
+                Assert.That(restored.IsValid, Is.True, restored.FailureReason);
+                reopened = restored.Execution;
+                Assert.That(reopened.Party.IntelligenceId, Is.EqualTo(intelligence));
+                Assert.That(reopened.Party.Members.Select(member => (member.ClassId, member.BehaviorProfileId, member.Level, member.IsElite)),
+                    Is.EqualTo(members.Select(member => (member.ClassId, member.BehaviorId, member.Level, member.Elite))));
+                Assert.That(reopened.Party.Members.Select(member => member.MaxHealth),
+                    Is.EqualTo(members.Select(member => rules.Resolve(member.ClassId, member.Level).MaxHealth)));
+                Assert.That(reopened.Snapshot.MonsterStarts.Records.Select(record => (record.AssignmentId, record.Level, record.Health)),
+                    Is.EqualTo(starts.Records.Select(record => (record.AssignmentId, record.Level, record.Health))));
+                foreach (var run in new[] { execution, reopened })
+                    while (!run.IsTerminal)
+                        run.AdvanceCanonicalTrapBoundary(run.NextDueTime().Value, _ => TrapAuthorization.Activated);
+                CollectionAssert.AreEqual(execution.ExportCheckpoint(profile.Checkpoints).GetBytes(),
+                    reopened.ExportCheckpoint(profile.Checkpoints).GetBytes());
+                Assert.That(execution.TakeOutcome().CombatEvents.Count(combat => combat.TypedAttack != null), Is.Positive);
+                Assert.That(execution.NextOrdinal, Is.LessThanOrEqualTo(bounds.ScheduledEvents));
+                CollectionAssert.AreEqual(before, fixture.Session.GetCurrentBytes());
+            }
+            finally { reopened?.Abandon(); execution.Abandon(); }
+        }
+
+        [TestCase("entrance")]
+        [TestCase("movement")]
+        [TestCase("member")]
+        public void StructurallyInvalidSuccessorStartsFailWithoutAHashMismatch(string fault)
+        {
+            var fixture = PhaseSixA4Tests.Eligible(PhaseFourTestSupport.AuthoredInputs(null));
+            var snapshot = PhaseSixA4Tests.Snapshot(fixture);
+            snapshot.BindTraps(new CorridorContentAuthority(), new CorridorTrapPermission(2, 1));
+            var rules = ActualLevelCombatRules.Load();
+            var policy = LivingDungeonTwoFloorTests.Policy;
+            var profile = LivingDungeonTwoFloorTests.Profile(fixture);
+            var seeded = RunPartyGenerator.Create(fixture.Configuration.PhaseFiveB, "run-1");
+            var roster = ActualAdmittedRoster.FromSelection(seeded, null, null);
+            var entrances = snapshot.Floors.Select(floor => floor.EntranceSocket).ToArray();
+            if (fault == "entrance")
+                entrances[0] = new TileCoordinate(entrances[0].X + 1, entrances[0].Y);
+            if (fault == "member")
+                roster = new ActualAdmittedRoster(roster.RuleSourceId, roster.Seed, roster.IntelligenceId,
+                    roster.Members.Reverse());
+            var admission = new ActualCombatAdmission(rules, roster, entrances);
+            byte[] input = admission.Capture(1, snapshot, policy.Timing);
+            if (fault == "movement") input = BreakCapturedConnection(input);
+            var rejected = Assert.Throws<InvalidDataException>(() => ActualCombatAdmission.Recreate(input, profile.Checkpoints));
+            Assert.That(rejected.Message, Is.EqualTo(fault == "entrance" ? "run.withdrawal.invalid_path" : "run.checkpoint.invalid_inputs"));
+        }
+
+        private static byte[] BreakCapturedConnection(byte[] input)
+        {
+            using var reader = new BinaryReader(new MemoryStream(input));
+            reader.ReadInt32();
+            RunCheckpointCodec.Text(reader);
+            RunCheckpointCodec.Text(reader);
+            reader.ReadInt32();
+            CombatStartCapture.ReadTiming(reader);
+            for (int i = 0; i < 7; i++) RunCheckpointCodec.Text(reader);
+            reader.ReadInt64();
+            reader.ReadInt32();
+            RunCheckpointCodec.Text(reader);
+            reader.ReadInt32();
+            for (int i = 0; i < 3; i++) RunCheckpointCodec.Text(reader);
+            int start = (int)reader.BaseStream.Position;
+            var connections = JsonUtility.FromJson<RunConnectionSnapshot>(RunCheckpointCodec.Text(reader));
+            int end = (int)reader.BaseStream.Position;
+            var path = connections.Required[0].Path;
+            path[1] = path[0];
+            return RunCheckpointCodec.Bytes(writer => {
+                writer.Write(input, 0, start);
+                RunCheckpointCodec.Text(writer, JsonUtility.ToJson(connections));
+                writer.Write(input, end, input.Length - end);
+            });
+        }
 
         [Test]
         public void WithdrawnPartyRetracesAdmittedRouteAndReplaysWithAuthenticReceipts()
@@ -112,8 +236,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var monsters = new MonsterContinuityState(snapshot.MonsterStarts.Records.Select(m =>
                 new MonsterContinuityRecord(m.AssignmentId, 20, defender.MaxHealth, false)).ToArray());
             var before = fixture.Session.GetCurrentBytes();
-            var execution = engine.AdmitActualCombat(sequence, snapshot, policy.Timing, rules, profile,
-                policy.MaximumBoundaryEvents, out var bounds, preparedMonsters: monsters);
+            var execution = engine.AdmitActualCombat(sequence, snapshot.WithActualMonsterStarts(monsters),
+                policy.Timing, rules, profile, policy.MaximumBoundaryEvents, out var bounds);
             var steps = new System.Collections.Generic.List<RunStep>();
             try
             {
