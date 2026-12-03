@@ -192,8 +192,7 @@ lifecycle, reopen, or standalone checks.
    approved Editor setup with verified process and artifact preservation. Run
    earlier gates required by the risk or a governing authority. Submit any
    combined regression assessment used at this stage for independent acceptance.
-   Defer the other
-   mandatory final gates explicitly. Independent review determines whether the
+   Defer the other mandatory final gates explicitly. Independent review determines whether the
    owner may begin using the [prepared handoff](owner-uat-preparation-and-artifact-lifecycle.md).
 3. **Final merge readiness.** After owner acceptance, normally run the remaining
    expensive gates for player-facing work. Mark owner UAT Not Applicable for

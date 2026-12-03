@@ -20,7 +20,7 @@ python -B Tools/Presentation/qualification_reconciliation.py reviewed-assessment
 
 The reader emits deterministic JSON on stdout and a concise summary on stderr.
 Exit `0` means complete candidate coverage. Exit `1` means the valid evidence
-leaves missing or invalidated coverage. Exit `2` means evidence or manifest
+leaves missing, failed or invalidated coverage. Exit `2` means evidence or manifest
 validation failed. Every candidate requires independent gate acceptance. The
 reader opens evidence read-only and never opens a save lease or reservation.
 The default Git checkout for source comparison is the working directory.

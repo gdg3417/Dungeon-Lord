@@ -270,8 +270,10 @@ class ReconciliationTests(unittest.TestCase):
     def test_missing_adverse_disposition_and_earlier_recovery(self):
         failed, targeted = self.recovery()
         self.manifest["adverse"] = []
-        with self.assertRaisesRegex(ValueError, "Missing explicit adverse"):
-            self.assess(failed, targeted)
+        unresolved = self.assess(failed, targeted)
+        self.assertEqual("INCOMPLETE_ASSESSMENT", unresolved["status"])
+        self.assertEqual("failed", unresolved["cases"]["b"]["disposition"])
+        self.assertEqual("Missing explicit adverse-result disposition", unresolved["unresolved_adverse"][0]["reason"])
         failed, _ = self.recovery()
         early = self.execution("targeted", 0, [("b", "Passed")], ["b"])
         with self.assertRaisesRegex(ValueError, "later recovery"):
@@ -336,6 +338,18 @@ class ReconciliationTests(unittest.TestCase):
         run = self.all_pass()
         run["review"]["invocation_sha256"] = "1" * 64
         with self.assertRaisesRegex(ValueError, "Unreviewed invocation change"):
+            self.assess(run)
+
+    def test_save_isolation_must_match_backing_product(self):
+        run = self.all_pass()
+        self.mutate_record(run, lambda _, campaign: campaign["plan"]["isolation"].update(
+            save=str(self.root / "saves" / "passing" / ".." / "discovery")))
+        with self.assertRaisesRegex(ValueError, "local absolute Windows identity"):
+            self.assess(run)
+        run = self.all_pass()
+        self.mutate_record(run, lambda _, campaign: campaign["plan"]["isolation"].update(
+            save=str(self.root / "saves" / "discovery")))
+        with self.assertRaisesRegex(ValueError, "Missing product/save isolation"):
             self.assess(run)
 
     def test_narrow_prior_source_and_dependencies(self):

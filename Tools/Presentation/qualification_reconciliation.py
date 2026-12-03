@@ -31,6 +31,15 @@ def timestamp(value):
     return time
 
 
+def windows_path(value):
+    path = PureWindowsPath(text(value))
+    require(path.is_absolute() and not path.drive.startswith("\\")
+            and all(part != ".." and not part.endswith((".", " ")) and ":" not in part
+                    and not PureWindowsPath(part).is_reserved() for part in path.parts[1:]),
+            "Expected a local absolute Windows identity")
+    return path
+
+
 def unique(values):
     items = list(values)
     require(len(set(items)) == len(items), "Duplicate selection or identity")
@@ -203,8 +212,11 @@ def stage_bundle(evidence, entry, mode, discovery=False):
     isolation = campaign["plan"]["isolation"]
     for field in ("project", "product", "save"):
         text(isolation[field])
-    require(PureWindowsPath(isolation["project"]) == PureWindowsPath(campaign["project"])
-            and PureWindowsPath(isolation["save"]).is_absolute(), "Missing product/save isolation")
+    isolated_project = windows_path(isolation["project"])
+    isolated_save = windows_path(isolation["save"])
+    require(isolated_project == windows_path(campaign["project"])
+            and isolated_save.name == isolation["product"]
+            and not isolated_save.is_relative_to(isolated_project), "Missing product/save isolation")
     restore = evidence.json(entry["preservation"])
     require(restore["source"] == campaign["source_sha"] and restore["protected_preserved"] is True,
             "Failed preservation or source mismatch")
@@ -298,6 +310,9 @@ def source_differences(repository, old, new):
         require(re.fullmatch(r"[0-9a-f]{40}", sha), "Expected exact source SHA")
     if old == new:
         return set()
+    for sha in (old, new):
+        kind = subprocess.check_output(["git", "cat-file", "-t", sha], cwd=repository, text=True)
+        require(kind.strip() == "commit", "Source comparison requires exact Git commits")
     data = subprocess.check_output(
         ["git", "diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", old, new, "--"],
         cwd=repository)
@@ -361,6 +376,10 @@ def match_cases(cases, inventory, explicit):
     return matched
 
 
+def core_references(entry):
+    return {key: entry[key] for key in ("campaign", "report", "original_inputs", "preservation")}
+
+
 def reconcile(manifest, evidence_root, repository):
     evidence = Evidence(evidence_root)
     target = manifest["target"]
@@ -398,16 +417,20 @@ def reconcile(manifest, evidence_root, repository):
     runs, credit, adverse = {}, {}, {}
     observations = defaultdict(list)
     invalidated = set()
-    used_saves = {PureWindowsPath(discovery["isolation"]["save"])}
+    used_saves = {windows_path(discovery["isolation"]["save"])}
+    used_products = {discovery["isolation"]["product"].casefold()}
     for entry in manifest["executions"]:
         run = stage_bundle(evidence, entry, mode)
         campaign = run["campaign"]
         key = campaign["id"]
         require(key not in runs and key != discovery["campaign"]["id"], "Duplicate campaign")
-        save = PureWindowsPath(run["isolation"]["save"])
-        require(all(not (save.is_relative_to(old) or old.is_relative_to(save)) for old in used_saves),
+        save = windows_path(run["isolation"]["save"])
+        product = run["isolation"]["product"].casefold()
+        require(product not in used_products
+                and all(not (save.is_relative_to(old) or old.is_relative_to(save)) for old in used_saves),
                 "Overlapping campaign save isolation")
         used_saves.add(save)
+        used_products.add(product)
         source = campaign["source_sha"]
         review = review_record(entry["review"])
         changed = source_differences(repository, source, target["source"])
@@ -464,6 +487,7 @@ def reconcile(manifest, evidence_root, repository):
                          original_input=run["original_hash"], restored_input=run["original_hash"],
                          prepared_input=run["prepared_hash"], tools=run["tools"], invocation=run["invocation"],
                          generated_inputs=run["input_changes"],
+                         evidence=core_references(entry),
                          selection=sorted(selected) if entry["selection"] != "all" else "all", review=review,
                          aliases=sorted(entry["aliases"], key=lambda row: row["id"]))
 
@@ -482,20 +506,21 @@ def reconcile(manifest, evidence_root, repository):
         text(row["risk_assessment"])
         dispositions[pair] = row
     unresolved = {pair[1] for pair in adverse.keys() - dispositions.keys()}
-    require(not unresolved, "Missing explicit adverse-result disposition")
 
     matrix = {}
     for key, case in sorted(inventory.items()):
         disposition, campaign = credit.get(key, ("outstanding", None))
-        if key in invalidated and disposition != "fresh_pass":
+        if key in unresolved:
+            disposition, campaign = "failed", None
+        elif key in invalidated and disposition != "fresh_pass":
             disposition, campaign = "invalidated", None
         matrix[key] = dict(discovery=case, disposition=disposition, credit_campaign=campaign,
                            observations=sorted(observations[key], key=lambda row: row["campaign"]))
     counts = dict.fromkeys(("applicable_prior_pass", "fresh_pass", "authorized_expected_skip",
-                           "outstanding", "invalidated"), 0)
+                           "outstanding", "failed", "invalidated"), 0)
     counts.update(Counter(row["disposition"] for row in matrix.values()))
     return dict(schema=1, target=target,
-                status="INCOMPLETE_ASSESSMENT" if counts["outstanding"] or counts["invalidated"]
+                status="INCOMPLETE_ASSESSMENT" if unresolved or counts["outstanding"] or counts["invalidated"]
                 else "COMPLETE_CANDIDATE_COVERAGE",
                 independent_gate_acceptance="REQUIRED",
                 discovery=dict(campaign=discovery["campaign"]["id"], verdict=discovery["campaign"]["status"],
@@ -503,9 +528,13 @@ def reconcile(manifest, evidence_root, repository):
                                original_input=discovery["original_hash"], restored_input=discovery["original_hash"],
                                prepared_input=discovery["prepared_hash"], tools=discovery["tools"],
                                generated_inputs=discovery["input_changes"],
+                               evidence=core_references(manifest["discovery"]),
                                invocation=discovery["invocation"], review=discovery_review),
                 executions=runs, evidence=evidence.hashes, counts=counts, cases=matrix,
-                expected_skips=skips, adverse=[dispositions[pair] for pair in sorted(dispositions)])
+                expected_skips=skips, adverse=[dispositions[pair] for pair in sorted(dispositions)],
+                unresolved_adverse=[dict(campaign=key, case=case, result=adverse[key, case],
+                                         reason="Missing explicit adverse-result disposition")
+                                    for key, case in sorted(adverse.keys() - dispositions.keys())])
 
 
 def main():
