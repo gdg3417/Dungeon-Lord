@@ -8,11 +8,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     internal static class TransferCheckpointCodec
     {
         internal const int Format = 3;
+        internal const int ActualFormat = 5;
+        private const string ActualContract = "run.execution.actual-level-transfer.v1";
+        private const string ActualEvidence = "run.combat.actual-level-prefix.v1";
+        private static string EvidenceFor(RunExecution e) => e.Combat.Kernel.ActualRules == null ? Evidence : ActualEvidence;
         internal const string Contract = "run.execution.foreground-transfer.v2";
         internal const string Evidence = "run.combat.transfer-prefix.v2";
 
-        internal static byte[] WrapStart(byte[] combatStart, long maximum) => RunCheckpointCodec.Bytes(w => {
-            RunCheckpointCodec.Text(w, Contract); w.Write(Format); w.Write(maximum); RunCheckpointCodec.Blob(w, combatStart);
+        internal static byte[] WrapStart(byte[] combatStart, long maximum, bool actual = false) => RunCheckpointCodec.Bytes(w => {
+            RunCheckpointCodec.Text(w, actual ? ActualContract : Contract); w.Write(actual ? ActualFormat : Format); w.Write(maximum); RunCheckpointCodec.Blob(w, combatStart);
         });
         private static void Gate(BinaryWriter w, TransferControl g)
         {
@@ -43,11 +47,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         private static byte[] Inspection(RunExecution e) => Inspection(e, CombatCheckpointCodec.Inspection(e));
         private static byte[] Inspection(RunExecution e, byte[] combatInspection) => RunCheckpointCodec.Bytes(w => {
-            RunCheckpointCodec.Text(w, Evidence); RunCheckpointCodec.Blob(w, combatInspection);
+            RunCheckpointCodec.Text(w, EvidenceFor(e)); RunCheckpointCodec.Blob(w, combatInspection);
             RunCheckpointCodec.Text(w, e.OccupiedFloor); w.Write(e.TransferWaiting); w.Write(e.TransferReleased); Gate(w, e.TransferGate);
         });
         internal static byte[] Fold(byte[] prefix, RunStep step, RunExecution e) => RunCheckpointCodec.Hash(RunCheckpointCodec.Bytes(w => {
-            RunCheckpointCodec.Text(w, Evidence);
+            RunCheckpointCodec.Text(w, EvidenceFor(e));
             // Both envelopes describe this same synchronous committed event. Reuse
             // only the bytes captured by its combat fold; no execution/state cache.
             RunCheckpointCodec.Blob(w, CombatCheckpointCodec.Fold(prefix, step, e, out var combatInspection));
@@ -58,7 +62,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (limits == null || e.NextOrdinal > limits.MaximumReplayEvents || e.Combat.Kernel.Configuration.MaximumWork > limits.MaximumCombatWork)
                 throw new InvalidOperationException("run.checkpoint.replay_limit");
             var payload = RunCheckpointCodec.Bytes(w => {
-                w.Write(Format); RunCheckpointCodec.Text(w, Contract); RunCheckpointCodec.Text(w, Evidence);
+                bool actual = e.Combat.Kernel.ActualRules != null;
+                w.Write(actual ? ActualFormat : Format);
+                RunCheckpointCodec.Text(w, actual ? ActualContract : Contract);
+                RunCheckpointCodec.Text(w, EvidenceFor(e));
                 RunCheckpointCodec.Blob(w, e.StartInputs); w.Write(e.NextOrdinal); w.Write(e.Inspect().LogicalTime);
                 w.Write(e.AcceptedDeadline); w.Write(e.IsTerminal); w.Write(e.OutcomeTaken); Gate(w, e.TransferGate);
                 RunCheckpointCodec.Blob(w, e.PrefixDigest); RunCheckpointCodec.Blob(w, Inspection(e));
@@ -68,7 +75,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         internal static RunCheckpointRestoreResult Restore(byte[] bytes, string identity, string startIdentity,
             long expectedOrdinal, RunCheckpointLimits limits, bool presentation, CombatStartCapture.AdmissionPreparation preparation = null,
-            System.Collections.Generic.IReadOnlyList<TrapDecision> trapDecisions = null)
+            System.Collections.Generic.IReadOnlyList<TrapDecision> trapDecisions = null, bool allowActual = false)
         {
             RunExecution e = null;
             try {
@@ -77,7 +84,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 var payload = bytes.Take(bytes.Length - 32).ToArray();
                 if (!RunCheckpointCodec.Hash(payload).SequenceEqual(bytes.Skip(payload.Length))) throw new InvalidDataException();
                 using var r = new BinaryReader(new MemoryStream(payload), new UTF8Encoding(false, true));
-                if (r.ReadInt32() != Format || RunCheckpointCodec.Text(r) != Contract || RunCheckpointCodec.Text(r) != Evidence)
+                int format = r.ReadInt32();
+                bool actual = format == ActualFormat;
+                string contract = actual ? ActualContract : Contract;
+                if ((actual ? !allowActual : format != Format) || RunCheckpointCodec.Text(r) != contract ||
+                    RunCheckpointCodec.Text(r) != (actual ? ActualEvidence : Evidence))
                     throw new InvalidDataException();
                 var start = RunCheckpointCodec.Blob(r);
                 if (RunCheckpointCodec.Identity(start) != startIdentity) throw new InvalidDataException();
@@ -89,9 +100,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     throw new InvalidDataException();
                 if (gate?.ReleaseOrdinal >= 0 && gate.VacancyOrdinal >= limits.MaximumReplayEvents) throw new InvalidDataException();
                 using (var sr = new BinaryReader(new MemoryStream(start), new UTF8Encoding(false, true))) {
-                    if (RunCheckpointCodec.Text(sr) != Contract || sr.ReadInt32() != Format) throw new InvalidDataException();
+                    if (RunCheckpointCodec.Text(sr) != contract || sr.ReadInt32() != format) throw new InvalidDataException();
                     long maximum = sr.ReadInt64(); var inner = RunCheckpointCodec.Blob(sr); RunCheckpointCodec.End(sr);
-                    e = CombatStartCapture.Recreate(inner, limits, DungeonSpatial.MonsterRecoveryRules.Executable, preparation, start);
+                    e = actual ? ActualCombatAdmission.Recreate(inner, limits) :
+                        CombatStartCapture.Recreate(inner, limits, DungeonSpatial.MonsterRecoveryRules.Executable, preparation, start);
                     e.EnableTransfers();
                     if (e.MaximumEvents != maximum || !e.StartInputs.SequenceEqual(start)) throw new InvalidDataException();
                 }

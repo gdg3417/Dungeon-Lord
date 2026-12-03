@@ -686,7 +686,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .ThenBy(value => value?.Sequence ?? 0L)
                 .ThenBy(value => value?.AssignmentId, StringComparer.Ordinal)
                 .ThenBy(value => value?.OptionId, StringComparer.Ordinal).ToArray();
-        private static bool IsPersistentId(string value)
+        internal static bool IsPersistentId(string value)
         {
             if (string.IsNullOrEmpty(value)) return false;
             bool separator = true;

@@ -1032,7 +1032,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         internal static Fixture CreateAmendmentAOwnerFloorTwo(long utc, byte[][] recoveryInputBytes = null,
-            bool productionTrapRules = false)
+            bool productionTrapRules = false, bool rotateFirstRoom = false)
         {
             // Use the existing Architecture eligibility and floor-construction
             // fixture, then stage the approved diagnostic geometry as a detached
@@ -1045,7 +1045,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var floor = spatial.Floors.Single(value => value.FloorInstanceId == floorTwoId);
             var ordered = floor.Layout.Rooms.OrderBy(room => room.Anchor.Y).ToArray();
             ordered[0].Anchor = new TileCoordinate(2, 5);
-            ordered[1].Anchor = new TileCoordinate(6, 5);
+            ordered[1].Anchor = new TileCoordinate(rotateFirstRoom ? 7 : 6, 5);
+            if (rotateFirstRoom)
+            {
+                ordered[0].RoomDefinitionId = "spatial.room.rectangle";
+                ordered[0].Orientation = CardinalOrientation.Ninety;
+            }
             var entranceFixed = floor.FixedStructures.Single(structure => structure.Kind == FixedSpatialStructureKind.Entrance);
             entranceFixed.Anchor = new TileCoordinate(1, 0);
             entranceFixed.Orientation = CardinalOrientation.Zero;
@@ -1060,15 +1065,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var incoming = floor.Layout.Edges.Single(edge => edge.SourceNodeId == entrance.NodeId);
             var middle = floor.Layout.Edges.Single(edge => edge.SourceNodeId == a.NodeId);
             var outgoing = floor.Layout.Edges.Single(edge => edge.DestinationNodeId == completion.NodeId);
-            SetOwnerPassage(incoming, "route", "south", new TileCoordinate(2, 2), new TileCoordinate(3, 2),
+            SetOwnerPassage(incoming, "route", rotateFirstRoom ? "perimeter.east.1" : "south",
+                new TileCoordinate(2, 2), new TileCoordinate(3, 2),
                 new TileCoordinate(3, 3), new TileCoordinate(3, 4));
             middle.DestinationNodeId = b.NodeId;
             middle.ConnectionKind = FloorRouteConnectionKind.DirectDoorway;
             middle.CorridorDefinitionId = string.Empty;
             middle.Footprint = null;
-            middle.AuthoredGeometry = new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "west" };
-            SetOwnerPassage(outgoing, "north.2", "route", new TileCoordinate(8, 9), new TileCoordinate(9, 9),
-                new TileCoordinate(10, 9), new TileCoordinate(11, 9), new TileCoordinate(11, 10), new TileCoordinate(11, 11));
+            middle.AuthoredGeometry = new AuthoredRouteGeometry {
+                SourcePointId = rotateFirstRoom ? "north" : "east", DestinationPointId = "west" };
+            var outgoingPassage = new[] { new TileCoordinate(8, 9), new TileCoordinate(9, 9),
+                new TileCoordinate(10, 9), new TileCoordinate(11, 9), new TileCoordinate(11, 10), new TileCoordinate(11, 11) };
+            SetOwnerPassage(outgoing, "north.2", "route", outgoingPassage.Skip(rotateFirstRoom ? 1 : 0).ToArray());
             var structural = CanonicalSpatialSaveContracts.Validate(spatial, floorTwo.Profile.Canonical.Spatial, false);
             Assert.That(structural.IsValid, Is.True, string.Join(",", structural.Issues));
             var catalog = floorTwo.Production.Catalog;
@@ -1078,7 +1086,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 new SpatialValidationWorkloadLimits(floorTwo.Profile.Canonical.Spatial.MaximumMaterializedTiles),
                 floor.FixedStructures, catalog.FixedStructures);
             Assert.That(layout.IsValid, Is.True, string.Join(", ", layout.Issues.Select(issue => $"{issue.SubjectId}: {issue.Reason}")));
-            Assert.That(layout.Capacity.UsedFloorSpaceCapacity, Is.EqualTo(52));
+            Assert.That(layout.Capacity.UsedFloorSpaceCapacity, Is.EqualTo(rotateFirstRoom ? 50 : 52));
             var semantic = DetachedCanonicalProductionSemanticValidation.Validate(spatial, floorTwo.Production,
                 floorTwo.Configuration, floorTwo.Profile.Canonical.Spatial, floorTwo.Occupancy, requirePositions: true);
             Assert.That(semantic.IsValid, Is.True, string.Join(",", semantic.Issues));
@@ -1088,7 +1096,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             PhaseSixA4Tests.AddContent(floorTwo, 1, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
             floorTwo.Accept(PhaseSixA4Tests.Writer(floorTwo).CommitFloorLifecycle(floorTwo.ActivePath, floorTwo.FileSystem,
                 floorTwo.Session, floorTwo.Runtime, FloorLifecycleAction.Activate, floorTwoId));
-            VerifyOwnerInsertionBaseline(floorTwo, floorTwoId, new TileCoordinate(2, 5), new TileCoordinate(6, 5));
+            VerifyOwnerInsertionBaseline(floorTwo, floorTwoId, ordered[0].Anchor, ordered[1].Anchor);
             return floorTwo;
         }
 

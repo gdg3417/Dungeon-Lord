@@ -14,6 +14,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const string Workload = "combat.c0.workload_exceeded";
         private readonly CombatC0QualificationConfig config;
         private readonly RunParty party;
+        internal ActualLevelCombatRules ActualRules { get; }
         private readonly Actor[] members, monsters;
         private readonly Dictionary<string, Actor> monstersByAssignment;
         private readonly Dictionary<string, CombatC0AttackProfile> classProfiles;
@@ -32,6 +33,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal RunPartyMember Member;
             internal CombatC0MonsterPlacement Placement;
             internal CombatC0AttackProfile Profile;
+            internal ActualCombatStats Stats;
             internal bool IsMonster => Placement != null;
         }
         internal string RulesId { get; }
@@ -47,18 +49,37 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         internal CombatC0AttackProfile MonsterProfile(string assignment) => monstersByAssignment[assignment].Profile;
         internal CombatC0AttackProfile MemberProfile(string classId) => classProfiles[classId];
+        internal CombatC0AttackProfile MemberProfile(RunPartyMember member) =>
+            ActualRules == null ? MemberProfile(member.ClassId) : members.Single(a => a.Member == member).Profile;
+
+        internal int UnclippedDamage(string actor, string target)
+        {
+            var source = members.Concat(monsters).Single(a => a.Id == actor);
+            var victim = members.Concat(monsters).Single(a => a.Id == target);
+            return ActualRules.ResolveAttack(source.Stats, victim.Profile.Id, victim.Stats, int.MaxValue).Damage;
+        }
+
+        private static CombatC0AttackProfile GeometryProfile(CombatC0AttackProfile profile, ActualCombatStats stats) =>
+            stats == null ? profile : new CombatC0AttackProfile(profile.Id,
+                "combat.actual_level.basic." + profile.Id, 0, stats.Initiative, stats.MaxHealth,
+                profile.TargetClassOrder?.ToArray(), stats.Adjacent ? CombatC0Config.Melee : CombatC0Config.Ranged, stats.Range);
         internal CombatC0MonsterState[] InspectMonsters() => monsters.Select(m => new CombatC0MonsterState(
             m.Placement, m.Profile.MonsterHealth, m.Health, m.InitialHealth, m.InitialRevival)).ToArray();
-        internal static string MemberId(RunParty party, int ordinal) => party.RunId + "/member/" + ordinal.ToString(CultureInfo.InvariantCulture);
+        internal static string MemberId(RunParty party, int ordinal) => MemberId(party.RunId, ordinal);
+        internal static string MemberId(string runId, int ordinal) => runId + "/member/" + ordinal.ToString(CultureInfo.InvariantCulture);
         internal static string MonsterId(RunParty party, string assignment) => party.RunId + "/monster/" + assignment;
         internal int MonsterHealth(string assignment) => monstersByAssignment[assignment].Health;
         internal bool MonsterEligible(string assignment) => monstersByAssignment[assignment].Health > 0 && !monstersByAssignment[assignment].InitialRevival;
 
         internal CombatC0Kernel(RunParty party, CombatC0QualificationConfig config, CombatC0MonsterPlacement[] placements,
-            MonsterContinuityState continuity = null)
+            MonsterContinuityState continuity = null, ActualLevelCombatRules actualRules = null)
         {
             this.party = party; this.config = config;
-            RulesId = continuity == null ? config?.RulesId : MonsterRecoveryRules.Executable;
+            ActualRules = actualRules;
+            RulesId = actualRules != null ? ActualLevelCombatRules.Executable :
+                continuity == null ? config?.RulesId : MonsterRecoveryRules.Executable;
+            if (actualRules != null && (continuity == null || config == null || actualRules.WithdrawalRounds > config.MaximumRounds))
+                throw new ArgumentException(InvalidState);
             if (party == null || config == null || placements == null || string.IsNullOrWhiteSpace(party.RunId) ||
                 party.Members == null || party.Members.Count == 0 ||
                 (long)party.Members.Count + placements.Length > config.MaximumParticipants) throw new ArgumentException(InvalidState);
@@ -68,16 +89,22 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 !config.Monsters.Any(c => c.Id == p.OptionId)) ||
                 placements.Select(p => p.AssignmentId).Distinct(StringComparer.Ordinal).Count() != placements.Length)
                 throw new ArgumentException(InvalidState);
-            members = party.Members.OrderBy(m => m.MemberOrdinal).Select(m => new Actor { Id = MemberId(party, m.MemberOrdinal),
-                ClassId = m.ClassId, Member = m, Order = m.MemberOrdinal, Profile = config.Classes.Single(p => p.Id == m.ClassId) }).ToArray();
+            members = party.Members.OrderBy(m => m.MemberOrdinal).Select(m => {
+                var stats = actualRules?.Resolve(m.ClassId, m.Level, requireEnabled: true);
+                return new Actor { Id = MemberId(party, m.MemberOrdinal), ClassId = m.ClassId, Member = m,
+                    Order = m.MemberOrdinal, Stats = stats,
+                    Profile = GeometryProfile(config.Classes.Single(p => p.Id == m.ClassId), stats) };
+            }).ToArray();
             var starts = continuity?.Records.ToDictionary(r => r.AssignmentId, StringComparer.Ordinal);
             if (starts != null) ChargeGeometry(checked((long)starts.Count + placements.Length));
             monsters = placements.OrderBy(p => p.Sequence).ThenBy(p => p.AssignmentId, StringComparer.Ordinal).Select(p => {
                 var profile = config.Monsters.Single(c => c.Id == p.OptionId);
                 var start = starts == null ? null : starts[p.AssignmentId];
+                var stats = actualRules?.Resolve(p.OptionId, start.Level, requireEnabled: true);
+                profile = GeometryProfile(profile, stats);
                 if (start != null && (start.Health < 0 || start.Health > profile.MonsterHealth || (start.Health == 0 && !start.RevivalRequired)))
                     throw new ArgumentException(InvalidState);
-                return new Actor { Id = MonsterId(party, p.AssignmentId), Order = p.Sequence, Placement = p, Profile = profile,
+                return new Actor { Id = MonsterId(party, p.AssignmentId), Order = p.Sequence, Placement = p, Profile = profile, Stats = stats,
                     Health = start?.Health ?? profile.MonsterHealth, InitialHealth = start?.Health ?? profile.MonsterHealth,
                     InitialRevival = start?.RevivalRequired ?? false };
             }).ToArray();
@@ -168,7 +195,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             string encounter = party.RunId + "/combat/" + completed.Count.ToString(CultureInfo.InvariantCulture);
             var events = new List<CombatC0Event>();
             int actionOrdinal = 0;
-            void Emit(CombatC0EventKind kind, CombatC0Reason reason, int round, Actor actor = null, Actor target = null, int before = 0, int after = 0)
+            void Emit(CombatC0EventKind kind, CombatC0Reason reason, int round, Actor actor = null, Actor target = null, int before = 0, int after = 0, TypedAttack typed = null)
             {
                 if ((long)eventCount + events.Count >= config.MaximumEvents) throw new InvalidOperationException(Workload);
                 events.Add(new CombatC0Event(party.RunId, encounter, checked(eventCount + events.Count),
@@ -176,7 +203,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     round, floor, room, kind, reason, actor?.Id, target?.Id, actor?.Profile.AttackId,
                     actor != null && positions.TryGetValue(actor.Id, out var source) ? source : (TileCoordinate?)null,
                     target != null && positions.TryGetValue(target.Id, out var destination) ? destination : (TileCoordinate?)null, before, after,
-                    executable: RulesId, targeting: config.TargetingId));
+                    executable: RulesId, targeting: config.TargetingId, typedAttack: typed));
             }
             Emit(CombatC0EventKind.EncounterStart, CombatC0Reason.Legal, 0);
             foreach (var link in links.Values.OrderBy(l => l.ActorId, StringComparer.Ordinal).ThenBy(l => l.TargetId, StringComparer.Ordinal))
@@ -195,10 +222,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 return null;
             }
             var completion = Terminal();
-            int round = 0;
+            int round = 0, ineffectiveRounds = 0;
             while (!completion.HasValue && round < config.MaximumRounds)
             {
-                round++; bool damaged = false;
+                round++; bool damaged = false, defenderDamaged = false;
                 foreach (var actor in participating)
                 {
                     Charge(1);
@@ -211,13 +238,25 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     }
                     if (target == null) { Emit(CombatC0EventKind.Skipped, CombatC0Reason.NoLivingLegalTarget, round, actor); continue; }
                     int before = health[target.Id];
-                    health[target.Id] = actor.Profile.Damage >= before ? 0 : before - actor.Profile.Damage;
+                    var typed = ActualRules?.ResolveAttack(actor.Stats, target.Profile.Id, target.Stats, before);
+                    int damage = typed?.Damage ?? actor.Profile.Damage;
+                    health[target.Id] = damage >= before ? 0 : before - damage;
+                    defenderDamaged |= target.IsMonster && health[target.Id] < before;
                     damaged |= health[target.Id] < before;
-                    Emit(CombatC0EventKind.Attack, CombatC0Reason.Legal, round, actor, target, before, health[target.Id]);
+                    Emit(CombatC0EventKind.Attack, CombatC0Reason.Legal, round, actor, target, before, health[target.Id], typed);
                     completion = Terminal();
                     if (completion.HasValue) break;
                 }
-                if (!completion.HasValue && !damaged) completion = CombatC0Reason.ZeroDamageRound;
+                if (!completion.HasValue)
+                {
+                    if (ActualRules == null && !damaged) completion = CombatC0Reason.ZeroDamageRound;
+                    if (ActualRules != null)
+                    {
+                        ineffectiveRounds = defenderDamaged ? 0 : ineffectiveRounds + 1;
+                        if (ineffectiveRounds == ActualRules.WithdrawalRounds)
+                            completion = CombatC0Reason.IneffectiveCombatWithdrawal;
+                    }
+                }
             }
             if (!completion.HasValue) completion = CombatC0Reason.RoundLimit;
             if (config.IsProduction && (completion == CombatC0Reason.ZeroDamageRound || completion == CombatC0Reason.RoundLimit))

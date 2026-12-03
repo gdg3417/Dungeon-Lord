@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 
 namespace DungeonBuilder.M0.Gameplay.RunSimulation
@@ -8,7 +9,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     public sealed partial class RunSimulationService
     {
         private sealed class SpatialRoomResolution
-        { internal MvpPlacementEffectsSummary Effects; internal double MaximumPressure; }
+        {
+            internal MvpPlacementEffectsSummary Effects;
+            internal double MaximumPressure;
+            internal TileCoordinate[] WithdrawalPath;
+            internal int WithdrawalAnchor;
+        }
 
         private IEnumerable<RunStep> ResolveSpatialRoom(MvpOrderedRouteRoom room, RunParty party,
             List<RunEncounterEvent> encounters, List<RunSpatialEvent> evidence, RunPostureConfig posture,

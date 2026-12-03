@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 Snapshot.Floors.Count > 2) throw new InvalidOperationException("living.transfer.invalid");
             TransferContract = true;
             maximumEvents = checked(maximumEvents + 2 * (Snapshot.Floors.Count - 1));
-            StartInputs = TransferCheckpointCodec.WrapStart(StartInputs, maximumEvents);
+            StartInputs = TransferCheckpointCodec.WrapStart(StartInputs, maximumEvents, Combat.Kernel.ActualRules != null);
             PrefixDigest = RunCheckpointCodec.Hash(StartInputs);
         }
 

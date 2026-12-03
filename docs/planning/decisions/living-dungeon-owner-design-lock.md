@@ -113,6 +113,8 @@ Apply DL-GAME-030–036 as later foreground mechanics land. Preserve authentic H
 
 ## 2026-12-02 Adventurer and Combat successor
 
+The occupied floor remains reserved until authenticated withdrawal terminal handling. Its Entrance Hall is the withdrawal extraction endpoint, including on Floor 2. Floor 1 occupancy, recovery and subsequent changes remain under their existing authorities. [Owner amendment](gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)
+
 DL-GAME-037–042 preserve existing cadence, canonical occupancy and genuine observable scope under future statistical recruitment. Pin actual admitted levels and resolved stats across floors and reopen. No hidden expedition report or nonreturn inference from a technical interruption. Terminal action and death evidence follows the appropriate current or successor rules once only. Preserve lawful committed time and evidence during reviewed recoverable continuation. Exact offline adoption and eligibility/parity are Milestone 6.
 
 [Canonical supplement decisions](gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

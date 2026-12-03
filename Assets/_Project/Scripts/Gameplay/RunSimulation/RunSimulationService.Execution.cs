@@ -35,7 +35,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         private RunExecution StartCapturedSnapshot(int sequence, ActiveFloorRunSnapshot snapshot,
-            RunLogicalTiming timing, long? eventLimit, bool manual, bool persistent = true)
+            RunLogicalTiming timing, long? eventLimit, bool manual, bool persistent = true,
+            ActualCombatAdmission admission = null)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
             if (snapshot.HasTrapAuthorization && (!manual || snapshot.CombatRules == null))
@@ -48,7 +49,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var objective = TransientDepthObjective.Select(config.PhaseSix, RunId(sequence));
             return engine.CreateExecution(snapshot.InitialRuntime, snapshot.TickStarted, sequence, snapshot.PostureId,
                 first.RequiredRooms.Select(r => r.Room).ToArray(), traversal, snapshot, objective, timing, eventLimit,
-                manual ? snapshot.CombatRules : null, manual ? snapshot.CombatBounds : null, manual && persistent ? snapshot.MonsterStarts : null);
+                manual ? snapshot.CombatRules : null, manual ? snapshot.CombatBounds : null,
+                manual && persistent ? snapshot.MonsterStarts : null, admission);
         }
 
         public RunExecution StartRoute(StructureRuntimeState runtime, long tickStarted, int sequence,
@@ -59,7 +61,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             string postureId, MvpOrderedRouteRoom[] route, BranchTraversal traversal, ActiveFloorRunSnapshot snapshot,
             TransientDepthObjective objective, RunLogicalTiming timing, long? eventLimit,
             CombatC0QualificationConfig combatRules = null, CombatC0RoomBounds[] combatBounds = null,
-            DungeonSpatial.MonsterContinuityState monsterStarts = null)
+            DungeonSpatial.MonsterContinuityState monsterStarts = null, ActualCombatAdmission admission = null)
         {
             if (runtime == null) throw new ArgumentNullException(nameof(runtime));
             if (tickStarted < 0 || sequence <= 0) throw new ArgumentException("run.execution.invalid_identity");
@@ -88,7 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (timing != null && snapshot == null && rooms.Any(r => r.Spatial == null))
                 throw new ArgumentException("run.execution.timed_geometry_required");
             long bound = 1; // terminal
-            long combatPlanningWork = 0;
+            long combatPlanningWork = 0, returnRoomEdges = 0;
             void ChargePlanning(long units)
             {
                 combatPlanningWork = checked(combatPlanningWork + units);
@@ -104,6 +106,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 {
                     var path = r.Spatial == null ? null : IntraroomTraversal.Plan(r, combatRules == null,
                         combatRules == null ? (Action<long>)null : ChargePlanning);
+                    if (admission != null) returnRoomEdges = checked(returnRoomEdges + path.Path.LongLength - 1);
                     bound = checked(bound + 4 + (path?.Path.LongLength ?? 0) +
                         (path?.Interactions.LongLength ?? r.OrderedAssignments().LongLength) +
                         (combatRules == null ? 0 : r.OrderedAssignments().LongCount(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)));
@@ -113,15 +116,18 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
             // Geometry-only bounds are conservative cardinalities, not gameplay tuning.
             if (snapshot != null) bound = checked(bound + snapshot.ConnectionWorkBound + snapshot.RequiredTrapVisits.LongCount());
+            if (admission != null) bound = checked(bound + returnRoomEdges + snapshot.ConnectionWorkBound + 2);
             if (eventLimit.HasValue && (eventLimit.Value > bound ||
                 snapshot?.HasTrapAuthorization == true && eventLimit.Value != bound))
                 throw new ArgumentException("run.execution.invalid_limit");
-            var state = new RunExecution(RunPartyGenerator.Create(capturedConfig.PhaseFiveB, RunId(sequence)), timing,
+            var party = admission == null ? RunPartyGenerator.Create(capturedConfig.PhaseFiveB, RunId(sequence)) :
+                admission.Roster.CreateParty(capturedConfig.PhaseFiveB, RunId(sequence), admission.Rules);
+            var state = new RunExecution(party, timing,
                 eventLimit ?? bound) { Traversal = traversal, Snapshot = snapshot };
             if (combatRules != null)
             {
                 state.Combat = new CombatC0ExecutionState(state.Party, combatRules,
-                    plans.SelectMany(p => p.RequiredRooms.Select(r => r.Room)).ToArray(), combatBounds, monsterStarts);
+                    plans.SelectMany(p => p.RequiredRooms.Select(r => r.Room)).ToArray(), combatBounds, monsterStarts, admission?.Rules);
                 state.Combat.Kernel.ChargeGeometry(combatPlanningWork);
             }
             else

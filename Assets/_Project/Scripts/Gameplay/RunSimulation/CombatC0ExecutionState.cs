@@ -13,7 +13,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal readonly List<CombatC0Event> Events = new List<CombatC0Event>();
         private readonly Dictionary<(string, string), CombatC0RoomBounds> bounds;
         internal CombatC0ExecutionState(RunParty party, CombatC0QualificationConfig rules,
-            MvpOrderedRouteRoom[] rooms, CombatC0RoomBounds[] geometry, MonsterContinuityState continuity = null)
+            MvpOrderedRouteRoom[] rooms, CombatC0RoomBounds[] geometry, MonsterContinuityState continuity = null,
+            ActualLevelCombatRules actualRules = null)
         {
             if (geometry == null || rooms.Any(r => r.Spatial == null)) throw new ArgumentException(CombatC0Kernel.InvalidState);
             bounds = geometry.ToDictionary(b => (b.FloorId, b.RoomId));
@@ -21,7 +22,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 throw new ArgumentException(CombatC0Kernel.InvalidState);
             Kernel = new CombatC0Kernel(party, rules, rooms.SelectMany(r => r.OrderedAssignments()
                 .Where(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)
-                .Select(a => new CombatC0MonsterPlacement(a.AssignmentId, a.OptionId, r.Spatial.FloorInstanceId, r.RoomInstanceId, a.Sequence))).ToArray(), continuity);
+                .Select(a => new CombatC0MonsterPlacement(a.AssignmentId, a.OptionId, r.Spatial.FloorInstanceId, r.RoomInstanceId, a.Sequence))).ToArray(), continuity, actualRules);
         }
         internal CombatC0Geometry Geometry(MvpOrderedRouteRoom room, Action<long> admissionCharge = null) =>
             new CombatC0Geometry(room.Spatial, bounds[(room.Spatial.FloorInstanceId, room.RoomInstanceId)], Kernel,

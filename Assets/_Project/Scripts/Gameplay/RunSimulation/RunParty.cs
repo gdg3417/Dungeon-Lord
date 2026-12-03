@@ -19,10 +19,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public double TrapExpertise { get; }
         public int FormationPriority { get; }
 
-        internal RunPartyMember(int ordinal, RunClassProfile c, RunBehaviorProfile behavior, int level, bool isElite = false)
+        internal RunPartyMember(int ordinal, RunClassProfile c, RunBehaviorProfile behavior, int level, bool isElite = false, ActualCombatStats stats = null)
         {
             MemberOrdinal = ordinal; ClassId = c.ClassId; BehaviorProfileId = behavior.Id; IsElite = isElite;
-            Level = level; MaxHealth = c.LevelOneMaxHealth; CurrentHealth = MaxHealth;
+            Level = level; MaxHealth = stats?.MaxHealth ?? c.LevelOneMaxHealth; CurrentHealth = MaxHealth;
             TrapExpertise = c.TrapExpertise; FormationPriority = c.FormationPriority;
         }
 

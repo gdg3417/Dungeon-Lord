@@ -212,6 +212,14 @@ A party initiates lawful retreat after three consecutive complete combat rounds 
 
 A distinct technical retreat may use the latest authenticated canonical checkpoint only after deterministic recoverable exhaustion and only with a reviewed bounded lawful continuation. Preserve committed logical time, actual roster/HP/death, monster condition, genuine action receipts, carried loot, occupancy and settlement provenance. Discard only uncommitted work and settle lawful eligible effects once through the canonical terminal authority. Ordinary interruption resumes/retries. Invalid or unverified inputs, arithmetic/geometry failure or failed/unrecoverable continuation fail closed. A failed atomic write may retry safely. No fabricated exit, rewards, knowledge or wall-clock-derived time. Technical retreat needs a stable separate reason and adverse qualification record. No selected new schema, assumed round-level durable commit, timeout, retirement/retry or recovery budget.
 
+#### 2026-12-02 owner amendment to DL-GAME-042
+
+For ineffective-combat withdrawal, living adventurers retrace the previously walked required route on their occupied floor to its Entrance Hall. Authenticated arrival establishes withdrawal extraction eligibility. Floor 2 extraction ends on Floor 2. Occupancy lasts through terminal handling. Ordinary exit and descent use the Completion Terminal.
+
+The fallback completes the triggering round and preserves actual positions and condition. Defenders hold position during withdrawal and permit passage on previously walked traversable tiles. Resolve already-reached pending traps at the initiating tile through event-time authorization. Prior trap decisions stand. Preserve earned carried loot and earlier floor evidence. An interrupted room earns no clear and the interrupted floor earns no completion knowledge.
+
+Same-room pursuit was optional. The fixed-anchor encounter resolves as a single staged interaction and has no pursuit timing or bounded re-engagement rules. Pursuit is deferred until post-MVP. Pursuit outside a monster’s stationed room is excluded from MVP.
+
 ### DL-GAME-043 Combat and recruitment qualification and source precedence
 
 **Source and status.** AP7.01–04 and AP1.13. Owner approved combat v0.1 in v0.18, integrated qualification in v0.22 and recruitment v0.1 at v1.0 closure on 2026-12-02. Initial baselines are provisional. All production acceptance is pending.

@@ -16,6 +16,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly string spatial;
         private readonly string connections;
         internal long ConnectionWorkBound { get; }
+        // Taken from authoritative connection resolution when the floor is first captured.
+        // Only the successor start writes this binding.
+        internal TileCoordinate EntranceSocket { get; }
         public string FloorInstanceId { get; }
         public int FloorIndex { get; }
         public string KnowledgeFingerprint { get; }
@@ -29,6 +32,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 ? JsonUtility.ToJson(new LegacyFloorCapture(floor))
                 : JsonUtility.ToJson(floor);
             connections = JsonUtility.ToJson(movement);
+            EntranceSocket = movement.Required[0].Path[0];
             ConnectionWorkBound = movement.Required.Sum(p => (long)p.Path.Length) +
                 movement.BranchApproach.Sum(p => 2L * p.Path.Length);
         }
@@ -164,6 +168,73 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (execution.Party.IsWiped) yield break;
             }
         }
+        internal void ValidateWithdrawalJoins(CombatC0RoomBounds[] bounds, TileCoordinate entranceSocket)
+        {
+            var floor = InspectSpatialInputs();
+            var captured = JsonUtility.FromJson<RunConnectionSnapshot>(connections);
+            var rooms = MaterializePlan().RequiredRooms.Select(r => r.Room).ToArray();
+            if (!RequiredFloorTraversal.TryResolve(floor.Layout, out var nodes) || nodes.Length != rooms.Length + 2 ||
+                nodes[0].Kind != FloorRouteNodeKind.Entrance ||
+                !captured.Required[0].Path[0].Equals(entranceSocket))
+                throw new InvalidDataException("run.withdrawal.invalid_path");
+            for (int i = 0; i < captured.Required.Length; i++)
+            {
+                var link = captured.Required[i];
+                var edge = floor.Layout.Edges.SingleOrDefault(e => e.EdgeId == link.Id &&
+                    e.SourceNodeId == nodes[i].NodeId && e.DestinationNodeId == nodes[i + 1].NodeId &&
+                    e.Classification == RouteClassification.Required);
+                if (edge == null || link.RoomId != nodes[i + 1].RoomInstanceId ||
+                    !AuthoredRouteGeometry.IsContinuous(link.Path))
+                    throw new InvalidDataException("run.withdrawal.invalid_path");
+                var interior = link.Path.Skip(1).Take(link.Path.Length - 2);
+                if (edge.AuthoredGeometry != null)
+                {
+                    if (!interior.SequenceEqual(edge.AuthoredGeometry.Passage))
+                        throw new InvalidDataException("run.withdrawal.invalid_path");
+                }
+                else if (interior.Except(edge.Footprint?.OccupiedTiles ?? Array.Empty<TileCoordinate>()).Any())
+                    throw new InvalidDataException("run.withdrawal.invalid_path");
+            }
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                var room = rooms[i];
+                var placed = floor.Layout.Rooms.Single(r => r.RoomInstanceId == room.RoomInstanceId);
+                var box = bounds.Single(b => b.FloorId == FloorInstanceId && b.RoomId == room.RoomInstanceId);
+                var shape = new RectangularFootprintDefinition(box.Width, box.Height);
+                TileCoordinate World(TileCoordinate local)
+                {
+                    var tile = StructuralEditService.TransformConnectionPointOffset(local, placed.Orientation, shape);
+                    return new TileCoordinate(checked(placed.Anchor.X + tile.X), checked(placed.Anchor.Y + tile.Y));
+                }
+                if (nodes[i + 1].RoomInstanceId != room.RoomInstanceId ||
+                    !World(room.Spatial.Ingress).Equals(captured.Required[i].Path.Last()) ||
+                    !World(room.Spatial.Egress).Equals(captured.Required[i + 1].Path[0]))
+                    throw new InvalidDataException("run.withdrawal.invalid_path");
+            }
+        }
+
+        internal IEnumerable<RunStep> RetraceRequired(MvpOrderedRouteRoom[] rooms, int roomIndex,
+            TileCoordinate[] initiatingPath, int cursor, Action<long> charge)
+        {
+            var paths = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required;
+            for (int i = roomIndex; i >= 0; i--)
+            {
+                var room = rooms[i];
+                var path = i == roomIndex ? initiatingPath : IntraroomTraversal.Plan(room, false, charge).Path;
+                int last = i == roomIndex ? cursor : path.Length - 1;
+                for (int tile = last - 1; tile >= 0; tile--)
+                    foreach (var step in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex,
+                        room.RoomInstanceId, position: path[tile], distance: 1, space: RunPositionSpace.RoomLocal)))
+                        yield return step;
+                var link = paths[i];
+                for (int tile = link.Path.Length - 2; tile >= 0; tile--)
+                    foreach (var step in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex, link.RoomId,
+                        link.Id, link.Path[tile], 1, space: RunPositionSpace.Floor))) yield return step;
+            }
+            foreach (var step in RunStep.Pure(new RunStep(RunStepKind.WithdrawalArrived, FloorIndex, null,
+                paths[0].Id, paths[0].Path[0], space: RunPositionSpace.Floor))) yield return step;
+        }
+
         internal IEnumerable<RunStep> TraverseBranchApproach(string branch, bool returning)
         {
             var path = JsonUtility.FromJson<RunConnectionSnapshot>(connections).BranchApproach.Single(p => p.Id == branch);
@@ -229,6 +300,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal CombatC0RoomBounds[] CombatBounds { get; private set; }
         private MonsterContinuityState monsterStarts;
         private string[] monsterOptions;
+        private Dictionary<string, string> monsterOwnership;
         internal MonsterContinuityState MonsterStarts => monsterStarts?.Copy();
         internal string[] MonsterStartOptions => monsterOptions == null ? null : (string[])monsterOptions.Clone();
         internal int MonsterStartLevel { get; private set; }
@@ -266,6 +338,21 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         // Admission preparation owns its template privately. Share only immutable
         // leaves; no writable snapshot array/monster record crosses executions.
         internal ActiveFloorRunSnapshot CopyForExecution() => new ActiveFloorRunSnapshot(this);
+        // The topology already owns assignment/option identity. Bind actual
+        // condition from that same ownership set before successor admission.
+        internal ActiveFloorRunSnapshot WithActualMonsterStarts(MonsterContinuityState starts)
+        {
+            if (starts?.Records == null || monsterOwnership == null ||
+                starts.Records.Length != monsterOwnership.Count || starts.Records.Any(record => record == null) ||
+                !starts.Records.Select(record => record.AssignmentId).SequenceEqual(
+                    monsterOwnership.Keys.OrderBy(id => id, StringComparer.Ordinal), StringComparer.Ordinal))
+                throw new InvalidDataException("run.checkpoint.invalid_inputs");
+            return new ActiveFloorRunSnapshot(this) {
+                monsterStarts = starts.Copy(),
+                monsterOptions = starts.Records.Select(record => monsterOwnership[record.AssignmentId]).ToArray(),
+                MonsterStartLevel = 0
+            };
+        }
         private ActiveFloorRunSnapshot(ActiveFloorRunSnapshot source)
         {
             configuration = source.configuration; loot = source.loot; knowledge = source.knowledge;
@@ -277,6 +364,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             CombatBounds = (CombatC0RoomBounds[])source.CombatBounds.Clone();
             monsterStarts = source.monsterStarts?.Copy();
             monsterOptions = source.monsterOptions == null ? null : (string[])source.monsterOptions.Clone();
+            monsterOwnership = source.monsterOwnership;
             MonsterStartLevel = source.MonsterStartLevel;
             MonsterReadinessNumerator = source.MonsterReadinessNumerator;
             MonsterReadinessDenominator = source.MonsterReadinessDenominator;
@@ -302,7 +390,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         internal static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
             ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits,
-            LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId, CorridorTrapPermission? trapPermission)
+            LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId,
+            CorridorTrapPermission? trapPermission, MonsterContinuityState actualMonsterStarts = null)
         {
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
@@ -369,15 +458,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 owned.BranchKnowledge, owned.FloorKnowledge, executionInputs, postureId);
             if (trapPermission.HasValue) snapshot.BindTraps(owned.CorridorContent, trapPermission.Value);
             snapshot.CombatRules = config.CombatC0?.Capture();
-            snapshot.monsterStarts = owned.MonsterContinuity?.Copy();
+            if (actualMonsterStarts == null) snapshot.monsterStarts = owned.MonsterContinuity?.Copy();
             if (snapshot.CombatRules != null)
             {
                 var recovery = MonsterRecoveryRules.Capture(config);
                 snapshot.MonsterStartLevel = recovery.InitialLevel;
                 snapshot.MonsterReadinessNumerator = recovery.ReadinessNumerator;
                 snapshot.MonsterReadinessDenominator = recovery.ReadinessDenominator;
-                var options = MonsterContinuity.Owned(owned.State).ToDictionary(m => m.Id, m => m.Option, StringComparer.Ordinal);
-                snapshot.monsterOptions = snapshot.monsterStarts?.Records.Select(m => options[m.AssignmentId]).ToArray();
+                snapshot.monsterOwnership = MonsterContinuity.Owned(owned.State)
+                    .ToDictionary(m => m.Id, m => m.Option, StringComparer.Ordinal);
+                snapshot.monsterOptions = snapshot.monsterStarts?.Records.Select(m => snapshot.monsterOwnership[m.AssignmentId]).ToArray();
                 var catalog = production.Catalog;
                 snapshot.CombatBounds = floors.SelectMany(f => f.MaterializePlan().RequiredRooms.Select(r => {
                     var spatial = r.Room.Spatial;
@@ -385,7 +475,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     return new CombatC0RoomBounds(spatial.FloorInstanceId, spatial.RoomInstanceId, shape.Width, shape.Height);
                 })).ToArray();
             }
-            return snapshot;
+            return actualMonsterStarts == null ? snapshot : snapshot.WithActualMonsterStarts(actualMonsterStarts);
         }
     }
 }

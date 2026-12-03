@@ -77,18 +77,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 RunCheckpointCodec.Text(w, persistent ? MonsterRecoveryRules.Executable : CombatC0Config.Executable);
                 if (traps || activeMana) RunCheckpointCodec.Text(w, snapshot.ActiveManaRuleReference);
                 w.Write(sequence); w.Write(limit.HasValue); if (limit.HasValue) w.Write(limit.Value);
-                w.Write(timing.UnitsPerTileEdge); w.Write(timing.MonsterInteractionUnits); w.Write(timing.TrapInteractionUnits);
-                w.Write(timing.LootInteractionUnits); w.Write(timing.FloorTransferUnits);
+                WriteTiming(w, timing);
                 snapshot.WriteCheckpoint(w);
                 if (traps) snapshot.WriteTraps(w);
-                var c = snapshot.CombatRules;
-                RunCheckpointCodec.Text(w, c.RulesId); RunCheckpointCodec.Text(w, c.TargetingId);
-                w.Write(c.MaximumRounds); w.Write(c.MaximumParticipants); w.Write(c.MaximumEncounters); w.Write(c.MaximumEvents); w.Write(c.MaximumWork);
-                Profiles(w, c.Classes.ToArray()); Profiles(w, c.Monsters.ToArray());
-                w.Write(snapshot.CombatBounds.Length);
-                foreach (var b in snapshot.CombatBounds) {
-                    RunCheckpointCodec.Text(w, b.FloorId); RunCheckpointCodec.Text(w, b.RoomId); w.Write(b.Width); w.Write(b.Height);
-                }
+                WriteGeometryRules(w, snapshot);
                 var starts = persistent ? snapshot.MonsterStarts.Records : null;
                 w.Write(starts != null);
                 if (starts != null) {
@@ -102,6 +94,43 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 }
             });
 
+        internal static void WriteTiming(BinaryWriter w, RunLogicalTiming timing)
+        {
+            w.Write(timing.UnitsPerTileEdge); w.Write(timing.MonsterInteractionUnits); w.Write(timing.TrapInteractionUnits);
+            w.Write(timing.LootInteractionUnits); w.Write(timing.FloorTransferUnits);
+        }
+
+        internal static RunLogicalTiming ReadTiming(BinaryReader r) =>
+            new RunLogicalTiming(r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64());
+
+        internal static void WriteGeometryRules(BinaryWriter w, ActiveFloorRunSnapshot snapshot)
+        {
+            var c = snapshot.CombatRules;
+            RunCheckpointCodec.Text(w, c.RulesId); RunCheckpointCodec.Text(w, c.TargetingId);
+            w.Write(c.MaximumRounds); w.Write(c.MaximumParticipants); w.Write(c.MaximumEncounters); w.Write(c.MaximumEvents); w.Write(c.MaximumWork);
+            Profiles(w, c.Classes.ToArray()); Profiles(w, c.Monsters.ToArray());
+            w.Write(snapshot.CombatBounds.Length);
+            foreach (var b in snapshot.CombatBounds) {
+                RunCheckpointCodec.Text(w, b.FloorId); RunCheckpointCodec.Text(w, b.RoomId); w.Write(b.Width); w.Write(b.Height);
+            }
+        }
+
+        internal static (CombatC0QualificationConfig Combat, CombatC0RoomBounds[] Bounds) ReadGeometryRules(
+            BinaryReader r, RunCheckpointLimits limits)
+        {
+            string rules = RunCheckpointCodec.Text(r), targeting = RunCheckpointCodec.Text(r);
+            int rounds = r.ReadInt32(), participants = r.ReadInt32(), encounters = r.ReadInt32(), events = r.ReadInt32();
+            long work = r.ReadInt64();
+            if (rules != CombatC0Config.Executable || work <= 0 || work > limits.MaximumCombatWork)
+                throw new InvalidDataException("run.checkpoint.combat_limit");
+            var combat = new CombatC0QualificationConfig(rules, targeting, CombatC0Config.InitiativePolicy,
+                rounds, participants, encounters, events, work, Profiles(r), Profiles(r));
+            var bounds = new CombatC0RoomBounds[Count(r, work)];
+            for (int i = 0; i < bounds.Length; i++) bounds[i] = new CombatC0RoomBounds(
+                RunCheckpointCodec.Text(r), RunCheckpointCodec.Text(r), r.ReadInt32(), r.ReadInt32());
+            return (combat, bounds);
+        }
+
         private static void Profiles(BinaryWriter w, CombatC0AttackProfile[] profiles)
         {
             w.Write(profiles.Length);
@@ -112,7 +141,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 w.Write(p.TargetClassOrder.Count); foreach (var id in p.TargetClassOrder) RunCheckpointCodec.Text(w, id);
             }
         }
-        private static int Count(BinaryReader r, long maximum)
+        internal static int Count(BinaryReader r, long maximum)
         {
             int n = r.ReadInt32();
             if (n < 0 || n > maximum || n > r.BaseStream.Length - r.BaseStream.Position) throw new InvalidDataException("run.checkpoint.encoding");
@@ -144,25 +173,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     throw new InvalidDataException("run.checkpoint.unsupported_rules");
                 string manaReference = version >= ActiveManaVersion ? RunCheckpointCodec.Text(r) : null;
                 int sequence = r.ReadInt32(); long? limit = RunCheckpointCodec.Flag(r) ? r.ReadInt64() : (long?)null;
-                var timing = new RunLogicalTiming(r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64(), r.ReadInt64());
+                var timing = ReadTiming(r);
                 var snapshot = ActiveFloorRunSnapshot.ReadCheckpoint(r);
                 if (manaReference != null) snapshot.BindActiveMana(manaReference);
                 if (version == TrapAuthorizationVersion) snapshot.BindTraps(CapturedTraps.Read(r, limits.MaximumReplayEvents));
-                string rules = RunCheckpointCodec.Text(r), targeting = RunCheckpointCodec.Text(r);
-                int rounds = r.ReadInt32(), participants = r.ReadInt32(), encounters = r.ReadInt32(), events = r.ReadInt32(); long work = r.ReadInt64();
-                if (rules != CombatC0Config.Executable || work <= 0 || work > limits.MaximumCombatWork)
-                    throw new InvalidDataException("run.checkpoint.combat_limit");
-                var combat = new CombatC0QualificationConfig(rules, targeting, CombatC0Config.InitiativePolicy,
-                    rounds, participants, encounters, events, work, Profiles(r), Profiles(r));
-                var bounds = new CombatC0RoomBounds[Count(r, work)];
-                for (int i = 0; i < bounds.Length; i++) bounds[i] = new CombatC0RoomBounds(
-                    RunCheckpointCodec.Text(r), RunCheckpointCodec.Text(r), r.ReadInt32(), r.ReadInt32());
+                var (combat, bounds) = ReadGeometryRules(r, limits);
                 MonsterContinuityState starts = null;
                 string[] options = null;
                 int level = 0, numerator = 0, denominator = 0;
                 if (RunCheckpointCodec.Flag(r)) {
                     level = r.ReadInt32(); numerator = r.ReadInt32(); denominator = r.ReadInt32();
-                    var records = new MonsterContinuityRecord[Count(r, work)];
+                    var records = new MonsterContinuityRecord[Count(r, combat.MaximumWork)];
                     options = new string[records.Length];
                     for (int i = 0; i < records.Length; i++) {
                         string id = RunCheckpointCodec.Text(r); options[i] = RunCheckpointCodec.Text(r);
@@ -185,6 +206,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         internal static void Validate(ActiveFloorRunSnapshot snapshot, bool persistent)
         {
+            var rooms = ValidateGeometry(snapshot);
+            var c = snapshot?.CombatRules;
+            if (persistent) {
+                ValidateHistoricalMonsters(snapshot, rooms, c);
+            }
+        }
+
+        internal static MvpOrderedRouteRoom[] ValidateGeometry(ActiveFloorRunSnapshot snapshot)
+        {
             var c = snapshot?.CombatRules;
             if (c == null || !c.IsProduction || snapshot.CombatBounds == null) throw new ArgumentException(CombatC0Kernel.InvalidState);
             for (int i = 0; i < snapshot.Floors.Count; i++) {
@@ -206,7 +236,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 cells = checked(cells + s.TraversableTiles.Length);
                 if (cells > c.MaximumWork) throw new ArgumentException(CombatC0Kernel.Workload);
             }
-            if (persistent) {
+            return rooms;
+        }
+
+        private static void ValidateHistoricalMonsters(ActiveFloorRunSnapshot snapshot, MvpOrderedRouteRoom[] rooms,
+            CombatC0QualificationConfig c)
+        {
                 var starts = snapshot.MonsterStarts?.Records ?? throw new ArgumentException(CombatC0Kernel.InvalidState);
                 if (snapshot.MonsterStartLevel <= 0 || snapshot.MonsterReadinessNumerator <= 0 ||
                     snapshot.MonsterReadinessDenominator < snapshot.MonsterReadinessNumerator) throw new ArgumentException(CombatC0Kernel.InvalidState);
@@ -228,7 +263,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 foreach (var a in rooms.SelectMany(r => r.OrderedAssignments()).Where(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId))
                     if (!states.ContainsKey(a.AssignmentId) || optionById[a.AssignmentId] != a.OptionId)
                         throw new ArgumentException(CombatC0Kernel.InvalidState);
-            }
         }
     }
 }

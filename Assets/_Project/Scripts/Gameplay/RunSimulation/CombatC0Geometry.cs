@@ -116,7 +116,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 var monster = kernel.MonsterProfile(a.AssignmentId); var position = positions[a.AssignmentId];
                 foreach (var member in kernel.Party.Members.OrderBy(m => m.MemberOrdinal))
                 {
-                    Charge(); var adventurer = kernel.MemberProfile(member.ClassId);
+                    Charge(); var adventurer = kernel.MemberProfile(member);
                     var incoming = Eligibility(adventurer, anchor, position, position.Equals(anchor) ? false : true);
                     var outgoing = Eligibility(monster, position, anchor, monster.AttackType != CombatC0Config.Melee || melee.Contains(a.AssignmentId));
                     if (member.IsActive && (incoming == CombatC0Reason.Legal || outgoing == CombatC0Reason.Legal)) participating.Add(a.AssignmentId);

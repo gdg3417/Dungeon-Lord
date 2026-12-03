@@ -80,6 +80,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     {
                         var room = required.Room;
                         var path = IntraroomTraversal.Plan(room, false, AddWork);
+                        if (kernel.ActualRules != null)
+                            IntraroomTraversal.Plan(room, false, AddWork); // prior rooms may be retraced
                         foreach (var interaction in path.Interactions.Where(i => i.Kind == RunSpatialEventKind.TrapTriggered))
                             CountDecision(snapshot.TrapCandidate(interaction.Assignment.AssignmentId));
                         ProveRoom(execution, room, path.Path, AddWork, out long roomWork, out long roomEvents, out long roomEncounters);
@@ -91,6 +93,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     }
                 }
 
+                if (kernel.ActualRules != null)
+                {
+                    // The return uses at most one copy of the inward required path.
+                    // The extra movement/control events are included in MaximumEvents.
+                    AddWork(execution.MaximumEvents);
+                    var timing = execution.CapturedTiming;
+                    long maximumDuration = new[] { timing.UnitsPerTileEdge, timing.MonsterInteractionUnits,
+                        timing.TrapInteractionUnits, timing.LootInteractionUnits, timing.FloorTransferUnits }.Max();
+                    _ = checked(execution.MaximumEvents * maximumDuration);
+                }
                 if (decisions > execution.MaximumEvents || bytes > profile.MaximumCheckpointBytes)
                     throw new InvalidOperationException("run.checkpoint.byte_limit");
                 return new TrapAdmissionBounds(execution.MaximumEvents, decisions, bytes, work, events, encounters);
@@ -184,6 +196,26 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     Damage = kernel.MonsterProfile(id).Damage, Health = kernel.MonsterHealth(id)
                 }).ToArray();
                 bool Legal(string attacker, string victim) => links[(attacker, victim)].Reason == CombatC0Reason.Legal;
+                if (kernel.ActualRules != null)
+                {
+                    // With fixed attacks and links, an entire ineffective round cannot be
+                    // followed by a positive round: no defender died, so each surviving
+                    // member still has the same first living legal target. Party losses
+                    // can only remove attack opportunities. Budget the positive hits
+                    // followed by one withdrawal window.
+                    bool alwaysEffective = monsters.All(m => members.All(a =>
+                        Legal(a.Id, m.Id) && kernel.UnclippedDamage(a.Id, m.Id) > 0));
+                    long positiveHits = 0;
+                    foreach (var m in monsters)
+                    {
+                        var damage = members.Where(a => Legal(a.Id, m.Id))
+                            .Select(a => kernel.UnclippedDamage(a.Id, m.Id)).Where(d => d > 0).DefaultIfEmpty().Min();
+                        if (damage > 0) positiveHits += Hits(m.Health, damage);
+                    }
+                    long actualRounds = positiveHits + (alwaysEffective ? 0 : kernel.ActualRules.WithdrawalRounds);
+                    CostFight(kernel, group, members.LongLength, monsters.LongLength, links.Count, actualRounds, out work, out events);
+                    return;
+                }
                 // Positive basic damage is required for this monotone-health proof.
                 if (members.Any(a => a.Damage <= 0) || monsters.Any(a => a.Damage <= 0))
                     throw new InvalidOperationException(Termination);
@@ -218,13 +250,20 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     }
                 }
 
+                CostFight(kernel, group, members.LongLength, monsters.LongLength, links.Count, rounds, out work, out events);
+            }
+        }
+
+        private static void CostFight(CombatC0Kernel kernel, CombatC0Group group, long members, long monsters,
+            long directed, long rounds, out long work, out long events)
+        {
+            checked
+            {
                 if (rounds <= 0 || rounds > kernel.Configuration.MaximumRounds)
                     throw new InvalidOperationException(Termination);
-
-                long actors = members.LongLength + group.Assignments.LongLength;
-                long directed = links.Count;
-                long participating = members.LongLength + monsters.LongLength;
-                long targetScans = 2 * members.LongLength * monsters.LongLength;
+                long actors = members + group.Assignments.LongLength;
+                long participating = members + monsters;
+                long targetScans = 2 * members * monsters;
                 // The kernel charges full actors and links for preparation, then one
                 // action and at most the entire opposing target list per actor per round.
                 work = actors + directed + actors * actors * actors + directed * directed +

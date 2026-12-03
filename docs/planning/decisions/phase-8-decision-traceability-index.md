@@ -375,3 +375,4 @@ Dates: DEV/M1–M7 and A1–A6 on 2026-11-30. Blueprint and Loot closes on 2026-
 - [combat-and-recovery-owner-design-lock](<combat-and-recovery-owner-design-lock.md#2026-12-02-adventurer-and-combat-successor>)
 - [living-dungeon-owner-design-lock](<living-dungeon-owner-design-lock.md#2026-12-02-adventurer-and-combat-successor>)
 - [pre-release-development-save-policy-2026-11-19](<pre-release-development-save-policy-2026-11-19.md#2026-12-02-adventurer-and-combat-successor>)
+- DL-GAME-042 includes the owner’s December 2 same-floor extraction and disengagement amendment. Spec 38 and the Combat and Living Dungeon design locks bind route and occupancy. [Owner amendment](gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)

@@ -28,7 +28,17 @@ The earlier missing design and initial numerical inputs are resolved by the owne
 
 ## Milestone 3 successor acceptance
 
+The owner approved two slices. 3A.1 supplies the actual-level executable, same-floor withdrawal and terminal receipts through isolated qualification. 3A.2 owns live progression, payments, retirement, recovery, settlement and contextual UI. Same-room pursuit is post-MVP. [Withdrawal amendment](decisions/gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)
+
 The [Adventurer and Combat supplement](decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption) supplies the previously missing initial class/level, derived-stat, recruitment, precision, damage and round inputs. The first three workshops remain independently traceable. Accept the fourth in the same documentation PR; none of its runtime gates pass by adoption. Preserve qualified #279 source and evidence, deferred profitability and sustainable operating margin, later UI refinements and outstanding workload/device qualification.
+
+### 3A.1 inactive executable contract
+
+The versioned combat resource binds the immutable workbook digest and each profile's source row. The existing production build gate validates the pinned runtime resource. This inactive prerequisite publishes a single checked-in resource to keep scope bounded. Before live activation, wire that same workbook mapping into the established production content authoring and export pipeline. Publish the validated result as a versioned resource and retain the inputs needed by supported executable identities.
+
+The successor start v2 writes captured floor topology, a current-floor Entrance Hall socket per floor, timing, trap authorization, the rules digest and actual individual monster condition bound to placement ownership. Admission uses canonical ownership to associate the records with their authored options. Historical C2's initial-level condition validation stays in its historical reader. The successor records the selected ordered adventurer IDs, classes, actual levels, elite status, behavior, and party intelligence. Replay reconstructs the admitted selection, recomputes its derived stats from the pinned rules and verifies the captured values. Format 5 wraps the successor start and verifies the committed action and withdrawal prefix. The earlier draft-only inner start v1 is refused. Ordinary production admission, live settlement and native save creation retain the #279 contract.
+
+For fixed basic actions, once an entire round produces zero party-attributed defender HP loss, no defender can have died. Surviving adventurers keep their first living legal targets, so later rounds cannot resume damage through a target change. Admission bounds preceding positive rounds by the captured HP and legal positive-hit budget, then includes the configured ineffective window and the longest walked required-route return. Successful extraction depends on the folded entrance arrival. Pending traps at the encounter anchor retain their existing authorization and can produce a wipe before any return step.
 
 ### Verified predecessor behavior
 

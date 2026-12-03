@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using DungeonBuilder.M0.EditorTools;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -31,7 +32,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         UnauthorizedActiveCompatibilitySelection = 14,
         InvalidFloorConstructionConfiguration = 15,
         InvalidRoomContentPositionMigrationProfiles = 16,
-        InvalidRoomContentSpatialOccupancy = 17
+        InvalidRoomContentSpatialOccupancy = 17,
+        InvalidActualLevelCombatConfiguration = 18
     }
 
     public sealed class ProductionSpatialBuildGateResult
@@ -149,6 +151,11 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 FloorConstructionResearchAuthority.Resolve(new CompletedResearchState {
                     ProjectIds = new[] { research.ResearchId } }, research, profile) != null)
                 return Failure(ProductionSpatialBuildGateReason.InvalidFloorConstructionConfiguration, "FloorConstruction");
+
+            try { ActualLevelCombatRules.Load(); }
+            catch (ArgumentException)
+            { return Failure(ProductionSpatialBuildGateReason.InvalidActualLevelCombatConfiguration, ActualLevelCombatRules.Invalid); }
+
             return Success();
         }
 
