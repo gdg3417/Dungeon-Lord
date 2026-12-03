@@ -5,6 +5,9 @@ remain in scope. The [qualification supervisor](../../Docs/testing/qualification
 governs implementation iteration, focused owner UAT readiness and final merge
 readiness. Unit, SIT and UAT describe evidence types across those stages.
 The [build-promotion policy](build-promotion-policy.md) governs promotion.
+For an eligible automated regression gate, independent review may accept a
+[combined assessment](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification).
+Keep the required case inventory, distinct execution gates and original campaign verdicts.
 
 Codex runs applicable automated checks, diagnoses ordinary failures and supplies
 technical evidence. The owner performs applicable gameplay UAT and makes

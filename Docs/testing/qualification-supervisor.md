@@ -165,8 +165,9 @@ checks, optional diagnostics, reused evidence, Not Applicable checks with reason
 applicable final gates deferred until owner UAT acceptance, and material blockers.
 Use the [test-stage matrix](../../docs/planning/test-stage-matrix.md) for Unit,
 SIT and UAT applicability and the [build-promotion policy](../../docs/planning/build-promotion-policy.md)
-for promotion. A Not Applicable entry supplies no passing evidence. A focused
-selection cannot replace a mandatory full-suite gate.
+for promotion. A Not Applicable entry supplies no passing evidence. Run a fresh
+complete suite wherever the governing authority requires that execution, the
+change invalidates broad coverage, or selective applicability cannot be established.
 
 Choose the smallest sequence that establishes every applicable gate and material
 risk. Run diagnostics or exploratory tests when they resolve a stated uncertainty
@@ -189,14 +190,17 @@ lifecycle, reopen, or standalone checks.
    persistence and save/reopen, localization, accessibility and representative
    rendering wherever affected. Supply a suitable isolated qualified build or
    approved Editor setup with verified process and artifact preservation. Run
-   earlier gates required by the risk or a governing authority. Defer the other
-   mandatory final gates explicitly. Independent review determines whether the
+   earlier gates required by the risk or a governing authority. Submit any
+   combined regression assessment used at this stage for independent acceptance.
+   Defer the other mandatory final gates explicitly. Independent review determines whether the
    owner may begin using the [prepared handoff](owner-uat-preparation-and-artifact-lifecycle.md).
 3. **Final merge readiness.** After owner acceptance, normally run the remaining
    expensive gates for player-facing work. Mark owner UAT Not Applicable for
    technical work when justified. Establish every applicable mandatory Unit, SIT,
-   UAT, build, persistence, platform, performance and preservation gate. After a
-   correction, reconcile automated evidence and review the accepted interaction.
+   UAT, build, persistence, platform, workload, performance and preservation gate.
+   Independent review may accept a [combined assessment](#selective-regression-qualification)
+   for an eligible regression gate. After a correction, reconcile automated evidence
+   and review the accepted interaction.
    A material change to accepted gameplay requires renewed acceptance of the
    affected behavior. An unrelated correction may retain acceptance with a
    documented applicability decision. Final independent review is mandatory
@@ -219,19 +223,27 @@ regardless of the PR label or changed directory.
 
 ### Evidence identity and reuse
 
-Reuse a completed passing result only after verifying the recorded source SHA,
+Reuse an individual passing result only after verifying the recorded source SHA,
 exact runtime input identity, complete pinned tool and adapter chain, execution
 configuration, platform, isolated product and save identities, and applicable
 process and preservation evidence. Verify exact test identities, scope and
 assertions, report completeness and named expected skips, and artifact file-sets
-and hashes. Record which current gate it satisfies and why. Different toolchains,
+and hashes. A complete failed suite can supply such results only through the
+selective assessment below. Record which current gate the evidence satisfies
+and why. Different toolchains,
 products, modes, graphics or isolation arrangements require an explicit supported
 applicability decision before reuse.
 
-Documentation-only and narrowly scoped external qualification-metadata changes
-may use documented applicability review when source, inputs, tools and the gate
-remain valid. Preserve the result's recorded execution SHA and verdict. Clearly
-label prior-source results and reused evidence with their original identities.
+Prior-source evidence requires explicit dependency and identity review. Record
+the actual changed files, affected assertions and test identity, runtime
+systems, configuration and fixtures, shared authorities, and relevant
+transitive dependencies. Explain why the relevant test, executable behavior,
+inputs and execution conditions remain applicable. A diff inventories changes.
+Behavioral applicability also requires test and system analysis. Invalidate all
+evidence with unresolved dependencies until review resolves them or a fresh
+applicable execution covers them. A changed or weakened assertion requires
+fresh evidence for the approved contract. Preserve original execution SHAs,
+recorded verdicts and provenance.
 
 After each correction, compare affected dependencies and identity changes against
 collected evidence. Record which results still apply and which need fresh
@@ -239,6 +251,60 @@ execution. If a complete suite already exercised a required historical
 regression or profile, map the exact NUnit case identity and result to its gate.
 Editor, native filesystem, standalone and genuinely distinct workloads retain
 their separate requirements.
+
+### Selective regression qualification
+
+Keep five records distinct.
+
+1. **Campaign verdict** is the supervisor's original execution disposition.
+   Preserve recorded FAILED and INCOMPLETE verdicts.
+2. **Test result** is one terminal result with its exact case and execution identity.
+3. **Evidence applicability** is the reviewed dependency, identity, scope and
+   execution decision for the current gate.
+4. **Combined qualification assessment** accounts for the entire required
+   inventory. Each discovered case receives one applicable prior pass, fresh
+   pass, authorized expected skip, or outstanding, failed or invalidated disposition.
+5. **Independent gate acceptance** determines whether the assessment satisfies
+   the applicable regression gate. Record the review, exact target and scope.
+   Report accepted combined coverage and each original suite verdict separately.
+
+Selective recovery is eligible when complete applicable coverage can be
+established. A normally terminated complete suite with isolated failures can
+contribute individually verified passes if its terminal report, failure
+classification, input identities, final restoration and protected-artifact
+preservation are substantiated. Focused fresh execution can cover localized
+corrections or invalidated cases. Reuse applicable passing cases from prior
+assertions and unchanged executable dependencies and reconcile multiple
+focused executions when useful. Explicitly authorize each expected skip by
+exact identity, condition and rationale for the gate.
+
+Retain original reports and preservation receipts. Disposition every relevant
+adverse result, including failures from executions that supply no credit.
+Record investigation findings, correction and targeted qualification, or
+residual uncertainty and risk for independent review. A later pass alone
+cannot disposition repeated unexplained failures. Unresolved or intermittent
+failures require explicit risk assessment and independent acceptance. Material
+unresolved correctness, determinism or persistence risk blocks acceptance.
+
+Reject credit from aborted, uncertain or INCOMPLETE campaigns, unverified
+completion, missing or malformed reports, unexpected skips or inconclusive
+cases, unidentified or ambiguous cases, unexplained identity differences,
+failed preservation, or weakened or removed assertions without an approved
+replacement contract. An unresolved adverse result material to the gate blocks
+acceptance even when the inventory has a passing observation for every case.
+Preserve independent native filesystem, standalone, lifecycle, supported-save,
+workload, performance, build and UAT gates.
+
+[PR #281](https://github.com/gdg3417/Dungeon-Lord/pull/281) established the
+motivating case by one-time independent exception. It retained two complete
+FAILED EditMode suites and reconciled 2,975 prior passes, 11 fresh passes and
+one expected skip across 2,987 cases. The targeted stage took 50.26 seconds.
+The full stages took 77.4 and 79.2 minutes. The separate Windows Player
+filesystem gate passed. The historical Windows atomic replacement trigger
+remains unresolved. The exception was specific to that PR.
+
+See the [reconciliation manifest and command](qualification-reconciliation.md)
+for the supported Editor evidence format and machine-readable assessment.
 
 ### Focused smoke tests and Unity-generated inputs
 

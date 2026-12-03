@@ -1,8 +1,8 @@
 # Dungeon Lord AI Model and Reasoning Selection Policy
 
 Status: Active  
-Version: 2.1  
-Last reviewed: 2026-11-21  
+Version: 2.2  
+Last reviewed: 2026-12-03  
 Scope: ChatGPT project work, ChatGPT Work, Codex Desktop, Codex CLI, Codex Cloud, implementation prompts, correction prompts, repository reviews, debugging, test-failure investigation, and other AI-assisted development work for Dungeon Lord.
 
 ## 1. Purpose
@@ -498,7 +498,7 @@ When a change is warranted:
 1. Verify current official OpenAI guidance.
 2. Compare the change against actual Dungeon Lord development experience.
 3. Propose the policy change explicitly.
-4. Update this file through a focused documentation PR.
+4. Update this file through a focused PR. Include any directly related development-tooling contract in scope.
 5. Update AGENTS.md only when enforcement language or the canonical path must change.
 6. Update ChatGPT Project Instructions when their short enforcement copy or defaults must change.
 7. Do not silently change project defaults before the repository policy is updated unless the user explicitly directs otherwise.
@@ -520,7 +520,90 @@ When a change is warranted:
 
 **Current review · 2026-11-21.** OpenAI released GPT-6.2 Astra and Sol on November 17, 2026. Its guidance positions Sol for everyday software and document work, Astra for demanding projects and Luna for frequent bounded tasks. Dungeon Lord assigns the specific reasoning defaults above using task ambiguity, cross-system depth, consequences and observed project evidence. Release benchmark and API pricing comparisons do not establish savings, shorter completion time or successful outcomes for a Dungeon Lord task. Compare representative work, including review and retries, before changing project defaults. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection) · [GPT-6.2 release announcement](https://openai.com/index/introducing-gpt-6-2-astra-sol/) · [Work and Codex availability](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex).
 
-## 23. Historical guidance basis · v2.0
+## 23. Conditional native mixed-model orchestration
+
+Select the primary configuration using §§4 and 21. GPT-6.2 Sol Medium remains
+the Standard default and Sol High owns well-defined Complex work. The primary
+decides whether an authorized native worker has clear inputs, explicit
+acceptance criteria, bounded context, a meaningful independent deliverable and
+unambiguous ownership. Delegate only when the expected benefit justifies
+context transfer, review and integration. Prefer one agent for small, tightly
+coupled or heavily sequential work.
+
+### Worker model and session controls
+
+- Specify the model and reasoning for each assignment. Confirm the actual
+  client, account and workspace expose explicit selection and verify effective
+  model and reasoning where the runtime reports them. Record unavailable
+  effective-selection evidence as unverified. If explicit selection is
+  unavailable, use the supported task-class single-agent configuration.
+  An implicit inheritance cannot stand in for an explicitly selected worker.
+- Use GPT-6 Luna Medium for clearly bounded routine assignments. Use Luna Low
+  for mechanical changes and Luna High when the worker needs deeper bounded
+  reasoning. OpenAI suggests starting at High for explicitly selected Luna
+  subagents. The #281 pilot supplied usable artifacts at Medium for scoped
+  work and required primary corrections to fixture choices and expectations.
+  Medium remains the bounded routine starting point while the primary reviews
+  output and escalates under the existing ladder when needed.
+- GPT-6.2 Astra Low or Medium remains appropriate for the ambiguity and
+  consequence classifications in §21. GPT-6.1 Terra Medium is an available
+  option for suitable visual reasoning, computer use or focused verifiable
+  implementation when the current surface supports it. Terra was unexercised
+  in #281. Its project efficiency and implementation quality remain unmeasured.
+- Default to at most **two concurrently open worker threads**, excluding the
+  primary. Workers cannot delegate recursively. Close completed threads.
+  Enforce the cap in the workflow. Where appropriate and supported, Codex
+  documents `agents.max_concurrent_threads_per_session` as an optional local
+  control. Repository policy works without custom configuration. Changing
+  global machine or account configuration requires separate authorization.
+
+The #281 pilot demonstrated explicit Sol and Luna selection in its Codex
+session. On 2026-12-03 the installed CLI reported `0.173.0-alpha.4.1` and
+the active Codex surface advertised explicit Sol, Luna, Astra and Terra model
+and effort choices. Advertisement establishes the selection interface only.
+Confirm actual account eligibility and effective settings in the intended
+session. [Codex subagents](https://developers.openai.com/codex/subagents) ·
+[Configuration reference](https://developers.openai.com/codex/config-reference) ·
+[OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection).
+
+### Worktree and qualification ownership
+
+Before each worker write, verify the exact absolute worktree path, containment
+of the destination, repository identity, branch and source SHA. Allocate exact
+writable files and generated sidecars. Check for conflicting ownership and
+campaign reservations. A spawn does not establish a dedicated Git worktree.
+When exact write ownership cannot be established, assign read-only work or
+use one agent. Read-only workers cannot mutate source or evidence. Protected
+historical checkouts are read-only for workers.
+
+The primary owns shared interfaces, authority boundaries, integration, final
+validation, commits, push and PR publication. Maintain one Unity execution
+owner, and freeze qualification source and inputs during active campaigns.
+Workers cannot acquire campaign ownership, release a reservation, restore
+unexpected generated inputs or perform exceptional recovery. Follow the
+[qualification supervisor](../testing/qualification-supervisor.md) for those
+operations. In #281 a worker edited the wrong worktree. The primary corrected
+the incident with preservation verification and restricted subsequent worker
+assignments to read-only.
+
+### Pilot measurement
+
+Keep a short PR record of requested and effective model and effort, task
+classification, assigned scope, accepted output, rework and integration fixes,
+escalations, worker count and peak concurrency, wrong-worktree or ownership
+incidents, elapsed implementation and qualification time, usage interruptions,
+and available usage or token counters. Mark unavailable measurements separately
+from measured zero. Delegation can increase total usage. Evaluate accepted
+output and rework, including primary coordination and verification. Aggregate
+rolling windows and cumulative counters cannot establish causal savings.
+
+#281 peaked at two Luna Medium workers under Sol High integration ownership.
+Its final selective assessment used Sol Medium and zero workers. The owner
+reported improved usable development capacity as a qualitative observation.
+Continue using delegation conditionally and revisit this practice after
+representative gameplay PRs. [Pilot and independent disposition](https://github.com/gdg3417/Dungeon-Lord/pull/281).
+
+## 24. Historical guidance basis · v2.0
 
 Version 2.0 was reviewed against official OpenAI guidance available on 2026-10-03. Its project defaults were GPT-6 Luna Medium for Routine, GPT-6.1 Sol Medium for Standard and High for Complex, and GPT-6 Astra Low for ambiguous or forensic work and Medium for unresolved high-risk work.
 
