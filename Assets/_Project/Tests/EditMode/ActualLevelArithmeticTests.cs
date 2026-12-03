@@ -6,7 +6,7 @@ using NUnit.Framework;
 namespace DungeonBuilder.M0.Tests.EditMode
 {
     // Expectations independently evaluated from the approved v0.1 workbook.
-    public sealed class ActualLevelArithmeticTests
+    public class ActualLevelArithmeticTests
     {
         private const string Warrior = "adventurer.class.warrior";
         private const string Ranger = "adventurer.class.ranger";

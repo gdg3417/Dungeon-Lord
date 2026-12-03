@@ -9,7 +9,7 @@ using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    public sealed class ActualLevelWithdrawalTests
+    public class ActualLevelWithdrawalTests
     {
         [TestCase(false)]
         [TestCase(true)]

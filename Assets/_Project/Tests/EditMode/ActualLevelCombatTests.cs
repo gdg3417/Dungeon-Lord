@@ -9,7 +9,7 @@ using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    public sealed class ActualLevelCombatTests
+    public class ActualLevelCombatTests
     {
         [Test]
         public void SourceProfilesResolveAllFiveCheckpointsAndKeepEntitlementsSeparate()
