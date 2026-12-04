@@ -35,7 +35,8 @@ namespace DungeonBuilder.M0.Tests
             var mouse = InputSystem.AddDevice<Mouse>();
             try
             {
-                yield return MonsterMouseClick(mouse, placedAdvance);
+                Click(placedAdvance);
+                yield return SettleContentPanel();
                 Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1), ui.Q<Label>("monsterAdvanceInfo").text);
                 Assert.That(controller.Draft.CanSave, Is.True, controller.Draft.Reason);
                 var save = ui.Q<Button>("save");
@@ -63,7 +64,7 @@ namespace DungeonBuilder.M0.Tests
                 }
                 Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
                 Assert.That(save.enabledInHierarchy, Is.True);
-                Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 4"));
+                Assert.That(ui.Q<Label>("inspectionInfo").text, Does.Contain("Level 4"));
                 yield return MonsterMouseClick(mouse, ui.Q<Button>("discard"));
                 yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
                 Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(2));
@@ -157,7 +158,8 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(root.SaveService.CreateDungeonDraftStore().Read(), Is.Null);
                 }
                 Assert.That(advance.enabledInHierarchy, Is.False);
-                Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 5"));
+                Assert.That(ui.Q<Label>("inspectionInfo").text, Does.Contain("Level 5"));
+                Assert.That(ui.Q<Label>("monsterAdvanceInfo").text, Does.Contain("current level cap"));
                 Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - 14));
                 CollectionAssert.AreEqual(new[] { 2d, 3d, 4d, 5d }, root.Save.monsterContinuity.Inspect().Single().Investment.MarginalMana);
                 CollectionAssert.AreEqual(root.SaveService.CanonicalSession.GetCurrentBytes(), File.ReadAllBytes(root.SaveService.SavePath));
