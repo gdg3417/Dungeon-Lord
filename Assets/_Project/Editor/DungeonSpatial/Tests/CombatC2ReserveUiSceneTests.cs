@@ -18,6 +18,7 @@ namespace DungeonBuilder.M0.Tests
     {
         [UnityTest] public IEnumerator StarterMonsterologyAdvancesOwnedDefenderAndRetainsItsIdentityOnRedeploy()
         {
+            DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
             var root = GameRoot.Instance;
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             var room = root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms[0];
@@ -39,10 +40,10 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(controller.Draft.CanSave, Is.True, controller.Draft.Reason);
                 var save = ui.Q<Button>("save");
                 Assert.That(save.enabledInHierarchy, Is.True, ui.Q<Label>("draftSummary").text);
-                root.Save.structureRuntime.ManaReserve = 0;
+                Assert.That(root.SaveService.SetQaMana(root.Save, false).IsSuccess, Is.True);
                 yield return null;
                 Assert.That(save.enabledInHierarchy, Is.False, ui.Q<Label>("draftSummary").text);
-                root.Save.structureRuntime.ManaReserve = balance;
+                Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
                 yield return null;
                 Assert.That(save.enabledInHierarchy, Is.True, ui.Q<Label>("draftSummary").text);
                 yield return MonsterMouseClick(mouse, save);
@@ -102,6 +103,7 @@ namespace DungeonBuilder.M0.Tests
 
         [UnityTest] public IEnumerator NormalModeMonsterAdvancementReviewsCancelsAndPurchases()
         {
+            DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
             var root = GameRoot.Instance;
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             var spatial = root.Save.validatedCanonicalSpatialState;
@@ -121,11 +123,12 @@ namespace DungeonBuilder.M0.Tests
                 AssertCanonicalUnchanged(before, mana);
 
                 yield return MonsterMouseClick(mouse, advance);
-                root.Save.structureRuntime.ManaReserve = 0;
+                Assert.That(root.SaveService.SetQaMana(root.Save, false).IsSuccess, Is.True);
+                byte[] depleted = File.ReadAllBytes(root.SaveService.SavePath);
                 yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
-                CollectionAssert.AreEqual(before, File.ReadAllBytes(root.SaveService.SavePath));
+                AssertCanonicalUnchanged(depleted, 0);
                 Assert.That(advance.enabledInHierarchy, Is.False);
-                root.Save.structureRuntime.ManaReserve = mana;
+                Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
                 yield return null;
                 Assert.That(advance.enabledInHierarchy, Is.True);
                 for (int level = 2; level <= 5; level++)
@@ -235,15 +238,18 @@ namespace DungeonBuilder.M0.Tests
 
         private IEnumerator MonsterMouseClick(Mouse mouse, Button button)
         {
-            for (var parent = button.parent; parent != null; parent = parent.parent)
-                if (parent is ScrollView scroll) scroll.ScrollTo(button);
-            yield return SettleContentPanel();
+            button.GetFirstAncestorOfType<ScrollView>()?.ScrollTo(button);
+            yield return WaitForViewportGeometry();
             Assert.That(button.enabledInHierarchy, Is.True,
                 button.name + " " + controller.GetComponent<UIDocument>().rootVisualElement.Q<Label>("monsterAdvanceInfo")?.text);
             Assert.That(button.panel.Pick(button.worldBound.center) == button ||
                 button.Contains(button.panel.Pick(button.worldBound.center)), Is.True, button.name);
             Vector2 pixel = button.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+            var target = button.panel.Pick(RuntimePanelUtils.ScreenToPanel(button.panel, pixel));
+            Assert.That(target == button || button.Contains(target), Is.True, button.name + " device position");
             pixel.y = Screen.height - pixel.y;
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });
+            yield return null; yield return null;
             InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }.WithButton(InputMouseButton.Left));
             yield return null; yield return null;
             InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });

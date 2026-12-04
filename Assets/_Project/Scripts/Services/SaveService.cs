@@ -261,7 +261,9 @@ namespace DungeonBuilder.M0
 
         internal StructuralEconomyPreview PreviewImmediateMonsterAdvancement(SaveData current, MonsterDraftIntent intent)
         {
-            if (RequiresCanonicalRecovery || CanonicalPublicationPending) return new StructuralEconomyPreview
+            // Successful foreground adoption presents its new canonical snapshot
+            // synchronously, before the writer clears its in-flight flag.
+            if (RequiresCanonicalRecovery) return new StructuralEconomyPreview
                 { Reason = DetachedCanonicalWriteAuthority.RecoveryRequiredReason };
             if (current?.structureRuntime?.PlacementLocked == true) return new StructuralEconomyPreview
                 { Reason = "ui.banner.place_blocked_heat_crisis" };
