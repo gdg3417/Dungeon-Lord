@@ -207,3 +207,37 @@ Recovery runs in one order on the detached candidate for foreground boundaries, 
 The revised policy uses monster continuity format 3 inside unmerged schema 23. Each owned record has a single `AwaitingFullRestoration` condition marker in addition to HP and revival. Reaching readiness clears revival and creates the marker while HP is below maximum. Authenticated executed attacks involving the individual clear it at terminal settlement under the owner's selected lifecycle. Frozen combat admissions and replay receipts remain unchanged.
 
 The v7 recovery context binds the exact validated `revival_restoration.json` bytes. Production uses `usable_mana_only` and also validates `total_remaining_mana` for qualification. The supported schema 19–22 readers preserve exact health and revival without deriving entitlement from surviving injuries. Source schema-23 format-2 development saves with the prior identity are explicitly refused by the revised build. Their original bytes and artifacts are retained. The revised build writes schema 23 with spatial registration 19.
+
+
+### Focused recovery evidence
+
+| Campaign | Original verdict | Applicability |
+| --- | --- | --- |
+| `f71b82a15f8649cebdd76b8ba6688815` | Failed, 23 of 24 passed, zero skips | Both funding policies, survivor and trap priority, partially funded and fractional cases, passive income, vacancy and custody, movement, advancement, retirement, replacement, atomic save and reopen, supported migration, frozen dispatch and checkpoint assertions passed. The refusal displayed the correct localized key. The test expected the internal reason instead. |
+| `0dcff1bb2fd149c9b97ebf5417c4c5d0` | Failed, 1 of 2 passed, zero skips | The exact refusal and policy identity test passed. The revised combat fixture had no surviving participant. |
+| `d55ef7190ae849e3ab69e3379f7cf38a` | Passed, 1 of 1, zero skips | The real manual recovery sample and retained-visit proof passed. Two authenticated fighters survived on the live condition after its newer update, with their optional eligibility cleared. Retained capture work was 2,692 under the existing executable bound. The stage restored its declared input bytes. |
+
+The two failed campaign verdicts and their exact XML, build inputs, retained receipts and restoration receipts remain at their original paths. The later changes were confined to these test fixtures, leaving the runtime identical across campaigns. Case-level reuse is proposed for independent acceptance. No full-suite combined assessment or final gate credit is claimed. The earlier owner retest result remains applicable to recruitment, UI advancement, movement, save interaction and health-bar presentation. Earlier recovery behavior and expectations are superseded where the owner changed the policy.
+
+The production policy's SHA-256 is `a864e9c6bbb2f2c570e6c0865fc8c68b14f8882f4cf712bd3c4b93f6ac37f9a8`, and its recovery context is `9e1106691c03ea64e7a032119c2625dfabf4d2496d12ee3c0789b6068f4a5fa5`. The alternate policy's qualified context is `d374f998b94c711b6a293ad2b4feab885cc92155a91d9dec9755902a529f1b0e`. The former schema-23 context is `1bb2adaa23322d9d473033f9ed799adbf42056a1e62ef46d157066b8a542ab76`. The tests confirmed the explicit refusal and exact retained original bytes.
+
+Both policies brought two 10-HP defeated Skeletons to 7 HP using 14 mana, with no optional healing. With 17.5 mana after mandatory restoration and a 14-mana reserve, production spent 3 on optional healing and left 14.5. The alternate policy spent 6 and left 11.5. A separate funded control recorded 3 mana for trap restoration ahead of optional spending. An underfunded eligible Snare blocked the optional pass in the alternate mode.
+
+| Manual actual-level expedition measure | Mana |
+| --- | ---: |
+| Gross active mana | 4.2455 |
+| Credited active mana | 4.2455 |
+| Mandatory healing | 14 |
+| Optional healing | 6 |
+| Trap restoration | 0 |
+| Operating margin | −15.7545 |
+
+The expenditure sample is illustrative and uses the existing rates. The process-local evidence distinguishes active income and recovery charges without introducing persistent economy records.
+
+### Targeted owner package
+
+The Windows x64 Development readiness campaign `e30e62018d2549cd931e5348df647b3a` passed at `4ec4431a14603dc93cc8feb236b697edb6a4d1a5`, including the targeted export, native open and reopen, and preservation. The new seed contains two defeated Level 1 Skeletons, an expended Snare and 32 mana. The native check verified preserved ownership and payment, functional health for both monsters, a restored Snare, and optional spending within the protected reserve. Manifest SHA-256 is `a14b5abf206da35ac805f76d6a7f85bbcdb27558ab5195d6438175cc5edf8e7d` and the new seed SHA-256 is `bdd6667431c58ba9d328e68e4bac1c101d3e01765ed787888d212b58d0f37b3c`. The prior owner profiles and packages remain retained. The new isolated profile is unused.
+
+One integration owner and one Unity execution owner applied the Complex recommendation of GPT-6.2 Sol High with GPT-6.1 Sol High as first fallback. There were no new worker assignments. Effective model and per-stage usage telemetry were unavailable.
+
+Independent review and the targeted owner recovery retest remain the next readiness gates. Final regression, supported-save and native lifecycle checks, the final standalone gate, sustained workload checks, and merge review remain open. [Targeted recovery retest guide](phase-8-starter-monsterology-recovery-uat.md)

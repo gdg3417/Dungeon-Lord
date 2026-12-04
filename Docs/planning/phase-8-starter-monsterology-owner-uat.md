@@ -38,3 +38,7 @@ The automated revival collision, capture and atomic failure fixtures exercise ex
 | `retirement-and-replacement` | `fe77c4807251d24b73ab621b50298ea96f18e6a5ba0a9118bd5547a4251a6c9c` |
 | `automatic-expedition` | `5329148db8e6ac1a8ba932c8e6cdb235df49fc0c22a40bcd38578e6473bb7deb` |
 | `progress-and-reopen` | `1fc143377da3f778bef6d5047270df0450eb7577c2554bf72db266586037b5e6` |
+
+## Owner disposition
+
+The owner reported all four targeted follow-up retests passed. The revised recovery policy has its own [targeted retest guide](phase-8-starter-monsterology-recovery-uat.md).
