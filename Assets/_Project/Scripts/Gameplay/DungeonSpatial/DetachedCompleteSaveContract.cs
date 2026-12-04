@@ -353,6 +353,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 expectedTransactionId, expectedDescriptorFingerprint);
         }
 
+#if UNITY_EDITOR
+        // Strict serializer measurements supply their own size envelope. The
+        // fixture's separate production-context validation still owns semantics.
+        internal static DetachedCompleteSaveValidationResult ParseValidateSchemaTwentyTwoForWorkloadMeasurement(
+            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
+            ParseValidateAndRoundTripCore(bytes, limits, CanonicalSaveSchemaVersions.TrapApparatusIntroduction,
+                true, null, null);
+#endif
+
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaEightAndRoundTrip(
             byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
             ParseValidateAndRoundTripCore(bytes, limits, 8, true, null, null);

@@ -51,7 +51,7 @@ namespace DungeonBuilder.M0.Tests
             void Line(FormattableString value) => report.AppendLine(value.ToString(CultureInfo.InvariantCulture));
             string Position(TileCoordinate? tile) => tile.HasValue
                 ? FormattableString.Invariant($"({tile.Value.X},{tile.Value.Y})") : "<none>";
-            report.AppendLine("Combat C0 authoritative production-path evidence — automated disposable fixture");
+            report.AppendLine("Historical C2 evidence on production scene geometry — automated disposable fixture");
             report.AppendLine("Not owner run-68/69/71/72. Input-reproduction findings are archived separately.");
             Line($"Unity={Application.unityVersion}; scene={root.gameObject.scene.name}; save={root.SaveService.SavePath}");
             Line($"run={run.RunId}; events={events.Count}; chargedWork={CombatC0Diagnostics.ChargedWork(run)}");
@@ -75,7 +75,7 @@ namespace DungeonBuilder.M0.Tests
                 Line($"ordinal={e.Ordinal}; runOrdinal={e.RunOrdinal}; actionOrdinal={e.ActionOrdinal}; round={e.Round}; run={e.RunId}; encounter={e.EncounterId ?? "<none>"}; executable={e.ExecutableId}; rules={e.RulesId}; ruleSource={e.RuleSourceId}; floor={e.FloorId}; room={e.RoomId}; kind={e.Kind}; reason={e.Reason}; actor={e.ActorId ?? "<none>"}; target={e.TargetId ?? "<none>"}; attack={e.AttackId ?? "<none>"}; targeting={e.TargetingId ?? "<none>"}; space={e.PositionSpace}; source={Position(e.SourcePosition)}; destination={Position(e.TargetPosition)}; beforeHP={e.HealthBefore}; afterHP={e.HealthAfter}; damage={e.Damage}; defeated={e.Defeated}");
             report.AppendLine("Resulting canonical aggregate run outcome (transient properties intentionally excluded):");
             report.AppendLine(JsonUtility.ToJson(run, true));
-            report.AppendLine("Economy/history after the existing atomic manual transaction:");
+            report.AppendLine("Live economy and history remain read-only during the detached historical calculation:");
             Line($"mana={root.Save.structureRuntime.ManaReserve}; heat={root.Save.structureRuntime.Heat}; nextRunSequence={root.Save.runHistory.NextRunSequence}; historical={run.RunId}");
             CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
             string text = report.ToString();

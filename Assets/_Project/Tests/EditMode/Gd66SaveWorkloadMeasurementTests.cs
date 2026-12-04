@@ -426,6 +426,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         private static string MeasureCurrent(string name, LifecycleFixture fixture)
         {
             byte[] bytes = fixture.Session.GetCurrentBytes();
+            Assert.That(fixture.Context.WritableSchema, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
+            Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, fixture.Context).IsValid, Is.True);
             var classification = RawSavePayloadClassifier.Classify(bytes, MeasurementPreparationRawLimits(),
                 new RawSaveEnvelopeVersionContract(1, SaveMigration.LatestSchemaVersion), BlankFloor());
             Assert.That(classification.IsSuccess, Is.True, classification.FailureReason);
@@ -460,9 +462,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ",rawMembers=" + MinimumRaw(bytes, 1, CanonicalSaveSchemaVersions.CurrentWritableTarget) + ",rawElements=" + MinimumRaw(bytes, 2, CanonicalSaveSchemaVersions.CurrentWritableTarget) +
                 ",rawStringBytes=" + MinimumRaw(bytes, 3, CanonicalSaveSchemaVersions.CurrentWritableTarget) + ",rawScanWork=" + MinimumRaw(bytes, 4, CanonicalSaveSchemaVersions.CurrentWritableTarget) +
                 ",candidateBytes=" + bytes.Length + ",strictInputBytes=" + bytes.Length +
-                ",strictNodes=" + MinimumStrict(bytes, fixture.State, 0, fixture.Context) +
-                ",strictRecords=" + MinimumStrict(bytes, fixture.State, 1, fixture.Context) +
-                ",strictStringChars=" + MinimumStrict(bytes, fixture.State, 2, fixture.Context) +
+                ",strictNodes=" + MinimumStrict(bytes, fixture.State, 0, true) +
+                ",strictRecords=" + MinimumStrict(bytes, fixture.State, 1, true) +
+                ",strictStringChars=" + MinimumStrict(bytes, fixture.State, 2, true) +
                 ",diagnostics=0,canonicalRecords=" + records + ",canonicalTiles=" + CountCanonicalTiles(fixture.State) +
                 ",copiedBytes=" + copied + ",unknownCount=" + unknown.Length + ",unknownBytes=" + unknown.Sum(value => value.ByteLength);
         }
@@ -1051,7 +1053,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         });
 
         private static int MinimumStrict(byte[] bytes, DetachedCanonicalSpatialSaveState state, int dimension,
-            DetachedCurrentTargetValidationContext fixtureContext = null) => Minimum(limit =>
+            bool trapApparatusFixture = false) => Minimum(limit =>
         {
             var limits = new CanonicalSpatialSerializationLimits(new SpatialSerializedInputLimits(bytes.Length,
                     dimension == 0 ? limit : High, dimension == 1 ? limit : High,
@@ -1059,14 +1061,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     new CanonicalSpatialSaveWorkloadLimits(Math.Max(1, CountCanonicalRecords(state)),
                         Math.Max(1, CountCanonicalTiles(state))));
             if (!limits.IsValid) return false;
-            if (fixtureContext == null)
-                return DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits).IsValid;
-            var context = new DetachedCurrentTargetValidationContext(fixtureContext.Compatibility, fixtureContext.Production,
-                LegacyGameplayConfigurationContract.SerializeCanonical(fixtureContext.Configuration), limits,
-                fixtureContext.RoomContentOccupancy, livingDungeonProfiles: fixtureContext.LivingDungeonProfiles,
-                monsterRecovery: fixtureContext.MonsterRecovery);
-            context.BindRecoveryInputs(fixtureContext.RecoveryInputs);
-            return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).IsValid;
+            return (trapApparatusFixture
+                ? DetachedCompleteSaveContract.ParseValidateSchemaTwentyTwoForWorkloadMeasurement(bytes, limits)
+                : DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits)).IsValid;
         });
 
         private static int Minimum(Func<int, bool> accepts)
