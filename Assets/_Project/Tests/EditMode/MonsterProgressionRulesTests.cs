@@ -48,8 +48,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(new MonsterInvestment(8d, 1, new[] { 2d, double.NaN }).Valid(3), Is.False);
             Assert.That(new MonsterInvestment(8d, 1, new[] { 2d, -1d }).Valid(3), Is.False);
             Assert.That(new MonsterInvestment(8d, 2, new[] { 3d, 4d }).Valid(4), Is.False);
-            Assert.That(MonsterInvestment.Historical(3).BaseMana, Is.Null);
-            Assert.That(MonsterInvestment.Historical(3).Valid(3), Is.True);
+            Assert.That(MonsterInvestment.Historical().BaseMana, Is.Null);
+            Assert.That(MonsterInvestment.Historical().Valid(1), Is.True);
+            Assert.That(MonsterInvestment.Historical().Valid(3), Is.False);
+            Assert.That(new MonsterInvestment(null, 3, Array.Empty<double>()).Valid(3), Is.False);
             Assert.That(new MonsterInvestment(0d, 1, Array.Empty<double>()).Valid(1), Is.True);
         }
 
@@ -82,7 +84,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var rules = MonsterProgressionRules.Load();
             var recovery = MonsterRecoveryRules.EditorFallback();
-            var injury = new MonsterContinuityRecord("pending", start, hp, true, MonsterInvestment.Historical(start));
+            var injury = rules.Recruit("pending", option, start, actualBasePayment: 20);
+            injury.Health = hp;
+            injury.RevivalRequired = true;
             Assert.That(rules.TryAdvance(injury, option, target, recovery, out var rejected, out double debit),
                 Is.EqualTo(MonsterProgressionRules.RevivalRounding));
             Assert.That(rejected, Is.Null);

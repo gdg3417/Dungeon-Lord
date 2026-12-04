@@ -20,7 +20,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             MarginalMana = marginalMana == null ? null : Array.AsReadOnly(marginalMana.ToArray());
         }
 
-        internal static MonsterInvestment Historical(int level) => new MonsterInvestment(null, level, Array.Empty<double>());
+        internal static MonsterInvestment Historical() => new MonsterInvestment(null, 1, Array.Empty<double>());
 
         internal bool Valid(int level) => TryPaidAmounts(level, out _, out _);
 
@@ -30,9 +30,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool TryPaidAmounts(int level, out decimal acquisition, out decimal progression)
         {
             acquisition = 0; progression = 0;
-            if (level < 1 || ProvenFromLevel < 1 || ProvenFromLevel > level || MarginalMana == null ||
-                MarginalMana.Count != level - ProvenFromLevel ||
-                BaseMana.HasValue && (ProvenFromLevel != 1 || !TryAmount(BaseMana.Value, out acquisition)))
+            // Supported predecessors owned only Level 1 monsters. An unknown base
+            // payment never excuses a missing permanent progression payment.
+            if (level < 1 || ProvenFromLevel != 1 || MarginalMana == null ||
+                MarginalMana.Count != level - 1 ||
+                BaseMana.HasValue && !TryAmount(BaseMana.Value, out acquisition))
                 return false;
             try
             {

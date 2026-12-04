@@ -22,7 +22,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal MonsterContinuityState AdoptHistoricalCondition() => !HasInvestment
             ? new MonsterContinuityState(Records.Select(record => new MonsterContinuityRecord(record.AssignmentId,
-                record.Level, record.Health, record.RevivalRequired, MonsterInvestment.Historical(record.Level))).ToArray(), true)
+                record.Level, record.Health, record.RevivalRequired, MonsterInvestment.Historical())).ToArray(), true)
             : throw new InvalidOperationException(MonsterRecoveryRules.Invalid);
     }
 
