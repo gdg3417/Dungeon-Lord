@@ -853,7 +853,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.Throws<ArgumentException>(() => WithActiveMana(fixture, traps: true, monsterology: true,
                     revival: Encoding.UTF8.GetBytes(malformed)));
             Assert.That(OpenMonsterology(fixture, usable).LoadOrCreate("revival-obsolete-schema23", out banner), Is.Null);
-            Assert.That(banner, Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
+            Assert.That(banner, Is.EqualTo("ui.save.obsolete_development_version"));
             AssertMonsterologyOwnedBytes(fixture, original);
             TestContext.WriteLine($"Recovery contexts old {previous.Identity.Digest} usable {usable.Identity.Digest} total {total.Identity.Digest}");
         }
@@ -1139,8 +1139,27 @@ namespace DungeonBuilder.M0.Tests.EditMode
             PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
             var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, revival: RevivalConfiguration(false));
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var funded = h.Service.SetQaMana(h.Current, true);
+            Assert.That(funded.IsSuccess, Is.True, funded.Reason);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var draft = NewMonsterologyDraft(h.Service, h.Current);
+            foreach (var placement in floor.RoomContents.Assignments
+                .Where(row => row.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId))
+            {
+                var advance = new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, AssignmentId = placement.AssignmentId,
+                    ExpectedOptionId = placement.OptionId, ExpectedLevel = 1, TargetLevel = 5,
+                    FloorId = floor.FloorInstanceId, RoomId = placement.RoomInstanceId };
+                Assert.That(h.Service.AcceptMonsterDraft(h.Current, draft, advance, out var reason), Is.True, reason);
+            }
+            TransactionalRoomConstructionTests.Flush(draft);
+            var levelled = h.Service.CommitDungeonDraft(h.Current, draft, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+            Assert.That(levelled.IsSuccess, Is.True, levelled.Reason);
             var pending = h.Current.monsterContinuity.Copy();
-            foreach (var row in pending.Records) { row.Health = 9; row.AwaitingFullRestoration = true; }
+            foreach (var row in pending.Records)
+            {
+                row.Health = h.Inputs.Monsters.MaximumHealth(MvpDungeonPlacementIds.SkeletonOptionId, row) - 1;
+                row.AwaitingFullRestoration = true;
+            }
             var seeded = h.Service.CanonicalSession.PrepareLiveReplacement(
                 DetachedRecognizedSaveStateSnapshot.CaptureWithMana(h.Current, 100, fixture.Profile),
                 h.Current.validatedCanonicalSpatialState, monsterContinuity: pending);
@@ -1154,11 +1173,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(result.IsSuccess, Is.True, result.Reason);
             var outcome = h.Current.runHistory.LatestOutcome;
             Assert.That(outcome.CombatExecutable, Is.EqualTo(ActualLevelCombatRules.Executable));
-            var survivors = outcome.CombatMonsters.Where(monster => monster.Health > 0).ToArray();
+            var attacks = outcome.CombatEvents.Where(row => row.Kind == CombatC0EventKind.Attack).ToArray();
+            var survivors = outcome.CombatMonsters.Where(monster =>
+            {
+                string actor = CombatC0Kernel.MonsterId(outcome.Party, monster.AssignmentId);
+                return monster.Health > 0 && attacks.Any(attack => attack.ActorId == actor || attack.TargetId == actor);
+            }).ToArray();
+            Assert.That(survivors, Is.Not.Empty, "The fixture must exercise a surviving individual that actually fought.");
             foreach (var survivor in survivors)
-                Assert.That(h.Current.monsterContinuity.Records.Single(row => row.AssignmentId == survivor.AssignmentId)
-                    .AwaitingFullRestoration, Is.False);
-            Assert.That(outcome.CombatEvents.Any(row => row.Kind == CombatC0EventKind.Attack), Is.True);
+            {
+                var live = h.Current.monsterContinuity.Records.Single(row => row.AssignmentId == survivor.AssignmentId);
+                Assert.That(live.AwaitingFullRestoration, Is.False);
+                Assert.That(live.Health, Is.EqualTo(Math.Max(survivor.Health,
+                    h.Inputs.Monsters.Readiness(survivor.OptionId, live))));
+            }
             var income = outcome.ActiveMana;
             TestContext.WriteLine(FormattableString.Invariant(
                 $"gross active {income.DeathMana + income.DamageMana:R}, credited {income.Credited:R}, mandatory healing {result.MandatoryHealingManaSpent:R}, optional healing {result.OptionalHealingManaSpent:R}, traps {result.TrapRestorationManaSpent:R}, operating margin {income.Credited - result.RecoveryManaSpent - result.TrapRestorationManaSpent:R}"));
