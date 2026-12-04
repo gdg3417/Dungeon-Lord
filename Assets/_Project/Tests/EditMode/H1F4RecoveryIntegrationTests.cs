@@ -871,6 +871,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             PhaseSixA4Tests.AddContent(injuredSeed, 0, MvpDungeonPlacementIds.MonsterCategoryId, goblin);
             CombatC2Tests.SetState(injuredSeed, hp: 4, revival: true, mana: 0);
             var injured = Ready(injuredSeed);
+            injured.Service.ConfigureStructuralRemovalPolicy(injured.F.RemovalPolicy);
             var wounded = injured.Current.monsterContinuity.Records.Single();
             var injuryFloor = injured.Current.validatedCanonicalSpatialState.Floors.Single();
             var returned = injured.Service.ExecuteCanonicalMutation(injured.Current,
