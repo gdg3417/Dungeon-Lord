@@ -37,8 +37,10 @@ namespace DungeonBuilder.M0.Tests
             var information=infoLabel.worldBound; var capacity=capacityLabel.worldBound;
             float natural=information.yMax-capacity.yMin+capacityLabel.resolvedStyle.marginTop+infoLabel.resolvedStyle.marginBottom;
             var monster = ui.Q("monsterInspection");
-            if (monster?.resolvedStyle.display == DisplayStyle.Flex && details.contentContainer.Contains(monster))
-                natural = System.Math.Max(natural, monster.worldBound.yMax - capacity.yMin);
+            var roomContent = ui.Q("roomContentPanel");
+            if (monster?.resolvedStyle.display == DisplayStyle.Flex && roomContent.Contains(monster))
+                natural = roomContent.worldBound.yMax - capacity.yMin +
+                    capacityLabel.resolvedStyle.marginTop + roomContent.resolvedStyle.marginBottom;
             float blank=details.contentViewport.worldBound.height-natural;
             TestContext.WriteLine("COMPACT "+Screen.width+"x"+Screen.height+" "+controller.TextSize+" "+state+
                 " panel="+panel.height+" natural="+natural+" details="+details.contentViewport.worldBound.height+

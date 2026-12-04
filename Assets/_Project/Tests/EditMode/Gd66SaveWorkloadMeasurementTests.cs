@@ -1058,6 +1058,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     dimension == 2 ? limit : High, 64),
                     new CanonicalSpatialSaveWorkloadLimits(Math.Max(1, CountCanonicalRecords(state)),
                         Math.Max(1, CountCanonicalTiles(state))));
+            if (!limits.IsValid) return false;
             if (fixtureContext == null)
                 return DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits).IsValid;
             var context = new DetachedCurrentTargetValidationContext(fixtureContext.Compatibility, fixtureContext.Production,
