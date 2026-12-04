@@ -623,9 +623,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(draft.Discard(), Is.True);
             Reject("ui.dungeon.monster.quote_changed", reserve: quote.RequiredReserveAfter + 1);
             Reject("gate.error.offline_required", online: false);
+            byte[] predecessor = f.FileSystem.ReadAllBytes(service.SavePath);
             f.FileSystem.EnableTargetedFailure(Faults.OperationType.Write,
                 paths => paths[0].EndsWith(".candidate", StringComparison.Ordinal), 1, false);
-            Reject(DetachedCanonicalWriteAuthority.AtomicSaveFailedReason);
+            var failed = Purchase(quote.RequiredReserveAfter);
+            Assert.That(failed.IsSuccess, Is.False);
+            Assert.That(failed.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.AtomicSaveFailedReason));
+            CollectionAssert.AreEqual(predecessor, f.FileSystem.ReadAllBytes(service.SavePath));
+            CollectionAssert.AreEqual(predecessor, service.CanonicalSession.GetCurrentBytes());
+            string rollback = f.FileSystem.Paths.Single(path => path != service.SavePath);
+            Assert.That(rollback, Does.EndWith(".rollback"));
+            CollectionAssert.AreEqual(predecessor, f.FileSystem.ReadAllBytes(rollback));
+            Assert.That(service.CreateDungeonDraftStore().Read(), Is.Null);
             f.FileSystem.DisableFailure();
 
             double wallet = live.structureRuntime.ManaReserve;
@@ -634,6 +643,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             live = persisted.RuntimeProjection;
             Assert.That(live.structureRuntime.ManaReserve, Is.EqualTo(wallet - 2));
             Assert.That(service.CreateDungeonDraftStore().Read(), Is.Null);
+            Reject(TransactionalDungeonDraft.StaleReason);
             byte[] published = f.FileSystem.ReadAllBytes(service.SavePath);
             var reopened = OpenMonsterology(f, authored).LoadOrCreate("monsterology-immediate-reopen", out reason);
             Assert.That(reopened, Is.Not.Null, reason);

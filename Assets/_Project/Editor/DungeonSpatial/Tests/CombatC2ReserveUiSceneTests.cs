@@ -23,6 +23,7 @@ namespace DungeonBuilder.M0.Tests
             var room = root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms[0];
             var before = root.Save.monsterContinuity.Inspect().Single();
             var placementBefore = root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single();
+            Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
             double balance = root.Save.structureRuntime.ManaReserve;
             controller.EnterEdit();
             controller.TapWorld(ContentCell(room, 0, 0));
@@ -106,6 +107,7 @@ namespace DungeonBuilder.M0.Tests
             var spatial = root.Save.validatedCanonicalSpatialState;
             var room = spatial.Floors[0].Layout.Rooms[0];
             var individual = root.Save.monsterContinuity.Inspect().Single();
+            Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
             var before = File.ReadAllBytes(root.SaveService.SavePath);
             double mana = root.Save.structureRuntime.ManaReserve;
             var mouse = InputSystem.AddDevice<Mouse>();
@@ -236,7 +238,8 @@ namespace DungeonBuilder.M0.Tests
             for (var parent = button.parent; parent != null; parent = parent.parent)
                 if (parent is ScrollView scroll) scroll.ScrollTo(button);
             yield return SettleContentPanel();
-            Assert.That(button.enabledInHierarchy, Is.True, button.name);
+            Assert.That(button.enabledInHierarchy, Is.True,
+                button.name + " " + controller.GetComponent<UIDocument>().rootVisualElement.Q<Label>("monsterAdvanceInfo")?.text);
             Assert.That(button.panel.Pick(button.worldBound.center) == button ||
                 button.Contains(button.panel.Pick(button.worldBound.center)), Is.True, button.name);
             Vector2 pixel = button.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
