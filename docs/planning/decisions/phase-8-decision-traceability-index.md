@@ -259,6 +259,8 @@ Dates: DEV/M1–M7 and A1–A6 on 2026-11-30. Blueprint and Loot closes on 2026-
 
 ### Workbook package and sheet mapping
 
+The December 3 3A.2 owner approval resolves the revival/readiness boundary for M1 and M5 proportional injury under DL-GAME-029. Preserve approved half-up arithmetic from AP4 and the existing vacancy recovery contract. The approved rule applies to every supported advancement destination. [Decision record](gameplay-decision-log.md#dl-game-029-monster-investment-and-individual-progression) · [Reviewed technical checkpoint](../../../Docs/planning/phase-8-starter-monsterology-checkpoint.md#technical-decisions)
+
 | Original workbook | Exact sheet names | Dated source approval and canonical clause | Use |
 | --- | --- | --- | --- |
 | [Monsterology](evidence/2026-11-30-phase8-workshops/Dungeon_Lord_Monsterology_Balance_v0.1.xlsx) | Guide, Inputs | M6.01–03 → [029](gameplay-decision-log.md#dl-game-029-monster-investment-and-individual-progression), [030](gameplay-decision-log.md#dl-game-030-monster-combat-actual-stats-and-research-evidence) | Retained starting anchors and classified initial inputs; dated approval supersedes proposal labels. |
