@@ -141,7 +141,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId);
             var store = new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile);
             var draft = TransactionalDungeonDraft.Create(f.State, PhaseSevenA4TransactionalEditorTests.Context(f), store);
-            Assert.That(PhaseSevenA4TransactionalEditorTests.Move(draft, f, 1, 1), Is.True, draft.Reason);
+            Assert.That(PhaseSevenA4TransactionalEditorTests.Move(draft, f, 2, 1), Is.True, draft.Reason);
             Assert.That(draft.FlushNext(), Is.True, draft.Reason);
             Assert.That(draft.AcknowledgedSequence, Is.EqualTo(1));
             var before = f.FileSystem.Paths.ToDictionary(path => path, path => f.FileSystem.ReadAllBytes(path));
@@ -157,8 +157,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(service.LoadOrCreate("monsterology-historical-draft", out banner), Is.Not.Null, banner);
         }
 
-        [Test]
-        public void MonsterologyDraftPublishesLevelInvestmentAndRefundExactlyOnce()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MonsterologyDraftPublishesLevelInvestmentAndRefundExactlyOnce(bool replace)
         {
             var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
             var f = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: profile, productionTrapRules: true);
@@ -203,16 +204,41 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             live = service.LoadOrCreate("monsterology-draft", out banner);
             Assert.That(live, Is.Not.Null, banner);
-            draft = Open();
-            var retire = new MonsterDraftIntent { Operation = MonsterDraftOperation.Retire, FloorId = floor.FloorInstanceId,
+            var disposition = new MonsterDraftIntent { Operation = replace ? MonsterDraftOperation.Replace : MonsterDraftOperation.Retire,
+                FloorId = floor.FloorInstanceId,
                 RoomId = room.RoomInstanceId, AssignmentId = record.AssignmentId, ExpectedOptionId = recruit.NewOptionId,
                 ExpectedLevel = record.Level };
-            Assert.That(service.AcceptMonsterDraft(live, draft, retire, out reason), Is.True, reason);
+            if (replace)
+            {
+                disposition.NewOptionId = MvpDungeonPlacementIds.SkeletonOptionId;
+                disposition.TargetLevel = 3;
+                disposition.Position = recruit.Position;
+            }
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var cancelled = Open();
+                Assert.That(service.AcceptMonsterDraft(live, cancelled, disposition, out reason), Is.True, reason);
+                Flush(cancelled);
+                Assert.That(cancelled.Discard(), Is.True, cancelled.Reason);
+                CollectionAssert.AreEqual(paid.GetPersistedBytes(), f.FileSystem.ReadAllBytes(f.ActivePath));
+            }
+
+            draft = Open();
+            Assert.That(service.AcceptMonsterDraft(live, draft, disposition, out reason), Is.True, reason);
             Flush(draft);
-            var retired = service.CommitDungeonDraft(live, draft);
+            var retired = service.CommitDungeonDraft(live, draft, replace ? purchase : (GateEvaluationInput?)null);
             Assert.That(retired.IsSuccess, Is.True, retired.Reason);
-            Assert.That(retired.RuntimeProjection.monsterContinuity.Records, Is.Empty);
-            Assert.That(retired.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(wallet - 34d + 31.2d).Within(1e-9));
+            if (replace)
+            {
+                var recruited = retired.RuntimeProjection.monsterContinuity.Records.Single();
+                Assert.That(recruited.AssignmentId, Is.EqualTo(disposition.AcquiredId).And.Not.EqualTo(record.AssignmentId));
+                Assert.That(recruited.Level, Is.EqualTo(3));
+                Assert.That(recruited.Investment.BaseMana, Is.EqualTo(25));
+                CollectionAssert.AreEqual(new[] { 2d, 3d }, recruited.Investment.MarginalMana);
+            }
+            else Assert.That(retired.RuntimeProjection.monsterContinuity.Records, Is.Empty);
+            Assert.That(retired.RuntimeProjection.structureRuntime.ManaReserve,
+                Is.EqualTo(wallet - 34d + 31.2d - (replace ? 30d : 0d)).Within(1e-9));
             Assert.That(service.CommitDungeonDraft(retired.RuntimeProjection, draft).IsSuccess, Is.False);
             CollectionAssert.AreEqual(retired.GetPersistedBytes(), f.FileSystem.ReadAllBytes(f.ActivePath));
         }
@@ -241,8 +267,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             using var scope = new RootScope(h);
             if (automatic)
             {
-                for (int wall = 101; wall <= 300 && h.Current.runHistory.LatestOutcome == null; wall++)
+                for (int wall = 110; wall <= 330 && !RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory); wall += 10)
                     scope.Pulse(wall);
+                Assert.That(RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory), Is.True,
+                    $"{scope.Root.ForegroundActivity?.StateKey}: accepted {h.Current.livingDungeon.Scheduler?.AcceptedThrough}, " +
+                    $"opportunity {h.Current.livingDungeon.Scheduler?.LastOpportunityTime}, parties {h.Current.livingDungeon.Parties.Count}");
             }
             else
             {
@@ -1011,7 +1040,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var floor = f.State.Floors.Single(value => value.FloorIndex == 1);
             var original = floor.RoomContents.Assignments.Single(row => row.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
             string legacy = Encoding.UTF8.GetString(f.Session.GetCurrentBytes()).Replace(
-                "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",",
+                "\"schemaVersion\":" + CanonicalSaveSchemaVersions.TrapApparatusIntroduction + ",",
                 "\"schemaVersion\":" + sourceSchema + ",");
             int start = legacy.IndexOf(",\"trapApparatus\":", StringComparison.Ordinal);
             int end = legacy.IndexOf(",\"timeProvenance\":", start, StringComparison.Ordinal);
@@ -1420,7 +1449,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             scope.Pulse(110);
             var predecessor = scope.Root.Save;
             string modern = Encoding.UTF8.GetString(h.Service.CanonicalSession.GetCurrentBytes());
-            string currentHeader = "\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",";
+            string currentHeader = "\"schemaVersion\":" + CanonicalSaveSchemaVersions.TrapApparatusIntroduction + ",";
             string historical = modern.Replace(currentHeader, "\"schemaVersion\":19,")
                 .Replace(",\"trapApparatus\":[]", string.Empty)
                 .Replace(",\"researchBlueprint\":null", "");
@@ -1872,7 +1901,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var h = new Harness();
             var obsolete = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(h.Service.CanonicalSession.GetCurrentBytes())
-                .Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget + ",",
+                .Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.TrapApparatusIntroduction + ",",
                     "\"schemaVersion\":" + earlierSchema + ","));
             h.F.FileSystem.Seed(h.Service.SavePath, obsolete);
             var service = CreateService(h.F, h.Inputs, h.Time);

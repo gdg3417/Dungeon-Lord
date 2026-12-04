@@ -96,6 +96,11 @@ namespace DungeonBuilder.M0.Economy
         internal static void RefreshBalance(StructuralEconomyPreview preview, double balance, StructuralEconomySnapshot config)
         {
             if (preview == null || config == null || preview.Reason != null && preview.Reason != InsufficientReason && preview.Reason != MonsterRecoveryRules.Insufficient) return;
+            if (preview.MonsterProgressionCost > 0 || preview.MonsterRetirementCredit > 0)
+            {
+                RefreshMonsterSettlement(preview, balance, config);
+                return;
+            }
             if (preview.UsesNetSettlement)
             {
                 RefreshRenovationBalance(preview, balance, config);
@@ -108,6 +113,26 @@ namespace DungeonBuilder.M0.Economy
             preview.CreditedRefund = afterSpend < 0 ? 0 : preview.ResultingMana - afterSpend;
             preview.Reason = !StructuralEconomySnapshot.Nonnegative(balance) ? InvalidReason :
                 balance < preview.Cost ? InsufficientReason : balance - afterSpend != preview.Cost ? InvalidReason : null;
+            if (preview.Reason == null && (preview.Cost > 0 || preview.RequiredReserveAfter > preview.RequiredReserveBefore) &&
+                preview.ResultingMana < preview.RequiredReserveAfter) preview.Reason = MonsterRecoveryRules.Insufficient;
+        }
+
+        private static void RefreshMonsterSettlement(StructuralEconomyPreview preview, double balance, StructuralEconomySnapshot config)
+        {
+            preview.CurrentMana = balance;
+            if (!StructuralEconomySnapshot.Nonnegative(balance) || !StructuralEconomySnapshot.Nonnegative(preview.Cost) ||
+                !StructuralEconomySnapshot.Nonnegative(preview.Refund))
+            {
+                preview.Reason = InvalidReason;
+                return;
+            }
+            // The approved fractional refund need not survive an inverse double subtraction.
+            // Apply the net change once to the canonical wallet's existing representation.
+            double final = balance + (preview.Refund - preview.Cost);
+            preview.ResultingMana = Math.Min(config.ManaCapacity, final);
+            preview.CreditedRefund = Math.Min(preview.Refund, Math.Max(0, config.ManaCapacity - (balance - preview.Cost)));
+            preview.Reason = !StructuralEconomySnapshot.Nonnegative(preview.ResultingMana)
+                ? final < 0 ? InsufficientReason : InvalidReason : null;
             if (preview.Reason == null && (preview.Cost > 0 || preview.RequiredReserveAfter > preview.RequiredReserveBefore) &&
                 preview.ResultingMana < preview.RequiredReserveAfter) preview.Reason = MonsterRecoveryRules.Insufficient;
         }
