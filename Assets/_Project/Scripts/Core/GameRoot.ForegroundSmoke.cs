@@ -45,7 +45,36 @@ namespace DungeonBuilder.M0
             var preparation = PrepareForegroundQualification();
             while (preparation.MoveNext()) yield return preparation.Current;
             var controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
-            for (int frame = 0; controller?.World == null && frame < 120; frame++) yield return null;
+            for (int frame = 0; controller?.World == null && frame < 120; frame++)
+            {
+                yield return null;
+                controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
+            }
+            int[] starterLevels = scenario switch
+            {
+                "starter-recruitment" => Array.Empty<int>(),
+                "investment-two-goblins" => new[] { 1, 1 },
+                "investment-level-five-skeleton" => new[] { 5 },
+                "injury-and-reserve" => new[] { 1 },
+                "retirement-and-replacement" => new[] { 5 },
+                "automatic-expedition" => new[] { 4 },
+                "progress-and-reopen" => new[] { 2, 3 },
+                _ => null
+            };
+            if (starterLevels != null)
+            {
+                var continuity = Save.monsterContinuity;
+                if (controller?.World == null || SaveService.MonsterRules?.Progression == null ||
+                    continuity?.HasInvestment != true || !continuity.Records.Select(individual => individual.Level)
+                        .OrderBy(level => level).SequenceEqual(starterLevels))
+                    throw new InvalidOperationException("phase8.uat.native_monsterology");
+                report.Product = Application.productName;
+                report.SavePath = SaveService.SavePath;
+                report.RecoveryContext = Save.timeProvenance.RecoveryContextSha256;
+                report.Mana = Save.structureRuntime.ManaReserve;
+                report.Passed = true;
+                yield break;
+            }
             if (controller?.World == null || !HasValidAdventurerRun() ||
                 !Save.validatedCanonicalSpatialState.Floors.Any(floor => floor.FloorIndex == 1 && floor.ActivationState == FloorActivationState.Active) ||
                 !Save.corridorContent.Assignments.Any(row => row.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId))
