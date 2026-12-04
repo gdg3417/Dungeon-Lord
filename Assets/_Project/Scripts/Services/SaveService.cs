@@ -237,6 +237,64 @@ namespace DungeonBuilder.M0
             return quote.IsAffordable && draft.ChangeMonster(intent);
         }
 
+        // A confirmed immediate purchase uses the same command and canonical writer
+        // without creating or consuming a recoverable construction draft.
+        private sealed class ImmediateMonsterDraftStore : IDungeonDraftStore
+        {
+            private byte[] bytes;
+            public bool OutcomeUnknown => false;
+            public byte[] Read() => bytes;
+            public bool Write(byte[] expected, byte[] next)
+            {
+                if (!Matches(expected)) return false;
+                bytes = next;
+                return true;
+            }
+            public bool Delete(byte[] expected) => Write(expected, null);
+            private bool Matches(byte[] expected) => bytes == null ? expected == null :
+                expected != null && bytes.SequenceEqual(expected);
+        }
+
+        private TransactionalDungeonDraft CreateImmediateMonsterDraft(SaveData current) =>
+            TransactionalDungeonDraft.Create(current?.validatedCanonicalSpatialState, DungeonDraftContext,
+                new ImmediateMonsterDraftStore());
+
+        internal StructuralEconomyPreview PreviewImmediateMonsterAdvancement(SaveData current, MonsterDraftIntent intent)
+        {
+            if (RequiresCanonicalRecovery || CanonicalPublicationPending) return new StructuralEconomyPreview
+                { Reason = DetachedCanonicalWriteAuthority.RecoveryRequiredReason };
+            if (current?.structureRuntime?.PlacementLocked == true) return new StructuralEconomyPreview
+                { Reason = "ui.banner.place_blocked_heat_crisis" };
+            return PreviewMonsterDraft(current, CreateImmediateMonsterDraft(current), intent);
+        }
+
+        internal DetachedCanonicalWriteResult AdvanceMonsterImmediately(SaveData current, MonsterDraftIntent intent,
+            double quotedCost, long quotedReserve, Func<GateEvaluationInput> purchaseInput)
+        {
+            if (intent?.Operation != MonsterDraftOperation.Advance || purchaseInput == null)
+                return Reject(TransactionalDungeonDraft.InvalidReason);
+            if (!PrepareForegroundAction(ref current)) return ForegroundBlocked();
+            try
+            {
+                var construction = CreateDungeonDraftStore();
+                if (construction == null) return Reject(TransactionalDungeonDraft.InvalidReason);
+                if (construction.Read() != null) return Reject("ui.dungeon.monster.finish_edit");
+            }
+            catch (System.IO.IOException) { return Reject(TransactionalDungeonDraft.RecoveryFailedReason); }
+
+            var immediate = CreateImmediateMonsterDraft(current);
+            var quote = PreviewMonsterDraft(current, immediate, intent);
+            if (!quote.IsAffordable) return Reject(quote.Reason);
+            if (quote.MonsterProgressionCost != quotedCost || quote.RequiredReserveAfter != quotedReserve)
+                return Reject("ui.dungeon.monster.quote_changed");
+            if (!immediate.ChangeMonster(intent) || !immediate.FlushNext())
+                return Reject(immediate.Reason ?? TransactionalDungeonDraft.InvalidReason);
+            return PublishDungeonDraft(current, immediate, purchaseInput());
+
+            DetachedCanonicalWriteResult Reject(string reason) =>
+                new DetachedCanonicalWriteResult(false, reason, false, false, null, null, null, null);
+        }
+
         private string ApplyDraftCorridorTraps(DetachedCompleteSaveValidationResult owner,
             DetachedCanonicalSpatialSaveState candidate, CorridorContentAuthority corridor,
             IEnumerable<DungeonDraftCorridorTrap> intents, out string[] retired, out CorridorContentAssignment latest,
@@ -454,6 +512,11 @@ namespace DungeonBuilder.M0
         public DetachedCanonicalWriteResult CommitDungeonDraft(SaveData current, TransactionalDungeonDraft draft, GateEvaluationInput? purchaseInput = null)
         {
             if (!PrepareForegroundAction(ref current)) return ForegroundBlocked();
+            return PublishDungeonDraft(current, draft, purchaseInput);
+        }
+
+        private DetachedCanonicalWriteResult PublishDungeonDraft(SaveData current, TransactionalDungeonDraft draft, GateEvaluationInput? purchaseInput)
+        {
             if (!_canonicalConfigured || _canonicalSession == null || _canonicalFileSystem == null)
                 return new DetachedCanonicalWriteResult(false, TransactionalDungeonDraft.InvalidReason,
                     false, false, null, null, null, null);

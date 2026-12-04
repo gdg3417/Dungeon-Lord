@@ -386,10 +386,9 @@ namespace DungeonBuilder.M0
                     string badge = Format("ui.dungeon.content.new", PlayerManaPresentationFormatter.FormatDiscreteAmount(cost, Culture));
                     if (contentCategory == MvpDungeonPlacementIds.MonsterCategoryId && MonsterProgression != null)
                     {
-                        if (!MonsterProgression.TryGetStats(option, monsterRecruitmentLevel, out var stats)) continue;
+                        if (!MonsterProgression.TryGetStats(option, monsterRecruitmentLevel, out _)) continue;
                         double progression = monsterRecruitmentLevel == 1 ? 0 : MonsterProgression.ProgressionMana(1, monsterRecruitmentLevel);
-                        badge = Format("ui.dungeon.monster.recruit", monsterRecruitmentLevel, cost + progression) + "\n" +
-                            ProductionDungeonPresenter.MonsterStats(stats, Text, Culture);
+                        badge = Format("ui.dungeon.monster.recruit", monsterRecruitmentLevel, cost + progression);
                     }
                     Choice(ContentName(option), badge, option,
                         contentCategory, option, () => SelectNewContent(option));
@@ -429,12 +428,11 @@ namespace DungeonBuilder.M0
             root.SaveService.RefreshDraftPreviewBalance(contentEconomy, root.Save.structureRuntime.ManaReserve);
             var info = document.rootVisualElement.Q<Label>("contentPlacementInfo");
             var monster = MonsterPlacementIntent();
-            if (monster != null && MonsterProgression.TryGetStats(monster.NewOptionId, monster.TargetLevel, out var stats))
+            if (monster != null && MonsterProgression.TryGetStats(monster.NewOptionId, monster.TargetLevel, out _))
             {
                 root.SaveService.TryContentAcquisitionCost(MvpDungeonPlacementIds.MonsterCategoryId, monster.NewOptionId, out double baseCost);
                 double levelCost = monster.TargetLevel == 1 ? 0 : MonsterProgression.ProgressionMana(1, monster.TargetLevel);
                 info.text = acquisitionInformationPrefix + "\n" + Format("ui.dungeon.monster.recruit", monster.TargetLevel, baseCost + levelCost) +
-                    "\n" + ProductionDungeonPresenter.MonsterStats(stats, Text, Culture) +
                     (contentEconomy == null ? string.Empty : "\n" + Format("ui.dungeon.monster.wallet_quote",
                         contentEconomy.CreditedRefund, contentEconomy.ResultingMana, contentEconomy.RequiredReserveAfter));
                 var verified = root.DungeonDraftPurchaseEligibility();

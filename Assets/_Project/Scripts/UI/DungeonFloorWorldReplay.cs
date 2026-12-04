@@ -125,6 +125,7 @@ namespace DungeonBuilder.M0
             replayBindings.Clear(); boundReplay = null; ReplayCasualtyCount = 0;
             if (replayParty != null) replayParty.gameObject.SetActive(false);
             if (replayMarker != null) replayMarker.gameObject.SetActive(false);
+            SetLiveMonsterHealthVisible(true);
         }
         private SpriteRenderer ReplayView(List<SpriteRenderer> views, int index, string name, int order)
         {
@@ -229,6 +230,7 @@ namespace DungeonBuilder.M0
         {
             if (editing || replay == null || replay.Closed) { HideReplay(); return; }
             if (boundReplay != replay) BindReplay(replay);
+            SetLiveMonsterHealthVisible(false);
             if (replayParty == null)
             {
                 replayParty = Entity("RecordedParty", 5); replayParty.sprite = anchorSprite;

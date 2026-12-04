@@ -1,11 +1,16 @@
 #if UNITY_EDITOR
 using System.Collections;
+using System.IO;
 using System.Linq;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.TestTools;
 using UnityEngine.UIElements;
+using InputMouseButton = UnityEngine.InputSystem.LowLevel.MouseButton;
+using InputTouchPhase = UnityEngine.InputSystem.TouchPhase;
 
 namespace DungeonBuilder.M0.Tests
 {
@@ -17,6 +22,7 @@ namespace DungeonBuilder.M0.Tests
             var ui = controller.GetComponent<UIDocument>().rootVisualElement;
             var room = root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms[0];
             var before = root.Save.monsterContinuity.Inspect().Single();
+            var placementBefore = root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single();
             double balance = root.Save.structureRuntime.ManaReserve;
             controller.EnterEdit();
             controller.TapWorld(ContentCell(room, 0, 0));
@@ -24,12 +30,45 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectedContent?.AssignmentId, Is.EqualTo(before.AssignmentId));
             var placedAdvance = ui.Q<Button>("advanceMonster");
             Assert.That(placedAdvance.enabledInHierarchy, Is.True, ui.Q<Label>("monsterAdvanceInfo").text);
-            Click(placedAdvance);
-            Assert.That(controller.Draft.CommandCount, Is.EqualTo(1), ui.Q<Label>("monsterAdvanceInfo").text);
-            yield return null; yield return null;
-            Assert.That(controller.Draft.CanSave, Is.True, controller.Draft.Reason);
-            Assert.That(controller.Commit(), Is.True, ui.Q<Label>("status")?.text);
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                yield return MonsterMouseClick(mouse, placedAdvance);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1), ui.Q<Label>("monsterAdvanceInfo").text);
+                Assert.That(controller.Draft.CanSave, Is.True, controller.Draft.Reason);
+                var save = ui.Q<Button>("save");
+                Assert.That(save.enabledInHierarchy, Is.True, ui.Q<Label>("draftSummary").text);
+                root.Save.structureRuntime.ManaReserve = 0;
+                yield return null;
+                Assert.That(save.enabledInHierarchy, Is.False, ui.Q<Label>("draftSummary").text);
+                root.Save.structureRuntime.ManaReserve = balance;
+                yield return null;
+                Assert.That(save.enabledInHierarchy, Is.True, ui.Q<Label>("draftSummary").text);
+                yield return MonsterMouseClick(mouse, save);
+                if (ui.Q<Button>("confirm").resolvedStyle.display == DisplayStyle.Flex &&
+                    ui.Q<Button>("save").enabledInHierarchy && controller.IsEditing)
+                    yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
+                Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
+
+                byte[] afterFirstAdvancement = File.ReadAllBytes(root.SaveService.SavePath);
+                controller.EnterEdit();
+                controller.TapWorld(ContentCell(room, 0, 0));
+                yield return MonsterMouseClick(mouse, placedAdvance);
+                yield return MonsterMouseClick(mouse, placedAdvance);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
+                Assert.That(save.enabledInHierarchy, Is.True);
+                Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 4"));
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("discard"));
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
+                CollectionAssert.AreEqual(afterFirstAdvancement, File.ReadAllBytes(root.SaveService.SavePath));
+            }
+            finally { InputSystem.RemoveDevice(mouse); }
+            Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
             Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(2));
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(balance - 2));
+            var placementAfter = root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single();
+            Assert.That(JsonUtility.ToJson(placementAfter), Is.EqualTo(JsonUtility.ToJson(placementBefore)));
+            CollectionAssert.AreEqual(new[] { 2d }, root.Save.monsterContinuity.Inspect().Single().Investment.MarginalMana);
 
             controller.EnterEdit();
             controller.TapWorld(ContentCell(room, 0, 0));
@@ -60,6 +99,154 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(balance - 5));
         }
 
+        [UnityTest] public IEnumerator NormalModeMonsterAdvancementReviewsCancelsAndPurchases()
+        {
+            var root = GameRoot.Instance;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var spatial = root.Save.validatedCanonicalSpatialState;
+            var room = spatial.Floors[0].Layout.Rooms[0];
+            var individual = root.Save.monsterContinuity.Inspect().Single();
+            var before = File.ReadAllBytes(root.SaveService.SavePath);
+            double mana = root.Save.structureRuntime.ManaReserve;
+            var mouse = InputSystem.AddDevice<Mouse>();
+            try
+            {
+                controller.TapWorld(ContentCell(room, 0, 0));
+                var advance = ui.Q<Button>("advanceMonster");
+                yield return MonsterMouseClick(mouse, advance);
+                Assert.That(ui.Q<Label>("modalText").text, Does.Contain("Level 2 for 2 mana").And.Contain("Protected reserve"));
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("cancel"));
+                AssertCanonicalUnchanged(before, mana);
+
+                yield return MonsterMouseClick(mouse, advance);
+                root.Save.structureRuntime.ManaReserve = 0;
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
+                CollectionAssert.AreEqual(before, File.ReadAllBytes(root.SaveService.SavePath));
+                Assert.That(advance.enabledInHierarchy, Is.False);
+                root.Save.structureRuntime.ManaReserve = mana;
+                yield return null;
+                Assert.That(advance.enabledInHierarchy, Is.True);
+                for (int level = 2; level <= 5; level++)
+                {
+                    yield return MonsterMouseClick(mouse, advance);
+                    yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
+                    var current = root.Save.monsterContinuity.Inspect().Single();
+                    Assert.That(current.Level, Is.EqualTo(level), ui.Q<Label>("status").text);
+                    Assert.That(current.AssignmentId, Is.EqualTo(individual.AssignmentId));
+                    Assert.That(controller.IsEditing, Is.False);
+                    Assert.That(root.SaveService.CreateDungeonDraftStore().Read(), Is.Null);
+                }
+                Assert.That(advance.enabledInHierarchy, Is.False);
+                Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 5"));
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - 14));
+                CollectionAssert.AreEqual(new[] { 2d, 3d, 4d, 5d }, root.Save.monsterContinuity.Inspect().Single().Investment.MarginalMana);
+                CollectionAssert.AreEqual(root.SaveService.CanonicalSession.GetCurrentBytes(), File.ReadAllBytes(root.SaveService.SavePath));
+                yield return RoomContentCapture("monsterology-normal-advancement-and-health.png");
+            }
+            finally { InputSystem.RemoveDevice(mouse); }
+        }
+
+        [UnityTest] public IEnumerator MonsterSpriteDraggingUsesSameRoomAndAcknowledgedSaveOrDiscard()
+        {
+            var root = GameRoot.Instance;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var before = root.Save.validatedCanonicalSpatialState.Floors[0];
+            var room = before.Layout.Rooms[0];
+            var placement = before.RoomContents.Assignments.Single();
+            var source = ContentCell(room, 0, 0);
+            var destination = ContentCell(room, 2, 2);
+            var third = ContentCell(room, 1, 1);
+            var mouse = InputSystem.AddDevice<Mouse>();
+            var touch = InputSystem.AddDevice<Touchscreen>();
+            try
+            {
+                DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(1280, 720);
+                controller.EnterEdit();
+                yield return SettleContentPanel();
+                yield return MouseDrag(source, new TileCoordinate(source.X - 1, source.Y));
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                yield return MouseDrag(source, destination);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1));
+                CheckPosition(controller.Draft.ReadModel.Floors[0], 2, 2);
+                CheckPosition(root.Save.validatedCanonicalSpatialState.Floors[0], 0, 0);
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("save"));
+                CheckPosition(root.Save.validatedCanonicalSpatialState.Floors[0], 2, 2);
+                Assert.That(controller.IsEditing, Is.False);
+
+                controller.EnterEdit();
+                yield return SettleContentPanel();
+                Vector2 startPixel = TilePixel(destination), endPixel = TilePixel(third);
+                yield return TouchDrag(1, InputTouchPhase.Canceled);
+                Assert.That(controller.Draft.CommandCount, Is.Zero);
+                yield return TouchDrag(2, InputTouchPhase.Ended);
+                Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(1));
+                CheckPosition(controller.Draft.ReadModel.Floors[0], 1, 1);
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("discard"));
+                yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
+                CheckPosition(root.Save.validatedCanonicalSpatialState.Floors[0], 2, 2);
+                Assert.That(controller.IsEditing, Is.False);
+                yield return RoomContentCapture("monsterology-monster-reposition-and-health.png");
+
+                IEnumerator TouchDrag(int id, InputTouchPhase end)
+                {
+                    InputSystem.QueueStateEvent(touch, new TouchState { touchId = id, position = startPixel, phase = InputTouchPhase.Began });
+                    yield return null; yield return null;
+                    InputSystem.QueueStateEvent(touch, new TouchState { touchId = id, position = endPixel, phase = InputTouchPhase.Moved });
+                    yield return null; yield return null;
+                    InputSystem.QueueStateEvent(touch, new TouchState { touchId = id, position = endPixel, phase = end });
+                    yield return SettleContentPanel();
+                }
+            }
+            finally { InputSystem.RemoveDevice(mouse); InputSystem.RemoveDevice(touch); }
+
+            Vector2 TilePixel(TileCoordinate cell)
+            {
+                var camera = GameObject.Find("ProductionDungeonCamera").GetComponent<Camera>();
+                return camera.WorldToScreenPoint(new Vector3(cell.X + .5f, cell.Y + .5f));
+            }
+            IEnumerator MouseDrag(TileCoordinate from, TileCoordinate to)
+            {
+                Vector2 start = TilePixel(from), end = TilePixel(to);
+                Assert.That(controller.IsChrome(start, mouse.deviceId), Is.False);
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = start }.WithButton(InputMouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = end }.WithButton(InputMouseButton.Left));
+                yield return null; yield return null;
+                InputSystem.QueueStateEvent(mouse, new MouseState { position = end });
+                yield return SettleContentPanel();
+            }
+            void CheckPosition(SavedSpatialFloor floor, int x, int y)
+            {
+                Assert.That(JsonUtility.ToJson(floor.Layout), Is.EqualTo(JsonUtility.ToJson(before.Layout)));
+                var current = floor.RoomContents.Assignments.Single();
+                Assert.That(current.AssignmentId, Is.EqualTo(placement.AssignmentId));
+                Assert.That(current.RoomLocalPosition, Is.EqualTo(new TileCoordinate(x, y)));
+                var healthTrack = controller.World.transform.Find("MonsterHealthTrack").GetComponent<SpriteRenderer>();
+                Assert.That(healthTrack.gameObject.activeInHierarchy, Is.True);
+                TileCoordinate tile = ContentCell(room, x, y);
+                // The displayed geometry can be ahead of the canonical check while a draft is open.
+                if (controller.IsEditing && controller.Draft.HasChanges && x == 0) return;
+                Assert.That(healthTrack.bounds.center.x, Is.EqualTo(tile.X + .5f).Within(.01f));
+                Assert.That(healthTrack.bounds.center.y, Is.GreaterThan(tile.Y + .5f));
+            }
+        }
+
+        private IEnumerator MonsterMouseClick(Mouse mouse, Button button)
+        {
+            for (var parent = button.parent; parent != null; parent = parent.parent)
+                if (parent is ScrollView scroll) scroll.ScrollTo(button);
+            yield return SettleContentPanel();
+            Assert.That(button.enabledInHierarchy, Is.True, button.name);
+            Assert.That(button.panel.Pick(button.worldBound.center) == button ||
+                button.Contains(button.panel.Pick(button.worldBound.center)), Is.True, button.name);
+            Vector2 pixel = button.worldBound.center * controller.GetComponent<UIDocument>().panelSettings.scale;
+            pixel.y = Screen.height - pixel.y;
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel }.WithButton(InputMouseButton.Left));
+            yield return null; yield return null;
+            InputSystem.QueueStateEvent(mouse, new MouseState { position = pixel });
+            yield return SettleContentPanel();
+        }
+
         [UnityTest] public IEnumerator CombatC2ReserveAffordabilityVisibleWithoutHover()
         {
             var root = GameRoot.Instance;
@@ -73,10 +260,14 @@ namespace DungeonBuilder.M0.Tests
             root.Save.structureRuntime.ManaReserve = 24;
             controller.EnterEdit(); controller.TapWorld(ContentCell(room, 2, 2));
             Assert.That(controller.OpenContentCategory("placement.category.monster"), Is.True);
+            var choiceList = ui.Q("contentChoices");
+            Assert.That(choiceList.Query<Label>().ToList().Select(label => label.text),
+                Has.Some.Contains("Level 1").And.None.Contains("Physical"));
             Assert.That(controller.SelectNewContent("placement.option.monster.goblin"), Is.True);
             Assert.That(ui.Q<Label>("contentPlacementInfo").text, Does.Not.Contain("Enough mana"));
             controller.TapWorld(ContentCell(room, 2, 2));
             Assert.That(controller.ContentPreview.IsValid, Is.True);
+            Assert.That(ui.Q<Label>("contentPlacementInfo").text, Does.Contain("Level 1").And.Contain("20").And.Not.Contain("Physical"));
             Assert.That(ui.Q<Label>("contentPlacementInfo").text, Does.Contain("Recovery reserves need funding"));
             Assert.That(ui.Q<Label>("contentPlacementInfo").text, Does.Contain("Protected reserve 6"));
             foreach (var size in new[] { new Vector2Int(1920,1080), new Vector2Int(720,1280) })

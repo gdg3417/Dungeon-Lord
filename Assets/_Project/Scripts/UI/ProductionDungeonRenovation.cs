@@ -18,6 +18,10 @@ namespace DungeonBuilder.M0
         private Rect dragViewport;
         private float dragSize;
         private bool dragIsTouch, structureDragging, structureMoveValid;
+        private RoomContentAssignment draggedMonster;
+        private bool monsterDragging;
+        private TileCoordinate? monsterDragTile;
+        private bool HasMapObjectDrag => draggedNode != null || draggedMonster != null;
         private string affectedMoveLinks, movingStructureLabel;
         private TileCoordinate startingStructureAnchor;
         private CardinalOrientation startingStructureOrientation;
@@ -332,22 +336,27 @@ namespace DungeonBuilder.M0
         {
             if (!CanRelocateStructures || constructionRequest != null || IsPlacingContent || reassigning != null ||
                 moveMode || contentCategory != null || routeRoom != null || routeRequest != null ||
-                pickingMove || pickingBranch || pickingContentDestination)
+                pickingMove || pickingBranch || pickingContentDestination || corridorIntent != null)
                 return false;
-            var floor = DraftSelectedFloor();
             var position = viewport.ScreenToWorld(point);
-            var node = floor.Layout.Nodes.FirstOrDefault(value =>
-                TryRouteNodeBounds(floor, value, out var bounds) && bounds.Contains(position));
-            if (node == null) return false;
-            var room = floor.Layout.Rooms.SingleOrDefault(value => value.RoomInstanceId == node.RoomInstanceId);
-            var structure = FixedStructureFor(floor, node);
-            if (room == null && structure == null) return false;
-            var anchor = room?.Anchor ?? structure.Anchor;
-            draggedNode = node.NodeId;
+            draggedMonster = world.MonsterSpriteAt(position, out var spriteAnchor);
+            if (draggedMonster != null) grabOffset = position - spriteAnchor;
+            else
+            {
+                var floor = DraftSelectedFloor();
+                var node = floor.Layout.Nodes.FirstOrDefault(value =>
+                    TryRouteNodeBounds(floor, value, out var bounds) && bounds.Contains(position));
+                if (node == null) return false;
+                var room = floor.Layout.Rooms.SingleOrDefault(value => value.RoomInstanceId == node.RoomInstanceId);
+                var structure = FixedStructureFor(floor, node);
+                if (room == null && structure == null) return false;
+                var anchor = room?.Anchor ?? structure.Anchor;
+                draggedNode = node.NodeId;
+                grabOffset = position - new Vector2(anchor.X, anchor.Y);
+            }
             dragFloor = selectedFloor;
             dragIsTouch = touch;
             dragOrigin = point;
-            grabOffset = position - new Vector2(anchor.X, anchor.Y);
             dragViewport = viewport.ScreenRect;
             dragCenter = viewport.Center;
             dragSize = viewport.Size;
@@ -371,6 +380,8 @@ namespace DungeonBuilder.M0
                 return false;
             }
             float slop = presentationPolicy.TapSlopPhysicalUnits * pixelsPerPhysicalUnit;
+            if (draggedMonster != null)
+                return ReadMonsterDrag(point, pressed, id, touchRelease, slop);
             if (pressed && id == primaryTouchId)
             {
                 if (!structureDragging && (point - dragOrigin).sqrMagnitude > slop * slop)
@@ -404,6 +415,70 @@ namespace DungeonBuilder.M0
             return true;
         }
 
+        private bool ReadMonsterDrag(Vector2 point, bool pressed, int id, Vector2? touchRelease, float slop)
+        {
+            if (pressed && id == primaryTouchId)
+            {
+                monsterDragging |= (point - dragOrigin).sqrMagnitude > slop * slop;
+                if (monsterDragging && viewport.ScreenRect.Contains(point) && !IsChrome(point, id))
+                {
+                    var tile = MonsterDragDestination(point);
+                    if (!monsterDragTile.HasValue || !monsterDragTile.Value.Equals(tile))
+                    {
+                        monsterDragTile = tile;
+                        var intent = MonsterRepositionIntent(tile);
+                        if (intent == null) world.Preview(tile, false);
+                        else world.PresentContentPreview(draggedMonster.RoomInstanceId, draggedMonster.CategoryId,
+                            draggedMonster.OptionId, intent.RoomLocalPosition, draft.PreviewContent(intent).IsValid);
+                    }
+                }
+                return true;
+            }
+            Vector2? release = dragIsTouch ? touchRelease : point;
+            bool overMap = !pressed && release.HasValue && viewport.ScreenRect.Contains(release.Value) &&
+                !IsChrome(release.Value, primaryTouchId);
+            var target = draggedMonster;
+            bool moved = monsterDragging;
+            var reposition = overMap && moved ? MonsterRepositionIntent(MonsterDragDestination(release.Value)) : null;
+            CancelStructureDrag();
+            pointerDown = false;
+            if (!overMap) { PresentSaveAvailability(); return true; }
+            if (!moved) TapWorld(viewport.ScreenToWorld(dragOrigin));
+            else if (reposition != null && draft.ChangeContent(reposition))
+            {
+                ClearContentSelection();
+                selectedRoomId = selectedFixedId = selectedEdgeId = null;
+                RebuildFloor(false);
+                selected = renderState.Floors.Single(f => f.FloorInstanceId == selectedFloor).RoomContents.Assignments
+                    .Single(a => a.AssignmentId == target.AssignmentId);
+                world.SelectContent(selected);
+                OpenSheet();
+                feedback = "ui.dungeon.content.confirmed";
+                Present();
+            }
+            else
+            {
+                feedback = draft.Reason ?? DetachedCanonicalSpatialMutation.PositionInvalidReason;
+                Present();
+            }
+            return true;
+        }
+
+        private TileCoordinate MonsterDragDestination(Vector2 pointer)
+        {
+            Vector2 center = viewport.ScreenToWorld(pointer) - grabOffset;
+            return new TileCoordinate(Mathf.FloorToInt(center.x), Mathf.FloorToInt(center.y));
+        }
+
+        private DungeonDraftRoomContent MonsterRepositionIntent(TileCoordinate tile)
+        {
+            if (!world.TryRoomLocal(draggedMonster, tile, out var local)) return null;
+            var intent = draftContext.ContentIntent(DungeonDraftContentOperation.Reposition, selectedFloor,
+                draggedMonster.RoomInstanceId, draggedMonster.AssignmentId);
+            intent.RoomLocalPosition = local;
+            return intent;
+        }
+
         private TileCoordinate DragAnchor(Vector2 point)
         {
             var anchor = viewport.ScreenToWorld(point) - grabOffset;
@@ -413,6 +488,10 @@ namespace DungeonBuilder.M0
         private void CancelStructureDrag()
         {
             bool previewing = structureDragging && pickingMove;
+            if (monsterDragging) world.ClearPreview();
+            draggedMonster = null;
+            monsterDragging = false;
+            monsterDragTile = null;
             draggedNode = null;
             structureDragging = false;
             if (previewing) FinishMovePreview(null);

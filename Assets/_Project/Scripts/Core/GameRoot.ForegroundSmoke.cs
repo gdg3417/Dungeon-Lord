@@ -55,7 +55,7 @@ namespace DungeonBuilder.M0
                 "starter-recruitment" => Array.Empty<int>(),
                 "investment-two-goblins" => new[] { 1, 1 },
                 "investment-level-five-skeleton" => new[] { 5 },
-                "injury-and-reserve" => new[] { 1 },
+                "injury-and-reserve" => new[] { 1, 4, 4 },
                 "retirement-and-replacement" => new[] { 5 },
                 "automatic-expedition" => new[] { 4 },
                 "progress-and-reopen" => new[] { 2, 3 },
@@ -68,6 +68,13 @@ namespace DungeonBuilder.M0
                     continuity?.HasInvestment != true || !continuity.Records.Select(individual => individual.Level)
                         .OrderBy(level => level).SequenceEqual(starterLevels))
                     throw new InvalidOperationException("phase8.uat.native_monsterology");
+                if (scenario == "injury-and-reserve")
+                {
+                    var retired = Save.validatedCanonicalSpatialState.LifecycleAndOwnership.ReturnedContents.Single();
+                    var injured = continuity.Records.Single(record => record.AssignmentId == retired.AssignmentId);
+                    if (injured.Level != 1 || injured.Health != 4 || !injured.RevivalRequired)
+                        throw new InvalidOperationException("phase8.uat.native_injury_in_custody");
+                }
                 report.Product = Application.productName;
                 report.SavePath = SaveService.SavePath;
                 report.RecoveryContext = Save.timeProvenance.RecoveryContextSha256;

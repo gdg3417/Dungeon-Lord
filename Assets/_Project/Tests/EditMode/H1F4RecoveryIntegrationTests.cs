@@ -603,6 +603,96 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void ImmediateMonsterAdvancementRevalidatesQuoteAndPublishesAtomically()
+        {
+            var f = MonsterologyStarterRoom();
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            var authored = WithActiveMana(f, traps: true, monsterology: true);
+            var service = OpenMonsterology(f, authored);
+            var live = service.LoadOrCreate("monsterology-immediate", out var reason);
+            Assert.That(live, Is.Not.Null, reason);
+            var advance = MonsterologyAdvance(live, 2);
+            var quote = service.PreviewImmediateMonsterAdvancement(live, advance);
+            Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+            Assert.That(quote.MonsterProgressionCost, Is.EqualTo(2));
+            var draft = NewMonsterologyDraft(service, live);
+            Assert.That(service.AcceptMonsterDraft(live, draft, advance, out reason), Is.True, reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            Reject("ui.dungeon.monster.finish_edit");
+            Assert.That(draft.AcknowledgedSequence, Is.EqualTo(1));
+            Assert.That(draft.Discard(), Is.True);
+            Reject("ui.dungeon.monster.quote_changed", reserve: quote.RequiredReserveAfter + 1);
+            Reject("gate.error.offline_required", online: false);
+            f.FileSystem.EnableTargetedFailure(Faults.OperationType.Write,
+                paths => paths[0].EndsWith(".candidate", StringComparison.Ordinal), 1, false);
+            Reject(DetachedCanonicalWriteAuthority.AtomicSaveFailedReason);
+            f.FileSystem.DisableFailure();
+
+            double wallet = live.structureRuntime.ManaReserve;
+            var persisted = Purchase(quote.RequiredReserveAfter);
+            Assert.That(persisted.IsSuccess, Is.True, persisted.Reason);
+            live = persisted.RuntimeProjection;
+            Assert.That(live.structureRuntime.ManaReserve, Is.EqualTo(wallet - 2));
+            Assert.That(service.CreateDungeonDraftStore().Read(), Is.Null);
+            byte[] published = f.FileSystem.ReadAllBytes(service.SavePath);
+            var reopened = OpenMonsterology(f, authored).LoadOrCreate("monsterology-immediate-reopen", out reason);
+            Assert.That(reopened, Is.Not.Null, reason);
+            var record = reopened.monsterContinuity.Records.Single();
+            Assert.That(record.AssignmentId, Is.EqualTo(advance.AssignmentId));
+            Assert.That(record.Level, Is.EqualTo(2));
+            Assert.That(record.Health, Is.EqualTo(9));
+            Assert.That(record.Investment.BaseMana, Is.Null);
+            CollectionAssert.AreEqual(new[] { 2d }, record.Investment.MarginalMana);
+            CollectionAssert.AreEqual(published, f.FileSystem.ReadAllBytes(service.SavePath));
+
+            DetachedCanonicalWriteResult Purchase(long reserve, bool online = true) =>
+                service.AdvanceMonsterImmediately(live, advance, quote.MonsterProgressionCost, reserve,
+                    () => new GateEvaluationInput(RestrictedActionType.Purchase, online, false));
+            void Reject(string expected, long? reserve = null, bool online = true)
+            {
+                var original = MonsterologyOwnedBytes(f);
+                var rejected = Purchase(reserve ?? quote.RequiredReserveAfter, online);
+                Assert.That(rejected.IsSuccess, Is.False);
+                Assert.That(rejected.Reason, Is.EqualTo(expected));
+                AssertMonsterologyOwnedBytes(f, original);
+            }
+        }
+
+        [Test]
+        public void ImmediateMonsterAdvancementRechecksCapturedObligationAtForegroundBarrier()
+        {
+            var h = new Harness(starterRoute: true, traps: true, monsterology: true);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            using var scope = new RootScope(h);
+            scope.Pulse(100);
+            var advance = MonsterologyAdvance(h.Current, 3);
+            var quote = h.Service.PreviewImmediateMonsterAdvancement(h.Current, advance);
+            Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+            long arrival = h.Current.livingDungeon.Scheduler.NextOpportunityTime.Value;
+            h.Wall.Seconds = 100 + (int)Math.Ceiling(arrival / (double)h.Inputs.TwoFloor.UnitsPerSecond);
+            Dictionary<string, byte[]> afterBarrier = null;
+            var barrier = h.Service.BeforeForegroundAction;
+            h.Service.BeforeForegroundAction = () =>
+            {
+                bool flushed = barrier();
+                afterBarrier = MonsterologyOwnedBytes(h.F);
+                return flushed;
+            };
+            try
+            {
+                var rejected = h.Service.AdvanceMonsterImmediately(h.Current, advance, quote.MonsterProgressionCost,
+                    quote.RequiredReserveAfter, () => new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+                Assert.That(rejected.IsSuccess, Is.False);
+                Assert.That(rejected.Reason, Is.EqualTo(MonsterCapturedObligations.Blocked));
+            }
+            finally { h.Service.BeforeForegroundAction = barrier; }
+            Assert.That(h.Current.livingDungeon.Parties.Count, Is.EqualTo(1));
+            Assert.That(h.Current.monsterContinuity.Records.Single().Level, Is.EqualTo(advance.ExpectedLevel));
+            Assert.That(h.Service.CreateDungeonDraftStore().Read(), Is.Null);
+            AssertMonsterologyOwnedBytes(h.F, afterBarrier);
+        }
+
+        [Test]
         public void MonsterologyAuthenticatesAZeroDebitAfterAFormerlyDefeatedDefenderAdvances()
         {
             var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
@@ -769,9 +859,23 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             var injuredSeed = Seed();
             PhaseSixA4Tests.AddContent(injuredSeed, 0, MvpDungeonPlacementIds.MonsterCategoryId, goblin);
-            CombatC2Tests.SetState(injuredSeed, hp: 4, revival: false, mana: 12.5);
+            CombatC2Tests.SetState(injuredSeed, hp: 4, revival: true, mana: 0);
             var injured = Ready(injuredSeed);
-            Assert.That(injured.Current.monsterContinuity.Records.Single().Health, Is.LessThan(8));
+            var wounded = injured.Current.monsterContinuity.Records.Single();
+            var injuryFloor = injured.Current.validatedCanonicalSpatialState.Floors.Single();
+            var returned = injured.Service.ExecuteCanonicalMutation(injured.Current,
+                DetachedCanonicalMutationRequest.Unassign(wounded.AssignmentId, injuryFloor.FloorInstanceId));
+            Assert.That(returned.IsSuccess, Is.True, returned.Reason);
+            var funded = injured.Service.SetQaMana(injured.Current, true);
+            Assert.That(funded.IsSuccess, Is.True, funded.Reason);
+            Recruit(injured, skeleton, 4, 1, 1);
+            Recruit(injured, goblin, 4, 2, 1);
+            var depleted = injured.Service.SetQaMana(injured.Current, false);
+            Assert.That(depleted.IsSuccess, Is.True, depleted.Reason);
+            var held = injured.Current.monsterContinuity.Records.Single(record => record.AssignmentId == wounded.AssignmentId);
+            Assert.That(held.Health, Is.EqualTo(4));
+            Assert.That(held.RevivalRequired, Is.True);
+            Assert.That(injured.Current.structureRuntime.ManaReserve, Is.Zero);
             Export(injured, "injury-and-reserve");
 
             var ownership = Ready(Seed());

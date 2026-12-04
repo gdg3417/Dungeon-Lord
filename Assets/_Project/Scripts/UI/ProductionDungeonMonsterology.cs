@@ -81,12 +81,43 @@ namespace DungeonBuilder.M0
 
         private void AdvanceSelectedMonster()
         {
-            if (!IsEditing || MonsterProgression == null) return;
+            if (MonsterProgression == null) return;
             var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance);
             if (intent == null) return;
+            if (!IsEditing)
+            {
+                ReviewImmediateAdvancement(intent);
+                return;
+            }
             bool accepted = root.SaveService.AcceptMonsterDraft(root.Save, draft, intent, out string reason);
-            feedback = accepted ? "ui.dungeon.monster.advance_drafted" : reason ?? TransactionalDungeonDraft.InvalidReason;
+            if (accepted) RefreshEconomy();
+            feedback = accepted ? "ui.dungeon.monster.advance_drafted" : reason ?? draft.Reason ?? TransactionalDungeonDraft.InvalidReason;
             Present();
+        }
+
+        private string ImmediateAdvancementBlocker => recoveryBytes != null || recoveryReason != null
+            ? "ui.dungeon.monster.finish_edit" : null;
+
+        private void ReviewImmediateAdvancement(MonsterDraftIntent intent)
+        {
+            var purchase = root.DungeonDraftPurchaseEligibility();
+            var quote = root.SaveService.PreviewImmediateMonsterAdvancement(root.Save, intent);
+            feedback = ImmediateAdvancementBlocker ?? (!purchase.Allowed ? purchase.MessageKey : quote.Reason);
+            if (feedback != null) { Present(); return; }
+            ShowModal("ui.dungeon.monster.purchase_review", () =>
+            {
+                if (IsEditing || ImmediateAdvancementBlocker != null)
+                    feedback = "ui.dungeon.monster.finish_edit";
+                else
+                {
+                    var result = root.AdvanceProductionMonster(intent, quote.MonsterProgressionCost, quote.RequiredReserveAfter);
+                    feedback = result.IsSuccess ? "ui.dungeon.monster.advance_purchased" : result.Reason;
+                }
+                Present();
+            }, "ui.dungeon.monster.confirm_advancement");
+            document.rootVisualElement.Q<Label>("modalText").text += "\n" +
+                Format("ui.dungeon.monster.next_level", intent.TargetLevel, quote.MonsterProgressionCost) + "\n" +
+                Format("ui.dungeon.monster.purchase_wallet", quote.ResultingMana, quote.RequiredReserveAfter);
         }
 
         private void BeginMonsterReplacement()
@@ -162,7 +193,8 @@ namespace DungeonBuilder.M0
             var retire = ui.Q<Button>("retireMonster");
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
             bool confirming = confirmingMonsterRetirement == record.AssignmentId;
-            advance.style.display = retire.style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;
+            advance.style.display = DisplayStyle.Flex;
+            retire.style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;
             replace.style.display = IsEditing && room != null ? DisplayStyle.Flex : DisplayStyle.None;
             cancel.style.display = IsEditing && confirming ? DisplayStyle.Flex : DisplayStyle.None;
             advance.text = Text("ui.dungeon.monster.advance");
@@ -170,23 +202,27 @@ namespace DungeonBuilder.M0
             retire.text = Text(confirming ? "ui.dungeon.monster.confirm_retirement" : "ui.dungeon.monster.retire");
             cancel.text = Text("ui.dungeon.construction.cancel");
 
-            string information = Format("ui.dungeon.monster.retirement_refund", RetirementValue(record.AssignmentId));
-            if (IsEditing && MonsterProgression.TryGetStats(option, record.Level + 1, out var next))
+            string information = IsEditing ? Format("ui.dungeon.monster.retirement_refund", RetirementValue(record.AssignmentId)) + "\n" : string.Empty;
+            if (MonsterProgression.TryGetStats(option, record.Level + 1, out var next))
             {
-                var quote = root.SaveService.PreviewMonsterDraft(root.Save, draft, SelectedMonsterIntent(MonsterDraftOperation.Advance, record));
-                information += "\n" + Format("ui.dungeon.monster.next_level", record.Level + 1,
+                var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance, record);
+                var quote = IsEditing ? root.SaveService.PreviewMonsterDraft(root.Save, draft, intent)
+                    : root.SaveService.PreviewImmediateMonsterAdvancement(root.Save, intent);
+                information += Format("ui.dungeon.monster.next_level", record.Level + 1,
                     MonsterProgression.ProgressionMana(record.Level, record.Level + 1)) +
                     "\n" + ProductionDungeonPresenter.MonsterStats(next, Text, Culture);
                 var purchase = root.DungeonDraftPurchaseEligibility();
-                string blocker = !purchase.Allowed ? purchase.MessageKey : quote.Reason;
+                string blocker = (IsEditing ? null : ImmediateAdvancementBlocker) ??
+                    (!purchase.Allowed ? purchase.MessageKey : quote.Reason);
                 if (blocker != null) information += "\n" + Text(blocker);
-                else information += "\n" + Format("ui.dungeon.monster.wallet_quote", quote.CreditedRefund,
-                    quote.ResultingMana, quote.RequiredReserveAfter);
-                advance.SetEnabled(blocker == null && quote.IsAffordable && draft.Durability != DraftDurability.Unknown);
+                else information += "\n" + (IsEditing ? Format("ui.dungeon.monster.wallet_quote", quote.CreditedRefund,
+                    quote.ResultingMana, quote.RequiredReserveAfter) :
+                    Format("ui.dungeon.monster.purchase_wallet", quote.ResultingMana, quote.RequiredReserveAfter));
+                advance.SetEnabled(blocker == null && quote.IsAffordable && draft?.Durability != DraftDurability.Unknown);
             }
             else
             {
-                if (record.Level == MonsterProgression.MaximumLevel) information += "\n" + Text(MonsterProgressionRules.LevelCap);
+                if (record.Level == MonsterProgression.MaximumLevel) information += Text(MonsterProgressionRules.LevelCap);
                 advance.SetEnabled(false);
             }
             ui.Q<Label>("monsterAdvanceInfo").text = information;
