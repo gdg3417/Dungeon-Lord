@@ -132,6 +132,32 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void MonsterologyMigrationPreservesAnAcknowledgedHistoricalDraft()
+        {
+            var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            var f = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: profile, productionTrapRules: true);
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.Place(
+                MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId);
+            var store = new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile);
+            var draft = TransactionalDungeonDraft.Create(f.State, PhaseSevenA4TransactionalEditorTests.Context(f), store);
+            Assert.That(PhaseSevenA4TransactionalEditorTests.Move(draft, f, 1, 1), Is.True, draft.Reason);
+            Assert.That(draft.FlushNext(), Is.True, draft.Reason);
+            Assert.That(draft.AcknowledgedSequence, Is.EqualTo(1));
+            var before = f.FileSystem.Paths.ToDictionary(path => path, path => f.FileSystem.ReadAllBytes(path));
+
+            var authored = WithActiveMana(f, traps: true, monsterology: true);
+            var service = CreateService(f, authored, new TimeService(new SimpleLogger(false), authored.Bootstrap.tickSeconds,
+                authored.Bootstrap.timeRules.detectClockSkewSeconds, new Clock(), () => 0));
+            Assert.That(service.LoadOrCreate("monsterology-historical-draft", out var banner), Is.Null, banner);
+            CollectionAssert.AreEquivalent(before.Keys, f.FileSystem.Paths);
+            foreach (var file in before)
+                CollectionAssert.AreEqual(file.Value, f.FileSystem.ReadAllBytes(file.Key), file.Key);
+            Assert.That(draft.Discard(), Is.True, draft.Reason);
+            Assert.That(service.LoadOrCreate("monsterology-historical-draft", out banner), Is.Not.Null, banner);
+        }
+
+        [Test]
         public void MonsterologyDraftPublishesLevelInvestmentAndRefundExactlyOnce()
         {
             var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;

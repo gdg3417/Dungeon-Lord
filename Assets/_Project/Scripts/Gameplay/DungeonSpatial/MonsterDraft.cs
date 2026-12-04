@@ -65,7 +65,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var result = PreviewContent(candidate, ContentIntent(DungeonDraftContentOperation.Acquire, intent.FloorId,
                 intent.RoomId, categoryId: CanonicalSpatialSaveContracts.MonsterCategoryId, optionId: intent.NewOptionId,
                 position: intent.Position));
-            if (!result.IsValid || verifyAcquiredId && result.Assignment.AssignmentId != intent.AcquiredId ||
+            if (!result.IsValid) return result;
+            if (verifyAcquiredId && result.Assignment.AssignmentId != intent.AcquiredId ||
                 MonsterContinuity.Owned(spatial).Any(owned => owned.Id == result.Assignment.AssignmentId)) return rejected;
             return result;
         }

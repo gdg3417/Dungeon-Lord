@@ -67,7 +67,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 int damage = checked(m.InitialHealth - m.Health);
                 // A retained capture can predate an allowed advancement. Only
                 // the exact execution's authenticated zero debit permits that.
-                if (actualRules != null && damage == 0) continue;
+                if (current.HasInvestment && damage == 0) continue;
                 if (record.Level != initial.Level || actualRules == null && record.Level != rules.InitialLevel) Fail();
                 int readiness = actualRules == null ? rules.Readiness(option) : rules.Readiness(option, record);
                 record.Health = Math.Max(0, record.Health - damage);
