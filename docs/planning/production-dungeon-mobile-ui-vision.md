@@ -108,3 +108,9 @@ The next recommended gameplay slice from the 2026-11-19 verified baseline is Pha
 ## Starter Monsterology owner follow-up (2026-12-04)
 
 For future construction UX, the owner prefers dragging monsters directly from the recruitment catalog onto the map and opening the monster, trap, and loot catalogs before selecting a specific room. Retain the preference for contextual actions to the right of the map in landscape and stacked below it in portrait.
+
+### Live combat readability
+
+During PR #283 recovery UAT, the owner needed completed replay to see individual attacks and defeats. B3B2 shows live movement and activity, with individual combat actions available in completed replay. Ordinary live gameplay should expose authenticated attacks, damage, HP changes, defeat and recovery through the existing combat evidence. Retain replay, combat timing and the existing simulation and persistence authorities.
+
+Review this as a candidate dependency before advanced Monsterology abilities. The work remains outside the starter Monsterology milestone.

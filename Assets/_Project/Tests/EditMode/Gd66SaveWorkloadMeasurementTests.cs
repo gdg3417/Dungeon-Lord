@@ -460,9 +460,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ",rawMembers=" + MinimumRaw(bytes, 1, CanonicalSaveSchemaVersions.CurrentWritableTarget) + ",rawElements=" + MinimumRaw(bytes, 2, CanonicalSaveSchemaVersions.CurrentWritableTarget) +
                 ",rawStringBytes=" + MinimumRaw(bytes, 3, CanonicalSaveSchemaVersions.CurrentWritableTarget) + ",rawScanWork=" + MinimumRaw(bytes, 4, CanonicalSaveSchemaVersions.CurrentWritableTarget) +
                 ",candidateBytes=" + bytes.Length + ",strictInputBytes=" + bytes.Length +
-                ",strictNodes=" + MinimumStrict(bytes, fixture.State, 0, true) +
-                ",strictRecords=" + MinimumStrict(bytes, fixture.State, 1, true) +
-                ",strictStringChars=" + MinimumStrict(bytes, fixture.State, 2, true) +
+                ",strictNodes=" + MinimumStrict(bytes, fixture.State, 0, fixture.Context) +
+                ",strictRecords=" + MinimumStrict(bytes, fixture.State, 1, fixture.Context) +
+                ",strictStringChars=" + MinimumStrict(bytes, fixture.State, 2, fixture.Context) +
                 ",diagnostics=0,canonicalRecords=" + records + ",canonicalTiles=" + CountCanonicalTiles(fixture.State) +
                 ",copiedBytes=" + copied + ",unknownCount=" + unknown.Length + ",unknownBytes=" + unknown.Sum(value => value.ByteLength);
         }
@@ -1051,15 +1051,21 @@ namespace DungeonBuilder.M0.Tests.EditMode
         });
 
         private static int MinimumStrict(byte[] bytes, DetachedCanonicalSpatialSaveState state, int dimension,
-            bool current = false) => Minimum(limit =>
+            DetachedCurrentTargetValidationContext fixtureContext = null) => Minimum(limit =>
         {
             var limits = new CanonicalSpatialSerializationLimits(new SpatialSerializedInputLimits(bytes.Length,
                     dimension == 0 ? limit : High, dimension == 1 ? limit : High,
                     dimension == 2 ? limit : High, 64),
                     new CanonicalSpatialSaveWorkloadLimits(Math.Max(1, CountCanonicalRecords(state)),
                         Math.Max(1, CountCanonicalTiles(state))));
-            return (current ? DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, limits) :
-                DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits)).IsValid;
+            if (fixtureContext == null)
+                return DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits).IsValid;
+            var context = new DetachedCurrentTargetValidationContext(fixtureContext.Compatibility, fixtureContext.Production,
+                LegacyGameplayConfigurationContract.SerializeCanonical(fixtureContext.Configuration), limits,
+                fixtureContext.RoomContentOccupancy, livingDungeonProfiles: fixtureContext.LivingDungeonProfiles,
+                monsterRecovery: fixtureContext.MonsterRecovery);
+            context.BindRecoveryInputs(fixtureContext.RecoveryInputs);
+            return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).IsValid;
         });
 
         private static int Minimum(Func<int, bool> accepts)

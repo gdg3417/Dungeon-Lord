@@ -18,7 +18,8 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(committed.Count,Is.GreaterThan(0));
             Assert.That(root.SimulateRunOnce(),Is.True);
             var run=root.Save.runHistory.LatestOutcome;
-            Assert.That(CombatC0Diagnostics.IsCombatC2(run),Is.True);
+            Assert.That(run.CombatExecutable, Is.EqualTo(ActualLevelCombatRules.Executable));
+            Assert.That(run.CombatMonsters, Is.Not.Empty);
             foreach(var monster in run.CombatMonsters)
             {
                 Assert.That(monster.InitialHealth,Is.EqualTo(committed[monster.AssignmentId].Health));

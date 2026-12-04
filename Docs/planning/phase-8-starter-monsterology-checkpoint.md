@@ -241,3 +241,21 @@ The Windows x64 Development readiness campaign `e30e62018d2549cd931e5348df647b3a
 One integration owner and one Unity execution owner applied the Complex recommendation of GPT-6.2 Sol High with GPT-6.1 Sol High as first fallback. There were no new worker assignments. Effective model and per-stage usage telemetry were unavailable.
 
 Independent review and the targeted owner recovery retest remain the next readiness gates. Final regression, supported-save and native lifecycle checks, the final standalone gate, sustained workload checks, and merge review remain open. [Targeted recovery retest guide](phase-8-starter-monsterology-recovery-uat.md)
+
+## Owner acceptance and final qualification
+
+The preceding handoff describes the earlier readiness state. The owner accepted the recovery retest on Windows Development source `4ec4431a14603dc93cc8feb236b697edb6a4d1a5` with an observability limitation. The original verdicts and the four passing targeted results remain recorded above. Owner observation follows verbatim.
+
+> It looks like this passes, however, its hard to tell because the only way to see if the skeletons took damage or not after an adventurer passes through is to watch the replay as the live doesn't show any actual combat (it was supposed to replace the replay feature). However after the skeletons die they still show full health so I assume they were revived at full health. I also had to add loot nodes to the dungeon in order to get an adventurer party to actually come during the test.
+
+The isolated owner recovery profile was read and preserved byte-for-byte before final qualification. Its retained schema-23 save records two completed expeditions, the two owner-added Glittering Hoards, and both original Level 1 Skeletons at 10/10 HP with their revival and optional restoration flags clear. Positive loot signal is an existing admission requirement. These records are consistent with funded recovery. The saved outcome summaries and available player log do not provide per-stage HP or recovery payment receipts. The automated evidence above owns restoration order, charges, and the reserve boundary.
+
+The preservation snapshot remains under `TestResults/phase8-final-3a2-owner-record` in the qualification checkout. SHA-256 values are `bba467c00bd7645e5d3399321e5b5c2d993fd063b1948be6060f70c825eb2dcc` for the save, `1e2d5ebf4a63c72202c3811d7e56194f38b476700218bc6fbbffc454ac6077f3` for the player log, and `560a7a214c344a2d72ac80f386c38baaec820f61c3451d5194b631006bf45274` for the profile ownership marker.
+
+B3B2 shows live movement and activity. Detailed individual attacks and HP outcomes remain available in completed replay. The [future presentation plan](../../docs/planning/production-dungeon-mobile-ui-vision.md#live-combat-readability) records what ordinary live gameplay should expose. The measured negative operating margin remains development balance debt for integrated economy qualification.
+
+### Initial final regression
+
+Independent review froze `e9c79358774420a35ce4e15d45d45687f2632967` against main `ce744639d4bdd2a1919d2ff295d22430ecf0717c`. Discovery campaign `42b1214d56f4457bb1f56391d15db7f1` passed and identified 3,029 EditMode and 4,483 PlayMode cases. Full EditMode campaign `1095feb98f62456f9dd9123ca83c02db` retains its original failed verdict, with 3,004 passing, 24 failing and one expected platform skip. The exact restored inputs and protection checks are retained in its separate restoration receipt.
+
+The failures included scene readers missing the production progression input for actual-level checkpoint restoration, combat expectations tied to the historical executable, load-time assumptions about freshly exported schema-22 profile seeds, and strict save measurements selecting the wrong schema. The Windows locked-destination atomic replacement case also received Access Denied after the lock was released. Earlier intermittent corridor fixture exceptions remain unconfirmed and stay in the adverse evidence record. Final qualification and independent merge review remain open.

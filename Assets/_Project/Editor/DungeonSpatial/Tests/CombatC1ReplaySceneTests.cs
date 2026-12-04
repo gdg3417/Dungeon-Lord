@@ -268,6 +268,37 @@ namespace DungeonBuilder.M0.Tests
             }
         }
 
+        private static RunOutcomeRecord HistoricalSceneCombat(GameRoot root)
+        {
+            var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
+            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(root.SaveService.CanonicalSession.GetCurrentBytes(), context);
+            Assert.That(owned.CurrentTargetValidated, Is.True, owned.Reason);
+            Assert.That(CanonicalMvpRouteProjection.TryPublishValidated(owned, root.ProductionSpatialContent,
+                out var detached, out string reason), Is.True, reason);
+            var simulation = new RunSimulationService(context.RecoveryInputs.Configuration, context.RecoveryInputs.Loot);
+            simulation.CalculatePhaseFiveBRun(detached, owned, root.ProductionSpatialContent,
+                RunPostureResolver.BalancedId, root.SaveSpatialMigrationLimits.Canonical);
+            var outcome = detached.runHistory.LatestOutcome;
+            Assert.That(CombatC0Diagnostics.IsCombatC2(outcome), Is.True);
+            outcome.PresentationLayoutFingerprint = root.SaveService.DungeonDraftContext.Fingerprint(owned.State);
+            Assert.That(RunTransientEvidence.TryCorridorFingerprint(outcome, owned.CorridorContent,
+                root.SaveSpatialMigrationLimits.Canonical, out var corridorFingerprint), Is.True);
+            outcome.PresentationCorridorFingerprint = corridorFingerprint;
+            return outcome;
+        }
+
+        private void StartHistoricalSceneReplay(GameRoot root, RunOutcomeRecord historical)
+        {
+            var live = root.Save.runHistory.LatestOutcome;
+            try
+            {
+                root.Save.runHistory.LatestOutcome = historical;
+                Assert.That(controller.StartReplay(), Is.True);
+            }
+            finally { root.Save.runHistory.LatestOutcome = live; }
+        }
+
         [UnityTest]
         public IEnumerator CombatC1TargetFeedbackTracksRecordedHitsAndDefeats()
         {
@@ -285,8 +316,9 @@ namespace DungeonBuilder.M0.Tests
                     root = GameRoot.Instance; ui = controller.GetComponent<UIDocument>().rootVisualElement;
                     Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
                 }
-                Assert.That(root.SimulateRunOnce(),Is.True); yield return StabilizeReadOnlySceneBaseline(); var bytes=File.ReadAllBytes(root.SaveService.SavePath); var live=JsonUtility.ToJson(root.Save);
-                Assert.That(controller.StartReplay(),Is.True); controller.ToggleReplayPause();
+                yield return StabilizeReadOnlySceneBaseline(); var bytes=File.ReadAllBytes(root.SaveService.SavePath); var live=JsonUtility.ToJson(root.Save);
+                var historical = HistoricalSceneCombat(root);
+                StartHistoricalSceneReplay(root, historical); controller.ToggleReplayPause();
                 for(int i=0;i<3;i++) yield return null;
                 AssertCombatDeathVisibility(ui); Assert.That(controller.World.ReplayCasualtyCount,Is.Zero);
                 while(!controller.Replay.Complete)
@@ -338,7 +370,7 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(ui.Query<Label>(className:"replay-casualty-count").ToList().All(l=>l.style.display==DisplayStyle.None),Is.True);
                     Assert.That(controller.Discard(),Is.True); for(int i=0;i<3;i++) yield return null;
                     AssertCombatDeathVisibility(ui); Assert.That(controller.World.GetComponentsInChildren<Renderer>(true).Length,Is.EqualTo(pooled));
-                    controller.CloseReplay(); Assert.That(controller.StartReplay(),Is.True); controller.ToggleReplayPause(); yield return null;
+                    controller.CloseReplay(); StartHistoricalSceneReplay(root, historical); controller.ToggleReplayPause(); yield return null;
                     AssertCombatDeathVisibility(ui); Assert.That(controller.World.ReplayCasualtyCount,Is.Zero);
                     while(!controller.Replay.Complete) controller.NextReplay(); yield return null;
                     AssertCombatDeathVisibility(ui); Assert.That(controller.World.GetComponentsInChildren<Renderer>(true).Length,Is.EqualTo(pooled));
@@ -377,34 +409,14 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place("placement.category.monster","placement.option.monster.skeleton",room.RoomInstanceId,other.FloorInstanceId,new TileCoordinate(0,0))).IsSuccess,Is.True);
             Assert.That(root.SaveService.ExecuteCanonicalMutation(root.Save,DetachedCanonicalMutationRequest.Place("placement.category.loot_node","placement.option.loot_node.hidden_cache",room.RoomInstanceId,other.FloorInstanceId,new TileCoordinate(1,1))).IsSuccess,Is.True);
             Assert.That(root.SaveService.CommitFloorLifecycle(root.Save,FloorLifecycleAction.Activate,other.FloorInstanceId).IsSuccess,Is.True);
-            Assert.That(root.SimulateRunOnce(), Is.False, "Manual execution cannot bypass deployed apparatus");
             yield return StabilizeReadOnlySceneBaseline(); var bytes=File.ReadAllBytes(root.SaveService.SavePath); var live=JsonUtility.ToJson(root.Save);
 
             // The authored 2-HP/100-damage renderer scenario needs its exact
             // casualty and transfer evidence. Calculate it on a detached copy
             // and supply only the outcome during the synchronous replay start.
-            var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(root.SaveService);
-            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
-            Assert.That(owned.CurrentTargetValidated, Is.True, owned.Reason);
-            Assert.That(CanonicalMvpRouteProjection.TryPublishValidated(owned, root.ProductionSpatialContent,
-                out var detached, out string projectionReason), Is.True, projectionReason);
-            var simulation = new RunSimulationService(context.RecoveryInputs.Configuration, context.RecoveryInputs.Loot);
-            simulation.CalculatePhaseFiveBRun(detached, owned, root.ProductionSpatialContent,
-                RunPostureResolver.BalancedId, root.SaveSpatialMigrationLimits.Canonical);
-            var fixtureOutcome = detached.runHistory.LatestOutcome;
+            var fixtureOutcome = HistoricalSceneCombat(root);
             Assert.That(fixtureOutcome.PresentationSteps.Any(step => step.Kind == RunStepKind.FloorTransfer), Is.True);
-            fixtureOutcome.PresentationLayoutFingerprint = root.SaveService.DungeonDraftContext.Fingerprint(owned.State);
-            Assert.That(RunTransientEvidence.TryCorridorFingerprint(fixtureOutcome, owned.CorridorContent,
-                root.SaveSpatialMigrationLimits.Canonical, out var corridorFingerprint), Is.True);
-            fixtureOutcome.PresentationCorridorFingerprint = corridorFingerprint;
-            var publishedOutcome = root.Save.runHistory.LatestOutcome;
-            try
-            {
-                root.Save.runHistory.LatestOutcome = fixtureOutcome;
-                Assert.That(controller.StartReplay(), Is.True);
-            }
-            finally { root.Save.runHistory.LatestOutcome = publishedOutcome; }
+            StartHistoricalSceneReplay(root, fixtureOutcome);
             CollectionAssert.AreEqual(bytes, root.SaveService.CanonicalSession.GetCurrentBytes());
             Assert.That(JsonUtility.ToJson(root.Save), Is.EqualTo(live));
             controller.ToggleReplayPause();
