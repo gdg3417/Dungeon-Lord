@@ -47,22 +47,26 @@ namespace DungeonBuilder.M0.Tests
                 yield return null;
                 Assert.That(save.enabledInHierarchy, Is.True, ui.Q<Label>("draftSummary").text);
                 yield return MonsterMouseClick(mouse, save);
-                if (ui.Q<Button>("confirm").resolvedStyle.display == DisplayStyle.Flex &&
-                    ui.Q<Button>("save").enabledInHierarchy && controller.IsEditing)
+                if (ui.Q("modal").resolvedStyle.display == DisplayStyle.Flex && controller.IsEditing)
                     yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
                 Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
 
-                byte[] afterFirstAdvancement = File.ReadAllBytes(root.SaveService.SavePath);
                 controller.EnterEdit();
+                yield return SettleContentPanel();
                 controller.TapWorld(ContentCell(room, 0, 0));
-                yield return MonsterMouseClick(mouse, placedAdvance);
-                yield return MonsterMouseClick(mouse, placedAdvance);
+                Assert.That(controller.SelectedContent?.AssignmentId, Is.EqualTo(before.AssignmentId));
+                for (int step = 0; step < 2; step++)
+                {
+                    Assert.That(placedAdvance.enabledInHierarchy, Is.True, ui.Q<Label>("monsterAdvanceInfo").text);
+                    Click(placedAdvance);
+                    yield return SettleContentPanel();
+                }
                 Assert.That(controller.Draft.AcknowledgedSequence, Is.EqualTo(2));
                 Assert.That(save.enabledInHierarchy, Is.True);
                 Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 4"));
                 yield return MonsterMouseClick(mouse, ui.Q<Button>("discard"));
                 yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
-                CollectionAssert.AreEqual(afterFirstAdvancement, File.ReadAllBytes(root.SaveService.SavePath));
+                Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(2));
             }
             finally { InputSystem.RemoveDevice(mouse); }
             Assert.That(controller.IsEditing, Is.False, ui.Q<Label>("status").text);
@@ -110,7 +114,6 @@ namespace DungeonBuilder.M0.Tests
             var room = spatial.Floors[0].Layout.Rooms[0];
             var individual = root.Save.monsterContinuity.Inspect().Single();
             Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
-            var before = File.ReadAllBytes(root.SaveService.SavePath);
             double mana = root.Save.structureRuntime.ManaReserve;
             var mouse = InputSystem.AddDevice<Mouse>();
             try
@@ -120,13 +123,25 @@ namespace DungeonBuilder.M0.Tests
                 yield return MonsterMouseClick(mouse, advance);
                 Assert.That(ui.Q<Label>("modalText").text, Does.Contain("Level 2 for 2 mana").And.Contain("Protected reserve"));
                 yield return MonsterMouseClick(mouse, ui.Q<Button>("cancel"));
-                AssertCanonicalUnchanged(before, mana);
+                Assert.That(ui.Q("modal").resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+                Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(individual.Level));
+                Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana));
 
                 yield return MonsterMouseClick(mouse, advance);
                 Assert.That(root.SaveService.SetQaMana(root.Save, false).IsSuccess, Is.True);
-                byte[] depleted = File.ReadAllBytes(root.SaveService.SavePath);
-                yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm"));
-                AssertCanonicalUnchanged(depleted, 0);
+                var barrier = root.SaveService.BeforeForegroundAction;
+                byte[] afterBarrier = null;
+                root.SaveService.BeforeForegroundAction = () =>
+                {
+                    bool flushed = barrier();
+                    afterBarrier = File.ReadAllBytes(root.SaveService.SavePath);
+                    return flushed;
+                };
+                try { yield return MonsterMouseClick(mouse, ui.Q<Button>("confirm")); }
+                finally { root.SaveService.BeforeForegroundAction = barrier; }
+                Assert.That(afterBarrier, Is.Not.Null);
+                CollectionAssert.AreEqual(afterBarrier, File.ReadAllBytes(root.SaveService.SavePath));
+                Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(individual.Level));
                 Assert.That(advance.enabledInHierarchy, Is.False);
                 Assert.That(root.SaveService.SetQaMana(root.Save, true).IsSuccess, Is.True);
                 yield return null;
