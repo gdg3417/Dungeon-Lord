@@ -308,6 +308,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 trapPayments: trapPayments);
         }
 
+        internal DetachedCanonicalSaveSessionResult PrepareVacantRestorationReplacement(
+            DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCompleteSaveValidationResult owned,
+            MonsterContinuityState monsters, TrapApparatusState traps)
+        {
+            if (recognized?.IsSuccess != true || owned?.CurrentTargetValidated != true ||
+                owned.MonsterContinuity?.HasRevivalRestoration != true || !owned.LivingDungeon.IsClosed ||
+                owned.TimeProvenance?.Episode != null || !currentBytes.SequenceEqual(owned.GetBytes()))
+                return Failure(MonsterRecoveryRules.Invalid);
+            return PrepareReplacement(recognized.Snapshot, owned.State, null, null, null, null,
+                monsterContinuity: monsters, trapRestoration: traps, vacantRestoration: true);
+        }
+
         internal DetachedCanonicalSaveSessionResult PrepareResearchReplacement(
             DetachedRecognizedSaveStateSnapshotResult recognizedState, DetachedCanonicalSpatialSaveState replacement) =>
             recognizedState?.IsSuccess == true
@@ -325,7 +337,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LivingDungeonForegroundLineage.ReleasePermit releases = null, CanonicalTimeTransition time = null,
             ForegroundPredecessor foregroundPredecessor = null, bool researchTransition = false,
             IReadOnlyDictionary<string, double> trapPayments = null, TrapActivationBoundary trapActivation = null,
-            TrapApparatusState trapRestoration = null)
+            TrapApparatusState trapRestoration = null, bool vacantRestoration = false)
         {
             SpatialContractResult<CanonicalSpatialSaveSerializer.SerializedMembers> spatial =
                 CanonicalSpatialSaveSerializer.SerializeMembers(replacement, limits.Canonical);
@@ -360,7 +372,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (trapActivation != null && (!hasTraps || !foregroundStage || trapRestoration != null ||
                     !trapActivation.Matches(currentBytes, livingDungeon))) return Failure(TrapActivationBoundary.Invalid);
                 if (trapRestoration != null && (!hasTraps || !foregroundStage && time?.Settles != true &&
-                    !(manualRun && CanonicalSaveSchemaVersions.HasMonsterInvestment(schema))))
+                    !(manualRun && CanonicalSaveSchemaVersions.HasMonsterInvestment(schema)) && !vacantRestoration))
                     return Failure(TrapRestorationRules.Invalid);
                 if (settlement != null && !settlement.Matches(currentBytes, livingDungeon, limits.Canonical.Serialized))
                     return Failure("living.settlement.history_invalid");

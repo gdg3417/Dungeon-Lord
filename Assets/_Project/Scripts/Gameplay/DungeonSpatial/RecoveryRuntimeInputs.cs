@@ -34,7 +34,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             SpatialContentValidationWorkloadLimits structuralLimits, CanonicalSpatialSerializationLimits limits,
             IEnumerable<byte[]> researchRules = null, IEnumerable<string> researchSelections = null,
             byte[] starterResearchSelection = null, byte[] researchProjects = null, byte[] activeMana = null,
-            byte[] trapRestoration = null, byte[] progression = null, byte[] actualCombat = null)
+            byte[] trapRestoration = null, byte[] progression = null, byte[] actualCombat = null, byte[] revivalRestoration = null)
         {
             byte[] retainedActiveMana = activeMana == null ? null : (byte[])activeMana.Clone();
             if (retainedActiveMana != null) ActiveMana = new ActiveManaRules(retainedActiveMana, limits.Serialized);
@@ -43,7 +43,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var actualRules = actualCombat == null ? null : new ActualLevelCombatRules(actualCombat);
             byte[] retainedProgression = progression == null ? null : (byte[])progression.Clone();
             var progressionRules = retainedProgression == null ? null : new MonsterProgressionRules(retainedProgression, actualRules);
-            Identity = new RecoveryContextIdentity(bytes, retainedActiveMana, retainedTraps, retainedProgression, actualRules?.Source);
+            byte[] retainedRevival = revivalRestoration == null ? null : (byte[])revivalRestoration.Clone();
+            Identity = new RecoveryContextIdentity(bytes, retainedActiveMana, retainedTraps, retainedProgression, actualRules?.Source, retainedRevival);
             string Text(int index) => new UTF8Encoding(false, true).GetString(Identity.GetInput(index));
             if (!BootstrapConfigValidationService.TryParseRunSimulationConfig(Text(0), out var config) ||
                 production == null ||
@@ -55,7 +56,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!passive.IsSuccess || !StructuralEconomySnapshot.TryParse(Identity.GetInput(2), production.Catalog, limits, out var economy))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             Passive = passive.Value; Economy = economy;
-            Monsters = MonsterRecoveryRules.CaptureBound(config, Identity.GetInput(3), progressionRules);
+            Monsters = MonsterRecoveryRules.CaptureBound(config, Identity.GetInput(3), progressionRules, retainedRevival);
             if (actualRules != null && actualRules.EnabledMonsterIds.Any(option =>
                 !progressionRules.TryGetStats(option, Monsters.InitialLevel, out var stats) || stats.MaxHealth != Monsters.MaximumHealth(option)))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);

@@ -237,6 +237,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 null, null, context.LivingDungeonProfiles,
                 CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion) ? context.MonsterRecovery?.Progression : null);
             if (!result.IsValid || !result.LayoutContractVersion.HasValue) return Failure();
+            if (CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion))
+            {
+                bool expectsRestoration = context.MonsterRecovery?.HasRevivalRestoration == true;
+                if (expectsRestoration && !result.MonsterContinuity.HasRevivalRestoration &&
+                    result.TimeProvenance?.RecoveryContextSha256 == context.RecoveryContext?.PriorMonsterInvestmentDigest)
+                    return new DetachedCompleteSaveValidationResult(null, RecoveryEpisode.ObsoleteDevelopmentSave);
+                if (result.MonsterContinuity.HasRevivalRestoration != expectsRestoration) return Failure();
+            }
             if (CanonicalSaveSchemaVersions.HasPreciseTime(schemaVersion) &&
                 (context.RecoveryInputs == null || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) ||
                  (schemaVersion switch

@@ -96,7 +96,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var investment = new MonsterInvestment(current.Investment.BaseMana, current.Investment.ProvenFromLevel, marginal);
             if (!investment.Valid(level)) return Invalid;
             charge = payments.Sum();
-            advanced = new MonsterContinuityRecord(current.AssignmentId, level, scaledHealth, current.RevivalRequired, investment);
+            advanced = new MonsterContinuityRecord(current.AssignmentId, level, scaledHealth, current.RevivalRequired, investment,
+                current.AwaitingFullRestoration && scaledHealth < stats.MaxHealth);
             return null;
         }
 

@@ -95,13 +95,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly long CompletedThrough;
             internal readonly string AdmissionReason;
             internal readonly double RecoveryManaSpent;
+            internal readonly double OptionalHealingManaSpent;
             internal readonly double TrapRestorationManaSpent;
 
             internal PreparedForeground(DetachedCanonicalSaveSessionResult stage, SaveData presentation, long completedThrough,
-                string admissionReason, double recoveryManaSpent, double trapRestorationManaSpent)
+                string admissionReason, double recoveryManaSpent, double optionalHealingManaSpent, double trapRestorationManaSpent)
             {
                 Stage = stage; Presentation = presentation; CompletedThrough = completedThrough;
                 AdmissionReason = admissionReason; RecoveryManaSpent = recoveryManaSpent;
+                OptionalHealingManaSpent = optionalHealingManaSpent;
                 TrapRestorationManaSpent = trapRestorationManaSpent;
             }
         }
@@ -171,6 +173,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DetachedCanonicalSaveSessionResult staged = null;
                 string admissionReason = null;
                 double recoveredManaSpent = 0;
+                double optionalHealingManaSpent = 0;
                 double trapRestorationManaSpent = 0;
                 if (!LivingDungeonForegroundConfig.IsProduction(profile.Id) || !owner.IsDormant && owner.Scheduler.ProfileId != profile.Id)
                     return "living.foreground.provenance_required";
@@ -378,30 +381,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     // Terminal records were reconciled/retired before deriving vacancy.
                     var healed = runtime.monsterContinuity.Copy();
-                    double wallet = MonsterContinuity.Recover(healed, owned.State, context.MonsterRecovery,
-                        runtime.structureRuntime.ManaReserve, Occupied());
-                    recoveredManaSpent += runtime.structureRuntime.ManaReserve - wallet;
-                    bool changed = runtime.structureRuntime.ManaReserve != wallet;
+                    var restoration = MonsterContinuity.RestoreVacant(healed, owned.State, context.MonsterRecovery,
+                        runtime.structureRuntime.ManaReserve, Occupied(), bound?.TrapRestoration, owned.TrapApparatus,
+                        owned.CorridorContent);
+                    recoveredManaSpent += restoration.MonsterHealing;
+                    optionalHealingManaSpent += restoration.OptionalHealing;
+                    trapRestorationManaSpent += restoration.TrapRestoration;
+                    bool changed = runtime.structureRuntime.ManaReserve != restoration.Wallet ||
+                        !ReferenceEquals(owned.TrapApparatus, restoration.Traps);
                     // A small existing-policy debit can round away at a valid
                     // large double balance. HP/revival still changed and must
                     // reach the validated owner before same-boundary admission.
                     for (int index = 0; !changed && index < healed.Records.Length; index++)
                         changed = healed.Records[index].Health != runtime.monsterContinuity.Records[index].Health ||
-                            healed.Records[index].RevivalRequired != runtime.monsterContinuity.Records[index].RevivalRequired;
-                    runtime.structureRuntime.ManaReserve = wallet; runtime.monsterContinuity = healed;
-                    TrapApparatusState restoredTraps = null;
-                    if (bound?.TrapRestoration != null)
-                    {
-                        restoredTraps = bound.TrapRestoration.Restore(owned.TrapApparatus, owned.State, owned.CorridorContent,
-                            Occupied(), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery, healed),
-                            wallet, out var restoredWallet);
-                        changed |= !ReferenceEquals(owned.TrapApparatus, restoredTraps);
-                        trapRestorationManaSpent += wallet - restoredWallet;
-                        runtime.structureRuntime.ManaReserve = restoredWallet;
-                    }
+                            healed.Records[index].RevivalRequired != runtime.monsterContinuity.Records[index].RevivalRequired ||
+                            healed.Records[index].AwaitingFullRestoration != runtime.monsterContinuity.Records[index].AwaitingFullRestoration;
+                    runtime.structureRuntime.ManaReserve = restoration.Wallet; runtime.monsterContinuity = healed;
                     if (changed) {
                         using var recoveryMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.RecoveryApplied);
-                        Stage(healed, origin: ForegroundQualificationMetrics.Origin.Recovery, trapRestoration: restoredTraps);
+                        Stage(healed, origin: ForegroundQualificationMetrics.Origin.Recovery, trapRestoration: restoration.Traps);
                     }
                 }
 
@@ -523,7 +521,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     observation != null && expectedTime?.Mode == TimeProvenance.PreciseMode && !expectedTime.SameAs(owned.TimeProvenance))
                     return invalid;
                 preparation = new PreparedForeground(staged, runtime, completedThrough, admissionReason, recoveredManaSpent,
-                    trapRestorationManaSpent);
+                    optionalHealingManaSpent, trapRestorationManaSpent);
                 return null;
             }
             catch (Exception error) { return ForegroundFailureReason(error); }
@@ -539,8 +537,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 result.IsNoOp, result.ApplyExplicitRoomEffect, result.GetPersistedBytes(), result.Session, result.Validation,
                 result.RuntimeProjection, result.RecoveryManaSpent + prepared.RecoveryManaSpent);
             result.ForegroundAdmissionReason = prepared.AdmissionReason;
-            if (result.IsSuccess) result.TrapRestorationManaSpent = prepared.TrapRestorationManaSpent;
-            if (result.IsSuccess) RunTransientEvidence.Retain(prepared.Presentation, result.RuntimeProjection);
+            if (result.IsSuccess)
+            {
+                result.OptionalHealingManaSpent += prepared.OptionalHealingManaSpent;
+                result.TrapRestorationManaSpent += prepared.TrapRestorationManaSpent;
+                RunTransientEvidence.Retain(prepared.Presentation, result.RuntimeProjection);
+            }
             return result;
         }
 

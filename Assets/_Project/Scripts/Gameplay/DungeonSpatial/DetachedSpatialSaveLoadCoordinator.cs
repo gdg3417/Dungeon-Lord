@@ -162,7 +162,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             if (member.Key == TimeProvenance.Owner && rebind)
                                 new TimeProvenance(time.AccountedBoundary, context.RecoveryContext.Digest, null).Write(writer);
                             else if (member.Key == MonsterContinuity.Owner && writeInvestment)
-                                MonsterContinuity.Write(writer, checkedSource.MonsterContinuity.AdoptHistoricalCondition());
+                                MonsterContinuity.Write(writer, checkedSource.MonsterContinuity.AdoptHistoricalCondition(context.MonsterRecovery.HasRevivalRestoration));
                             else
                                 DetachedCompleteSaveContract.WriteCanonicalNode(writer, member.Value);
                         }

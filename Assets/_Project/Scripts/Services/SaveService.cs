@@ -934,7 +934,8 @@ namespace DungeonBuilder.M0
                     request.Kind == DetachedCanonicalMutationKind.StructuralReplacement) &&
                     StructuralEditService.TryFingerprint(result.Validation.State, _limits.Canonical, out string fingerprint))
                     _undo = new RenovationUndo { Previous = previous.State, Investment = previous.Investment,
-                        Fingerprint = fingerprint, Paid = beforeMana - result.RuntimeProjection.structureRuntime.ManaReserve - result.RecoveryManaSpent,
+                        Fingerprint = fingerprint, Paid = beforeMana - result.RuntimeProjection.structureRuntime.ManaReserve -
+                            result.RecoveryManaSpent - result.TrapRestorationManaSpent,
                         Started = _monotonicSeconds() };
                 _canonicalSession = result.Session; CanonicalRuntimePublished?.Invoke(result.RuntimeProjection);
             }

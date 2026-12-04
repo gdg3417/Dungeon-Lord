@@ -102,7 +102,10 @@ namespace DungeonBuilder.M0
         public static string MonsterState(MonsterContinuityRecord monster, string option, MonsterRecoveryRules rules,
             Func<string,string> text, IFormatProvider culture) => Format(text, culture, "combat.c2.monster", monster.Level, monster.Health,
                 rules.MaximumHealth(option, monster), rules.Readiness(option, monster),
-                text(monster.RevivalRequired ? "combat.c2.revival_pending" : "combat.c2.living"));
+                text(monster.RevivalRequired ? "combat.c2.revival_pending" :
+                    rules.HasRevivalRestoration && monster.AwaitingFullRestoration ? "combat.c2.awaiting_full_restoration" :
+                    rules.HasRevivalRestoration && monster.Health == rules.MaximumHealth(option, monster) ? "combat.c2.full_health" :
+                    rules.HasRevivalRestoration ? "combat.c2.injured_survivor" : "combat.c2.living"));
 
         internal static string MonsterStats(ActualCombatStats stats, Func<string, string> text, IFormatProvider culture) =>
             Format(text, culture, "ui.dungeon.monster.stats", stats.MaxHealth, stats.Attack / 10m,

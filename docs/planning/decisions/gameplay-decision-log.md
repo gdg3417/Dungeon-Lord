@@ -1322,3 +1322,14 @@ Copy this section for future owner decisions and append a new row to the decisio
 [research-action]: ../../../Assets/_Project/Scripts/Services/PlayerResearchActionHandler.cs
 [research-select]: ../../../Assets/_Project/Resources/research_starter_selection.json
 [research-rule]: ../../../Assets/_Project/Resources/ResearchTiming/adventurer_analysis_v1.json
+
+
+## 2026-12-04 Starter Monsterology recovery correction
+
+### DL-GAME-044 Revival restoration and optional funding
+
+The owner approved restoration in this order for eligible individuals and apparatus on vacant active floors. Heal surviving monsters to readiness, restore defeated monsters to combat-ready functional recovery, restore traps and future authorized reusable resources under their existing policies, then use eligible mana for optional full restoration of revived individuals. Complete higher-priority eligible restoration before any top-up. Occupied or inactive floors and returned custody do not block eligible restoration elsewhere.
+
+Keep the 66% ceiling-rounded readiness and functional threshold, 1 mana per HP, and the actual-level readiness reserve. Use usable mana above reserve for initial production top-ups. The same configured algorithm supports total remaining mana after all higher priorities are complete. Total remaining mana is qualified but disabled in production. The funding mode is part of the canonical recovery identity.
+
+The owner selected expiry when the individual fights again. At authoritative settlement, an executed attack by or against the individual ends the optional entitlement, including a legal attack with zero damage. Presence in a capture, a bypass, and unexecuted actions do not consume it. A survivor's injuries follow ordinary readiness healing. A new defeat starts functional revival again. Preserve eligibility across lawful movement, custody, redeployment, and proportional advancement. Full restoration and retirement end it. Replacement has independent condition and identity.

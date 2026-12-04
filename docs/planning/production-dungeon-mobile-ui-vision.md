@@ -103,3 +103,8 @@ The current production interface is functionally useful for gameplay, but is not
 Continue Phase 8 gameplay with temporary production UI where it enables real interaction and verification. Such UI must remain functional, understandable, localization-backed and accessible. A major visual redesign or finished artwork is not a prerequisite for the next Research slice. Substantial visual modernization is intended for late Phase 8 or early Phase 9, guided in part by family/friend gameplay feedback. Small earlier playtests may inform mechanics and usability. Complete visual acceptance is still required before release qualification, alongside functional experience, accessibility, mobile, save-integrity and gameplay-understanding gates.
 
 The next recommended gameplay slice from the 2026-11-19 verified baseline is Phase 8 Research, subject to latest-main and dependency review. The independent Research slots, configured upfront usable-mana cost, eligible elapsed/offline progress, durable lifecycle, and exactly-once claim model remain approved future behavior; this clarification does not claim it has shipped. See the [dated sequencing decision](decisions/mvp-execution-sequencing-2026-11-19.md).
+
+
+## Starter Monsterology owner follow-up (2026-12-04)
+
+For future construction UX, the owner prefers dragging monsters directly from the recruitment catalog onto the map and opening the monster, trap, and loot catalogs before selecting a specific room. Retain the preference for contextual actions to the right of the map in landscape and stacked below it in portrait.

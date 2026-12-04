@@ -59,6 +59,7 @@ namespace DungeonBuilder.M0
                 "retirement-and-replacement" => new[] { 5 },
                 "automatic-expedition" => new[] { 4 },
                 "progress-and-reopen" => new[] { 2, 3 },
+                "revival-restoration" => new[] { 1, 1 },
                 _ => null
             };
             if (starterLevels != null)
@@ -75,6 +76,9 @@ namespace DungeonBuilder.M0
                     if (injured.Level != 1 || injured.Health != 4 || !injured.RevivalRequired)
                         throw new InvalidOperationException("phase8.uat.native_injury_in_custody");
                 }
+                if (scenario == "revival-restoration" && (!continuity.HasRevivalRestoration ||
+                    continuity.Records.Any(row => row.Health > 7) && continuity.Records.Any(row => row.Health < 7)))
+                    throw new InvalidOperationException("phase8.uat.revival_restoration");
                 report.Product = Application.productName;
                 report.SavePath = SaveService.SavePath;
                 report.RecoveryContext = Save.timeProvenance.RecoveryContextSha256;

@@ -13,16 +13,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string ActiveManaDomain = "DL-H1F4-context-v4\n";
         private const string TrapApparatusDomain = "DL-H1F4-context-v5\n";
         private const string MonsterInvestmentDomain = "DL-H1F4-context-v6\n";
+        private const string RevivalRestorationDomain = "DL-H1F4-context-v7\n";
         private readonly byte[][] inputs;
         internal string Digest { get; }
         internal string LegacyDigest { get; }
         internal string ActiveManaDigest { get; }
         internal string TrapApparatusDigest { get; }
+        internal string PriorMonsterInvestmentDigest { get; }
 
         internal RecoveryContextIdentity(params byte[][] validatedInputs) : this(validatedInputs, null) { }
 
         internal RecoveryContextIdentity(byte[][] validatedInputs, byte[] activeMana, byte[] trapRestoration = null,
-            byte[] progression = null, byte[] actualCombat = null)
+            byte[] progression = null, byte[] actualCombat = null, byte[] revivalRestoration = null)
         {
             if (validatedInputs == null || validatedInputs.Length != ComponentCount ||
                 validatedInputs.Any(b => b == null || b.Length == 0)) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
@@ -34,8 +36,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DigestInputs(TrapApparatusDomain, inputs.Append(activeMana).Append(trapRestoration).ToArray());
             if ((progression == null) != (actualCombat == null) || progression != null && trapRestoration == null)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
-            Digest = progression == null ? TrapApparatusDigest : DigestInputs(MonsterInvestmentDomain,
-                inputs.Append(activeMana).Append(trapRestoration).Append(progression).Append(actualCombat).ToArray());
+            if (revivalRestoration != null && progression == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            var investmentInputs = inputs.Append(activeMana).Append(trapRestoration).Append(progression).Append(actualCombat);
+            PriorMonsterInvestmentDigest = progression == null ? TrapApparatusDigest :
+                DigestInputs(MonsterInvestmentDomain, investmentInputs.ToArray());
+            Digest = revivalRestoration == null ? PriorMonsterInvestmentDigest :
+                DigestInputs(RevivalRestorationDomain, investmentInputs.Append(revivalRestoration).ToArray());
         }
 
         private static string DigestInputs(string domain, byte[][] components)

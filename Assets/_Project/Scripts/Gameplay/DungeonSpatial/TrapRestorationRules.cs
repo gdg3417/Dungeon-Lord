@@ -35,9 +35,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal TrapApparatusState Restore(TrapApparatusState state, DetachedCanonicalSpatialSaveState spatial,
-            CorridorContentAuthority corridor, ISet<string> occupied, long reserve, double before, out double wallet)
+            CorridorContentAuthority corridor, ISet<string> occupied, long reserve, double before, out double wallet) =>
+            Restore(state, spatial, corridor, occupied, reserve, before, out wallet, out _);
+
+        internal TrapApparatusState Restore(TrapApparatusState state, DetachedCanonicalSpatialSaveState spatial,
+            CorridorContentAuthority corridor, ISet<string> occupied, long reserve, double before, out double wallet, out bool pending)
         {
             wallet = before;
+            pending = false;
             if (state == null || occupied == null || reserve < 0 || !StructuralEconomySnapshot.Nonnegative(before))
                 throw new ArgumentException(Invalid);
             var vacant = spatial.Floors.Where(floor => floor.ActivationState == FloorActivationState.Active &&
@@ -48,7 +53,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (!rules.TryGetValue(trap.OptionId, out var rule)) throw new ArgumentException(Invalid);
                 long cost = rule.Cost;
-                if (wallet - reserve < cost) continue;
+                if (wallet - reserve < cost)
+                {
+                    pending = true;
+                    continue;
+                }
                 double next = wallet - cost;
                 if (next < reserve || wallet - next != cost) throw new InvalidOperationException(Invalid);
                 wallet = next;

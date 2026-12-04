@@ -25,6 +25,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure(RecoveryEpisode.Invalid);
                 double wallet = current.structureRuntime.ManaReserve;
                 double recoverySpent = 0;
+                double optionalSpent = 0;
                 double restorationSpent = 0;
                 OfflinePassiveManaResult grant = null;
                 MonsterContinuityState healed = null;
@@ -46,24 +47,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     // original -> residualPending. An ordinary metadata rewrite
                     // of that intermediate open episode has no such capability.
                     healed = owned.MonsterContinuity.Copy();
-                    double balance = MonsterContinuity.Recover(healed, owned.State, context.MonsterRecovery,
-                        wallet, OccupiedFloors(owned));
-                    recoverySpent = wallet - balance;
-                    wallet = balance;
-                    if (context.RecoveryInputs.TrapRestoration != null)
-                    {
-                        restoredTraps = context.RecoveryInputs.TrapRestoration.Restore(owned.TrapApparatus, owned.State,
-                            owned.CorridorContent, OccupiedFloors(owned),
-                            MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery, owned.MonsterContinuity),
-                            wallet, out wallet);
-                        restorationSpent = balance - wallet;
-                    }
+                    var restoration = MonsterContinuity.RestoreVacant(healed, owned.State, context.MonsterRecovery, wallet,
+                        OccupiedFloors(owned), context.RecoveryInputs.TrapRestoration, owned.TrapApparatus, owned.CorridorContent);
+                    wallet = restoration.Wallet;
+                    recoverySpent = restoration.MonsterHealing;
+                    optionalSpent = restoration.OptionalHealing;
+                    restorationSpent = restoration.TrapRestoration;
+                    restoredTraps = restoration.Traps;
                 }
                 var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(current, wallet, limits);
                 var prepared = session.PrepareRecoveryReplacement(snapshot, owned, transition, healed, restoredTraps);
                 RecoveryGrantReceipt receipt = null;
                 var result = PrepareAndPersist(path, fs, session, prepared, false, candidatePrepared: candidatePrepared,
-                    preparedRecoveryManaSpent: recoverySpent, reportingPrepared: (candidate, time, spent, finalWallet) => {
+                    preparedRecoveryManaSpent: recoverySpent, preparedOptionalHealingManaSpent: optionalSpent,
+                    preparedTrapRestorationManaSpent: restorationSpent, restorationAlreadyApplied: transition.Settles,
+                    reportingPrepared: (candidate, time, spent, finalWallet) => {
                     // This is the final validated candidate, before IO. It is NOT
                     // a committed receipt until exact durable proof succeeds.
                     if (grant != null)

@@ -29,6 +29,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public DetachedCompleteSaveValidationResult Validation { get; }
         public SaveData RuntimeProjection { get; }
         public double RecoveryManaSpent { get; }
+        public double MandatoryHealingManaSpent => RecoveryManaSpent - OptionalHealingManaSpent;
+        public double OptionalHealingManaSpent { get; internal set; }
         internal double TrapRestorationManaSpent { get; set; }
         internal RecoveryGrantReceipt RecoveryReceipt { get; set; }
         public string ForegroundAdmissionReason { get; internal set; }
@@ -329,7 +331,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { return Failure(AtomicSaveFailedReason); }
             SaveData candidate;
             TrapApparatusState manualTraps = null;
-            double recoverySpent = 0, restorationSpent = 0;
+            double recoverySpent = 0, optionalSpent = 0, restorationSpent = 0;
             try
             {
                 candidate = UnityEngine.JsonUtility.FromJson<SaveData>(UnityEngine.JsonUtility.ToJson(currentRuntime));
@@ -354,7 +356,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if (context.RecoveryInputs?.Progression != null)
                     manualTraps = CalculateManualActualRun(candidate, owned, simulation, postureId,
-                        out recoverySpent, out restorationSpent);
+                        out recoverySpent, out optionalSpent, out restorationSpent);
                 else
                     simulation.CalculatePhaseFiveBRun(candidate, owned, production, postureId, limits.Canonical, context.RecoveryInputs);
                 var completed = candidate.runHistory.LatestOutcome;
@@ -391,7 +393,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 session.PrepareManualRunReplacement(snapshot, owned.State, owned.Investment,
                     owned.CorridorContent, candidate.sharedBranchKnowledge,
                     candidate.sharedFloorKnowledge, candidate.monsterContinuity, manualTraps), false,
-                recover: manualTraps == null, preparedRecoveryManaSpent: recoverySpent);
+                recover: manualTraps == null, preparedRecoveryManaSpent: recoverySpent,
+                preparedOptionalHealingManaSpent: optionalSpent, preparedTrapRestorationManaSpent: restorationSpent,
+                restorationAlreadyApplied: manualTraps != null);
             if (result.IsSuccess)
             {
                 result.TrapRestorationManaSpent = restorationSpent;
@@ -401,7 +405,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private TrapApparatusState CalculateManualActualRun(SaveData candidate, DetachedCompleteSaveValidationResult owned,
-            RunSimulationService simulation, string postureId, out double recoverySpent, out double restorationSpent)
+            RunSimulationService simulation, string postureId, out double recoverySpent, out double optionalSpent,
+            out double restorationSpent)
         {
             var inputs = context.RecoveryInputs;
             var rules = inputs.Progression.Combat;
@@ -441,14 +446,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 candidate.runHistory.NextRunSequence = checked(sequence + 1);
                 candidate.monsterContinuity = reconciled;
 
-                double before = candidate.structureRuntime.ManaReserve;
-                double after = MonsterContinuity.Recover(reconciled, owned.State, context.MonsterRecovery, before, occupied);
-                recoverySpent = before - after;
-                traps = inputs.TrapRestoration.Restore(traps, owned.State, owned.CorridorContent, occupied,
-                    MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery, reconciled), after, out double final);
-                restorationSpent = after - final;
-                candidate.structureRuntime.ManaReserve = final;
-                return traps;
+                var restoration = MonsterContinuity.RestoreVacant(reconciled, owned.State, context.MonsterRecovery,
+                    candidate.structureRuntime.ManaReserve, occupied, inputs.TrapRestoration, traps, owned.CorridorContent);
+                recoverySpent = restoration.MonsterHealing;
+                optionalSpent = restoration.OptionalHealing;
+                restorationSpent = restoration.TrapRestoration;
+                candidate.structureRuntime.ManaReserve = restoration.Wallet;
+                return restoration.Traps;
             }
             finally { execution.Abandon(); }
         }
@@ -514,13 +518,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ISpatialMigrationFileSystem fileSystem, DetachedCanonicalSaveSession session,
             DetachedCanonicalSaveSessionResult prepared, bool roomEffect, bool ordinarySpend = false, bool recover = false,
             Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared = null, double preparedRecoveryManaSpent = 0,
-            Action<byte[], TimeProvenance, double, double> reportingPrepared = null)
+            Action<byte[], TimeProvenance, double, double> reportingPrepared = null,
+            double preparedOptionalHealingManaSpent = 0, double preparedTrapRestorationManaSpent = 0,
+            bool restorationAlreadyApplied = false)
         {
             if (!recoveryBindingsValid) return Failure(RecoveryEpisode.ContextMismatch);
             if (prepared == null || !prepared.IsSuccess || prepared.Update == null)
                 return Failure(prepared?.Reason ?? DetachedCanonicalSpatialMutation.ValidationFailedReason);
             byte[] candidate = prepared.Update.GetBytes();
             double recoveryManaSpent = preparedRecoveryManaSpent;
+            double optionalHealingManaSpent = preparedOptionalHealingManaSpent;
+            double trapRestorationManaSpent = preparedTrapRestorationManaSpent;
             bool foregroundStage = prepared.ForegroundValidation?.CurrentTargetValidated == true && prepared.Session != null &&
                 prepared.ForegroundValidation.GetBytes().SequenceEqual(candidate) && prepared.Session.GetCurrentBytes().SequenceEqual(candidate);
             DetachedCompleteSaveValidationResult validated =
@@ -543,24 +551,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return Failure(MonsterRecoveryRules.Insufficient);
                     // No recovery at a partially processed B2 horizon. B2 checkpoints retain
                     // their original B1 inputs and acquire no C2 injury attribution.
-                    var individuals = validated.MonsterContinuity.Records.ToDictionary(r => r.AssignmentId, StringComparer.Ordinal);
-                    bool fundablePending = proposed.structureRuntime.ManaReserve >= context.MonsterRecovery.ManaPerHealth &&
-                        validated.State.Floors.Where(f => f.ActivationState == FloorActivationState.Active).SelectMany(f => f.RoomContents.Assignments)
-                        .Any(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId &&
-                            individuals[a.AssignmentId].Health < context.MonsterRecovery.Readiness(a.OptionId, individuals[a.AssignmentId]));
-                    if (fundablePending && validated.LivingDungeon.IsClosed && (recover || required > priorRequired ||
-                        proposed.structureRuntime.ManaReserve > prior.structureRuntime.ManaReserve))
+                    bool revised = validated.MonsterContinuity.HasRevivalRestoration;
+                    if (validated.LivingDungeon.IsClosed && (recover || required > priorRequired ||
+                        proposed.structureRuntime.ManaReserve > prior.structureRuntime.ManaReserve) &&
+                        (!revised || !foregroundStage && !restorationAlreadyApplied && validated.TimeProvenance?.Episode == null))
                     {
-                        var occupied = OccupiedFloors(validated);
+                        double balance = proposed.structureRuntime.ManaReserve;
                         var healed = validated.MonsterContinuity.Copy();
-                        double balance = MonsterContinuity.Recover(healed, validated.State, context.MonsterRecovery,
-                            proposed.structureRuntime.ManaReserve, occupied);
-                        if (balance != proposed.structureRuntime.ManaReserve)
+                        var restoration = MonsterContinuity.RestoreVacant(healed, validated.State, context.MonsterRecovery,
+                            balance, OccupiedFloors(validated), revised ? context.RecoveryInputs.TrapRestoration : null,
+                            revised ? validated.TrapApparatus : null, validated.CorridorContent);
+                        if (balance != restoration.Wallet)
                         {
-                            recoveryManaSpent += proposed.structureRuntime.ManaReserve - balance;
+                            recoveryManaSpent += restoration.MonsterHealing;
+                            optionalHealingManaSpent += restoration.OptionalHealing;
+                            trapRestorationManaSpent += restoration.TrapRestoration;
                             var intermediate = DetachedCanonicalSaveSession.Open(candidate, context, limits);
-                            var capture = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(proposed, balance, limits);
-                            var recovered = intermediate.Session.PrepareLiveReplacement(capture, validated.State, monsterContinuity: healed);
+                            var capture = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(proposed, restoration.Wallet, limits);
+                            var recovered = revised
+                                ? intermediate.Session.PrepareVacantRestorationReplacement(capture, validated, healed, restoration.Traps)
+                                : intermediate.Session.PrepareLiveReplacement(capture, validated.State, monsterContinuity: healed);
                             if (!recovered.IsSuccess) return Failure(recovered.Reason);
                             candidate = recovered.Update.GetBytes();
                             validated = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(candidate, context);
@@ -611,6 +621,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 ? new DetachedCanonicalWriteResult(true, null, false, roomEffect, candidate,
                     reopened.Session, validated, runtime, recoveryManaSpent)
                 : Failure(persistenceReason);
+            if (result.IsSuccess)
+            {
+                result.OptionalHealingManaSpent = optionalHealingManaSpent;
+                result.TrapRestorationManaSpent = trapRestorationManaSpent;
+            }
             PublicationObserved?.Invoke(result);
             return result;
         }
