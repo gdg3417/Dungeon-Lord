@@ -347,6 +347,61 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { 2d, 3d }, advanced.Investment.MarginalMana);
         }
 
+        [Test]
+        public void MonsterologyAuthenticatesAZeroDebitAfterAFormerlyDefeatedDefenderAdvances()
+        {
+            var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            var f = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: profile, productionTrapRules: true);
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.Place(
+                MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            CombatC2Tests.SetState(f, hp: 0, revival: true, mana: 0);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: f);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            int wall = 100;
+            while (h.Current.livingDungeon.Parties.Count == 0 && wall < 250) Pulse(++wall);
+            Assert.That(h.Current.livingDungeon.Parties.Count, Is.EqualTo(1));
+            Assert.That(h.Current.monsterContinuity.Records.Single().Health, Is.Zero);
+            var visit = h.Current.livingDungeon.Parties.Single();
+            var funded = h.Service.SetQaMana(h.Current, true);
+            Assert.That(funded.IsSuccess, Is.True, funded.Reason);
+            Assert.That(h.Current.monsterContinuity.Records.Single().Health, Is.Zero, "An occupied floor cannot recover.");
+
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var assignment = floor.RoomContents.Assignments.Single(item => item.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            var draft = TransactionalDungeonDraft.Create(h.Current.validatedCanonicalSpatialState,
+                h.Service.DungeonDraftContext, h.Service.CreateDungeonDraftStore());
+            var upgrade = new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, FloorId = floor.FloorInstanceId,
+                RoomId = assignment.RoomInstanceId, AssignmentId = assignment.AssignmentId, ExpectedOptionId = assignment.OptionId,
+                ExpectedLevel = 1, TargetLevel = 3 };
+            Assert.That(h.Service.AcceptMonsterDraft(h.Current, draft, upgrade, out var reason), Is.True, reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var advanced = h.Service.CommitDungeonDraft(h.Current, draft, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+            Assert.That(advanced.IsSuccess, Is.True, advanced.Reason);
+            Assert.That(h.Current.monsterContinuity.Records.Single().RevivalRequired, Is.True);
+            Assert.That(h.Current.livingDungeon.Parties.Single().CheckpointIdentity, Is.EqualTo(visit.CheckpointIdentity));
+
+            while (!RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory) && wall < 330) Pulse(++wall);
+            var outcome = h.Current.runHistory.LatestOutcome;
+            Assert.That(outcome?.CombatExecutable, Is.EqualTo(ActualLevelCombatRules.Executable));
+            var debit = outcome.CombatMonsters.Single(monster => monster.AssignmentId == assignment.AssignmentId);
+            Assert.That(debit.InitialHealth, Is.Zero);
+            Assert.That(debit.Health, Is.Zero);
+            var retained = h.Current.monsterContinuity.Records.Single();
+            Assert.That(retained.AssignmentId, Is.EqualTo(assignment.AssignmentId));
+            Assert.That(retained.Level, Is.EqualTo(3));
+            CollectionAssert.AreEqual(new[] { 2d, 3d }, retained.Investment.MarginalMana);
+
+            void Pulse(int seconds)
+            {
+                h.Wall.Seconds = seconds;
+                var published = h.Service.AdvanceForeground(h.Current, h.Time.CaptureForegroundObservation(h.Service.CanonicalSession),
+                    h.Inputs.Bootstrap.tickSeconds, (_, __) => { });
+                Assert.That(published.IsSuccess, Is.True, published.Reason);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void MonsterologyProductionCombatDispatchesAndSettlesActualManaOnce(bool automatic)
