@@ -104,18 +104,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try
             {
                 bool fromNineteen = sourceSchema == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction;
-                var checkedSource = fromNineteen
-                    ? DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context)
-                    : sourceSchema == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction
-                        ? DetachedCompleteSaveContract.ParseValidateResearchCheckpoint(original, context)
-                        : DetachedCompleteSaveContract.ParseValidateActiveManaCheckpoint(original, context);
-                if (!checkedSource.IsValid) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                bool writeInvestment = CanonicalSaveSchemaVersions.HasMonsterInvestment(context.WritableSchema);
+                var checkedSource = sourceSchema switch
+                {
+                    CanonicalSaveSchemaVersions.AuthoredRouteIntroduction =>
+                        DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineteenAndRoundTrip(original, context),
+                    CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction =>
+                        DetachedCompleteSaveContract.ParseValidateResearchCheckpoint(original, context),
+                    CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction =>
+                        DetachedCompleteSaveContract.ParseValidateActiveManaCheckpoint(original, context),
+                    CanonicalSaveSchemaVersions.TrapApparatusIntroduction =>
+                        DetachedCompleteSaveContract.ParseValidateTrapApparatusCheckpoint(original, context),
+                    _ => null
+                };
+                if (checkedSource?.IsValid != true) return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                 var time = checkedSource.TimeProvenance;
                 bool rebind = !context.RecoveryContext.Matches(time);
-                if (rebind && (time.Episode != null || !checkedSource.LivingDungeon.IsClosed))
+                if ((rebind || writeInvestment) && (time.Episode != null || !checkedSource.LivingDungeon.IsClosed))
                     return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                 if (context.RecoveryInputs.TrapRestoration != null && checkedSource.LivingDungeon.Parties.Count != 0)
                     return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
+                if (writeInvestment && new FileDungeonDraftStore(path + ".editor-draft", fs, limits).Read() != null)
+                    return Failure(TransactionalDungeonDraft.IncompatibleReason);
                 var budget = limits.Canonical.Serialized;
                 var issues = new SpatialIssueCollector(budget.MaximumDiagnostics);
                 if (!ContractJson.TryParse(original, budget, issues, out var root) ||
@@ -133,7 +143,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var field = root.Fields[index];
                     writer.String(field.Key); writer.Token(":");
                     if (index == 1)
-                        writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(
+                        writer.Token(context.WritableSchema.ToString(
                             System.Globalization.CultureInfo.InvariantCulture));
                     else if (index == 2)
                     {
@@ -142,7 +152,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         foreach (var member in field.Value.Fields)
                         {
                             if (!first) writer.Token(","); first = false;
-                            if (member.Key == TimeProvenance.Owner)
+                            if (member.Key == TimeProvenance.Owner && checkedSource.TrapApparatus == null)
                             {
                                 writer.String(TrapApparatusState.Owner); writer.Token(":");
                                 TrapApparatusState.Initialize(checkedSource.State, checkedSource.CorridorContent).Write(writer);
@@ -151,6 +161,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             writer.String(member.Key); writer.Token(":");
                             if (member.Key == TimeProvenance.Owner && rebind)
                                 new TimeProvenance(time.AccountedBoundary, context.RecoveryContext.Digest, null).Write(writer);
+                            else if (member.Key == MonsterContinuity.Owner && writeInvestment)
+                                MonsterContinuity.Write(writer, checkedSource.MonsterContinuity.AdoptHistoricalCondition());
                             else
                                 DetachedCompleteSaveContract.WriteCanonicalNode(writer, member.Value);
                         }
@@ -226,7 +238,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             catch { return Failure("gd66.profile.invalid"); }
 
-            bool currentOnly = CanonicalSaveSchemaVersions.HasResearchTiming(CanonicalSaveSchemaVersions.CurrentWritableTarget);
+            int writableSchema = currentContext.WritableSchema;
+            bool currentOnly = CanonicalSaveSchemaVersions.HasResearchTiming(writableSchema);
             byte[] trusted = null;
             int upgradeResearchSlots = 0;
             DetachedSpatialMigrationOutcome recovered = null;
@@ -238,13 +251,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return Failure(DetachedCanonicalWriteAuthority.RecoveryRequiredReason);
                     trusted = preflight.FileSystem.ReadAllBytes(activePath);
                     var versionCheck = RawSavePayloadClassifier.Classify(trusted,
-                        limits.Raw, new RawSaveEnvelopeVersionContract(1, CanonicalSaveSchemaVersions.CurrentWritableTarget), blankFloor);
+                        limits.Raw, new RawSaveEnvelopeVersionContract(1, writableSchema), blankFloor);
                     if (!versionCheck.IsSuccess) return Failure(versionCheck.FailureReason);
                     if (versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.AuthoredRouteIntroduction ||
                         versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.IndependentResearchSlotsIntroduction ||
-                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction)
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction ||
+                        versionCheck.SchemaVersion == CanonicalSaveSchemaVersions.TrapApparatusIntroduction &&
+                        CanonicalSaveSchemaVersions.HasMonsterInvestment(writableSchema))
                         upgradeResearchSlots = versionCheck.SchemaVersion.Value;
-                    if (versionCheck.SchemaVersion != CanonicalSaveSchemaVersions.CurrentWritableTarget && upgradeResearchSlots == 0)
+                    if (versionCheck.SchemaVersion != writableSchema && upgradeResearchSlots == 0)
                         return Failure(RecoveryEpisode.ObsoleteDevelopmentSave);
                     if (SpatialMigrationRecoveryEvidenceProbe.HasRecoveryRelevantEvidence(activePath, preflight.FileSystem,
                         limits.Canonical.Serialized.MaximumCollectionRecords))

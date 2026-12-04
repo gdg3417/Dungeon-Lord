@@ -118,7 +118,7 @@ namespace DungeonBuilder.M0
             var floorLimits = ProductionSpatialContentWorkloadLimitParser.Parse(root.productionSpatialValidationLimits);
             if (!floorLimits.Success) throw new InvalidOperationException(StructuralEditService.WorkloadReason);
             floorPresentationLimits = floorLimits.Limits;
-            recoveryPresentationRules = MonsterRecoveryRules.Capture(root.RunSimulationConfig);
+            recoveryPresentationRules = root.SaveService.MonsterRules ?? MonsterRecoveryRules.Capture(root.RunSimulationConfig);
             document = GetComponent<UIDocument>();
             if (presentationPolicy == null || presentationPolicy.Visuals?.IsComplete!=true || document.visualTreeAsset == null || document.panelSettings == null)
                 throw new InvalidOperationException("production.dungeon.assets_missing");

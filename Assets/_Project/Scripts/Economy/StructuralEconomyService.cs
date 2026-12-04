@@ -15,6 +15,8 @@ namespace DungeonBuilder.M0.Economy
         public double Cost { get; internal set; }
         public double ContentAcquisitionCost { get; internal set; }
         public double TrapRetirementCredit { get; internal set; }
+        public double MonsterProgressionCost { get; internal set; }
+        public double MonsterRetirementCredit { get; internal set; }
         public int ContentAcquisitions { get; internal set; }
         public double GrossCost { get; internal set; }
         public double RetainedInvestment { get; internal set; }
@@ -29,6 +31,7 @@ namespace DungeonBuilder.M0.Economy
         public string Reason { get; internal set; }
         public bool IsAffordable => Reason == null;
         internal StructuralInvestmentRecord[] Investment { get; set; }
+        internal MonsterContinuityState Monsters { get; set; }
         internal bool UsesNetSettlement { get; set; }
         internal Dictionary<string, double> TrapPayments { get; } = new Dictionary<string, double>(StringComparer.Ordinal);
     }

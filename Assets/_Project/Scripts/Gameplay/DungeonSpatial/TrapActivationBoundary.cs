@@ -25,7 +25,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static TrapActivationBoundary Prove(DetachedCanonicalSaveSession session,
             DetachedCanonicalSaveSession.ForegroundPredecessor predecessor, DetachedCompleteSaveValidationResult before,
-            LivingDungeonParty next, RunExecution advanced, CapturedTrap captured, LivingDungeonProfile profile)
+            LivingDungeonParty next, RunExecution advanced, CapturedTrap captured, LivingDungeonProfile profile,
+            MonsterProgressionRules progression = null)
         {
             var exactBefore = session.GetCurrentBytes();
             if (predecessor?.Matches(session) != true || !exactBefore.AsSpan().SequenceEqual(before.GetBytes()))
@@ -37,7 +38,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 next.NextOrdinal != advanced.NextOrdinal || advanced.StartIdentity != next.StartIdentity ||
                 !advanced.ExportCheckpoint(profile.Checkpoints).GetBytes().SequenceEqual(next.Checkpoint))
                 throw new InvalidOperationException(Invalid);
-            var replay = LivingDungeonContracts.Restore(old, profile);
+            var replay = LivingDungeonContracts.Restore(old, profile, progression: progression);
             try
             {
                 long due = replay.NextDueTime() ?? throw new InvalidOperationException(Invalid);

@@ -35,6 +35,10 @@ namespace DungeonBuilder.M0
                         Format(text, culture, "ui.living.encounter_skipped", name, text("combat.c0.reason." + reason.Reason));
                 }
                 var hits = attacks.Where(e => e.TargetId?.StartsWith(view.RunId + "/member/", StringComparison.Ordinal) == true).ToArray();
+                var defender = hits.FirstOrDefault(hit => hit.TypedAttack != null);
+                if (defender != null)
+                    return Format(text, culture, "ui.living.monster_attack", name, defender.TypedAttack.Level,
+                        defender.TypedAttack.Power / 10m, defender.Damage);
                 return Format(text, culture, "ui.living.encounter_result", name, attacks.Length,
                     hits.Sum(e => (long)e.HealthBefore - e.HealthAfter), hits.Where(e => e.HealthBefore > 0 && e.HealthAfter == 0).Select(e => e.TargetId).Distinct().Count());
             }
@@ -55,7 +59,10 @@ namespace DungeonBuilder.M0
             if (outcome.LootExtractionSummary?.RuleResolved == true)
                 result += "\n" + Format(text, culture, "ui.living.extracted", outcome.LootExtractionSummary.TotalExtractedWorldValue);
             if (outcome.ActiveMana is { } mana)
-                result += "\n" + Format(text, culture, "ui.living.active_mana", mana.Credited, mana.DeathMana, mana.DamageMana);
+                result += "\n" + (outcome.CombatExecutable == ActualLevelCombatRules.Executable
+                    ? Format(text, culture, "ui.living.actual_mana", mana.Credited, mana.DeathMana,
+                        mana.AdventurerSpillMana, mana.MonsterSpillMana)
+                    : Format(text, culture, "ui.living.active_mana", mana.Credited, mana.DeathMana, mana.DamageMana));
             if (contentName != null && outcome.PresentationSteps != null)
                 foreach (var step in outcome.PresentationSteps.Where(step => step.TrapAuthorizationReason != null))
                 {
@@ -80,7 +87,8 @@ namespace DungeonBuilder.M0
             double wallet = save?.structureRuntime?.ManaReserve ?? double.NaN;
             string amount = double.IsFinite(wallet) ? PlayerManaPresentationFormatter.FormatLiveBalance(wallet,
                 manaPerHour, culture) : text("ui.dungeon.unavailable");
-            long reserve = save?.validatedCanonicalSpatialState == null ? 0 : MonsterContinuity.RequiredReserve(save.validatedCanonicalSpatialState, recoveryRules ?? MonsterRecoveryRules.Capture(configuration));
+            long reserve = save?.validatedCanonicalSpatialState == null ? 0 : MonsterContinuity.RequiredReserve(
+                save.validatedCanonicalSpatialState, recoveryRules ?? MonsterRecoveryRules.Capture(configuration), save.monsterContinuity);
             string usable = double.IsFinite(wallet) ? PlayerManaPresentationFormatter.FormatLiveBalance(Math.Max(0, wallet - reserve), manaPerHour, culture) : text("ui.dungeon.unavailable");
             var tier = CurrentHeatTierResolver.Resolve(configuration, save?.structureRuntime?.Heat ?? double.NaN);
             return new DungeonHudPresentation {
@@ -93,7 +101,12 @@ namespace DungeonBuilder.M0
         }
         public static string MonsterState(MonsterContinuityRecord monster, string option, MonsterRecoveryRules rules,
             Func<string,string> text, IFormatProvider culture) => Format(text, culture, "combat.c2.monster", monster.Level, monster.Health,
-                rules.MaximumHealth(option), rules.Readiness(option), text(monster.RevivalRequired ? "combat.c2.revival_pending" : "combat.c2.living"));
+                rules.MaximumHealth(option, monster), rules.Readiness(option, monster),
+                text(monster.RevivalRequired ? "combat.c2.revival_pending" : "combat.c2.living"));
+
+        internal static string MonsterStats(ActualCombatStats stats, Func<string, string> text, IFormatProvider culture) =>
+            Format(text, culture, "ui.dungeon.monster.stats", stats.MaxHealth, stats.Attack / 10m,
+                stats.PhysicalDefense / 10m, stats.MagicalDefense / 10m, stats.Initiative / 10m, stats.Range);
         public static string Format(Func<string, string> text, IFormatProvider culture, string key, params object[] values) =>
             string.Format(culture ?? CultureInfo.CurrentCulture, text(key), values);
         public static string DraftStatus(TransactionalDungeonDraft draft) => draft?.Reason ??

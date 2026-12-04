@@ -12,14 +12,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Domain = "DL-H1F4-context-v3\n";
         private const string ActiveManaDomain = "DL-H1F4-context-v4\n";
         private const string TrapApparatusDomain = "DL-H1F4-context-v5\n";
+        private const string MonsterInvestmentDomain = "DL-H1F4-context-v6\n";
         private readonly byte[][] inputs;
         internal string Digest { get; }
         internal string LegacyDigest { get; }
         internal string ActiveManaDigest { get; }
+        internal string TrapApparatusDigest { get; }
 
         internal RecoveryContextIdentity(params byte[][] validatedInputs) : this(validatedInputs, null) { }
 
-        internal RecoveryContextIdentity(byte[][] validatedInputs, byte[] activeMana, byte[] trapRestoration = null)
+        internal RecoveryContextIdentity(byte[][] validatedInputs, byte[] activeMana, byte[] trapRestoration = null,
+            byte[] progression = null, byte[] actualCombat = null)
         {
             if (validatedInputs == null || validatedInputs.Length != ComponentCount ||
                 validatedInputs.Any(b => b == null || b.Length == 0)) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
@@ -27,8 +30,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LegacyDigest = DigestInputs(Domain, inputs);
             ActiveManaDigest = activeMana == null ? LegacyDigest : DigestInputs(ActiveManaDomain, inputs.Append(activeMana).ToArray());
             if (trapRestoration != null && activeMana == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
-            Digest = trapRestoration == null ? ActiveManaDigest :
+            TrapApparatusDigest = trapRestoration == null ? ActiveManaDigest :
                 DigestInputs(TrapApparatusDomain, inputs.Append(activeMana).Append(trapRestoration).ToArray());
+            if ((progression == null) != (actualCombat == null) || progression != null && trapRestoration == null)
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            Digest = progression == null ? TrapApparatusDigest : DigestInputs(MonsterInvestmentDomain,
+                inputs.Append(activeMana).Append(trapRestoration).Append(progression).Append(actualCombat).ToArray());
         }
 
         private static string DigestInputs(string domain, byte[][] components)
@@ -50,6 +57,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == LegacyDigest;
         internal bool MatchesActiveMana(TimeProvenance time) =>
             time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == ActiveManaDigest;
+        internal bool MatchesTrapApparatus(TimeProvenance time) =>
+            time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == TrapApparatusDigest;
 
         // Schema activation may add only successor registration records to the
         // compatibility table. No numerical rules or existing records are replaced.

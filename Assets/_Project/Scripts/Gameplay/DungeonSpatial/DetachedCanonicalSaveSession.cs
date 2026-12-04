@@ -359,7 +359,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 int canonicalStart = primary.Fields.Count - canonicalMemberCount;
                 if (trapActivation != null && (!hasTraps || !foregroundStage || trapRestoration != null ||
                     !trapActivation.Matches(currentBytes, livingDungeon))) return Failure(TrapActivationBoundary.Invalid);
-                if (trapRestoration != null && (!hasTraps || !foregroundStage && time?.Settles != true))
+                if (trapRestoration != null && (!hasTraps || !foregroundStage && time?.Settles != true &&
+                    !(manualRun && CanonicalSaveSchemaVersions.HasMonsterInvestment(schema))))
                     return Failure(TrapRestorationRules.Invalid);
                 if (settlement != null && !settlement.Matches(currentBytes, livingDungeon, limits.Canonical.Serialized))
                     return Failure("living.settlement.history_invalid");
@@ -575,14 +576,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     // and transaction-local authorization even when validation repeats less.
                     var profile = LivingDungeonContracts.Profile(livingDungeon, context.LivingDungeonProfiles);
                     foreach (var party in livingDungeon.Parties) {
-                        var nextExecution = LivingDungeonContracts.Restore(party, profile);
+                        var nextExecution = LivingDungeonContracts.Restore(party, profile, progression: context.MonsterRecovery.Progression);
                         try {
                             if (nextExecution.TransferGate?.ReleaseOrdinal >= 0) {
                                 var old = reusePredecessor ? foregroundPredecessor.CopyParty(party.Sequence) :
                                     prior.LivingDungeon.Parties.SingleOrDefault(p => p.Sequence == party.Sequence);
                                 bool alreadyReleased = false;
                                 if (old != null) {
-                                    var oldExecution = LivingDungeonContracts.Restore(old, profile);
+                                    var oldExecution = LivingDungeonContracts.Restore(old, profile, progression: context.MonsterRecovery.Progression);
                                     try {
                                         alreadyReleased = oldExecution.TransferGate?.ReleaseOrdinal >= 0;
                                         if (alreadyReleased && !RunSimulation.TransferCheckpointCodec.ControlBytes(oldExecution.TransferGate)
@@ -701,8 +702,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCanonicalSpatialSaveState spatial,
             StructuralInvestmentRecord[] investment, CorridorContentAuthority corridor,
             SharedBranchKnowledgeAuthority branch, SharedFloorKnowledgeAuthority floor,
-            MonsterContinuityState monsters = null) => recognized?.IsSuccess == true
-                ? PrepareReplacement(recognized.Snapshot, spatial, investment, corridor, branch, floor, null, true, monsters)
+            MonsterContinuityState monsters = null, TrapApparatusState traps = null) => recognized?.IsSuccess == true
+                ? PrepareReplacement(recognized.Snapshot, spatial, investment, corridor, branch, floor, null, true, monsters,
+                    trapRestoration: traps)
                 : Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
 
 #if UNITY_EDITOR

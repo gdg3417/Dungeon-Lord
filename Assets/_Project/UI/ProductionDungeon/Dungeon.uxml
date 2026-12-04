@@ -82,6 +82,9 @@
             <ui:Label name="economics" />
             <ui:VisualElement name="roomContentPanel">
                 <ui:Label name="contentCapacity" />
+                <ui:VisualElement name="monsterRecruitmentLevel" class="row">
+                    <ui:Button name="lowerMonsterLevel" /><ui:Label name="monsterRecruitmentLabel" /><ui:Button name="raiseMonsterLevel" />
+                </ui:VisualElement>
                 <ui:VisualElement name="contentBrowserSelector" class="row"><ui:Button name="newContent" /><ui:Button name="ownedContent" /></ui:VisualElement>
                 <ui:ScrollView mode="Horizontal" class="content-choices"><ui:VisualElement name="contentChoices" class="category-row" /></ui:ScrollView>
                 <ui:Label name="contentPlacementInfo" />
@@ -96,6 +99,14 @@
                 <ui:Label name="selectedName" class="mode" />
                 <ui:Label name="trapDetails" />
                 <ui:Label name="inspectionInfo" />
+                <ui:VisualElement name="monsterInspection">
+                    <ui:Label name="monsterStats" />
+                    <ui:Label name="monsterAdvanceInfo" />
+                    <ui:VisualElement class="row">
+                        <ui:Button name="advanceMonster" /><ui:Button name="replaceMonster" /><ui:Button name="retireMonster" />
+                        <ui:Button name="cancelMonsterRetirement" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
                 <ui:VisualElement name="corridorTrapPanel">
                     <ui:Label name="corridorTrapCapacity" />
                     <ui:Label name="corridorTrapDetails" />

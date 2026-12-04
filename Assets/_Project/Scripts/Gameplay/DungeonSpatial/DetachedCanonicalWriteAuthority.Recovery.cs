@@ -53,7 +53,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (context.RecoveryInputs.TrapRestoration != null)
                     {
                         restoredTraps = context.RecoveryInputs.TrapRestoration.Restore(owned.TrapApparatus, owned.State,
-                            owned.CorridorContent, OccupiedFloors(owned), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery),
+                            owned.CorridorContent, OccupiedFloors(owned),
+                            MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery, owned.MonsterContinuity),
                             wallet, out wallet);
                         restorationSpent = balance - wallet;
                     }

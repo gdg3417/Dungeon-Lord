@@ -8,7 +8,7 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     public enum DraftDurability { Acknowledged, Pending, Failed, Unknown }
-    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8 }
+    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9 }
 
     [Serializable]
     public sealed class DungeonDraftConstruction
@@ -61,6 +61,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public DungeonDraftRouteInsertion[] RouteInsertions = Array.Empty<DungeonDraftRouteInsertion>();
         public StructuralRouteRenovation[] RouteRenovations = Array.Empty<StructuralRouteRenovation>();
         [NonSerialized] internal DungeonDraftCorridorTrap CorridorTrap;
+        [NonSerialized] internal MonsterDraftIntent Monster;
         internal StructuralRouteRenovation RouteRenovation => RouteRenovations?.Length == 1 ? RouteRenovations[0] : null;
         internal DungeonDraftRouteInsertion RouteInsertion => RouteInsertions?.Length == 1 ? RouteInsertions[0] : null;
         internal DungeonDraftIndependentRoomPlacement IndependentRoomPlacement =>
@@ -72,6 +73,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var copy = JsonUtility.FromJson<DungeonDraftCommand>(JsonUtility.ToJson(this));
             copy.CorridorTrap = CorridorTrap?.Copy();
+            copy.Monster = Monster?.Copy();
             return copy;
         }
         internal bool HasExactPayload
@@ -83,7 +85,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     RouteRenovations == null ||
                     ContentRepositions.Length + RoomMovements.Length + RoomConstructions.Length +
                     RoomContentChanges.Length + IndependentRoomPlacements.Length + RouteInsertions.Length +
-                    RouteRenovations.Length + (CorridorTrap == null ? 0 : 1) != 1) return false;
+                    RouteRenovations.Length + (CorridorTrap == null ? 0 : 1) + (Monster == null ? 0 : 1) != 1) return false;
                 switch (Kind)
                 {
                     case DungeonDraftCommandKind.ContentReposition: return ContentReposition != null;
@@ -100,6 +102,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             !string.IsNullOrWhiteSpace(RouteInsertion.ExpectedOutgoingEdgeId);
                     case DungeonDraftCommandKind.RouteRenovation: return RouteRenovation?.HasExactPayload == true;
                     case DungeonDraftCommandKind.CorridorTrap: return CorridorTrap?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.Monster: return Monster?.HasExactPayload == true;
                     default: return false;
                 }
             }
@@ -180,7 +183,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const int RouteRenovationFormatVersion = 7;
         internal const int TrapDispositionFormatVersion = 8;
         internal const int CorridorTrapFormatVersion = 9;
-        public const int CurrentFormatVersion = CorridorTrapFormatVersion;
+        internal const int MonsterFormatVersion = 10;
+        public const int CurrentFormatVersion = MonsterFormatVersion;
         public const string InvalidReason = "ui.dungeon.draft.invalid";
         public const string StaleReason = "ui.dungeon.draft.stale";
         public const string PendingReason = "ui.dungeon.draft.pending";
@@ -226,7 +230,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }).Select(placement => placement.ExpectedRoomInstanceId).Distinct(StringComparer.Ordinal).ToArray();
         private bool HasDisconnectedRoom => DisconnectedRoomIds.Length != 0;
         public bool HasContentIntent => commands.Any(c =>
-            c.Kind == DungeonDraftCommandKind.RoomContent || c.Kind == DungeonDraftCommandKind.CorridorTrap);
+            c.Kind == DungeonDraftCommandKind.RoomContent || c.Kind == DungeonDraftCommandKind.CorridorTrap ||
+            c.Kind == DungeonDraftCommandKind.Monster);
         public DungeonDraftInvalidMovement[] InvalidMovements => invalid.Select(value => value.Copy()).ToArray();
         public DungeonDraftInvalidConstruction[] InvalidConstructions => invalidConstruction.Select(value => value.Copy()).ToArray();
         public string StructuralReason => invalid.FirstOrDefault()?.Reason ?? invalidConstruction.FirstOrDefault()?.Reason ??
@@ -239,7 +244,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private TransactionalDungeonDraft(DetachedCanonicalSpatialSaveState state,
             DungeonDraftContext context, IDungeonDraftStore store)
         { this.context = context; this.store = store; baseline = context.Copy(state);
-          presented = context.Copy(state); BaselineFingerprint = context.Fingerprint(state); }
+          presented = context.Copy(state); BaselineFingerprint = context.Fingerprint(state);
+          if (context.MonsterRuleIdentity != null)
+          {
+              formatVersion = MonsterFormatVersion;
+              ruleIdentity = context.RuleIdentity(formatVersion);
+          }
+        }
 
         public static TransactionalDungeonDraft Create(DetachedCanonicalSpatialSaveState state,
             DungeonDraftContext context, IDungeonDraftStore store)
@@ -268,7 +279,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     journal.Commands == null || journal.Commands.Length > context.Limits.Raw.MaximumArrayElements ||
                     journal.PrefixSequence != journal.Commands.Length ||
                     !bytes.SequenceEqual(DungeonDraftFormat.Encode(journal))) return null;
-                if (journal.FormatVersion >= 3 && journal.RuleIdentity != context.RuleIdentity(journal.FormatVersion))
+                if (context.MonsterRuleIdentity != null && journal.FormatVersion != MonsterFormatVersion ||
+                    journal.FormatVersion >= 3 && (journal.RuleIdentity == null || journal.RuleIdentity != context.RuleIdentity(journal.FormatVersion)))
                 { reason = IncompatibleReason; return null; }
                 if (journal.BaselineFingerprint != context.Fingerprint(state)) { reason = StaleReason; return null; }
                 if (!context.Validate(state)) return null;
@@ -279,6 +291,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     if (command == null || command.Sequence != draft.commands.Count + 1L ||
                         journal.FormatVersion < CorridorTrapFormatVersion && command.CorridorTrap != null ||
+                        journal.FormatVersion < MonsterFormatVersion && command.Monster != null ||
                         journal.FormatVersion < TrapDispositionFormatVersion &&
                         command.RoomContentChanges?.Any(intent => intent?.RetiresTrap == true) == true ||
                         !draft.Apply(command)) return null;
@@ -329,6 +342,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (command == null || !command.HasExactPayload) return false;
             if (command.Kind == DungeonDraftCommandKind.CorridorTrap)
                 return true; // The corridor projection combines the full journal with its canonical owner.
+            if (command.Kind == DungeonDraftCommandKind.Monster)
+            {
+                var monster = context.PreviewMonster(presented, command.Monster, true);
+                if (!monster.IsValid) return false;
+                presented = monster.Candidate;
+                return true;
+            }
             if (command.Kind == DungeonDraftCommandKind.ContentReposition)
             {
                 if (!context.Move(presented, command, out var candidate)) return false;

@@ -221,7 +221,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (commands.Count >= context.Limits.Raw.MaximumArrayElements) { Reason = LimitReason; return false; }
             commands.Add(new DungeonDraftCommand { Sequence = commands.Count + 1L, Kind = DungeonDraftCommandKind.CorridorTrap,
                 CorridorTrap = intent.Copy() });
-            formatVersion = CorridorTrapFormatVersion;
+            formatVersion = Math.Max(formatVersion, CorridorTrapFormatVersion);
             ruleIdentity = context.RuleIdentity(formatVersion);
             if (Durability != DraftDurability.Failed) Durability = DraftDurability.Pending;
             Reason = Durability == DraftDurability.Failed ? FailedReason : PendingReason;

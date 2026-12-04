@@ -240,7 +240,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 : journal.FormatVersion == 5 ? Bytes(DungeonDraftV5Journal.From(journal))
                 : journal.FormatVersion == 6 ? Bytes(DungeonDraftV6Journal.From(journal))
                 : journal.FormatVersion == TransactionalDungeonDraft.CorridorTrapFormatVersion
-                    ? Bytes(DungeonDraftV9Journal.From(journal)) : Bytes(journal);
+                    ? Bytes(DungeonDraftV9Journal.From(journal))
+                : journal.FormatVersion == TransactionalDungeonDraft.MonsterFormatVersion
+                    ? Bytes(DungeonDraftV10Journal.From(journal)) : Bytes(journal);
         internal static byte[] Bytes(object value) => Encoding.UTF8.GetBytes(JsonUtility.ToJson(value));
         internal static T Exact<T>(byte[] bytes) where T : class
         {
@@ -270,6 +272,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (version?.FormatVersion == 6) return Exact<DungeonDraftV6Journal>(bytes).Expand();
             if (version?.FormatVersion == TransactionalDungeonDraft.CorridorTrapFormatVersion)
                 return Exact<DungeonDraftV9Journal>(bytes).Expand();
+            if (version?.FormatVersion == TransactionalDungeonDraft.MonsterFormatVersion)
+                return Exact<DungeonDraftV10Journal>(bytes).Expand();
             if (version?.FormatVersion != TransactionalDungeonDraft.RouteRenovationFormatVersion &&
                 version?.FormatVersion != TransactionalDungeonDraft.TrapDispositionFormatVersion) throw new ArgumentException();
             return Exact<DungeonDraftJournal>(bytes);
