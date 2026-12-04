@@ -20,9 +20,15 @@ namespace DungeonBuilder.M0.Tests
             double balance = root.Save.structureRuntime.ManaReserve;
             controller.EnterEdit();
             controller.TapWorld(ContentCell(room, 0, 0));
-            Click(ui.Q<Button>("advanceMonster"));
+            yield return SettleContentPanel();
+            Assert.That(controller.SelectedContent?.AssignmentId, Is.EqualTo(before.AssignmentId));
+            var placedAdvance = ui.Q<Button>("advanceMonster");
+            Assert.That(placedAdvance.enabledInHierarchy, Is.True, ui.Q<Label>("monsterAdvanceInfo").text);
+            Click(placedAdvance);
+            Assert.That(controller.Draft.CommandCount, Is.EqualTo(1), ui.Q<Label>("monsterAdvanceInfo").text);
             yield return null; yield return null;
-            Assert.That(controller.Commit(), Is.True);
+            Assert.That(controller.Draft.CanSave, Is.True, controller.Draft.Reason);
+            Assert.That(controller.Commit(), Is.True, ui.Q<Label>("status")?.text);
             Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(2));
 
             controller.EnterEdit();

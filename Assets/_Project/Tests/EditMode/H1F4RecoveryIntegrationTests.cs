@@ -263,6 +263,54 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void MonsterologyNativeWindowsMigrationPreservesAnInterruptedPublicationAndReopens()
+        {
+            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("Windows qualification only");
+            var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            var f = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: profile, productionTrapRules: true);
+            f.Accept(f.Execute(DetachedCanonicalMutationRequest.Place(
+                MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            CombatC2Tests.SetState(f, hp: 5, revival: true, mana: 20.5);
+            byte[] original = f.Session.GetCurrentBytes();
+            var historical = f.Runtime.monsterContinuity.Records.Single();
+            string evidence = Path.Combine(Application.persistentDataPath, "monsterology-windows-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(evidence);
+            f.ActivePath = Path.Combine(evidence, "recovery.json");
+            using (var initial = new FileStream(f.ActivePath, FileMode.CreateNew, FileAccess.Write))
+            {
+                initial.Write(original, 0, original.Length);
+                initial.Flush(true);
+            }
+            TestContext.WriteLine($"Native Monsterology evidence retained at {evidence}");
+            var preflight = SpatialMigrationFileSystemSelector.Evaluate(f.ActivePath);
+            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+            Assert.That(preflight.Platform, Is.EqualTo(SpatialMigrationPlatform.WindowsEditor));
+            var authored = WithActiveMana(f, traps: true, monsterology: true);
+            SaveService Open() => CreateService(f, authored, new TimeService(new SimpleLogger(false), authored.Bootstrap.tickSeconds,
+                authored.Bootstrap.timeRules.detectClockSkewSeconds, new Clock(), () => 0), preflight.FileSystem);
+
+            using (var held = new FileStream(f.ActivePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.That(Open().LoadOrCreate("monsterology-native-interruption", out var warning), Is.Null, warning);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(f.ActivePath));
+            }
+
+            var service = Open();
+            var migrated = service.LoadOrCreate("monsterology-native-resume", out var reason);
+            Assert.That(migrated, Is.Not.Null, reason);
+            var condition = migrated.monsterContinuity.Records.Single();
+            Assert.That(condition.AssignmentId, Is.EqualTo(historical.AssignmentId));
+            Assert.That(condition.Health, Is.EqualTo(historical.Health));
+            Assert.That(condition.RevivalRequired, Is.EqualTo(historical.RevivalRequired));
+            Assert.That(condition.Investment.BaseMana, Is.Null);
+            byte[] published = File.ReadAllBytes(f.ActivePath);
+            Assert.That(Encoding.UTF8.GetString(published), Does.Contain("\"schemaVersion\":23,"));
+            Assert.That(Open().LoadOrCreate("monsterology-native-reopen", out reason), Is.Not.Null, reason);
+            CollectionAssert.AreEqual(published, File.ReadAllBytes(f.ActivePath));
+        }
+
+        [Test]
         public void MonsterologyAdvancementWaitsForItsCapturedDebitObligation()
         {
             var h = new Harness(starterRoute: true, traps: true, monsterology: true);
