@@ -258,13 +258,64 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(bytes, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 
+        [Test]
+        public void MonsterologyAdvancementWaitsForItsCapturedDebitObligation()
+        {
+            var h = new Harness(starterRoute: true, traps: true, monsterology: true);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            using var scope = new RootScope(h);
+            int wall = 100;
+            while (h.Current.livingDungeon.Parties.Count == 0 && wall < 250) scope.Pulse(++wall);
+            Assert.That(h.Current.livingDungeon.Parties.Count, Is.EqualTo(1));
+
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var assignment = floor.RoomContents.Assignments.Single(item => item.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            var draft = TransactionalDungeonDraft.Create(h.Current.validatedCanonicalSpatialState,
+                h.Service.DungeonDraftContext, h.Service.CreateDungeonDraftStore());
+            var upgrade = new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, FloorId = floor.FloorInstanceId,
+                RoomId = assignment.RoomInstanceId, AssignmentId = assignment.AssignmentId, ExpectedOptionId = assignment.OptionId,
+                ExpectedLevel = 1, TargetLevel = 3 };
+            byte[] captured = h.Service.CanonicalSession.GetCurrentBytes();
+            Assert.That(h.Service.AcceptMonsterDraft(h.Current, draft, upgrade, out string reason), Is.False);
+            Assert.That(reason, Is.EqualTo(MonsterCapturedObligations.Blocked));
+            Assert.That(draft.HasChanges, Is.False);
+            CollectionAssert.AreEqual(captured, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+            while ((h.Current.livingDungeon.Parties.Count != 0 || !RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory)) && wall < 330)
+                scope.Pulse(++wall);
+            Assert.That(h.Current.livingDungeon.Parties.Count, Is.Zero);
+            Assert.That(RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory), Is.True);
+            Assert.That(h.Service.AcceptMonsterDraft(h.Current, draft, upgrade, out reason), Is.True, reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var published = h.Service.CommitDungeonDraft(h.Current, draft, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+            Assert.That(published.IsSuccess, Is.True, published.Reason);
+            var advanced = published.RuntimeProjection.monsterContinuity.Records.Single();
+            Assert.That(advanced.AssignmentId, Is.EqualTo(assignment.AssignmentId));
+            Assert.That(advanced.Level, Is.EqualTo(3));
+            CollectionAssert.AreEqual(new[] { 2d, 3d }, advanced.Investment.MarginalMana);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void MonsterologyProductionCombatDispatchesAndSettlesActualManaOnce(bool automatic)
         {
             var h = new Harness(starterRoute: true, traps: true, monsterology: true);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var placement = floor.RoomContents.Assignments.Single(item => item.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            var draft = TransactionalDungeonDraft.Create(h.Current.validatedCanonicalSpatialState,
+                h.Service.DungeonDraftContext, h.Service.CreateDungeonDraftStore());
+            var level = new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, AssignmentId = placement.AssignmentId,
+                FloorId = floor.FloorInstanceId, RoomId = placement.RoomInstanceId, ExpectedLevel = 1, TargetLevel = 5,
+                ExpectedOptionId = placement.OptionId };
+            Assert.That(h.Service.AcceptMonsterDraft(h.Current, draft, level, out string rejected), Is.True, rejected);
+            TransactionalRoomConstructionTests.Flush(draft);
+            var advancement = h.Service.CommitDungeonDraft(h.Current, draft, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+            Assert.That(advancement.IsSuccess, Is.True, advancement.Reason);
+            Assert.That(h.Current.monsterContinuity.Records.Single().Level, Is.EqualTo(5));
+            Assert.That(h.Current.monsterContinuity.Records.Single().Investment.BaseMana, Is.Null);
             using var scope = new RootScope(h);
+            double recoveryExpense, trapExpense;
             if (automatic)
             {
                 for (int wall = 110; wall <= 330 && !RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory); wall += 10)
@@ -272,19 +323,28 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(RunHistoryState.HasCompletedAdventurerRun(h.Current.runHistory), Is.True,
                     $"{scope.Root.ForegroundActivity?.StateKey}: accepted {h.Current.livingDungeon.Scheduler?.AcceptedThrough}, " +
                     $"opportunity {h.Current.livingDungeon.Scheduler?.LastOpportunityTime}, parties {h.Current.livingDungeon.Parties.Count}");
+                recoveryExpense = scope.Root.LatestMonsterRecoveryMana;
+                trapExpense = scope.Root.LatestTrapRestorationMana;
             }
             else
             {
                 var result = h.Service.CommitPhaseFiveBRun(h.Current, new RunSimulationService(h.Inputs.Configuration, h.Inputs.Loot),
                     RunPostureResolver.BalancedId);
                 Assert.That(result.IsSuccess, Is.True, result.Reason);
+                recoveryExpense = result.RecoveryManaSpent;
+                trapExpense = result.TrapRestorationManaSpent;
             }
             var outcome = h.Current.runHistory.LatestOutcome;
             Assert.That(outcome?.CombatExecutable, Is.EqualTo(ActualLevelCombatRules.Executable));
+            var captured = outcome.CombatMonsters.Single(item => item.AssignmentId == placement.AssignmentId);
+            Assert.That(captured.MaxHealth, Is.EqualTo(11));
+            Assert.That(captured.InitialHealth, Is.EqualTo(11));
             Assert.That(outcome.ActiveMana?.Credited, Is.Positive);
             Assert.That(outcome.ActiveMana.AdventurerSpillMana, Is.Positive);
             Assert.That(outcome.CombatEvents.Any(item => item.TypedAttack != null), Is.True);
             Assert.That(h.Current.runHistory.RecentOutcomes.Count(item => item.RunId == outcome.RunId), Is.EqualTo(1));
+            var report = outcome.ActiveMana;
+            TestContext.WriteLine(FormattableString.Invariant($"{outcome.RunId} actual combat work {outcome.CombatWork}, HP loss {captured.InitialHealth - captured.Health}, adventurer deaths {outcome.Party.Members.Count(member => !member.IsActive)}, gross mana {report.DamageMana + report.DeathMana:R}, credited {report.Credited:R}, recovery {recoveryExpense:R}, trap restoration {trapExpense:R}, net active mana {report.Credited - recoveryExpense - trapExpense:R}"));
             byte[] bytes = h.Service.CanonicalSession.GetCurrentBytes();
             var reopened = h.Service.LoadOrCreate("monsterology-run", out string reason);
             Assert.That(reopened, Is.Not.Null, reason);
