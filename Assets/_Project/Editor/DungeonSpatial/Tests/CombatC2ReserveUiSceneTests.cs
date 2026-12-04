@@ -37,6 +37,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.SelectReturnedContent(before.AssignmentId), Is.True);
             yield return SettleContentPanel();
 
+            ui = controller.GetComponent<UIDocument>().rootVisualElement;
             Assert.That(ui.Q("monsterInspection").parent.name, Is.EqualTo("ownedMonsterInspectionHost"));
             Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 2"));
             Assert.That(ui.Q<Label>("monsterAdvanceInfo").text, Does.Contain("Level 3 for 3 mana"));
