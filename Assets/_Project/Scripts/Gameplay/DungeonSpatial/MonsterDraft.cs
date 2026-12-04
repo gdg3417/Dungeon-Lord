@@ -78,6 +78,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal IEnumerable<MonsterDraftIntent> MonsterIntents() =>
             commands.Where(command => command.Monster != null).Select(command => command.Monster.Copy());
 
+        private bool HasRetainedMonsterAdvancement()
+        {
+            var advanced = commands.Where(command => command.Monster?.Operation == MonsterDraftOperation.Advance)
+                .Select(command => command.Monster.AssignmentId).ToHashSet(StringComparer.Ordinal);
+            return advanced.Count > 0 && MonsterContinuity.Owned(presented).Any(monster => advanced.Contains(monster.Id));
+        }
+
         internal bool ChangeMonster(MonsterDraftIntent accepted)
         {
             if (IsClosed || Durability == DraftDurability.Unknown || commands.Count >= context.Limits.Raw.MaximumArrayElements)

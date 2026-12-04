@@ -199,6 +199,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(record.Health, Is.EqualTo(11));
             Assert.That(record.Investment.BaseMana, Is.EqualTo(20));
             CollectionAssert.AreEqual(new[] { 2d, 3d, 4d, 5d }, record.Investment.MarginalMana);
+            var malformed = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(paid.GetPersistedBytes()).Replace(
+                "\"VerifiedBaseMana\":20,", "\"VerifiedBaseMana\":1001,"));
+            Assert.That(malformed.SequenceEqual(paid.GetPersistedBytes()), Is.False);
+            Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(malformed, ResearchContext(f, authored)).IsValid, Is.False);
             Assert.That(service.CommitDungeonDraft(live, draft, purchase).IsSuccess, Is.False);
             CollectionAssert.AreEqual(paid.GetPersistedBytes(), f.FileSystem.ReadAllBytes(f.ActivePath));
 
@@ -375,7 +379,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // Editor-only owner handoff producer. The qualification supervisor owns
         // the destination and records exact test inputs and resulting file hashes.
-        public static void ExportPhaseEightOwnerUatScenarios()
+        private static string PhaseEightOwnerScenarioDestination()
         {
             string requested = Environment.GetEnvironmentVariable("DUNGEON_PHASE8_UAT_EXPORT_ROOT");
             string campaignRoot = Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath, "../TestResults/qualification-supervisor"));
@@ -385,6 +389,101 @@ namespace DungeonBuilder.M0.Tests.EditMode
             if (!output.StartsWith(campaignRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
                 !File.Exists(Path.Combine(output, "ownership.json")))
                 throw new InvalidOperationException("phase8.uat.export_root_unowned");
+            return output;
+        }
+
+        public static void ExportStarterMonsterologyOwnerScenarios()
+        {
+            string output = PhaseEightOwnerScenarioDestination();
+            long wall = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            const string goblin = MvpDungeonPlacementIds.GoblinOptionId;
+            const string skeleton = MvpDungeonPlacementIds.SkeletonOptionId;
+
+            Export(Ready(Seed()), "starter-recruitment");
+            var numerous = Ready(Seed(cache: true));
+            Recruit(numerous, goblin, 1, 1, 1);
+            Recruit(numerous, goblin, 1, 2, 1);
+            Export(numerous, "investment-two-goblins");
+            var concentrated = Ready(Seed(cache: true));
+            Recruit(concentrated, skeleton, 5, 1, 1);
+            Export(concentrated, "investment-level-five-skeleton");
+
+            var injuredSeed = Seed();
+            PhaseSixA4Tests.AddContent(injuredSeed, 0, MvpDungeonPlacementIds.MonsterCategoryId, goblin);
+            CombatC2Tests.SetState(injuredSeed, hp: 4, revival: false, mana: 12.5);
+            var injured = Ready(injuredSeed);
+            Assert.That(injured.Current.monsterContinuity.Records.Single().Health, Is.LessThan(8));
+            Export(injured, "injury-and-reserve");
+
+            var ownership = Ready(Seed());
+            Recruit(ownership, goblin, 5, 1, 1);
+            Export(ownership, "retirement-and-replacement");
+
+            var automatic = Ready(Seed(cache: true));
+            Recruit(automatic, skeleton, 4, 2, 1);
+            Export(automatic, "automatic-expedition");
+
+            var persistence = Ready(Seed());
+            Recruit(persistence, skeleton, 3, 1, 1);
+            Recruit(persistence, goblin, 2, 2, 1);
+            Export(persistence, "progress-and-reopen");
+
+            Fixture Seed(bool cache = false)
+            {
+                string timestamp = wall.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var fixture = Fixture.Create("\"lastSavedUtcUnix\":" + timestamp, workloadProfile: profile, productionTrapRules: true);
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
+                    MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+                if (cache) PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+                return fixture;
+            }
+
+            Harness Ready(Fixture fixture)
+            {
+                var harness = new Harness(traps: true, monsterology: true, preparedFixture: fixture, startingWall: wall);
+                harness.Start(); harness.Accept(wall); harness.Accept(wall); harness.Accept(wall);
+                return harness;
+            }
+
+            void Recruit(Harness harness, string option, int level, int x, int y)
+            {
+                var service = harness.Service;
+                var spatial = harness.Current.validatedCanonicalSpatialState;
+                var floor = spatial.Floors.Single();
+                var draft = TransactionalDungeonDraft.Create(spatial, service.DungeonDraftContext, service.CreateDungeonDraftStore());
+                var intent = new MonsterDraftIntent { Operation = MonsterDraftOperation.Recruit, NewOptionId = option,
+                    FloorId = floor.FloorInstanceId, RoomId = floor.Layout.Rooms.Single().RoomInstanceId, TargetLevel = level,
+                    Position = new TileCoordinate(x, y) };
+                Assert.That(service.AcceptMonsterDraft(harness.Current, draft, intent, out var reason), Is.True, reason);
+                TransactionalRoomConstructionTests.Flush(draft);
+                var committed = service.CommitDungeonDraft(harness.Current, draft,
+                    new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+                Assert.That(committed.IsSuccess, Is.True, committed.Reason);
+                var individual = harness.Current.monsterContinuity.Records.Single(record => record.AssignmentId == intent.AcquiredId);
+                Assert.That(individual.Level, Is.EqualTo(level));
+                Assert.That(individual.Investment.BaseMana, Is.Not.Null);
+            }
+
+            void Export(Harness harness, string name)
+            {
+                var current = harness.Current;
+                Assert.That(current.timeProvenance.Episode, Is.Null);
+                Assert.That(current.livingDungeon.IsClosed, Is.True);
+                Assert.That(current.livingDungeon.Parties, Is.Empty);
+                Assert.That(harness.Service.CreateDungeonDraftStore().Read(), Is.Null);
+                byte[] bytes = harness.Service.CanonicalSession.GetCurrentBytes();
+                CollectionAssert.AreEqual(bytes, harness.F.FileSystem.ReadAllBytes(harness.Service.SavePath));
+                var validated = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, ResearchContext(harness.F, harness.Inputs));
+                Assert.That(validated.IsValid && validated.CurrentTargetValidated && validated.MonsterContinuity.HasInvestment, Is.True, validated.Reason);
+                using var file = new FileStream(Path.Combine(output, name + ".json"), FileMode.CreateNew, FileAccess.Write);
+                file.Write(bytes, 0, bytes.Length);
+            }
+        }
+
+        public static void ExportPhaseEightOwnerUatScenarios()
+        {
+            string output = PhaseEightOwnerScenarioDestination();
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             long start = now - 1600;
             var f = CreateTrapWorkshopGeometry(start);

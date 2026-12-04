@@ -257,6 +257,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             } else if (schemaVersion == CanonicalSaveSchemaVersions.AtomicRecoveryIntroduction &&
                 !ResearchStateValid(result, context.RecoveryInputs)) return Failure();
             if (!MonsterContinuity.Valid(result.MonsterContinuity, result.State, context.MonsterRecovery, limits.Spatial.MaximumRecords)) return Failure();
+            if (result.MonsterContinuity.HasInvestment && (context.RecoveryInputs?.Economy == null ||
+                result.MonsterContinuity.Records.Any(record =>
+                    !record.Investment.PaymentsWithin(context.RecoveryInputs.Economy.ManaCapacity)))) return Failure();
             if (!DetachedCanonicalProductionSemanticValidation.Validate(result.State, context.Production,
                 context.Configuration, limits.Spatial, context.RoomContentOccupancy, true).IsValid)
                 return Failure();

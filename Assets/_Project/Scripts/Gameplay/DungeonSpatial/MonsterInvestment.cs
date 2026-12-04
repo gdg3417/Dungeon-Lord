@@ -24,6 +24,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal bool Valid(int level) => TryPaidAmounts(level, out _, out _);
 
+        internal bool PaymentsWithin(double maximum) => (!BaseMana.HasValue || BaseMana.Value <= maximum) &&
+            MarginalMana.All(payment => payment <= maximum);
+
         internal bool TryPaidAmounts(int level, out decimal acquisition, out decimal progression)
         {
             acquisition = 0; progression = 0;

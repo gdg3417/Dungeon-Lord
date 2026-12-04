@@ -213,7 +213,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public string Reason { get; private set; }
         public bool IsClosed { get; private set; }
         public bool HasChanges => !IsStructurallyValid || context.Fingerprint(presented) != BaselineFingerprint ||
-            HasRouteRenovation && CorridorDispositions().Length != 0 || HasCorridorTrapIntent;
+            HasRouteRenovation && CorridorDispositions().Length != 0 || HasCorridorTrapIntent || HasRetainedMonsterAdvancement();
         internal bool CanPriceReconstruction => HasRouteRenovation && invalid.Count == 0 && invalidConstruction.Count == 0;
         public bool IsStructurallyValid => invalid.Count == 0 && invalidConstruction.Count == 0 &&
             !HasDisconnectedRoom && !HasIncompleteReconstruction;

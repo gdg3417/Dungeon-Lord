@@ -439,6 +439,7 @@ namespace DungeonBuilder.M0
                         contentEconomy.CreditedRefund, contentEconomy.ResultingMana, contentEconomy.RequiredReserveAfter));
                 var verified = root.DungeonDraftPurchaseEligibility();
                 string blocker = !verified.Allowed ? verified.MessageKey : contentEconomy?.Reason;
+                if (contentEconomy?.IsAffordable == true) info.text += "\n" + Text("ui.content_acquisition.affordable");
                 if (blocker != null) info.text += "\n" + Text(blocker);
                 document.rootVisualElement.Q<Button>("confirmContent").SetEnabled(contentPreview?.IsValid == true &&
                     blocker == null && draft.Durability != DraftDurability.Unknown);
