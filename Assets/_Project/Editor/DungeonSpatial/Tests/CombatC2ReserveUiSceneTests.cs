@@ -11,6 +11,41 @@ namespace DungeonBuilder.M0.Tests
 {
     public abstract partial class PhaseSevenA4ProductionSceneTests
     {
+        [UnityTest] public IEnumerator StarterMonsterologyAdvancesOwnedDefenderAndRetainsItsIdentityOnRedeploy()
+        {
+            var root = GameRoot.Instance;
+            var ui = controller.GetComponent<UIDocument>().rootVisualElement;
+            var room = root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms[0];
+            var before = root.Save.monsterContinuity.Inspect().Single();
+            double balance = root.Save.structureRuntime.ManaReserve;
+            controller.EnterEdit();
+            controller.TapWorld(ContentCell(room, 0, 0));
+            Assert.That(controller.UnassignSelectedContent(), Is.True);
+            Assert.That(controller.SelectReturnedContent(before.AssignmentId), Is.True);
+            yield return SettleContentPanel();
+
+            Assert.That(ui.Q("monsterInspection").parent.name, Is.EqualTo("ownedMonsterInspectionHost"));
+            Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 1"));
+            Assert.That(ui.Q<Label>("monsterAdvanceInfo").text, Does.Contain("Level 2 for 2 mana"));
+            var advance = ui.Q<Button>("advanceMonster");
+            Assert.That(advance.enabledInHierarchy, Is.True);
+            Click(advance);
+            Assert.That(root.Save.monsterContinuity.Inspect().Single().Level, Is.EqualTo(1));
+            Assert.That(ui.Q<Label>("monsterStats").text, Does.Contain("Level 2"));
+
+            controller.TapWorld(ContentCell(room, 2, 2));
+            Assert.That(controller.ConfirmContentPlacement(), Is.True);
+            yield return null; yield return null;
+            Assert.That(controller.Commit(), Is.True);
+            var after = root.Save.monsterContinuity.Inspect().Single();
+            var placement = root.Save.validatedCanonicalSpatialState.Floors[0].RoomContents.Assignments.Single();
+            Assert.That(placement.AssignmentId, Is.EqualTo(before.AssignmentId));
+            Assert.That(after.AssignmentId, Is.EqualTo(before.AssignmentId));
+            Assert.That(after.Level, Is.EqualTo(2));
+            Assert.That(after.Health, Is.EqualTo(root.SaveService.MonsterRules.MaximumHealth(placement.OptionId, after)));
+            Assert.That(root.Save.structureRuntime.ManaReserve, Is.EqualTo(balance - 2));
+        }
+
         [UnityTest] public IEnumerator CombatC2ReserveAffordabilityVisibleWithoutHover()
         {
             var root = GameRoot.Instance;

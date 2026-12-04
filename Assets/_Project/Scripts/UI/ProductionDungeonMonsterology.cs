@@ -38,10 +38,19 @@ namespace DungeonBuilder.M0
             return root.Save.monsterContinuity;
         }
 
-        private MonsterContinuityRecord InspectMonster(RoomContentAssignment assignment) =>
-            assignment?.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId
-                ? MonsterInspectionState()?.Records.SingleOrDefault(value => value.AssignmentId == assignment.AssignmentId)
-                : null;
+        private (string Id, string OptionId, string FloorId, string RoomId) MonsterSelection()
+        {
+            if (contentCategory != null)
+            {
+                if (contentCategory != MvpDungeonPlacementIds.MonsterCategoryId ||
+                    contentIntent?.Operation != DungeonDraftContentOperation.Redeploy) return default;
+                var returned = renderState.LifecycleAndOwnership.ReturnedContents.SingleOrDefault(item =>
+                    item.AssignmentId == contentIntent.AssignmentId && item.CategoryId == contentCategory);
+                return returned == null ? default : (returned.AssignmentId, returned.OptionId, null, null);
+            }
+            return selected?.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId
+                ? (selected.AssignmentId, selected.OptionId, selectedFloor, selected.RoomInstanceId) : default;
+        }
 
         private MonsterDraftIntent MonsterPlacementIntent()
         {
@@ -56,13 +65,16 @@ namespace DungeonBuilder.M0
             return intent;
         }
 
-        private MonsterDraftIntent SelectedMonsterIntent(MonsterDraftOperation operation, MonsterContinuityRecord record)
+        private MonsterDraftIntent SelectedMonsterIntent(MonsterDraftOperation operation, MonsterContinuityRecord record = null)
         {
-            if (record == null || selected == null) return null;
+            var (id, option, floor, room) = MonsterSelection();
+            if (id == null) return null;
+            record ??= MonsterInspectionState()?.Records.SingleOrDefault(value => value.AssignmentId == id);
+            if (record?.AssignmentId != id) return null;
             return new MonsterDraftIntent
             {
-                Operation = operation, AssignmentId = selected.AssignmentId, ExpectedOptionId = selected.OptionId,
-                FloorId = selectedFloor, RoomId = selected.RoomInstanceId, ExpectedLevel = record.Level,
+                Operation = operation, AssignmentId = id, ExpectedOptionId = option,
+                FloorId = floor, RoomId = room, ExpectedLevel = record.Level,
                 TargetLevel = operation == MonsterDraftOperation.Advance ? record.Level + 1 : 0
             };
         }
@@ -70,7 +82,7 @@ namespace DungeonBuilder.M0
         private void AdvanceSelectedMonster()
         {
             if (!IsEditing || MonsterProgression == null) return;
-            var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance, InspectMonster(selected));
+            var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance);
             if (intent == null) return;
             bool accepted = root.SaveService.AcceptMonsterDraft(root.Save, draft, intent, out string reason);
             feedback = accepted ? "ui.dungeon.monster.advance_drafted" : reason ?? TransactionalDungeonDraft.InvalidReason;
@@ -80,8 +92,8 @@ namespace DungeonBuilder.M0
         private void BeginMonsterReplacement()
         {
             if (!IsEditing || MonsterProgression == null) return;
-            var intent = SelectedMonsterIntent(MonsterDraftOperation.Replace, InspectMonster(selected));
-            if (intent == null || !OpenContentCategory(MvpDungeonPlacementIds.MonsterCategoryId)) return;
+            var intent = SelectedMonsterIntent(MonsterDraftOperation.Replace);
+            if (intent?.RoomId == null || !OpenContentCategory(MvpDungeonPlacementIds.MonsterCategoryId)) return;
             replacingMonster = intent;
             feedback = "ui.dungeon.monster.replace_hint";
             Present();
@@ -90,7 +102,7 @@ namespace DungeonBuilder.M0
         private void RetireSelectedMonster()
         {
             if (!IsEditing || MonsterProgression == null) return;
-            var intent = SelectedMonsterIntent(MonsterDraftOperation.Retire, InspectMonster(selected));
+            var intent = SelectedMonsterIntent(MonsterDraftOperation.Retire);
             if (intent == null) return;
             if (confirmingMonsterRetirement != intent.AssignmentId)
             {
@@ -102,9 +114,13 @@ namespace DungeonBuilder.M0
             { feedback = reason ?? TransactionalDungeonDraft.InvalidReason; Present(); return; }
             confirmingMonsterRetirement = null;
             selected = null;
-            selectedRoomId = intent.RoomId;
+            if (intent.RoomId != null) selectedRoomId = intent.RoomId;
+            contentIntent = null;
+            contentPreview = null;
+            world.ClearPreview();
+            world.ClearRoomPlacementGrid();
             RebuildFloor(false);
-            world.SelectRoomFootprint(intent.RoomId);
+            world.SelectRoomFootprint(selectedRoomId);
             feedback = "ui.dungeon.monster.retire_drafted";
             Present();
         }
@@ -128,19 +144,26 @@ namespace DungeonBuilder.M0
                 ui.Q<Label>("monsterRecruitmentLabel").text = label;
             }
 
-            var record = MonsterProgression == null || managing ? null : InspectMonster(selected);
-            bool inspect = record != null && MonsterProgression.TryGetStats(selected.OptionId, record.Level, out _);
-            ui.Q("monsterInspection").style.display = inspect ? DisplayStyle.Flex : DisplayStyle.None;
+            var (id, option, _, room) = MonsterSelection();
+            var record = MonsterProgression == null || id == null ? null : MonsterInspectionState()?.Records.SingleOrDefault(value => value.AssignmentId == id);
+            var panel = ui.Q("monsterInspection");
+            var host = ui.Q(managing ? "ownedMonsterInspectionHost" : "monsterInspectionHost");
+            if (panel.parent != host) host.Add(panel);
+            bool inspect = record != null && MonsterProgression.TryGetStats(option, record.Level, out _);
+            panel.style.display = inspect ? DisplayStyle.Flex : DisplayStyle.None;
             if (!inspect) return;
-            MonsterProgression.TryGetStats(selected.OptionId, record.Level, out var current);
-            ui.Q<Label>("monsterStats").text = ProductionDungeonPresenter.MonsterStats(current, Text, Culture);
+            MonsterProgression.TryGetStats(option, record.Level, out var current);
+            var stats = ui.Q<Label>("monsterStats");
+            stats.text = (managing ? ProductionDungeonPresenter.MonsterState(record, option, recoveryPresentationRules, Text, Culture) + "\n" : string.Empty) +
+                ProductionDungeonPresenter.MonsterStats(current, Text, Culture);
 
             var advance = ui.Q<Button>("advanceMonster");
             var replace = ui.Q<Button>("replaceMonster");
             var retire = ui.Q<Button>("retireMonster");
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
             bool confirming = confirmingMonsterRetirement == record.AssignmentId;
-            advance.style.display = replace.style.display = retire.style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;
+            advance.style.display = retire.style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;
+            replace.style.display = IsEditing && room != null ? DisplayStyle.Flex : DisplayStyle.None;
             cancel.style.display = IsEditing && confirming ? DisplayStyle.Flex : DisplayStyle.None;
             advance.text = Text("ui.dungeon.monster.advance");
             replace.text = Text("ui.dungeon.monster.replace");
@@ -148,7 +171,7 @@ namespace DungeonBuilder.M0
             cancel.text = Text("ui.dungeon.construction.cancel");
 
             string information = Format("ui.dungeon.monster.retirement_refund", RetirementValue(record.AssignmentId));
-            if (IsEditing && MonsterProgression.TryGetStats(selected.OptionId, record.Level + 1, out var next))
+            if (IsEditing && MonsterProgression.TryGetStats(option, record.Level + 1, out var next))
             {
                 var quote = root.SaveService.PreviewMonsterDraft(root.Save, draft, SelectedMonsterIntent(MonsterDraftOperation.Advance, record));
                 information += "\n" + Format("ui.dungeon.monster.next_level", record.Level + 1,

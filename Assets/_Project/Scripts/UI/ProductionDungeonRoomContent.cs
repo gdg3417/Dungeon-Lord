@@ -220,7 +220,9 @@ namespace DungeonBuilder.M0
                 ClearCorridorTrapPlacement(); world.ClearPreview(); world.ClearRoomPlacementGrid();
                 feedback = null; Present(); return;
             }
-            contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null; replacingMonster = null; world?.ClearPreview();
+            contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null; replacingMonster = null;
+            confirmingMonsterRetirement = null;
+            world?.ClearPreview();
             if (ContextRoomId != null) world.SelectRoomFootprint(ContextRoomId);
             feedback = contentCategory == MvpDungeonPlacementIds.TrapCategoryId ? "ui.dungeon.trap.choose" : "ui.dungeon.content.choose"; Present();
         }
@@ -368,10 +370,11 @@ namespace DungeonBuilder.M0
             }
             else if (contentIntent == null)
             {
+                var monsters = contentCategory == MvpDungeonPlacementIds.MonsterCategoryId ? MonsterInspectionState() : null;
                 if (replacingTrap == null && replacingMonster == null && (contentBrowserOwned || trapCategory)) foreach (var returned in returnedChoices)
                 {
                     string id = returned.AssignmentId;
-                    var monster = root.Save.monsterContinuity?.Inspect().SingleOrDefault(m => m.AssignmentId == id);
+                    var monster = monsters?.Records.SingleOrDefault(m => m.AssignmentId == id);
                     string detail = Text(trapCategory ? "ui.dungeon.trap.recovered" : "ui.dungeon.content.owned") + (monster == null ? string.Empty : "\n" +
                         ProductionDungeonPresenter.MonsterState(monster, returned.OptionId, recoveryPresentationRules, Text, Culture));
                     Choice(ContentName(returned.OptionId), detail, id, returned.CategoryId, returned.OptionId, () => SelectReturnedContent(id));
