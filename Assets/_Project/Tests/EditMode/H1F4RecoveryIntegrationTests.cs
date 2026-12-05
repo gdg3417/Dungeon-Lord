@@ -145,6 +145,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string trap = TrapApparatusState.Deployed(f.State, f.Runtime.corridorContent).Single().AssignmentId;
             Assert.That(f.Runtime.trapApparatus.RefundBasis(trap), Is.EqualTo(15));
             Assert.That(f.Runtime.trapApparatus.IsReady(trap), Is.True);
+            CombatC2Tests.SetState(f, 5, true, 20.5);
+            var originalMonster = f.Runtime.monsterContinuity.Records.Single();
+            var originalTime = f.Runtime.timeProvenance.AccountedBoundary;
             string lf = File.ReadAllText("Assets/_Project/Resources/trap_restoration.json").Replace("\r\n", "\n");
             var qualified = WithActiveMana(f, traps: true, trapRules: Encoding.UTF8.GetBytes(lf));
             var unrecognized = WithActiveMana(f, traps: true, trapRules: Encoding.UTF8.GetBytes(lf + "\n"));
@@ -168,8 +171,24 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(migrated.trapApparatus.Contains(trap), Is.True);
             Assert.That(migrated.trapApparatus.RefundBasis(trap), Is.EqualTo(15));
             Assert.That(migrated.trapApparatus.IsReady(trap), Is.True);
+            var retained = migrated.monsterContinuity.Records.Single();
+            Assert.That(retained.AssignmentId, Is.EqualTo(originalMonster.AssignmentId));
+            Assert.That(retained.Level, Is.EqualTo(1));
+            Assert.That(retained.Health, Is.EqualTo(5));
+            Assert.That(retained.RevivalRequired, Is.True);
+            Assert.That(retained.AwaitingFullRestoration, Is.False);
+            Assert.That(retained.Investment.BaseMana, Is.Null);
+            Assert.That(retained.Investment.MarginalMana, Is.Empty);
+            Assert.That(migrated.structureRuntime.ManaReserve, Is.EqualTo(20.5));
+            Assert.That(migrated.timeProvenance.AccountedBoundary, Is.EqualTo(originalTime));
+            Assert.That(migrated.timeProvenance.Episode, Is.Null);
+            Assert.That(migrated.livingDungeon.IsClosed, Is.True);
+            Assert.That(migrated.livingDungeon.Parties, Is.Empty);
             var bytes = f.FileSystem.ReadAllBytes(f.ActivePath);
-            Assert.That(OpenMonsterology(f, destination).LoadOrCreate("monsterology-qualified-schema22", out banner), Is.Not.Null, banner);
+            var reopened = OpenMonsterology(f, destination).LoadOrCreate("monsterology-qualified-schema22", out banner);
+            Assert.That(reopened, Is.Not.Null, banner);
+            Assert.That(reopened.timeProvenance.SameAs(migrated.timeProvenance), Is.True);
+            Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(20.5));
             CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(f.ActivePath));
         }
 
