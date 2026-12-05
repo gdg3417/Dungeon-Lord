@@ -77,7 +77,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal void Accept(long seconds)
             { var result = Step(seconds); Assert.That(result.IsSuccess, Is.True, result.Reason); }
         }
-        private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture, bool traps = false, bool monsterology = false, byte[] revival = null) =>
+        private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture, bool traps = false, bool monsterology = false,
+            byte[] revival = null, byte[] trapRules = null) =>
             new RecoveryRuntimeInputs(Inputs(), fixture.Production,
                 ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
                     "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits,
@@ -85,7 +86,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 researchRules: traps ? Directory.GetFiles(Path.GetDirectoryName(ResearchRulePath), "*.json").Select(File.ReadAllBytes) : null,
                 researchProjects: traps ? File.ReadAllBytes("Assets/_Project/Resources/research_projects.json") : null,
                 activeMana: File.ReadAllBytes("Assets/_Project/Resources/active_mana.json"),
-                trapRestoration: traps ? File.ReadAllBytes("Assets/_Project/Resources/trap_restoration.json") : null,
+                trapRestoration: traps ? trapRules ?? File.ReadAllBytes("Assets/_Project/Resources/trap_restoration.json") : null,
                 progression: monsterology ? File.ReadAllBytes("Assets/_Project/Resources/monster_progression.json") : null,
                 actualCombat: monsterology ? File.ReadAllBytes("Assets/_Project/Resources/actual_level_combat.json") : null,
                 revivalRestoration: revival);
@@ -132,6 +133,44 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Encoding.UTF8.GetString(exact), Does.Contain("\"schemaVersion\":23,"));
             Assert.That(service.LoadOrCreate("monsterology-migration", out banner), Is.Not.Null, banner);
             CollectionAssert.AreEqual(exact, f.FileSystem.ReadAllBytes(f.ActivePath));
+        }
+
+        [Test]
+        public void MonsterologyMigratesQualifiedSchemaTwentyTwoTrapRulesAcrossLineEndings()
+        {
+            var f = MonsterologyStarterRoom();
+            f.Accept(PhaseSixA4Tests.Writer(f).SaveQaMana(f.ActivePath, f.FileSystem, f.Session, f.Runtime, true));
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            PhaseSixA4Tests.AddContent(f, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            string trap = TrapApparatusState.Deployed(f.State, f.Runtime.corridorContent).Single().AssignmentId;
+            Assert.That(f.Runtime.trapApparatus.RefundBasis(trap), Is.EqualTo(15));
+            Assert.That(f.Runtime.trapApparatus.IsReady(trap), Is.True);
+            string lf = File.ReadAllText("Assets/_Project/Resources/trap_restoration.json").Replace("\r\n", "\n");
+            var qualified = WithActiveMana(f, traps: true, trapRules: Encoding.UTF8.GetBytes(lf));
+            var unrecognized = WithActiveMana(f, traps: true, trapRules: Encoding.UTF8.GetBytes(lf + "\n"));
+            var destination = WithActiveMana(f, traps: true, monsterology: true, revival: RevivalConfiguration(false),
+                trapRules: Encoding.UTF8.GetBytes(lf.Replace("\n", "\r\n")));
+            Assert.That(qualified.Identity.TrapApparatusDigest, Is.Not.EqualTo(destination.Identity.TrapApparatusDigest));
+            string original = Encoding.UTF8.GetString(f.Session.GetCurrentBytes());
+            byte[] Source(RecoveryRuntimeInputs predecessor) => Encoding.UTF8.GetBytes(original.Replace(
+                f.Context.RecoveryContext.TrapApparatusDigest, predecessor.Identity.TrapApparatusDigest));
+
+            byte[] invalid = Source(unrecognized);
+            f.FileSystem.Seed(f.ActivePath, invalid);
+            Assert.That(OpenMonsterology(f, destination).LoadOrCreate("monsterology-unrecognized-schema22", out var banner), Is.Null);
+            Assert.That(banner, Is.EqualTo("ui.save.obsolete_development_version"));
+            CollectionAssert.AreEqual(invalid, f.FileSystem.ReadAllBytes(f.ActivePath));
+
+            f.FileSystem.Seed(f.ActivePath, Source(qualified));
+            var migrated = OpenMonsterology(f, destination).LoadOrCreate("monsterology-qualified-schema22", out banner);
+            Assert.That(migrated, Is.Not.Null, banner);
+            Assert.That(migrated.timeProvenance.RecoveryContextSha256, Is.EqualTo(destination.Identity.Digest));
+            Assert.That(migrated.trapApparatus.Contains(trap), Is.True);
+            Assert.That(migrated.trapApparatus.RefundBasis(trap), Is.EqualTo(15));
+            Assert.That(migrated.trapApparatus.IsReady(trap), Is.True);
+            var bytes = f.FileSystem.ReadAllBytes(f.ActivePath);
+            Assert.That(OpenMonsterology(f, destination).LoadOrCreate("monsterology-qualified-schema22", out banner), Is.Not.Null, banner);
+            CollectionAssert.AreEqual(bytes, f.FileSystem.ReadAllBytes(f.ActivePath));
         }
 
         [Test]

@@ -14,7 +14,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string TrapApparatusDomain = "DL-H1F4-context-v5\n";
         private const string MonsterInvestmentDomain = "DL-H1F4-context-v6\n";
         private const string RevivalRestorationDomain = "DL-H1F4-context-v7\n";
+        private const string QualifiedTrapRulesLf = "5a945f2fcd1c2dc8ea66a92be469eb5237748fe2074c4efcb87bd57ef2f91c66";
+        private const string QualifiedTrapRulesCrLf = "c4697e8636b75ece8440ae2fdccfa00a6c27b95f73734f6182126bbd73d63df2";
         private readonly byte[][] inputs;
+        private readonly string alternateHistoricalTrapDigest;
         internal string Digest { get; }
         internal string LegacyDigest { get; }
         internal string ActiveManaDigest { get; }
@@ -37,6 +40,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if ((progression == null) != (actualCombat == null) || progression != null && trapRestoration == null)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             if (revivalRestoration != null && progression == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            if (progression != null)
+            {
+                // The qualified schema-22 player shipped these exact LF rules.
+                // Windows development checkouts also supplied the exact CRLF form.
+                // Current bindings continue to hash the original consumed bytes.
+                byte[] alternate = SpatialContractSha256.Compute(trapRestoration) switch
+                {
+                    QualifiedTrapRulesLf => Encoding.ASCII.GetBytes(Encoding.ASCII.GetString(trapRestoration).Replace("\n", "\r\n")),
+                    QualifiedTrapRulesCrLf => Encoding.ASCII.GetBytes(Encoding.ASCII.GetString(trapRestoration).Replace("\r\n", "\n")),
+                    _ => null
+                };
+                if (alternate != null)
+                    alternateHistoricalTrapDigest = DigestInputs(TrapApparatusDomain, inputs.Append(activeMana).Append(alternate).ToArray());
+            }
             var investmentInputs = inputs.Append(activeMana).Append(trapRestoration).Append(progression).Append(actualCombat);
             PriorMonsterInvestmentDigest = progression == null ? TrapApparatusDigest :
                 DigestInputs(MonsterInvestmentDomain, investmentInputs.ToArray());
@@ -64,7 +81,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool MatchesActiveMana(TimeProvenance time) =>
             time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == ActiveManaDigest;
         internal bool MatchesTrapApparatus(TimeProvenance time) =>
-            time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == TrapApparatusDigest;
+            time?.Mode == TimeProvenance.PreciseMode && (time.RecoveryContextSha256 == TrapApparatusDigest ||
+                alternateHistoricalTrapDigest != null && time.RecoveryContextSha256 == alternateHistoricalTrapDigest);
 
         // Schema activation may add only successor registration records to the
         // compatibility table. No numerical rules or existing records are replaced.
