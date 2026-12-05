@@ -77,11 +77,11 @@ namespace DungeonBuilder.M0
                 } else {
                     var profile = SaveService.ForegroundConfiguration.CreateProfile(SaveSpatialMigrationLimits.Canonical.ForSchema(13).Serialized);
                     foreach (var party in Save.livingDungeon.Parties) {
-                        var execution = LivingDungeonContracts.Restore(party, profile);
+                        var execution = LivingDungeonContracts.Restore(party, profile, progression: SaveService.MonsterRules?.Progression);
                         try {
                             if (phase == "two-floor-wait" && execution.TransferWaiting) {
                                 var blocker = Save.livingDungeon.Parties.Single(p => p.Sequence == execution.TransferGate.BlockerSequence);
-                                var other = LivingDungeonContracts.Restore(blocker, profile);
+                                var other = LivingDungeonContracts.Restore(blocker, profile, progression: SaveService.MonsterRules?.Progression);
                                 try {
                                     if (execution.OccupiedFloor != Save.validatedCanonicalSpatialState.Floors[0].FloorInstanceId ||
                                         other.OccupiedFloor != execution.TransferGate.Destination || Save.livingDungeon.Parties.Count != 2)

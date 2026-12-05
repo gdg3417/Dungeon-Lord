@@ -159,7 +159,8 @@ namespace DungeonBuilder.M0
             string vacantStateKey = view.StateKey;
             long nextBoundary = view.NextBoundary;
             foreach (var p in owner.Parties) {
-                var e = LivingDungeonContracts.Restore(p, profile, retainPresentation: true);
+                var e = LivingDungeonContracts.Restore(p, profile, retainPresentation: true,
+                    progression: _validationContext.MonsterRecovery.Progression);
                 try {
                     if (e.IsTerminal) { view.StateKey = "ui.living.blocked"; continue; }
                     view = new LivingDungeonForegroundInspection();

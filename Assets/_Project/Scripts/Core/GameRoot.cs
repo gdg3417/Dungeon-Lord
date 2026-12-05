@@ -1035,6 +1035,9 @@ namespace DungeonBuilder.M0
             new GateEvaluationInput(RestrictedActionType.Purchase, IsOnline, VerificationPending));
         public DetachedCanonicalWriteResult CommitProductionDungeonDraft(TransactionalDungeonDraft draft) =>
             SaveService.CommitDungeonDraft(Save, draft, new GateEvaluationInput(RestrictedActionType.Purchase, IsOnline, VerificationPending));
+        internal DetachedCanonicalWriteResult AdvanceProductionMonster(MonsterDraftIntent intent, double quotedCost,
+            long quotedReserve) => SaveService.AdvanceMonsterImmediately(Save, intent, quotedCost, quotedReserve,
+                () => new GateEvaluationInput(RestrictedActionType.Purchase, IsOnline, VerificationPending));
 
         public DetachedCanonicalWriteResult AcquireCorridorContent(string categoryId, string optionId,
             string floorInstanceId, string optionalBranchId, TileCoordinate tile)

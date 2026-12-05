@@ -140,7 +140,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         { if (n.Kind != ContractJsonKind.String) throw new FormatException(); return n.Text; }
 
         internal static bool TryRead(ContractJsonNode n, IReadOnlyList<LivingDungeonProfile> profiles,
-            out LivingDungeonState result)
+            out LivingDungeonState result, MonsterProgressionRules progression = null)
         {
             result = null;
             try
@@ -193,38 +193,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     }
                     state.Parties.Add(p);
                 }
-                if (!Validate(state, profiles)) return false;
+                if (!Validate(state, profiles, progression)) return false;
                 result = state; return true;
             }
             catch { return false; }
         }
         internal static LivingDungeonProfile Profile(LivingDungeonState state, IReadOnlyList<LivingDungeonProfile> profiles) =>
             profiles?.SingleOrDefault(p => p.Id == state.Scheduler?.ProfileId);
-        internal static RunExecution Restore(LivingDungeonParty p, LivingDungeonProfile profile, bool retainPresentation = false)
+        internal static RunExecution Restore(LivingDungeonParty p, LivingDungeonProfile profile, bool retainPresentation = false,
+            MonsterProgressionRules progression = null)
         {
             using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.Restoration,
                 party: p.Sequence, depth: p.NextOrdinal);
             using var measurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.Restore);
-            var restored = CombatCheckpointCodec.RestoreSupported(p.Checkpoint, p.CheckpointIdentity, p.StartIdentity, p.NextOrdinal, profile.Checkpoints, retainPresentation);
+            bool allowActual = profile.Id == LivingDungeonForegroundConfig.TwoFloorProfileId && progression != null;
+            var restored = CombatCheckpointCodec.RestoreSupported(p.Checkpoint, p.CheckpointIdentity, p.StartIdentity,
+                p.NextOrdinal, profile.Checkpoints, retainPresentation, allowActual: allowActual);
             if (!restored.IsValid) throw new InvalidOperationException(restored.FailureReason);
-            if (profile.Id == LivingDungeonForegroundConfig.ProfileId &&
-                (restored.Execution.TransferContract || restored.Execution.Combat?.Kernel.RulesId != MonsterRecoveryRules.Executable ||
-                 restored.Execution.Snapshot?.Floors.Count != 1 || restored.Execution.Snapshot.Floors[0].FloorIndex != 0 ||
-                 restored.Execution.Snapshot.PostureId != RunPostureResolver.BalancedId ||
-                 !restored.Execution.TimingMatches(profile.QualificationTiming)))
-            { restored.Execution.Abandon(); throw new InvalidOperationException("living.foreground.provenance_required"); }
-            if (profile.Id == LivingDungeonForegroundConfig.TwoFloorProfileId &&
-                (!restored.Execution.TransferContract || restored.Execution.Combat?.Kernel.RulesId != MonsterRecoveryRules.Executable ||
-                 restored.Execution.Snapshot.Floors.Count < 1 || restored.Execution.Snapshot.Floors.Count > 2 ||
-                 restored.Execution.Snapshot.Floors.Where((f, i) => f.FloorIndex != i).Any() ||
-                 restored.Execution.Snapshot.PostureId != RunPostureResolver.BalancedId ||
-                 !restored.Execution.TimingMatches(profile.QualificationTiming)))
-            { restored.Execution.Abandon(); throw new InvalidOperationException("living.foreground.provenance_required"); }
+            if (LivingDungeonForegroundConfig.IsProduction(profile.Id) &&
+                !LivingDungeonForegroundConfig.MatchesProduction(restored.Execution, profile.Id, profile.QualificationTiming, progression))
+            {
+                restored.Execution.Abandon();
+                throw new InvalidOperationException("living.foreground.provenance_required");
+            }
             return restored.Execution;
         }
-        internal static bool Validate(LivingDungeonState state, IReadOnlyList<LivingDungeonProfile> profiles)
-        { try { return ValidateCore(state, profiles); } catch { return false; } }
-        private static bool ValidateCore(LivingDungeonState state, IReadOnlyList<LivingDungeonProfile> profiles)
+        internal static bool Validate(LivingDungeonState state, IReadOnlyList<LivingDungeonProfile> profiles,
+            MonsterProgressionRules progression = null)
+        { try { return ValidateCore(state, profiles, progression); } catch { return false; } }
+        private static bool ValidateCore(LivingDungeonState state, IReadOnlyList<LivingDungeonProfile> profiles,
+            MonsterProgressionRules progression)
         {
             using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.OwnerValidation);
             if (state == null || state.Revision < 0) return false;
@@ -250,7 +248,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var waiters = new List<(string destination, int blocker)>();
             foreach (var p in state.Parties)
             {
-                var e = Restore(p, profile);
+                var e = Restore(p, profile, progression: progression);
                 try
                 {
                     var view = e.Inspect();

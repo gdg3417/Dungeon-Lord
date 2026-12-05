@@ -95,13 +95,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly long CompletedThrough;
             internal readonly string AdmissionReason;
             internal readonly double RecoveryManaSpent;
+            internal readonly double OptionalHealingManaSpent;
             internal readonly double TrapRestorationManaSpent;
 
             internal PreparedForeground(DetachedCanonicalSaveSessionResult stage, SaveData presentation, long completedThrough,
-                string admissionReason, double recoveryManaSpent, double trapRestorationManaSpent)
+                string admissionReason, double recoveryManaSpent, double optionalHealingManaSpent, double trapRestorationManaSpent)
             {
                 Stage = stage; Presentation = presentation; CompletedThrough = completedThrough;
                 AdmissionReason = admissionReason; RecoveryManaSpent = recoveryManaSpent;
+                OptionalHealingManaSpent = optionalHealingManaSpent;
                 TrapRestorationManaSpent = trapRestorationManaSpent;
             }
         }
@@ -133,6 +135,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var executions = new Dictionary<int, RunExecution>();
             try {
                 var bound = context?.RecoveryInputs;
+                var progression = bound?.Progression;
                 if (bound != null && ((!ReferenceEquals(policy, bound.OneFloor) && !ReferenceEquals(policy, bound.TwoFloor)) ||
                     tickSeconds != bound.Bootstrap.tickSeconds)) return RecoveryEpisode.ContextMismatch;
                 if (policy == null || current == null || session == null || observedThrough < 0 || tickSeconds <= 0 || passiveTick == null)
@@ -170,6 +173,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DetachedCanonicalSaveSessionResult staged = null;
                 string admissionReason = null;
                 double recoveredManaSpent = 0;
+                double optionalHealingManaSpent = 0;
                 double trapRestorationManaSpent = 0;
                 if (!LivingDungeonForegroundConfig.IsProduction(profile.Id) || !owner.IsDormant && owner.Scheduler.ProfileId != profile.Id)
                     return "living.foreground.provenance_required";
@@ -219,7 +223,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // before persistence. No accepted state is published in the meantime.
                 using (ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.Acceptance,
                     ForegroundQualificationMetrics.Origin.Acceptance))
-                    if (!LivingDungeonContracts.Validate(owner, context.LivingDungeonProfiles)) return invalid;
+                    if (!LivingDungeonContracts.Validate(owner, context.LivingDungeonProfiles, progression)) return invalid;
                 long tickUnits = checked((long)tickSeconds * policy.UnitsPerSecond);
                 int boundaryEvents = 0;
 
@@ -228,7 +232,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (!executions.TryGetValue(p.Sequence, out var e)) {
                         using var executionDiagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.ExecutionReconstruction,
                             ForegroundQualificationMetrics.Origin.Execution, p.Sequence, p.NextOrdinal);
-                        e = LivingDungeonContracts.Restore(p, profile, retainPresentation: true); executions.Add(p.Sequence, e);
+                        e = LivingDungeonContracts.Restore(p, profile, retainPresentation: true, progression: progression);
+                        executions.Add(p.Sequence, e);
                     }
                     return e;
                 }
@@ -270,7 +275,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 trap => owned.TrapApparatus.Authorize(trap, owned.State, owned.CorridorContent));
                             LivingDungeonScheduling.Pin(p, e, profile);
                             LivingDungeonScheduling.Change(owner);
-                            var activation = TrapActivationBoundary.Prove(working, predecessor, owned, p, e, captured, profile);
+                            var activation = TrapActivationBoundary.Prove(working, predecessor, owned, p, e, captured, profile, progression);
                             Stage(origin: ForegroundQualificationMetrics.Origin.Execution, trapActivation: activation);
                             continue;
                         }
@@ -322,11 +327,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                     (runtime.runHistory.RecentOutcomes ?? Array.Empty<RunOutcomeRecord>()).Any(r => r?.RunId == runId)) throw new InvalidOperationException(invalid);
                                 var reconciled = LivingDungeonForegroundReconciliation.Apply(e, outcome, runtime.monsterContinuity, owned.State, context.MonsterRecovery);
                                 RunActiveManaReport earned = null;
-                                if (e.Snapshot.ActiveManaRuleReference != null)
+                                var actualRules = e.Combat.Kernel.ActualRules;
+                                if (actualRules != null || e.Snapshot.ActiveManaRuleReference != null)
                                 {
-                                    if (bound?.ActiveMana?.Reference != e.Snapshot.ActiveManaRuleReference)
+                                    string expectedMana = actualRules?.Identity ?? bound?.ActiveMana?.Reference;
+                                    if (bound?.ActiveMana == null || expectedMana != e.Snapshot.ActiveManaRuleReference)
                                         throw new InvalidOperationException(ActiveManaRules.Invalid);
-                                    earned = bound.ActiveMana.Stage(runtime, outcome, configuration, bound.Passive, bound.Economy);
+                                    earned = bound.ActiveMana.Stage(runtime, outcome, configuration, bound.Passive, bound.Economy, e);
                                 }
                                 LivingDungeonOutcomeConsequences.Apply(runtime, owned, e, outcome, configuration, production, limits.Canonical);
                                 runtime.monsterContinuity = reconciled;
@@ -336,7 +343,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 Stage(reconciled, authorization, true, ForegroundQualificationMetrics.Origin.Settlement);
                                 using (ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.ReleaseCheck,
                                     ForegroundQualificationMetrics.Origin.Settlement))
-                                    lineage.Retired(terminalPredecessor, owned, profile, p.Sequence, e);
+                                    lineage.Retired(terminalPredecessor, owned, profile, p.Sequence, e, progression);
                             }
                     }
                 }
@@ -374,29 +381,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     // Terminal records were reconciled/retired before deriving vacancy.
                     var healed = runtime.monsterContinuity.Copy();
-                    double wallet = MonsterContinuity.Recover(healed, owned.State, context.MonsterRecovery,
-                        runtime.structureRuntime.ManaReserve, Occupied());
-                    recoveredManaSpent += runtime.structureRuntime.ManaReserve - wallet;
-                    bool changed = runtime.structureRuntime.ManaReserve != wallet;
+                    var restoration = MonsterContinuity.RestoreVacant(healed, owned.State, context.MonsterRecovery,
+                        runtime.structureRuntime.ManaReserve, Occupied(), bound?.TrapRestoration, owned.TrapApparatus,
+                        owned.CorridorContent);
+                    recoveredManaSpent += restoration.MonsterHealing;
+                    optionalHealingManaSpent += restoration.OptionalHealing;
+                    trapRestorationManaSpent += restoration.TrapRestoration;
+                    bool changed = runtime.structureRuntime.ManaReserve != restoration.Wallet ||
+                        !ReferenceEquals(owned.TrapApparatus, restoration.Traps);
                     // A small existing-policy debit can round away at a valid
                     // large double balance. HP/revival still changed and must
                     // reach the validated owner before same-boundary admission.
                     for (int index = 0; !changed && index < healed.Records.Length; index++)
                         changed = healed.Records[index].Health != runtime.monsterContinuity.Records[index].Health ||
-                            healed.Records[index].RevivalRequired != runtime.monsterContinuity.Records[index].RevivalRequired;
-                    runtime.structureRuntime.ManaReserve = wallet; runtime.monsterContinuity = healed;
-                    TrapApparatusState restoredTraps = null;
-                    if (bound?.TrapRestoration != null)
-                    {
-                        restoredTraps = bound.TrapRestoration.Restore(owned.TrapApparatus, owned.State, owned.CorridorContent,
-                            Occupied(), MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery), wallet, out var restoredWallet);
-                        changed |= !ReferenceEquals(owned.TrapApparatus, restoredTraps);
-                        trapRestorationManaSpent += wallet - restoredWallet;
-                        runtime.structureRuntime.ManaReserve = restoredWallet;
-                    }
+                            healed.Records[index].RevivalRequired != runtime.monsterContinuity.Records[index].RevivalRequired ||
+                            healed.Records[index].AwaitingFullRestoration != runtime.monsterContinuity.Records[index].AwaitingFullRestoration;
+                    runtime.structureRuntime.ManaReserve = restoration.Wallet; runtime.monsterContinuity = healed;
                     if (changed) {
                         using var recoveryMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.RecoveryApplied);
-                        Stage(healed, origin: ForegroundQualificationMetrics.Origin.Recovery, trapRestoration: restoredTraps);
+                        Stage(healed, origin: ForegroundQualificationMetrics.Origin.Recovery, trapRestoration: restoration.Traps);
                     }
                 }
 
@@ -448,25 +451,39 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         string entry = owned.State.Floors.Single(f => f.FloorIndex == 0).FloorInstanceId;
                         if (!draining && !Occupied().Contains(entry) && owner.Parties.Count < policy.Capacity && interval > 0 && runtime.runHistory.NextRunSequence < int.MaxValue) {
                             try {
-                            var snapshot = ActiveFloorRunSnapshot.Create(owned, production, configuration, limits.Canonical,
-                                runLoot, null, runtime, RunPostureResolver.BalancedId, bound?.TrapPermission(owned.CompletedResearch));
-                            if (bound?.ActiveMana != null) snapshot.BindActiveMana(bound.ActiveMana.Reference);
-                            var execution = new RunSimulationService(configuration, runLoot).StartTimedCombatSnapshot(
-                                runtime.runHistory.NextRunSequence, snapshot, policy.Timing);
-                            if (policy.TwoFloor) execution.EnableTransfers();
-                            try {
-                                var newborn = new LivingDungeonParty { Sequence = runtime.runHistory.NextRunSequence, AdmittedAt = time };
-                                LivingDungeonScheduling.Pin(newborn, execution, profile);
-                                using var admissionDiagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.AdmissionReconstruction,
-                                    ForegroundQualificationMetrics.Origin.Admission, newborn.Sequence, newborn.NextOrdinal);
-                                // Same lifetime checkpoint assurance as B2, with no effects published.
-                                var probe = LivingDungeonContracts.Restore(newborn, profile);
+                                int sequence = runtime.runHistory.NextRunSequence;
+                                var actualStarts = progression == null ? null : runtime.monsterContinuity;
+                                var snapshot = ActiveFloorRunSnapshot.Create(owned, production, configuration, limits.Canonical,
+                                    runLoot, null, runtime, RunPostureResolver.BalancedId,
+                                    bound?.TrapPermission(owned.CompletedResearch), actualStarts);
+                                string manaReference = progression?.Combat.Identity ?? bound?.ActiveMana?.Reference;
+                                if (manaReference != null) snapshot.BindActiveMana(manaReference);
+                                var simulation = new RunSimulationService(configuration, runLoot);
+                                var execution = progression == null
+                                    ? simulation.StartTimedCombatSnapshot(sequence, snapshot, policy.Timing)
+                                    : simulation.AdmitActualCombat(sequence, snapshot, policy.Timing, progression.Combat,
+                                        profile, policy.MaximumBoundaryEvents, out _);
                                 try {
-                                    using var probeMeasurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.LifetimeProbe);
-                                    LivingDungeonLifetimeAssurance.Check(probe, profile, policy.MaximumBoundaryEvents);
-                                } finally { probe.Abandon(); }
-                                owner.Parties.Add(newborn); runtime.runHistory.NextRunSequence = checked(runtime.runHistory.NextRunSequence + 1);
-                            } finally { execution.Abandon(); }
+                                    if (progression == null && policy.TwoFloor) execution.EnableTransfers();
+                                    var newborn = new LivingDungeonParty { Sequence = sequence, AdmittedAt = time };
+                                    LivingDungeonScheduling.Pin(newborn, execution, profile);
+                                    if (progression == null)
+                                    {
+                                        using var admissionDiagnostic = ForegroundQualificationMetrics.Trace(
+                                            ForegroundQualificationMetrics.Boundary.AdmissionReconstruction,
+                                            ForegroundQualificationMetrics.Origin.Admission, newborn.Sequence, newborn.NextOrdinal);
+                                        var probe = LivingDungeonContracts.Restore(newborn, profile);
+                                        try {
+                                            using var probeMeasurement = ForegroundQualificationMetrics.Measure(
+                                                ForegroundQualificationMetrics.Area.LifetimeProbe);
+                                            LivingDungeonLifetimeAssurance.Check(probe, profile, policy.MaximumBoundaryEvents);
+                                        } finally { probe.Abandon(); }
+                                    }
+                                    else if (!LivingDungeonForegroundConfig.MatchesProduction(execution, profile.Id, policy.Timing, progression))
+                                        throw new InvalidOperationException("living.foreground.provenance_required");
+                                    owner.Parties.Add(newborn);
+                                    runtime.runHistory.NextRunSequence = checked(sequence + 1);
+                                } finally { execution.Abandon(); }
                             } catch (Exception error) when (error is ArgumentException || error is InvalidOperationException ||
                                 error is OverflowException || error is System.IO.InvalidDataException) {
                                 // Unsupported starts consume an opportunity without allocation,
@@ -504,7 +521,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     observation != null && expectedTime?.Mode == TimeProvenance.PreciseMode && !expectedTime.SameAs(owned.TimeProvenance))
                     return invalid;
                 preparation = new PreparedForeground(staged, runtime, completedThrough, admissionReason, recoveredManaSpent,
-                    trapRestorationManaSpent);
+                    optionalHealingManaSpent, trapRestorationManaSpent);
                 return null;
             }
             catch (Exception error) { return ForegroundFailureReason(error); }
@@ -520,8 +537,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 result.IsNoOp, result.ApplyExplicitRoomEffect, result.GetPersistedBytes(), result.Session, result.Validation,
                 result.RuntimeProjection, result.RecoveryManaSpent + prepared.RecoveryManaSpent);
             result.ForegroundAdmissionReason = prepared.AdmissionReason;
-            if (result.IsSuccess) result.TrapRestorationManaSpent = prepared.TrapRestorationManaSpent;
-            if (result.IsSuccess) RunTransientEvidence.Retain(prepared.Presentation, result.RuntimeProjection);
+            if (result.IsSuccess)
+            {
+                result.OptionalHealingManaSpent += prepared.OptionalHealingManaSpent;
+                result.TrapRestorationManaSpent += prepared.TrapRestorationManaSpent;
+                RunTransientEvidence.Retain(prepared.Presentation, result.RuntimeProjection);
+            }
             return result;
         }
 

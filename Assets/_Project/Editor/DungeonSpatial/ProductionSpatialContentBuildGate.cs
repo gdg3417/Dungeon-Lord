@@ -152,7 +152,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     ProjectIds = new[] { research.ResearchId } }, research, profile) != null)
                 return Failure(ProductionSpatialBuildGateReason.InvalidFloorConstructionConfiguration, "FloorConstruction");
 
-            try { ActualLevelCombatRules.Load(); }
+            if (!ActualCombatContentAuthoring.ValidateInstalled(out string authoringDetail))
+                return Failure(ProductionSpatialBuildGateReason.InvalidActualLevelCombatConfiguration, authoringDetail);
+
+            try { MonsterProgressionRules.Load(); }
             catch (ArgumentException)
             { return Failure(ProductionSpatialBuildGateReason.InvalidActualLevelCombatConfiguration, ActualLevelCombatRules.Invalid); }
 

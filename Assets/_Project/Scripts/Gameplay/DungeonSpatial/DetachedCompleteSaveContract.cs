@@ -31,10 +31,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
           this.legacyConfiguration = legacyConfiguration == null ? null : (byte[])legacyConfiguration.Clone();
           if (!limits.IsValid) throw new ArgumentOutOfRangeException(nameof(limits)); Limits = limits;
           LivingDungeonProfiles = livingDungeonProfiles?.ToArray();
-          MonsterRecovery = monsterRecovery ?? MonsterRecoveryRules.EditorFallback(); }
-        internal MonsterRecoveryRules MonsterRecovery { get; }
+          baselineMonsterRecovery = monsterRecovery ?? MonsterRecoveryRules.EditorFallback(); }
+        private readonly MonsterRecoveryRules baselineMonsterRecovery;
+        internal MonsterRecoveryRules MonsterRecovery => RecoveryInputs?.Monsters ?? baselineMonsterRecovery;
         internal RecoveryContextIdentity RecoveryContext { get; private set; }
         internal RecoveryRuntimeInputs RecoveryInputs { get; private set; }
+        internal int WritableSchema => RecoveryInputs?.Progression == null
+            ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction : CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
         internal void BindRecoveryInputs(RecoveryRuntimeInputs inputs, IHistoricalRecoveryEvidence evidence = null)
         {
             if (inputs == null || !inputs.ConsumedValuesStillBound(RoomContentOccupancy) ||
@@ -195,7 +198,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         public static DetachedCompleteSaveValidationResult ParseValidateAndRoundTrip(byte[] bytes,
             DetachedCurrentTargetValidationContext context) =>
-            ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.CurrentWritableTarget, true);
+            context == null ? Failure() : ParseValidateContextAndRoundTrip(bytes, context, context.WritableSchema, true);
 
         // Historical context validation proves production semantics, but grants no writable session authority.
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaFifteenAndRoundTrip(
@@ -219,6 +222,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCurrentTargetValidationContext context) =>
             ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction, false);
 
+        internal static DetachedCompleteSaveValidationResult ParseValidateTrapApparatusCheckpoint(byte[] bytes,
+            DetachedCurrentTargetValidationContext context) =>
+            ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.TrapApparatusIntroduction, false);
+
         private static DetachedCompleteSaveValidationResult ParseValidateContextAndRoundTrip(byte[] bytes,
             DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget)
         {
@@ -227,15 +234,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var limits = context.Limits.ForSchema(schemaVersion);
             DetachedCompleteSaveValidationResult result = ParseValidateAndRoundTripCore(bytes,
                 limits, schemaVersion, true,
-                null, null, context.LivingDungeonProfiles);
+                null, null, context.LivingDungeonProfiles,
+                CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion) ? context.MonsterRecovery?.Progression : null);
             if (!result.IsValid || !result.LayoutContractVersion.HasValue) return Failure();
+            if (CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion))
+            {
+                bool expectsRestoration = context.MonsterRecovery?.HasRevivalRestoration == true;
+                if (expectsRestoration && !result.MonsterContinuity.HasRevivalRestoration &&
+                    result.TimeProvenance?.RecoveryContextSha256 == context.RecoveryContext?.PriorMonsterInvestmentDigest)
+                    return new DetachedCompleteSaveValidationResult(null, RecoveryEpisode.ObsoleteDevelopmentSave);
+                if (result.MonsterContinuity.HasRevivalRestoration != expectsRestoration) return Failure();
+            }
             if (CanonicalSaveSchemaVersions.HasPreciseTime(schemaVersion) &&
                 (context.RecoveryInputs == null || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) ||
-                 (schemaVersion == CanonicalSaveSchemaVersions.TrapApparatusIntroduction
-                    ? context.RecoveryContext?.Matches(result.TimeProvenance)
-                    : schemaVersion == CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction
-                        ? context.RecoveryContext?.MatchesActiveMana(result.TimeProvenance)
-                        : context.RecoveryContext?.MatchesLegacy(result.TimeProvenance)) != true ||
+                 (schemaVersion switch
+                 {
+                     CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction => context.RecoveryInputs.Progression != null &&
+                         context.RecoveryContext?.Matches(result.TimeProvenance) == true,
+                     CanonicalSaveSchemaVersions.TrapApparatusIntroduction =>
+                         context.RecoveryContext?.MatchesTrapApparatus(result.TimeProvenance) == true,
+                     CanonicalSaveSchemaVersions.ActiveExpeditionEconomyIntroduction =>
+                         context.RecoveryContext?.MatchesActiveMana(result.TimeProvenance) == true,
+                     _ => context.RecoveryContext?.MatchesLegacy(result.TimeProvenance) == true
+                 }) == false ||
                  result.TimeProvenance.Episode?.Phase == RecoveryEpisode.ResidualPending && !result.LivingDungeon.IsClosed)) return Failure();
             if (CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)) {
                 string researchReason = CurrentResearchReason(result, context.RecoveryInputs,
@@ -244,6 +265,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             } else if (schemaVersion == CanonicalSaveSchemaVersions.AtomicRecoveryIntroduction &&
                 !ResearchStateValid(result, context.RecoveryInputs)) return Failure();
             if (!MonsterContinuity.Valid(result.MonsterContinuity, result.State, context.MonsterRecovery, limits.Spatial.MaximumRecords)) return Failure();
+            if (result.MonsterContinuity.HasInvestment && (context.RecoveryInputs?.Economy == null ||
+                result.MonsterContinuity.Records.Any(record =>
+                    !record.Investment.PaymentsWithin(context.RecoveryInputs.Economy.ManaCapacity)))) return Failure();
             if (!DetachedCanonicalProductionSemanticValidation.Validate(result.State, context.Production,
                 context.Configuration, limits.Spatial, context.RoomContentOccupancy, true).IsValid)
                 return Failure();
@@ -260,7 +284,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 result.LayoutContractVersion.Value
                 ? new DetachedCompleteSaveValidationResult(result.GetBytes(), null,
                     result.LayoutContractVersion, result.State,
-                    currentTarget && schemaVersion == CanonicalSaveSchemaVersions.CurrentWritableTarget,
+                    currentTarget && schemaVersion == context.WritableSchema,
                     result.ResearchPendingExplicitNull, result.ResearchProgressExplicitNull,
                     result.LastOfflineSummaryExplicitNull, result.CorridorContent,
                     result.BranchKnowledge, result.FloorKnowledge) { Investment = result.Investment,
@@ -329,6 +353,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 expectedTransactionId, expectedDescriptorFingerprint);
         }
 
+#if UNITY_EDITOR
+        // Strict serializer measurements supply their own size envelope. The
+        // fixture's separate production-context validation still owns semantics.
+        internal static DetachedCompleteSaveValidationResult ParseValidateSchemaTwentyTwoForWorkloadMeasurement(
+            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
+            ParseValidateAndRoundTripCore(bytes, limits, CanonicalSaveSchemaVersions.TrapApparatusIntroduction,
+                true, null, null);
+#endif
+
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaEightAndRoundTrip(
             byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
             ParseValidateAndRoundTripCore(bytes, limits, 8, true, null, null);
@@ -371,6 +404,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             CanonicalSpatialSerializationLimits limits, int schemaVersion, bool requireLifecycle,
             string expectedTransactionId, string expectedDescriptorFingerprint,
             IReadOnlyList<LivingDungeonProfile> livingDungeonProfiles = null,
+            MonsterProgressionRules progression = null,
             int? projectedSpatialSchema = null)
         {
             limits = limits.ForSchema(schemaVersion);
@@ -479,10 +513,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure();
                 LivingDungeonState livingDungeon = null;
                 if (requireLivingDungeon && !LivingDungeonContracts.TryRead(primary.Fields[canonicalStart + 7].Value,
-                    livingDungeonProfiles, out livingDungeon)) return Failure();
+                    livingDungeonProfiles, out livingDungeon, progression)) return Failure();
                 MonsterContinuityState monsters = null;
                 if (requireMonsters && !MonsterContinuity.TryRead(primary.Fields[canonicalStart + 8].Value,
-                    limits.Spatial.MaximumRecords, out monsters)) return Failure();
+                    limits.Spatial.MaximumRecords, out monsters, CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion))) return Failure();
                 if (requireMonsters && !MonsterContinuity.IdentitiesValid(monsters, parsedSpatial.Value)) return Failure();
                 TrapApparatusState traps = null;
                 if (requireTraps && (!TrapApparatusState.TryRead(primary.Fields[canonicalStart + 9].Value,

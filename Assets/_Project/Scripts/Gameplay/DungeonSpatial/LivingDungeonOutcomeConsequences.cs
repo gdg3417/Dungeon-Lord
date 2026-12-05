@@ -20,7 +20,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var snapshot = execution.Snapshot ?? throw new InvalidOperationException(Invalid);
             var config = snapshot.Configuration;
             if (outcome.RunId != execution.Inspect().RunId || outcome.Party == null ||
-                execution.Combat != null && !CombatC0Diagnostics.IsCombatC2(outcome)) throw new InvalidOperationException(Invalid);
+                execution.Combat != null && (outcome.CombatExecutable != execution.Combat.Kernel.RulesId ||
+                    !CombatC0Diagnostics.IsCombatC2(outcome) && execution.Combat.Kernel.ActualRules == null))
+                throw new InvalidOperationException(Invalid);
             var heat = RunHeatStateApplyResolver.Resolve(config, candidate.structureRuntime.Heat, outcome.RunHeatDeltaSummary);
             if (!heat.RuleResolved) throw new InvalidOperationException(Invalid);
             outcome.RunHeatApplicationSummary = heat;

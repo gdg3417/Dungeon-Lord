@@ -426,6 +426,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         private static string MeasureCurrent(string name, LifecycleFixture fixture)
         {
             byte[] bytes = fixture.Session.GetCurrentBytes();
+            Assert.That(fixture.Context.WritableSchema, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
+            Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, fixture.Context).IsValid, Is.True);
             var classification = RawSavePayloadClassifier.Classify(bytes, MeasurementPreparationRawLimits(),
                 new RawSaveEnvelopeVersionContract(1, SaveMigration.LatestSchemaVersion), BlankFloor());
             Assert.That(classification.IsSuccess, Is.True, classification.FailureReason);
@@ -1051,15 +1053,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
         });
 
         private static int MinimumStrict(byte[] bytes, DetachedCanonicalSpatialSaveState state, int dimension,
-            bool current = false) => Minimum(limit =>
+            bool trapApparatusFixture = false) => Minimum(limit =>
         {
             var limits = new CanonicalSpatialSerializationLimits(new SpatialSerializedInputLimits(bytes.Length,
                     dimension == 0 ? limit : High, dimension == 1 ? limit : High,
                     dimension == 2 ? limit : High, 64),
                     new CanonicalSpatialSaveWorkloadLimits(Math.Max(1, CountCanonicalRecords(state)),
                         Math.Max(1, CountCanonicalTiles(state))));
-            return (current ? DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, limits) :
-                DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits)).IsValid;
+            if (!limits.IsValid) return false;
+            return (trapApparatusFixture
+                ? DetachedCompleteSaveContract.ParseValidateSchemaTwentyTwoForWorkloadMeasurement(bytes, limits)
+                : DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(bytes, limits)).IsValid;
         });
 
         private static int Minimum(Func<int, bool> accepts)

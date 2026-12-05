@@ -26,13 +26,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
         internal void BeginBoundary() { vacancies.Clear(); released.Clear(); }
         internal void Retired(DetachedCompleteSaveValidationResult before, DetachedCompleteSaveValidationResult after,
-            LivingDungeonProfile profile, int sequence, RunExecution terminal)
+            LivingDungeonProfile profile, int sequence, RunExecution terminal, MonsterProgressionRules progression = null)
         {
             if (!latest.SequenceEqual(after.GetBytes()) || after.LivingDungeon.Parties.Any(p => p.Sequence == sequence) ||
                 UnityEngine.JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(after.GetBytes())).primary.runHistory.LatestOutcome?.RunId != "run-" + sequence)
                 throw new InvalidOperationException("living.transfer.vacancy_unproven");
             var party = before.LivingDungeon.Parties.Single(p => p.Sequence == sequence);
-            var verified = LivingDungeonContracts.Restore(party, profile);
+            var verified = LivingDungeonContracts.Restore(party, profile, progression: progression);
             try {
                 var step = verified.Inspect().LastStep;
                 if (!verified.IsTerminal || verified.OutcomeTaken || !terminal.OutcomeTaken || step?.Kind != RunStepKind.Terminal ||

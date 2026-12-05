@@ -25,17 +25,27 @@ namespace DungeonBuilder.M0.Tests
             int sequence = root.Save.runHistory.NextRunSequence;
             Assert.That(root.SimulateRunOnce(), Is.True);
             var run = root.Save.runHistory.LatestOutcome;
-            Assert.That(CombatC0Diagnostics.IsCombatC0(run), Is.True);
+            Assert.That(run.CombatExecutable, Is.EqualTo(ActualLevelCombatRules.Executable));
             Assert.That(CombatC0Diagnostics.Monsters(run), Has.Count.EqualTo(2));
             Assert.That(CombatC0Diagnostics.Events(run).Count(e => e.Kind == CombatC0EventKind.EncounterStart), Is.EqualTo(1));
             Assert.That(CombatC0Diagnostics.Events(run).Any(e => e.Kind == CombatC0EventKind.Attack && e.Damage > 0), Is.True);
             Assert.That(root.Save.runHistory.NextRunSequence, Is.EqualTo(sequence+1));
-            long recovery = CombatC0Diagnostics.Monsters(run).Sum(m => System.Math.Max(0,
-                MonsterRecoveryRules.Capture(root.RunSimulationConfig).Readiness(m.OptionId) - m.Health));
+            var rules = root.SaveService.MonsterRules;
+            var owned = root.Save.monsterContinuity.Records.ToDictionary(row => row.AssignmentId);
+            long recovery = 0;
+            foreach (var monster in CombatC0Diagnostics.Monsters(run))
+            {
+                var record = owned[monster.AssignmentId];
+                int expected = monster.Defeated ? rules.MaximumHealth(monster.OptionId, record) :
+                    System.Math.Max(monster.Health, rules.Readiness(monster.OptionId, record));
+                Assert.That(record.Health, Is.EqualTo(expected), monster.AssignmentId);
+                Assert.That(record.RevivalRequired || record.AwaitingFullRestoration, Is.False, monster.AssignmentId);
+                recovery += expected - monster.Health;
+            }
             Assert.That(run.ActiveMana, Is.Not.Null);
             Assert.That(run.ActiveMana.Credited, Is.Positive);
             Assert.That(root.Save.structureRuntime.ManaReserve,
-                Is.EqualTo(mana + run.ActiveMana.Credited - recovery).Within(1e-9));
+                Is.EqualTo(mana + run.ActiveMana.Credited - recovery * rules.ManaPerHealth).Within(1e-9));
             string diagnostics = RunPartyDiagnosticsPresenter.Build(run, root.Content.GetString);
             Assert.That(diagnostics, Does.Contain("E1 R").And.Contain("damage").And.Not.Contain("TileCoordinate"));
             Assert.That(controller.StartReplay(), Is.True);

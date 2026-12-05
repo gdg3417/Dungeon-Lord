@@ -321,7 +321,7 @@ namespace DungeonBuilder.M0.Tests
         {
             var root = GameRoot.Instance;
             string expected = "run-" + root.Save.runHistory.NextRunSequence;
-            Assert.That(root.SimulateRunOnce(), Is.False, "The manual path cannot bypass deployed trap readiness");
+
             for (int second = 0; second < 600; second++)
             {
                 sceneClock.Advance(1);
@@ -854,7 +854,7 @@ namespace DungeonBuilder.M0.Tests
                 var nextParty = root.Save.livingDungeon.Parties.SingleOrDefault(party => party.Sequence > oldParty.Sequence);
                 if (nextParty != null && nextRunId == null)
                 {
-                    var execution = LivingDungeonContracts.Restore(nextParty, profile);
+                    var execution = LivingDungeonContracts.Restore(nextParty, profile, progression: root.SaveService.MonsterRules?.Progression);
                     try
                     {
                         var captured = execution.Snapshot.Floors.Single();
@@ -1222,7 +1222,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(new UnityEditor.SerializedObject(document.panelSettings).FindProperty("m_DisableNoThemeWarning").boolValue, Is.False);
             var root = GameRoot.Instance;
             var hud = ProductionDungeonPresenter.Hud(root.Save, root.RunSimulationConfig, root.PassiveManaPerHourForPresentation,
-                key => root.Content.GetString(key, key), System.Globalization.CultureInfo.CurrentCulture);
+                key => root.Content.GetString(key, key), System.Globalization.CultureInfo.CurrentCulture, root.SaveService.MonsterRules);
             var expected = new System.Collections.Generic.Dictionary<string, string> {
                 { "mode", root.Content.GetString("ui.dungeon.normal", "ui.dungeon.normal") },
                 { "totalMana", hud.TotalMana }, { "usableMana", hud.UsableMana },

@@ -55,7 +55,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (roomContentOccupancy == null)
                 return Failure(RoomContentSpatialOccupancyAuthority.InvalidReason);
             if (acquisition == null) return Failure(ContentAcquisitionEconomySnapshot.InvalidReason);
-            bool precise = CanonicalSaveSchemaVersions.HasPreciseTime(CanonicalSaveSchemaVersions.CurrentWritableTarget);
+            int schema = recoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
+                CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
+            bool precise = CanonicalSaveSchemaVersions.HasPreciseTime(schema);
             if (precise && (recoveryInputs == null || creation == null || creation.Seconds <= 0) ||
                 !precise && recoveryInputs != null) return Failure(RecoveryEpisode.Invalid);
             try
@@ -76,7 +78,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (recognizedState.structureRuntime == null) recognizedState.structureRuntime = new StructureRuntimeState();
                 recognizedState.structureRuntime.ManaReserve = acquisition.StartingMana;
                 CompatibilitySelectionResult<CanonicalLayoutContractSelection> selected =
-                    compatibility.SelectContract(CanonicalSaveSchemaVersions.SpatialRegistration(CanonicalSaveSchemaVersions.CurrentWritableTarget));
+                    compatibility.SelectContract(CanonicalSaveSchemaVersions.SpatialRegistration(schema));
                 if (!selected.Success) return Failure(selected.Code);
                 var state = new DetachedCanonicalSpatialSaveState
                 {
@@ -101,11 +103,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
                 var writer = new ContractJsonWriter(limits.Canonical.Serialized);
                 writer.Node(); writer.Token("{\"schema\":\"save_root\",\"schemaVersion\":");
-                writer.Token(CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(CultureInfo.InvariantCulture));
+                writer.Token(schema.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"primary\":{");
                 bool first = true;
                 foreach (string name in DetachedCanonicalSaveSession.RecognizedMembers(
-                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(CanonicalSaveSchemaVersions.CurrentWritableTarget)))
+                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schema)))
                 {
                     if (!DetachedCanonicalSaveSession.IsLiveRecognizedMember(name)) continue;
                     ContractJsonNode value = null;
@@ -144,7 +146,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Token(","); writer.String(LivingDungeonContracts.OwnerName); writer.Token(":");
                 LivingDungeonContracts.Write(writer, LivingDungeonState.Empty());
                 writer.Token(","); writer.String(MonsterContinuity.Owner); writer.Token(":");
-                MonsterContinuity.Write(writer, MonsterContinuityState.Empty());
+                MonsterContinuity.Write(writer, MonsterContinuityState.Empty(CanonicalSaveSchemaVersions.HasMonsterInvestment(schema),
+                    recoveryInputs?.Monsters.HasRevivalRestoration == true));
                 writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
                 TrapApparatusState.Initialize(state, PhaseFiveSaveContracts.EmptyCorridor()).Write(writer);
                 writer.Token(","); writer.String(TimeProvenance.Owner); writer.Token(":");

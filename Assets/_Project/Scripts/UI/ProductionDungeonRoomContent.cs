@@ -23,7 +23,7 @@ namespace DungeonBuilder.M0
             : contentPreview?.Reason == DetachedCanonicalSpatialMutation.PositionInvalidReason ? "ui.dungeon.content.position_blocked"
             : contentPreview?.Reason;
         private string ContextRoomId => selectedRoomId ?? selected?.RoomInstanceId;
-        private string ContentHeadingKey => replacingTrap != null ? "ui.dungeon.trap.replace" :
+        private string ContentHeadingKey => replacingMonster != null ? "ui.dungeon.monster.replace" : replacingTrap != null ? "ui.dungeon.trap.replace" :
             reassigning != null || contentIntent?.Operation == DungeonDraftContentOperation.Reassign ?
             "ui.dungeon.content.reassign" : contentIntent?.Operation == DungeonDraftContentOperation.Reposition ? "ui.dungeon.move" :
             contentCategory == MvpDungeonPlacementIds.MonsterCategoryId ? "ui.dungeon.content.add_monster" :
@@ -32,6 +32,7 @@ namespace DungeonBuilder.M0
         private void InitializeRoomContent()
         {
             InitializeCorridorTraps();
+            InitializeMonsterology();
             Button("monstersCategory", () => OpenContentCategory(MvpDungeonPlacementIds.MonsterCategoryId));
             Button("trapsCategory", () => OpenContentCategory(MvpDungeonPlacementIds.TrapCategoryId));
             Button("lootCategory", () => OpenContentCategory(MvpDungeonPlacementIds.LootNodeCategoryId));
@@ -46,6 +47,7 @@ namespace DungeonBuilder.M0
         private void ClearContentSelection()
         {
             contentCategory = null; reassigning = null; replacingTrap = null; contentIntent = null; contentPreview = null; contentBrowserOwned = false;
+            replacingMonster = null; confirmingMonsterRetirement = null;
             selectedCorridorTile = null; ClearCorridorTrapPlacement(); world?.ClearRoomPlacementGrid();
         }
 
@@ -85,7 +87,7 @@ namespace DungeonBuilder.M0
         }
         public bool SelectReturnedContent(string id)
         {
-            if (!IsEditing || contentCategory == null || ContextRoomId == null || replacingTrap != null ||
+            if (!IsEditing || contentCategory == null || ContextRoomId == null || replacingTrap != null || replacingMonster != null ||
                 !renderState.LifecycleAndOwnership.ReturnedContents.Any(a => a.AssignmentId == id && a.CategoryId == contentCategory)) return false;
             contentIntent = draftContext.ContentIntent(DungeonDraftContentOperation.Redeploy, selectedFloor, ContextRoomId, id);
             contentBrowserOwned = true; PrepareContentPositioning(); feedback = "ui.dungeon.content.position_hint"; Present(); return true;
@@ -149,7 +151,8 @@ namespace DungeonBuilder.M0
         private void PreviewRoomContent(TileCoordinate cell)
         {
             // New/returned choices may retarget freely; existing assignments require explicit Reassign.
-            if (contentIntent.Operation == DungeonDraftContentOperation.Acquire || contentIntent.Operation == DungeonDraftContentOperation.Redeploy)
+            if (replacingMonster == null && (contentIntent.Operation == DungeonDraftContentOperation.Acquire ||
+                contentIntent.Operation == DungeonDraftContentOperation.Redeploy))
             {
                 string target = world.SelectContentRoom(cell);
                 if (target != null && target != contentIntent.RoomInstanceId)
@@ -170,7 +173,9 @@ namespace DungeonBuilder.M0
             {
                 contentIntent.RoomLocalPosition = local;
                 var projected = ProjectedRoomTrapIntent();
-                contentPreview = projected == null ? draft.PreviewContent(contentIntent) : PreviewProjectedRoomTrap(projected);
+                var monster = MonsterPlacementIntent();
+                contentPreview = monster != null ? draft.PreviewMonster(monster) :
+                    projected == null ? draft.PreviewContent(contentIntent) : PreviewProjectedRoomTrap(projected);
                 string category = contentIntent.CategoryId ?? contentPreview.Assignment?.CategoryId;
                 string option = contentIntent.OptionId ?? contentPreview.Assignment?.OptionId;
                 if (category == null)
@@ -188,7 +193,13 @@ namespace DungeonBuilder.M0
             if (corridorIntent != null) return ConfirmCorridorTrap();
             if (!HasCanonicalRuntime() || !IsPlacingContent || contentPreview?.IsValid != true) return false;
             var projected = ProjectedRoomTrapIntent();
-            if (projected == null)
+            var monster = MonsterPlacementIntent();
+            if (monster != null)
+            {
+                if (!root.SaveService.AcceptMonsterDraft(root.Save, draft, monster, out var failed))
+                { feedback = failed ?? TransactionalDungeonDraft.InvalidReason; Present(); return false; }
+            }
+            else if (projected == null)
             {
                 if (!draft.ChangeContent(contentIntent)) { feedback = draft.Reason; Present(); return false; }
             }
@@ -197,7 +208,7 @@ namespace DungeonBuilder.M0
                 feedback = reason; Present(); return false;
             }
             string id = contentPreview.Assignment.AssignmentId;
-            contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null;
+            contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null; replacingMonster = null;
             RebuildFloor(false); selected = renderState.Floors.SelectMany(f => f.RoomContents.Assignments).Single(a => a.AssignmentId == id);
             selectedRoomId = null; contentCategory = null; OpenSheet(); world.SelectContent(selected);
             feedback = "ui.dungeon.content.confirmed"; Present(); return true;
@@ -209,7 +220,9 @@ namespace DungeonBuilder.M0
                 ClearCorridorTrapPlacement(); world.ClearPreview(); world.ClearRoomPlacementGrid();
                 feedback = null; Present(); return;
             }
-            contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null; world?.ClearPreview();
+            contentIntent = null; contentPreview = null; reassigning = null; replacingTrap = null; replacingMonster = null;
+            confirmingMonsterRetirement = null;
+            world?.ClearPreview();
             if (ContextRoomId != null) world.SelectRoomFootprint(ContextRoomId);
             feedback = contentCategory == MvpDungeonPlacementIds.TrapCategoryId ? "ui.dungeon.trap.choose" : "ui.dungeon.content.choose"; Present();
         }
@@ -304,6 +317,7 @@ namespace DungeonBuilder.M0
             ui.Q("contentPlacementActions").style.display = IsPlacingContent || reassigning != null || corridorIntent != null
                 ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("confirmContent").SetEnabled((contentPreview?.IsValid == true || corridorPreviewValid) && draft?.Durability != DraftDurability.Unknown);
+            ui.Q<Button>("confirmContent").text = Text(replacingMonster == null ? "ui.dungeon.construction.confirm" : "ui.dungeon.monster.confirm_replacement");
             ui.Q<Button>("unassignContent").style.display = IsEditing && selected != null ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("reassignContent").style.display = IsEditing && selected != null ? DisplayStyle.Flex : DisplayStyle.None;
             bool selectedTrap = selected?.CategoryId == MvpDungeonPlacementIds.TrapCategoryId;
@@ -313,6 +327,7 @@ namespace DungeonBuilder.M0
             var details = ui.Q<Label>("trapDetails");
             details.style.display = selectedTrap ? DisplayStyle.Flex : DisplayStyle.None;
             if (selectedTrap) details.text = PresentTrapDetails(selected.AssignmentId, selected.OptionId);
+            PresentMonsterology(ui, managing);
             if (!managing) return;
             var floor = renderState.Floors.Single(f => f.FloorInstanceId == selectedFloor);
             var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == ContextRoomId);
@@ -329,7 +344,7 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("newContent").EnableInClassList("selected-floor", !contentBrowserOwned);
             ui.Q<Button>("ownedContent").EnableInClassList("selected-floor", contentBrowserOwned);
             bool trapCategory = contentCategory == MvpDungeonPlacementIds.TrapCategoryId;
-            ui.Q("contentBrowserSelector").style.display = !trapCategory && reassigning == null && contentIntent == null
+            ui.Q("contentBrowserSelector").style.display = !trapCategory && replacingMonster == null && reassigning == null && contentIntent == null
                 ? DisplayStyle.Flex : DisplayStyle.None;
             var choices = ui.Q("contentChoices");
             ArrangeCatalog(choices.GetFirstAncestorOfType<ScrollView>());
@@ -355,19 +370,27 @@ namespace DungeonBuilder.M0
             }
             else if (contentIntent == null)
             {
-                if (replacingTrap == null && (contentBrowserOwned || trapCategory)) foreach (var returned in returnedChoices)
+                var monsters = contentCategory == MvpDungeonPlacementIds.MonsterCategoryId ? MonsterInspectionState() : null;
+                if (replacingTrap == null && replacingMonster == null && (contentBrowserOwned || trapCategory)) foreach (var returned in returnedChoices)
                 {
                     string id = returned.AssignmentId;
-                    var monster = root.Save.monsterContinuity?.Inspect().SingleOrDefault(m => m.AssignmentId == id);
+                    var monster = monsters?.Records.SingleOrDefault(m => m.AssignmentId == id);
                     string detail = Text(trapCategory ? "ui.dungeon.trap.recovered" : "ui.dungeon.content.owned") + (monster == null ? string.Empty : "\n" +
-                        ProductionDungeonPresenter.MonsterState(monster, returned.OptionId, MonsterRecoveryRules.Capture(root.RunSimulationConfig), Text, Culture));
+                        ProductionDungeonPresenter.MonsterState(monster, returned.OptionId, recoveryPresentationRules, Text, Culture));
                     Choice(ContentName(returned.OptionId), detail, id, returned.CategoryId, returned.OptionId, () => SelectReturnedContent(id));
                 }
                 if (!contentBrowserOwned || trapCategory) foreach (var effect in (draftContext.Configuration.MvpPlacementEffects ?? Array.Empty<MvpPlacementEffectConfig>()).Where(e => e.CategoryId == contentCategory).OrderBy(e => e.OptionId, StringComparer.Ordinal))
                 {
                     string option = effect.OptionId;
                     if (!root.SaveService.TryContentAcquisitionCost(contentCategory, option, out double cost) || !RoomContentSpatialOccupancyAuthority.TryResolve(draftContext.Occupancy, contentCategory, option, out _)) continue;
-                    Choice(ContentName(option), Format("ui.dungeon.content.new", PlayerManaPresentationFormatter.FormatDiscreteAmount(cost, Culture)), option,
+                    string badge = Format("ui.dungeon.content.new", PlayerManaPresentationFormatter.FormatDiscreteAmount(cost, Culture));
+                    if (contentCategory == MvpDungeonPlacementIds.MonsterCategoryId && MonsterProgression != null)
+                    {
+                        if (!MonsterProgression.TryGetStats(option, monsterRecruitmentLevel, out _)) continue;
+                        double progression = monsterRecruitmentLevel == 1 ? 0 : MonsterProgression.ProgressionMana(1, monsterRecruitmentLevel);
+                        badge = Format("ui.dungeon.monster.recruit", monsterRecruitmentLevel, cost + progression);
+                    }
+                    Choice(ContentName(option), badge, option,
                         contentCategory, option, () => SelectNewContent(option));
                 }
             }
@@ -390,7 +413,10 @@ namespace DungeonBuilder.M0
                 if (!ReferenceEquals(candidate, contentEconomyCandidate))
                 {
                     contentEconomyCandidate = candidate;
-                    contentEconomy = candidate == null ? null : root.SaveService.PreviewDungeonDraft(root.Save, draft, candidate);
+                    var monster = MonsterPlacementIntent();
+                    contentEconomy = candidate == null ? null : monster != null
+                        ? root.SaveService.PreviewMonsterDraft(root.Save, draft, monster)
+                        : root.SaveService.PreviewDungeonDraft(root.Save, draft, candidate);
                 }
                 acquisitionInformationPrefix = info.text;
                 PresentAcquisitionInformation();
@@ -401,6 +427,22 @@ namespace DungeonBuilder.M0
             if (contentIntent?.Operation != DungeonDraftContentOperation.Acquire) return;
             root.SaveService.RefreshDraftPreviewBalance(contentEconomy, root.Save.structureRuntime.ManaReserve);
             var info = document.rootVisualElement.Q<Label>("contentPlacementInfo");
+            var monster = MonsterPlacementIntent();
+            if (monster != null && MonsterProgression.TryGetStats(monster.NewOptionId, monster.TargetLevel, out _))
+            {
+                root.SaveService.TryContentAcquisitionCost(MvpDungeonPlacementIds.MonsterCategoryId, monster.NewOptionId, out double baseCost);
+                double levelCost = monster.TargetLevel == 1 ? 0 : MonsterProgression.ProgressionMana(1, monster.TargetLevel);
+                info.text = acquisitionInformationPrefix + "\n" + Format("ui.dungeon.monster.recruit", monster.TargetLevel, baseCost + levelCost) +
+                    (contentEconomy == null ? string.Empty : "\n" + Format("ui.dungeon.monster.wallet_quote",
+                        contentEconomy.CreditedRefund, contentEconomy.ResultingMana, contentEconomy.RequiredReserveAfter));
+                var verified = root.DungeonDraftPurchaseEligibility();
+                string blocker = !verified.Allowed ? verified.MessageKey : contentEconomy?.Reason;
+                if (contentEconomy?.IsAffordable == true) info.text += "\n" + Text("ui.content_acquisition.affordable");
+                if (blocker != null) info.text += "\n" + Text(blocker);
+                document.rootVisualElement.Q<Button>("confirmContent").SetEnabled(contentPreview?.IsValid == true &&
+                    blocker == null && draft.Durability != DraftDurability.Unknown);
+                return;
+            }
             info.text = acquisitionInformationPrefix + "\n" + root.SaveService.PresentContentAcquisition(
                 contentIntent.CategoryId, contentIntent.OptionId, root.Save, Text, contentEconomy);
             var gate = root.DungeonDraftPurchaseEligibility();

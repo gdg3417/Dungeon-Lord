@@ -44,6 +44,14 @@ namespace DungeonBuilder.M0
         public int InvalidFootprintTileCount { get; private set; }
         private readonly List<SpriteRenderer> pool = new List<SpriteRenderer>();
         private readonly List<RoomContentAssignment> identities = new List<RoomContentAssignment>();
+        private readonly List<(SpriteRenderer Track, SpriteRenderer Fill)> monsterHealthPool =
+            new List<(SpriteRenderer Track, SpriteRenderer Fill)>();
+        private readonly Dictionary<string, MonsterContinuityRecord> monsterHealthById =
+            new Dictionary<string, MonsterContinuityRecord>(StringComparer.Ordinal);
+        private MonsterContinuityState displayedMonsterHealth;
+        private int displayedHealthGeometry = -1;
+        private int monsterHealthCount;
+        private bool liveHealthVisible = true;
         private SavedSpatialFloor floor;
         private ProductionSpatialContentSnapshot production;
         private DungeonPresentationPolicy policy;
@@ -436,6 +444,73 @@ namespace DungeonBuilder.M0
                         if (Position(assignment, new TileCoordinate(assignment.RoomLocalPosition.X + offset.X,
                             assignment.RoomLocalPosition.Y + offset.Y), out var tile) && tile.Equals(cell)) return assignment;
             return null;
+        }
+
+        internal RoomContentAssignment MonsterSpriteAt(Vector2 point, out Vector2 center)
+        {
+            for (int i = identities.Count - 1; i >= 0; i--)
+            {
+                if (identities[i].CategoryId != CanonicalSpatialSaveContracts.MonsterCategoryId) continue;
+                var bounds = pool[i].bounds;
+                if (!Rect.MinMaxRect(bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y).Contains(point)) continue;
+                center = pool[i].transform.localPosition;
+                return identities[i];
+            }
+            center = default;
+            return null;
+        }
+
+        internal void PresentLiveMonsterHealth(MonsterContinuityState state, MonsterRecoveryRules rules)
+        {
+            if (ReferenceEquals(state, displayedMonsterHealth) && displayedHealthGeometry == ReconstructionCount) return;
+            displayedHealthGeometry = ReconstructionCount;
+            if (!ReferenceEquals(state, displayedMonsterHealth))
+            {
+                displayedMonsterHealth = state;
+                monsterHealthById.Clear();
+                if (state != null)
+                    foreach (var record in state.Records) monsterHealthById.Add(record.AssignmentId, record);
+            }
+            monsterHealthCount = 0;
+            if (rules != null)
+                for (int i = 0; i < identities.Count; i++)
+                {
+                    var assignment = identities[i];
+                    if (!monsterHealthById.TryGetValue(assignment.AssignmentId, out var record)) continue;
+                    if (monsterHealthCount == monsterHealthPool.Count)
+                        monsterHealthPool.Add((Entity("MonsterHealthTrack", 4), Entity("MonsterHealthFill", 5)));
+                    var bar = monsterHealthPool[monsterHealthCount++];
+                    var body = pool[i];
+                    float fraction = (float)record.Health / rules.MaximumHealth(assignment.OptionId, record);
+                    const float width = .62f, height = .09f, inset = .02f;
+                    bar.Track.transform.localPosition = body.transform.localPosition +
+                        new Vector3(0, body.sprite.bounds.extents.y * body.transform.localScale.y + .10f);
+                    bar.Track.transform.localScale = new Vector3(width, height, 1);
+                    bar.Track.color = policy.GridColor;
+                    float filled = (width - 2 * inset) * fraction;
+                    bar.Fill.transform.localPosition = bar.Track.transform.localPosition + new Vector3(-width / 2 + inset + filled / 2, 0);
+                    bar.Fill.transform.localScale = new Vector3(filled, height - inset, 1);
+                    bar.Fill.color = record.RevivalRequired ? policy.InvalidColor : policy.ValidColor;
+                }
+            UpdateMonsterHealthVisibility();
+        }
+
+        private void SetLiveMonsterHealthVisible(bool visible)
+        {
+            if (liveHealthVisible == visible) return;
+            liveHealthVisible = visible;
+            UpdateMonsterHealthVisibility();
+        }
+
+        private void UpdateMonsterHealthVisibility()
+        {
+            for (int i = 0; i < monsterHealthPool.Count; i++)
+            {
+                var bar = monsterHealthPool[i];
+                bool visible = liveHealthVisible && i < monsterHealthCount;
+                bar.Track.gameObject.SetActive(visible);
+                bar.Fill.gameObject.SetActive(visible && bar.Fill.transform.localScale.x > 0);
+            }
         }
         public void PresentRoomIntents(DungeonDraftInvalidMovement[] values)
         {

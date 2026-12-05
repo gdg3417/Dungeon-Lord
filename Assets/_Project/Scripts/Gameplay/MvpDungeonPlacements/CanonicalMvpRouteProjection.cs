@@ -56,8 +56,9 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
             {
                 SaveRoot root = JsonUtility.FromJson<SaveRoot>(
                     System.Text.Encoding.UTF8.GetString(validation.GetBytes()));
-                if (root?.primary == null || root.schemaVersion !=
-                    CanonicalSaveSchemaVersions.CurrentWritableTarget) return false;
+                int expectedVersion = validation.MonsterContinuity?.HasInvestment == true
+                    ? CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction : CanonicalSaveSchemaVersions.TrapApparatusIntroduction;
+                if (root?.primary == null || root.schemaVersion != expectedVersion) return false;
                 save = root.primary;
                 if (validation.ResearchPendingExplicitNull) save.researchPending = null;
                 if (validation.ResearchProgressExplicitNull) save.researchProgress = null;

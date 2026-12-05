@@ -15,7 +15,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string RuleIdentity(int formatVersion = 3)
         {
             if (formatVersion < 3 || formatVersion > TransactionalDungeonDraft.CurrentFormatVersion ||
-                Production == null || Configuration == null || Occupancy == null || Limits == null) return null;
+                Production == null || Configuration == null || Occupancy == null || Limits == null ||
+                formatVersion >= TransactionalDungeonDraft.MonsterFormatVersion && MonsterRuleIdentity == null) return null;
             using (var stream = new MemoryStream())
             using (var writer = new BinaryWriter(stream))
             {
@@ -41,6 +42,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(spatial.MaximumMaterializedTiles);
                 writer.Write(Limits.Whole.MaximumCandidateBytes); writer.Write(Limits.Whole.MaximumCopiedValueBytes);
                 writer.Write(Limits.Whole.MaximumUnknownMembers); writer.Write(Limits.Whole.MaximumUnknownMemberBytes);
+                if (formatVersion >= TransactionalDungeonDraft.MonsterFormatVersion) writer.Write(MonsterRuleIdentity);
                 writer.Flush(); return SpatialContractSha256.Compute(stream.ToArray());
             }
         }

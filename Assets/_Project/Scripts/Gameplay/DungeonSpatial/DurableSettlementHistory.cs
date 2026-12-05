@@ -2,13 +2,14 @@ using System;
 using System.Linq;
 using System.Globalization;
 using DungeonBuilder.M0.Economy;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using System.Text;
 using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // An exact transition authorization, never a writable save owner. Player builds have
-    // a narrowly scoped C2 foreground factory. Generic/manual history validation cannot opt into this mutation.
+    // a narrowly scoped production foreground factory. Generic/manual history validation cannot opt into this mutation.
     internal sealed class DurableSettlementHistory
     {
         private readonly byte[] predecessor, retiredOwner;
@@ -33,11 +34,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 #endif
         internal static DurableSettlementHistory CreateForeground(byte[] before, LivingDungeonState retired,
             RunHistoryState history, int maximum, SpatialSerializedInputLimits limits,
-            DungeonBuilder.M0.Gameplay.RunSimulation.RunExecution terminal, RunActiveManaReport activeMana)
+            RunExecution terminal, RunActiveManaReport activeMana)
         {
+            string executable = terminal?.Combat?.Kernel.RulesId;
+            bool actual = executable == ActualLevelCombatRules.Executable;
             if (maximum <= 0 || terminal == null || !terminal.IsTerminal || !terminal.OutcomeTaken ||
-                terminal.Combat?.Kernel.RulesId != MonsterRecoveryRules.Executable ||
-                !LivingDungeonForegroundConfig.IsProduction(retired?.Scheduler?.ProfileId))
+                !(actual || executable == MonsterRecoveryRules.Executable) ||
+                !LivingDungeonForegroundConfig.IsProduction(retired?.Scheduler?.ProfileId) ||
+                actual && (retired.Scheduler.ProfileId != LivingDungeonForegroundConfig.TwoFloorProfileId ||
+                    terminal.Outcome?.CombatExecutable != executable || activeMana == null ||
+                    !ReferenceEquals(terminal.Outcome.ActiveMana, activeMana)))
                 throw new InvalidOperationException("living.foreground.provenance_required");
             var writer = new ContractJsonWriter(limits); LivingDungeonContracts.Write(writer, retired);
             return new DurableSettlementHistory(before, writer.Finish(), history, maximum, activeMana);

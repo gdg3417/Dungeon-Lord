@@ -164,7 +164,7 @@ namespace DungeonBuilder.M0.Tests
                 update(); yield return null;
             }
             Assert.That(root.ForegroundActivity.RecentInteraction?.Kind, Is.EqualTo(RunStepKind.MonsterEngagement));
-            Assert.That(ui.Q<Label>("foregroundActivity").text, Does.Contain("attacks").Or.Contain("bypassed"));
+            Assert.That(ui.Q<Label>("foregroundActivity").text, Does.Contain("attacked").Or.Contain("bypassed"));
             canonical = root.SaveService.CanonicalSession.GetCurrentBytes();
             foreach (var size in new[] { new Vector2Int(720, 1280), new Vector2Int(1280, 720), new Vector2Int(360, 640) }) {
                 EditorTools.ProductionDungeonScreenshots.SetGameViewSize(size.x, size.y);
@@ -180,7 +180,7 @@ namespace DungeonBuilder.M0.Tests
             }
             CollectionAssert.AreEqual(canonical, root.SaveService.CanonicalSession.GetCurrentBytes());
             var profile = root.SaveService.ForegroundConfiguration.CreateProfile(root.SaveSpatialMigrationLimits.Canonical.ForSchema(13).Serialized);
-            var execution = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile);
+            var execution = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile, progression: root.SaveService.MonsterRules?.Progression);
             long finish;
             try { execution.DrainToCompletion(); finish = root.Save.livingDungeon.Parties.Single().AdmittedAt + execution.Inspect().LogicalTime; }
             finally { execution.Abandon(); }

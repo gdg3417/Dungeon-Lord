@@ -119,7 +119,8 @@ namespace DungeonBuilder.M0
             var owned = _canonicalSession == null ? null : DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 _canonicalSession.GetCurrentBytes(), _validationContext);
             return ProtectReservePreview(StructuralEconomyService.Preview(spatial, owned?.State, owned?.Investment,
-                current?.structureRuntime?.ManaReserve ?? double.NaN, _economy, _economyModifiers), owned?.State, spatial?.DetachedCandidate);
+                current?.structureRuntime?.ManaReserve ?? double.NaN, _economy, _economyModifiers), owned?.State,
+                spatial?.DetachedCandidate, owned?.MonsterContinuity);
         }
         public DetachedCanonicalWriteResult UndoStructuralRenovation(SaveData current)
         {
@@ -152,8 +153,11 @@ namespace DungeonBuilder.M0
 
         public string SavePath { get; private set; }
         public DetachedCanonicalSaveSession CanonicalSession => _canonicalSession;
+        internal MonsterRecoveryRules MonsterRules => _validationContext?.MonsterRecovery;
         public DungeonDraftContext DungeonDraftContext => _canonicalConfigured && _limits != null
-            ? new DungeonDraftContext(_production, _legacyGameplayConfiguration, _roomContentOccupancy, _limits, _compatibility, _removalPolicy)
+            ? new DungeonDraftContext(_production, _legacyGameplayConfiguration, _roomContentOccupancy, _limits, _compatibility, _removalPolicy) {
+                MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest
+            }
             : null;
         public bool TryRoomConstructionBaseCost(string definitionId, out double cost)
         { cost = 0; return _economy != null && _economy.TryRoom(definitionId, out cost); }
@@ -179,7 +183,7 @@ namespace DungeonBuilder.M0
 
         private StructuralEconomyPreview QuoteDungeonDraft(SaveData current, TransactionalDungeonDraft draft,
             DetachedCompleteSaveValidationResult owned, DetachedCanonicalSpatialSaveState candidate,
-            StructuralRouteRenovation prospective = null)
+            StructuralRouteRenovation prospective = null, MonsterDraftIntent prospectiveMonster = null)
         {
             var corridor = owned.CorridorContent;
             string[] corridorRetirements = Array.Empty<string>();
@@ -204,10 +208,93 @@ namespace DungeonBuilder.M0
                 draft.HasRouteRenovation || prospective != null ? draft.EconomicRetirements(prospective) : null,
                 draft.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
                 owned.CorridorContent, corridor);
-            result.RequiredReserveBefore = MonsterContinuity.RequiredReserve(owned.State, _validationContext.MonsterRecovery);
-            result.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, _validationContext.MonsterRecovery);
-            StructuralEconomyService.RefreshBalance(result, current?.structureRuntime?.ManaReserve ?? double.NaN, _economy);
+            var monsters = draft.MonsterIntents();
+            if (prospectiveMonster != null) monsters = monsters.Append(prospectiveMonster);
+            MonsterDraftEconomy.AdjustQuote(result, owned, candidate, monsters, _validationContext, _acquisition,
+                _economy, current?.structureRuntime?.ManaReserve ?? double.NaN, out var condition);
+            result.Monsters = condition;
             return result;
+        }
+
+        internal StructuralEconomyPreview PreviewMonsterDraft(SaveData current, TransactionalDungeonDraft draft,
+            MonsterDraftIntent intent)
+        {
+            var owner = ValidateRouteDraftBaseline(current, draft);
+            if (owner == null || intent == null || recoveryInputs?.Progression == null)
+                return new StructuralEconomyPreview { Reason = TransactionalDungeonDraft.StaleReason };
+            var spatial = draft.PreviewMonster(intent);
+            if (!spatial.IsValid) return new StructuralEconomyPreview { Reason = spatial.Reason };
+            if (intent.Acquires) intent.AcquiredId = spatial.Assignment.AssignmentId;
+            if (!intent.HasExactPayload) return new StructuralEconomyPreview { Reason = MonsterProgressionRules.Invalid };
+            return QuoteDungeonDraft(current, draft, owner, spatial.Candidate, prospectiveMonster: intent);
+        }
+
+        internal bool AcceptMonsterDraft(SaveData current, TransactionalDungeonDraft draft,
+            MonsterDraftIntent intent, out string reason)
+        {
+            var quote = PreviewMonsterDraft(current, draft, intent);
+            reason = quote.Reason;
+            return quote.IsAffordable && draft.ChangeMonster(intent);
+        }
+
+        // A confirmed immediate purchase uses the same command and canonical writer
+        // without creating or consuming a recoverable construction draft.
+        private sealed class ImmediateMonsterDraftStore : IDungeonDraftStore
+        {
+            private byte[] bytes;
+            public bool OutcomeUnknown => false;
+            public byte[] Read() => bytes;
+            public bool Write(byte[] expected, byte[] next)
+            {
+                if (!Matches(expected)) return false;
+                bytes = next;
+                return true;
+            }
+            public bool Delete(byte[] expected) => Write(expected, null);
+            private bool Matches(byte[] expected) => bytes == null ? expected == null :
+                expected != null && bytes.SequenceEqual(expected);
+        }
+
+        private TransactionalDungeonDraft CreateImmediateMonsterDraft(SaveData current) =>
+            TransactionalDungeonDraft.Create(current?.validatedCanonicalSpatialState, DungeonDraftContext,
+                new ImmediateMonsterDraftStore());
+
+        internal StructuralEconomyPreview PreviewImmediateMonsterAdvancement(SaveData current, MonsterDraftIntent intent)
+        {
+            // Successful foreground adoption presents its new canonical snapshot
+            // synchronously, before the writer clears its in-flight flag.
+            if (RequiresCanonicalRecovery) return new StructuralEconomyPreview
+                { Reason = DetachedCanonicalWriteAuthority.RecoveryRequiredReason };
+            if (current?.structureRuntime?.PlacementLocked == true) return new StructuralEconomyPreview
+                { Reason = "ui.banner.place_blocked_heat_crisis" };
+            return PreviewMonsterDraft(current, CreateImmediateMonsterDraft(current), intent);
+        }
+
+        internal DetachedCanonicalWriteResult AdvanceMonsterImmediately(SaveData current, MonsterDraftIntent intent,
+            double quotedCost, long quotedReserve, Func<GateEvaluationInput> purchaseInput)
+        {
+            if (intent?.Operation != MonsterDraftOperation.Advance || purchaseInput == null)
+                return Reject(TransactionalDungeonDraft.InvalidReason);
+            if (!PrepareForegroundAction(ref current)) return ForegroundBlocked();
+            try
+            {
+                var construction = CreateDungeonDraftStore();
+                if (construction == null) return Reject(TransactionalDungeonDraft.InvalidReason);
+                if (construction.Read() != null) return Reject("ui.dungeon.monster.finish_edit");
+            }
+            catch (System.IO.IOException) { return Reject(TransactionalDungeonDraft.RecoveryFailedReason); }
+
+            var immediate = CreateImmediateMonsterDraft(current);
+            var quote = PreviewMonsterDraft(current, immediate, intent);
+            if (!quote.IsAffordable) return Reject(quote.Reason);
+            if (quote.MonsterProgressionCost != quotedCost || quote.RequiredReserveAfter != quotedReserve)
+                return Reject("ui.dungeon.monster.quote_changed");
+            if (!immediate.ChangeMonster(intent) || !immediate.FlushNext())
+                return Reject(immediate.Reason ?? TransactionalDungeonDraft.InvalidReason);
+            return PublishDungeonDraft(current, immediate, purchaseInput());
+
+            DetachedCanonicalWriteResult Reject(string reason) =>
+                new DetachedCanonicalWriteResult(false, reason, false, false, null, null, null, null);
         }
 
         private string ApplyDraftCorridorTraps(DetachedCompleteSaveValidationResult owner,
@@ -427,6 +514,11 @@ namespace DungeonBuilder.M0
         public DetachedCanonicalWriteResult CommitDungeonDraft(SaveData current, TransactionalDungeonDraft draft, GateEvaluationInput? purchaseInput = null)
         {
             if (!PrepareForegroundAction(ref current)) return ForegroundBlocked();
+            return PublishDungeonDraft(current, draft, purchaseInput);
+        }
+
+        private DetachedCanonicalWriteResult PublishDungeonDraft(SaveData current, TransactionalDungeonDraft draft, GateEvaluationInput? purchaseInput)
+        {
             if (!_canonicalConfigured || _canonicalSession == null || _canonicalFileSystem == null)
                 return new DetachedCanonicalWriteResult(false, TransactionalDungeonDraft.InvalidReason,
                     false, false, null, null, null, null);
@@ -680,7 +772,8 @@ namespace DungeonBuilder.M0
             !recoveryTime.HasDeferredRecovery && !RequiresCanonicalRecovery;
 
         internal long ResearchProtectedReserve(SaveData candidate) =>
-            MonsterContinuity.RequiredReserve(candidate.validatedCanonicalSpatialState, _validationContext.MonsterRecovery);
+            MonsterContinuity.RequiredReserve(candidate.validatedCanonicalSpatialState, _validationContext.MonsterRecovery,
+                candidate.monsterContinuity);
 
         internal PlayerResearchActionResult CommitPlayerResearchTransition(SaveData current,
             Func<SaveData, PlayerResearchActionResult> stage, bool paidStart = false)
@@ -841,7 +934,8 @@ namespace DungeonBuilder.M0
                     request.Kind == DetachedCanonicalMutationKind.StructuralReplacement) &&
                     StructuralEditService.TryFingerprint(result.Validation.State, _limits.Canonical, out string fingerprint))
                     _undo = new RenovationUndo { Previous = previous.State, Investment = previous.Investment,
-                        Fingerprint = fingerprint, Paid = beforeMana - result.RuntimeProjection.structureRuntime.ManaReserve - result.RecoveryManaSpent,
+                        Fingerprint = fingerprint, Paid = beforeMana - result.RuntimeProjection.structureRuntime.ManaReserve -
+                            result.RecoveryManaSpent - result.TrapRestorationManaSpent,
                         Started = _monotonicSeconds() };
                 _canonicalSession = result.Session; CanonicalRuntimePublished?.Invoke(result.RuntimeProjection);
             }
@@ -873,7 +967,7 @@ namespace DungeonBuilder.M0
                 _floorConstructionProfiles, _floorConstructionResearch, _production,
                 _legacyGameplayConfiguration, _limits.Canonical);
             if (preview.IsValid && current.structureRuntime.ManaReserve - preview.Profile.ConstructionMana <
-                MonsterContinuity.RequiredReserve(state, _validationContext.MonsterRecovery))
+                MonsterContinuity.RequiredReserve(state, _validationContext.MonsterRecovery, current?.monsterContinuity))
             { preview.IsAffordable = false; preview.Reason = MonsterRecoveryRules.Insufficient; }
             return preview;
         }
@@ -886,7 +980,8 @@ namespace DungeonBuilder.M0
             double mana = current?.structureRuntime?.ManaReserve ?? double.NaN;
             if (construction?.Candidate != null)
             {
-                long reserve = MonsterContinuity.RequiredReserve(current.validatedCanonicalSpatialState, _validationContext.MonsterRecovery);
+                long reserve = MonsterContinuity.RequiredReserve(current.validatedCanonicalSpatialState, _validationContext.MonsterRecovery,
+                    current.monsterContinuity);
                 bool affordable = StructuralEconomySnapshot.Nonnegative(mana) && mana >= construction.Profile.ConstructionMana &&
                     mana - construction.Profile.ConstructionMana >= reserve;
                 string reason = !StructuralEconomySnapshot.Nonnegative(mana) || mana < construction.Profile.ConstructionMana
@@ -1004,16 +1099,16 @@ namespace DungeonBuilder.M0
             preview.Economy = StructuralEconomyService.Preview(preview, owned?.State,
                 owned?.Investment, current?.structureRuntime?.ManaReserve ?? double.NaN,
                 _economy, _economyModifiers);
-            ProtectReservePreview(preview.Economy, owned?.State, preview.DetachedCandidate);
+            ProtectReservePreview(preview.Economy, owned?.State, preview.DetachedCandidate, owned?.MonsterContinuity);
             return preview;
         }
 
         private StructuralEconomyPreview ProtectReservePreview(StructuralEconomyPreview preview,
-            DetachedCanonicalSpatialSaveState before, DetachedCanonicalSpatialSaveState after)
+            DetachedCanonicalSpatialSaveState before, DetachedCanonicalSpatialSaveState after, MonsterContinuityState monsters)
         {
             if (preview == null || before == null || after == null) return preview;
-            preview.RequiredReserveBefore = MonsterContinuity.RequiredReserve(before, _validationContext.MonsterRecovery);
-            preview.RequiredReserveAfter = MonsterContinuity.RequiredReserve(after, _validationContext.MonsterRecovery);
+            preview.RequiredReserveBefore = MonsterContinuity.RequiredReserve(before, _validationContext.MonsterRecovery, monsters);
+            preview.RequiredReserveAfter = MonsterContinuity.RequiredReserve(after, _validationContext.MonsterRecovery, monsters);
             StructuralEconomyService.RefreshBalance(preview, preview.CurrentMana, _economy);
             return preview;
         }

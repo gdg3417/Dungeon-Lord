@@ -94,7 +94,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(service.CanonicalSession, Is.SameAs(session), "No extra research write after foreground barrier");
             var party = root.Save.livingDungeon.Parties.Single();
             var profile = service.ForegroundConfiguration.CreateProfile(root.SaveSpatialMigrationLimits.Canonical.ForSchema(13).Serialized);
-            var execution = LivingDungeonContracts.Restore(party, profile); long finish;
+            var execution = LivingDungeonContracts.Restore(party, profile, progression: root.SaveService.MonsterRules?.Progression); long finish;
             try { execution.DrainToCompletion(); finish = party.AdmittedAt + execution.Inspect().LogicalTime; }
             finally { execution.Abandon(); }
             advance((finish - root.TimeService.SampleForeground()) / 1000d + .001); update();
@@ -411,7 +411,7 @@ namespace DungeonBuilder.M0.Tests
             advance((root.Save.livingDungeon.Scheduler.NextOpportunityTime.Value - root.TimeService.SampleForeground()) / 1000d + .001);
             update(); PumpSceneToClosed(); Assert.That(root.Save.livingDungeon.Parties.Count, Is.EqualTo(1));
             var profile = service.ForegroundConfiguration.CreateProfile(root.SaveSpatialMigrationLimits.Canonical.ForSchema(13).Serialized);
-            var execution = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile);
+            var execution = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile, progression: root.SaveService.MonsterRules?.Progression);
             long finish; RunOutcomeRecord expected;
             try {
                 expected = execution.DrainToCompletion();
@@ -504,7 +504,7 @@ namespace DungeonBuilder.M0.Tests
                 if (!edited && root.Save.livingDungeon.Parties.Count == 1 && controller.World.ForegroundPartyVisible) {
                     var party = root.Save.livingDungeon.Parties.Single();
                     var bytes = root.SaveService.CanonicalSession.GetCurrentBytes();
-                    var execution = LivingDungeonContracts.Restore(party, profile);
+                    var execution = LivingDungeonContracts.Restore(party, profile, progression: root.SaveService.MonsterRules?.Progression);
                     try {
                         oldGeometry = execution.Snapshot.Floors[0].KnowledgeFingerprint;
                         while (!execution.IsTerminal) {
@@ -531,7 +531,7 @@ namespace DungeonBuilder.M0.Tests
                     Assert.That(EditMode.LivingDungeonPhaseABaselineTests.Structured(CombatC0Diagnostics.Events(root.Save.runHistory.LatestOutcome)),
                         Is.EqualTo(EditMode.LivingDungeonPhaseABaselineTests.Structured(CombatC0Diagnostics.Events(expected))));
                     Assert.That(CombatC0Diagnostics.ChargedWork(root.Save.runHistory.LatestOutcome), Is.EqualTo(CombatC0Diagnostics.ChargedWork(expected)));
-                    var second = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile);
+                    var second = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile, progression: root.SaveService.MonsterRules?.Progression);
                     try { Assert.That(second.Snapshot.Floors[0].KnowledgeFingerprint, Is.Not.EqualTo(oldGeometry)); }
                     finally { second.Abandon(); }
                     TestContext.WriteLine("Loaded production config: checkpointBytes=" + maximumBytes + " replay=" + replay +
