@@ -74,7 +74,7 @@ Keep `p128` “Mana Overflow”. Replace `p129` “Dungeons absorb mana continuo
 
 **Manuscript text**
 
-In Eldara, sustained uncontrolled mana can overwhelm a dungeon’s containment. This is known as mana overflow. It can destabilize structures, accelerate monster spawning and weaken internal containment. The Core’s spendable mana limit in play does not trigger this phenomenon. The physical fate of discarded mana has not been established.
+In Eldara, sustained uncontrolled mana can overwhelm a dungeon’s containment. This is known as mana overflow. It can destabilize structures, accelerate monster spawning and weaken internal containment. Reaching maximum spendable mana does not trigger overflow in current MVP gameplay. The relationship between wallet capacity and physical mana containment, including the fate of discarded mana, remains undefined.
 
 Dungeon Breaks, uncontrolled spawning and escape remain world phenomena outside ordinary play in the player’s dungeon. Raids and Dungeon Breaks are outside MVP gameplay. Any future playable Breaks depend on an established raid system and separately approved design.
 
@@ -137,7 +137,7 @@ Adventurer activity also creates real costs for a dungeon, including revival, tr
 In the game, attribute approved action spill and death receipts to their authentic sources and apply each at its approved single settlement boundary. Preserve pre-own-Heat sampling, caps, precision, reserve and expenses. Lore adds no income formula. [Settlement clause](workshops-1-10-living-dungeon-and-ui.md#mana-and-heat-at-terminal-settlement).
 
 ### L1e
-The capped mana wallet remains the sole spendable authority. Clipped credit is discarded by gameplay rules. The physical fate of clipped mana and any distinct containment capacity remain undefined.
+The capped mana wallet remains the sole spendable authority. Clipped credit is discarded by gameplay rules. Reaching maximum spendable mana does not trigger overflow in current MVP gameplay. The relationship between wallet capacity and physical mana containment, including the fate of clipped mana, remains undefined.
 
 ### L1f
 Overflow and Dungeon Breaks exist in Eldara. Keep wallet-triggered overflow, Break gameplay, uncontrolled spawning and monster escape outside the MVP.
