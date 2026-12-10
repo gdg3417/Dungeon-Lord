@@ -270,6 +270,8 @@ Standalone campaign `ea844342ea0747e9a48b5191223b5016` reused that sealed player
 
 ### Independent merge-readiness review
 
+The following records the original submission. The owner merged #283 after independent acceptance at the exact reviewed head. [Final acceptance and retained risks](../testing/evidence/phase-8-starter-monsterology-final.md#2026-12-10-independent-disposition-and-merge).
+
 Final qualification used source `ae7e3140aaf3ea3af4ef07b6db27f9fa351a2d6c` against main `ce744639d4bdd2a1919d2ff295d22430ecf0717c`. All applicable automated execution gates completed. The combined EditMode assessment accounts for 3,030 cases with 2,996 applicable prior passes, 33 fresh passes and one authorized platform skip. All 4,484 PlayMode cases ran in the exact candidate selection, yielding 4,474 passes and 10 authorized skips. The separate Windows test-player filesystem case and both sustained foreground profiles passed. The assessment retains every original adverse campaign verdict and records the earlier intermittent corridor and Windows replacement observations for independent review.
 
 The fresh Windows x64 Development player migrated and reopened the exact retained schema-19–22 inputs, explicitly refused the obsolete schema-23 fixture with identical bytes, and verified all four frozen checkpoints. Its isolated revival scenario opened and reopened with both defenders combat-ready and the reserve protected. The owner acceptance recorded above remains applicable to the tested gameplay. The runtime correction affects the historical schema-22 migration boundary.
