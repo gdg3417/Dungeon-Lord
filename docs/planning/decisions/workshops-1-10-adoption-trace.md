@@ -107,6 +107,17 @@ The final ratifications and explicit later owner amendments control. Inherited n
 | U7.01 (878, 900), U7.02 (906, 930), U7.03 (936, 960) | [Starter and tutorial](workshops-1-10-progression-and-economy.md#starter-setup-and-tutorial-admission) | W8-Q09/10; W10-Q04 |
 | U8.03 (1024, 1048, 1061) | [Native and release gates](../phase-8-dependency-roadmap.md#private-native-qualification-and-public-release) | W8-Q10/11/12; W9-Q05 |
 
+### Exact source clauses clarified in independent review
+
+| Source locator in the versioned register above | Adopted clause or precedence | Qualification route |
+| --- | --- | --- |
+| W3 S3.07a–i (504–512) and W5 B6.02g (742, ratified 747–753) | [Protected withdrawal](workshops-1-10-spatial-and-ecology.md#protected-withdrawal). Reverse the walked required route, hold or lawfully yield, no new attacks by previously bypassed defenders, and review optional dead-end egress before implementation. | W3-Q04/Q07/Q09; W5-Q07 |
+| W4 A5.01a–b revised Option C (447–448, ratified 458) | [Architecture Research entitlements](workshops-1-10-spatial-and-ecology.md#architecture-research-entitlements). Intermediate on valid Architecture Fundamentals Claim and approved profile, with failed qualification returned to owner. | W4-Q01/Q04/Q05 |
+| W6 L3.02f (429, ratified 436) | [Paid nodes and actual stock](workshops-1-10-blueprints-and-loot.md#owned-nodes-and-actual-paid-stock). Refill pause leaves lawful collection of existing paid units intact. | W6-Q05/Q06; L8-S05 |
+| W8 U2.02b owner amendment (320–324) | [Decision 39 precedence](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-39---adding-room-content) and [catalog-first successor](workshops-1-10-living-dungeon-and-ui.md#map-live-observation-and-responsive-interaction). | W8-Q02/Q03 |
+| W8 U4.02a–h revised B1 (610–617, ratified 622–626) | [Heat Details](workshops-1-10-living-dungeon-and-ui.md#heat-details). Actual thresholds, effects and supported history, truthful offline state and safe Edit navigation. | W8-Q05 |
+| W9 M6.01e (412, ratified 421) and W10 G1.01 | [November 27 historical allocation](../post-gd60-mvp-execution-plan.md#historical-november-27-milestone-allocation). Current sequencing follows the accepted #283 scope and the adopted successor roadmap. | W9-Q12; W10-Q01 |
+
 ### W9
 
 `Dungeon_Lord_MVP_Completion_and_Qualification_Decision_Register_v1.0.md` in `Sources/` of the verified archive. Calibration through complete committed content, Testing Ready, private native/alpha, final product and separate public release are open. M3.04 Option C supersedes the earlier proposal and timing only. Retain role/owner gates.
@@ -141,7 +152,7 @@ The #280 original L7A–D Research/capability/value, collection and Ward tables 
 
 ## Lore reconciliation
 
-`Dungeon_Lord_Lore_Reconciliation_Register_v1.0.md`, final ratifications and controlling index, 51 principles. The [verbatim owner commodity amendment](workshops-1-10-world-lore-amendment.md#l3g) extends L3g. The preserved original DOCX is the external manuscript snapshot. The entire [owner application copy](workshops-1-10-world-lore-amendment.md) is present. External application and publication remain outside the PR. The exact gameplay bindings, technical/authoring gates and provisional evidence remain at the owning clauses.
+`Dungeon_Lord_Lore_Reconciliation_Register_v1.0.md`, final ratifications and controlling index, 51 principles. The [verbatim owner commodity amendment](workshops-1-10-world-lore-amendment.md#l3g) extends L3g. The preserved original DOCX is the external manuscript snapshot. Use the [owner application patch](workshops-1-10-world-lore-amendment.md#owner-application-patch) against the hashed snapshot. Exact paragraphs and clean manuscript text are separate from the repository clause index. External application and publication remain outside the PR. The exact gameplay bindings, technical/authoring gates and provisional evidence remain at the owning clauses.
 
 | Ratified principle | Exact final index line | Governing clause | Qualification |
 | --- | --- | --- | --- |

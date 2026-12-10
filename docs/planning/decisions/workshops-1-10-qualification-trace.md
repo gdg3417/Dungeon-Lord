@@ -52,9 +52,9 @@ Record source, config, capture/rule/fixture/seed/save/build/platform identity, e
 | Route | Source line | Owner stage | Required production evidence | Owning clause |
 | --- | --- | --- | --- | --- |
 | W3-Q01 | 76 | Spatial contract | Actual five-to-one transforms, openings, walls, weighted budgets, nonoverlap and clearance | [Structural geometry and capacity][s1] |
-| W3-Q02 | 77 | Spatial movement | Concurrent swept bodies, movement speed/collision, diagonal and protected withdrawal | [Movement and combat][s2] |
+| W3-Q02 | 77 | Spatial movement | Concurrent swept bodies, speed, diagonals, collision and legitimate regroup or arrival, including the movement rules used by protected withdrawal | [Movement and combat][s2] |
 | W3-Q03 | 78 | Spatial combat | Actual point-pair reach, delivery/body checks, traps and per-recipient rules | [Movement and combat][s2] |
-| W3-Q04 | 79 | Spatial combat/ecology | Legitimate initial participation/reinforcement, lawful disengagement boundaries and no fabricated clear | [Perception and tactics][s6] |
+| W3-Q04 | 79 | Spatial combat/ecology | Legitimate perception, reinforcement and actual resolution. Protected withdrawal reverses the walked required route, excludes shortcuts and new attacks by bypassed or reinforcing defenders, permits bounded lawful yielding and preserves reached traps, current-floor Entrance Hall arrival and settlement. Keep unresolved optional dead-end egress at its implementation gate | [Protected withdrawal](workshops-1-10-spatial-and-ecology.md#protected-withdrawal) and [perception][s6] |
 | W3-Q05 | 80 | Spatial UI | Shared map, transformed selection/range, coarse/fine view and atomic draft | [Map and live UX][u2] |
 | W3-Q06 | 81 | Spatial native transition | Exact native roundtrip and unsupported-input refusal with originals and frozen captures | [Versioning and activation][s7] |
 | W3-Q07 | 82 | Spatial deterministic integration | Canonical same-time ordering, fixed seeds, frame independence, resumable lifecycle | [Versioning and activation][s7] |
@@ -71,7 +71,7 @@ Record source, config, capture/rule/fixture/seed/save/build/platform identity, e
 | W4-Q01 | 148 | Spatial/Architecture | Actual masks, sizes/heights, occlusion, orientations, fit and authored conditional profiles | [Architecture profiles][s3] |
 | W4-Q02 | 149 | Spatial/environment | Paired layouts, genuine route effects and additive water/corpse timing | [Architecture profiles][s3] |
 | W4-Q03 | 150 | Ownership/economy | Placed/custody identity, free legal reuse, explicit retirement/refund, Reset Floor | [Ownership and placement][s4] |
-| W4-Q04 | 151 | Architecture Research | Independent environmental unlock order, legacy claims, permits and Core requirements | [Architecture profiles][s3] |
+| W4-Q04 | 151 | Architecture Research | Qualified Intermediate entitlement on Architecture Fundamentals Claim, no earlier access or free room, failed-profile owner disposition, independent environmental unlocks in both orders after claimed Fundamentals and introductory Analysis, legacy and permit/Core rules | [Architecture profiles][s3] |
 | W4-Q05 | 152 | Architecture retrofit | Eligible staged/committed hosts, exact existing pillars, incremental paid composite | [Ownership and placement][s4] |
 | W4-Q06 | 153 | Construction UI | Actual map intent, selection, provisional charge, localized blockers and draft apply | [Map and live UX][u2] |
 | W4-Q07 | 154 | Spatial native transition | Native format, exact originals and verified reproducible successor capture | [Versioning and activation][s7] |
@@ -91,7 +91,7 @@ Record source, config, capture/rule/fixture/seed/save/build/platform identity, e
 | W5-Q04 | 98 | Perception | Real observable occlusion/senses without inaccessible facts or exact hidden tracking | [Perception and tactics][s6] |
 | W5-Q05 | 99 | Navigation | Bounded similarly efficient legal path variation, canonical reproducibility and backtracking | [Perception and tactics][s6] |
 | W5-Q06 | 100 | Optional interaction | Known optional pursuit/skip, actual legal collector and combat prohibition | [Perception and tactics][s6] |
-| W5-Q07 | 101 | Combat tactics/withdrawal | Actual seek/bypass/engagement and protected withdrawal with genuine observation | [Movement and combat][s2] |
+| W5-Q07 | 101 | Combat tactics/withdrawal | Actual seek, bypass or later ordinary engagement. A bypassed defender behind the party cannot attack or pursue during protected withdrawal. Verify bounded hold/yield, authorized return traps, actual arrival, exact-once settlement and save/reopen | [Movement and combat][s2] |
 | W5-Q08 | 102 | Hazards | Trap authorization, definition-specific trigger/recipient/effect and actual HP | [Movement and combat][s2] |
 | W5-Q09 | 103 | Monster ecology | Local same-family alerts, mixed perceptions, stationed return and passage | [Perception and tactics][s6] |
 | W5-Q10 | 104 | Native continuation/offline | Reopen at perception, choice, motion and combat, exact eligible offline | [Versioning and activation][s7] |
@@ -108,8 +108,8 @@ Record source, config, capture/rule/fixture/seed/save/build/platform identity, e
 | W6-Q02 | 134 | Discovery sources | Both families, actual L1/10/11/20 and Ore L2/3, lawful class and natural nonlethal source | [Equipment crosswalk][b2] |
 | W6-Q03 | 135 | Catalog/Research | 24/78/4/20, Bronze Authorization after three Iron claims and claimed Core 3; no active Silver | [Equipment crosswalk][b2] |
 | W6-Q04 | 136 | Paid ownership/UI | Distinct owned node identity, actual reuse, stock, Ward and atomic retirement | [Paid nodes and stock][b3] |
-| W6-Q05 | 137 | Stock maintenance | Active vacancy only, canonical usable-order payment, legal weighted units and retries | [Paid nodes and stock][b3] |
-| W6-Q06 | 138 | Physical collection | Authentic node perception, lawful actual collector, one visit attempt and live stock | [Collection and Ward][b4] |
+| W6-Q05 | 137 | Stock maintenance | Active vacancy, canonical payment order, weights and retries. Pausing prevents new paid units while already paid stock remains legally collectible at its original basis. Resume waits for the next eligible refill opportunity | [Paid nodes and stock][b3] |
+| W6-Q06 | 138 | Physical collection | Authentic node perception, actual eligible collector and one visit attempt, including collection of already paid units during refill pause | [Collection and Ward][b4] |
 | W6-Q07 | 139 | Ward combat | Capability-first Mage/Cleric, genuine support, Arcane f-R1 with weak/full/strong controls | [Collection and Ward][b4] |
 | W6-Q08 | 140 | Ward ownership | Actual rank purchase, selected reserve, linked ownership, independent custody/retirement | [Collection and Ward][b4] |
 | W6-Q09 | 141 | Extraction/custody | Exclusive item custody, seeded survivor extraction, exactly-once capped refund | [Custody and extraction][b5] |
@@ -143,10 +143,10 @@ Record source, config, capture/rule/fixture/seed/save/build/platform identity, e
 | Route | Source line | Owner stage | Required production evidence | Owning clause |
 | --- | --- | --- | --- | --- |
 | W8-Q01 | 47 | Navigation | All navigation, contextual selections, modal recovery, stale context and safe destination | [Map and live UX][u2] |
-| W8-Q02 | 48 | Map/placement | Fit Floor, fine grid, both placement orders and selected transforms without hidden edits | [Map and live UX][u2] |
+| W8-Q02 | 48 | Map/placement | Fit Floor and real fine grid. Open the content catalog and select a definition or eligible instance without room selection, target a legal destination deliberately and retain room-first management, transformed preview and invalid-target rejection | [Map and live UX][u2] |
 | W8-Q03 | 49 | Draft and custody | Exact/lower/higher/no owned stock, signed prices, reason, single commit and stale refusal | [Ownership and placement][s4] |
 | W8-Q04 | 50 | Live observation | Actual actors, tracking override, captured context, two tutorial visits and replacement readiness | [Map and live UX][u2] |
-| W8-Q05 | 51 | HUD/Analysis | Truthful HUD/Heat and bounded attributed Analysis with configuration changes | [HUD and Analysis][u3] |
+| W8-Q05 | 51 | HUD/Analysis | Authoritative Heat thresholds, tier effects and up to three genuine causes, including fewer or unavailable, confirmed versus pending offline effects and discarded excess where supported. Verify HUD and More entry, safe Edit resource-detail entry, compatible floor/camera/selection return, accessibility, readiness and shortages, and bounded attributed Analysis | [HUD and Analysis][u3] |
 | W8-Q06 | 52 | Research/Blueprints | Actual Research states, slots, free analysis, paid gates, accessible orientation | [Research, Help and layouts][u4] |
 | W8-Q07 | 53 | Stock/quest UI | Stock, Ward, quest progress and transparent retirement and claim consequences | [Research, Help and layouts][u4] |
 | W8-Q08 | 54 | Launch/return lifecycle | Cold launch/resume/terminate, confirmed status and no premature apply, latest return | [Confirmed inspection and return][u1] |
@@ -184,7 +184,7 @@ The original [L8.01 rows](evidence/2026-11-30-phase8-workshops/Dungeon_Lord_Blue
 | L8-S02 | 402 | Matched lawful trap/combat/retreat, wipe and real loss versus salvage, exact unique samples. | [Discovery][b1] |
 | L8-S03 | 403 | Iron/Bronze, actual levels and Core 3 with three Iron claims, analysis before paid authorization, slots/reopen. Third position deferred. | [Crosswalk][b2] |
 | L8-S04 | 404 | Comparable available Basic/Cache/Hoard, legal rarity, specialization, actual costs and fallback. | [Stock][b3] |
-| L8-S05 | 405 | Scarcity, reserve, recovery/order/partial refill, inactivity and atomic renovation. | [Vacancy and recovery][t2] |
+| L8-S05 | 405 | Scarcity, reserve, recovery order, partial and inactive refill, pause/resume with already stocked units collectible, and atomic renovation. | [Vacancy and recovery][t2] |
 | L8-S06 | 406 | Multiple floors, all/mixed/no survivors, earlier-floor refill, uniquely paid items, actual Heat/refund. | [Extraction][b5] |
 | L8-S07 | 407 | Reward/lethal/hybrid layouts, independent actual and expected value, legal recruitment and expenses. | [Valuation][b5] |
 | L8-S08 | 408 | Actual Ward rank and level/role profiles, Arcane mitigation and f-R1, one attempt and lawful custody. | [Ward][b4] |
@@ -213,11 +213,11 @@ Final `Qualification_Ledger.md`, W10 additions. Q01 and Q06–08 apply to docume
 
 | Route | Required evidence | Governing clause |
 | --- | --- | --- |
-| W10-LQ01 | L1a–i. Actual spill/death/expenses, exact clipped receipts, no added wallet overflow or XP mechanic. | [Settlement][t3] |
+| W10-LQ01 | L1a–i. Confirm the exact manuscript patch replaces the constant-sink and guaranteed prevention text. Preserve authentic spill/death/expenses and clipping without a wallet-to-overflow rule or XP mechanic. | [Settlement][t3] |
 | W10-LQ02 | L2a–j. Same individual through paid acquisition/advancement, restoration/custody/reopen and lawful retirement. | [Recovery][t2] |
 | W10-LQ03 | L3a–l and verbatim amendment. Exact Iron/Bronze and commodity rows by position, natural reachability, legacy and no active Silver. | [Catalog][b2] |
 | W10-LQ04 | L4a–j. Separate authentic sample, free analysis, paid Research/stock, actual reclaim and manual quest reward. | [Discovery][b1] · [Claims][p5] |
-| W10-LQ05 | L5a–j. Both cooling stages, true casualties/reports, two tutorial visits, truthful fairness, Faerie and mystery. | [Settlement][t3] · [Starter][p2] |
+| W10-LQ05 | L5a–j. Both cooling stages, true casualties/reports, two tutorial visits and truthful fairness. Verify exact manuscript anchors for the Faerie and retained uncertainty of the player and Sacrifice God. | [Settlement][t3] · [Starter][p2] |
 
 ## Adoption document verification
 

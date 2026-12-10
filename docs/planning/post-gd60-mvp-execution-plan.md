@@ -11,6 +11,8 @@ The 2026-12-10 adoption governs current sequencing after the [independently acce
 
 ### Historical November 27 milestone allocation
 
+**2026-12-10 successor precedence.** The retained allocation, including its original statements about current execution and the next gameplay PR, records the November 27 baseline and its follow-up. #283 completed the qualified 3A.2 scope. The active section above and the successor roadmap govern sequencing after this adoption, including the fresh dependency review before spatial successor planning. [Current roadmap](phase-8-dependency-roadmap.md#workshops-1-10-successor-sequence).
+
 Owner-approved at verified main `bc0354dfb51ccf8ace19e31db2d73f27abe0b727` after #277. This section governs current execution and supersedes earlier recommended PR sequencing. The earlier phases, decisions and evidence below keep their original scope and baseline. Use [the gameplay decision register](decisions/gameplay-decision-log.md#active-milestone-dispositions-2026-11-27), the [Phase 8 dependency detail](phase-8-dependency-roadmap.md#current-product-milestone-ownership-2026-11-27) and the existing locked-scope checklist in this plan. Reassess ordering after each completed capability and bring prerequisites forward when needed.
 
 | Milestone | Open requirements, dependencies and acceptance |
@@ -30,7 +32,11 @@ Each row owns its outstanding acceptance. Existing qualification receipts apply 
 Milestone 3A.1 merged in [PR #281](https://github.com/gdg3417/Dungeon-Lord/pull/281).
 The [3A.2 handoff](phase-8-dependency-roadmap.md#milestone-3-successor-acceptance)
 follows the bounded [qualification process improvement](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification).
-3A.2 remains the next gameplay PR.
+The original next-step statement read:
+
+> 3A.2 remains the next gameplay PR.
+
+[Qualified completion in #283](../../Docs/testing/evidence/phase-8-starter-monsterology-final.md#2026-12-10-independent-disposition-and-merge).
 
 The 2026-11-30 owner amendment sets economic correctness and functional shortage recovery as Trapcraft acceptance. The measured negative returns remain open balance debt. Monsterology will measure combat, recovery and progression costs. Architecture will reconcile durable Core Level with the approved progression and passive mana rules. Conduct the interim assessment after those capabilities are available, then retain complete economy acceptance at MVP completion. [Owner decision](decisions/gameplay-decision-log.md#2026-11-30-owner-amendment--trapcraft-economy-acceptance), [follow-up checkpoints](phase-8-dependency-roadmap.md#research-and-playable-trapcraft-intake-2026-11-29).
 

@@ -389,6 +389,8 @@ Exact future behavior is not locked here.
 
 ## Decision 39 - Adding room content
 
+**2026-12-10 successor precedence.** W8 U2.02 supersedes mandatory room selection for opening the monster, trap or loot catalog and selecting content in the successor. Support catalog-first targeting and room-first management on the shared map. Deliberate placement must resolve a legal target under the existing category and transaction rules. The original lock below records the predecessor scope. [Catalog-first successor clause](decisions/workshops-1-10-living-dungeon-and-ui.md#map-live-observation-and-responsive-interaction).
+
 **Approved design lock:** Room-first contextual management for MVP. Select a room, then manage Monsters, Traps, and Loot through the room's contextual interface.
 
 ## Decision 40 - Content appearance in Edit Mode

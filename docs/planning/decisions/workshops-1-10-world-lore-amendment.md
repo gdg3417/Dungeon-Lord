@@ -1,10 +1,128 @@
 # Revised Canonical World Lore amendment
 
-Owner application copy, 2026-12-10. The external **Revised Canonical World Lore** manuscript is the single world-lore authority. Its approved amendment is below, for the owner to apply to that authority. This repository record controls how L1–L5 apply to Dungeon Lord specifications and player-facing terminology. The original manuscript snapshot, `Revised Canonical World Lore.docx` (SHA-256 `aef63f5b20d234ef7bd20b8c2cee98bba3ce4947cdb3c87c4a1e131394ca5387`), stays intact. Applying this text to the external canonical manuscript and any publication remain owner actions. Retain unaffected world history, legends and the higher power tiers verbatim. Use the final Lore Reconciliation Register v1.0, controlling principle index and exact 2026-12-09 ratifications. The [source and qualification trace](workshops-1-10-adoption-trace.md) identifies every clause.
+Owner application copy, 2026-12-10. The external **Revised Canonical World Lore** manuscript is the single world-lore authority. The exact source snapshot is `Revised Canonical World Lore.docx`, SHA-256 `aef63f5b20d234ef7bd20b8c2cee98bba3ce4947cdb3c87c4a1e131394ca5387`. The owner applies the patch to the external manuscript and controls publication. The source snapshot stays intact. [Decision and qualification trace](workshops-1-10-adoption-trace.md#lore-reconciliation).
+
+## Owner application patch
+
+Apply the operations below to a working copy of the verified snapshot. The `p` locators are zero-based original top-level Word body paragraphs, counting empty paragraphs and excluding paragraphs inside tables. The exact quoted anchors identify the original text even after earlier edits shift the indices. For each operation, copy only the text under **Manuscript text**. Preserve all sections, paragraphs and tables outside the specified ranges and retain the neighboring headings and styles. A heading change is called out explicitly. Check that both boundary anchors match before replacing a range.
+
+### Player identity
+
+Insert immediately after `p11` “The player is a fully sentient dungeon core.” and before `p12` “You are not a passive system component. You are an independent intelligence navigating:”. Keep the existing player role and the later origin accounts.
+
+**Manuscript text**
+
+The Core’s sentience is certain. The origin of this particular Core remains unknown.
+
+### Research, Blueprints and rewards
+
+Insert after `p46` “This is why kingdoms tolerate dangerous dungeons longer than they should. Shutting one down can collapse an entire local economy.” and before `p48` “Dungeon Monsters and Wild Monsters”. Use **Research, Blueprints and Rewards** as the new subsection heading.
+
+**Manuscript text**
+
+**Research, Blueprints and Rewards**
+
+A Dungeon Core learns to master reliable capabilities through knowledge, experimentation and mana investment. It can grow in knowledge and dungeon capabilities without advancing through Eldara’s power tiers for beings.
+
+Genuine loss and salvage can yield useful material or information about a mana pattern. Free analysis interprets sufficient evidence. Paid Blueprint Research establishes a reliable pattern for creation. The Core spends mana separately to manifest each authorized item for stock. When eligible stock is lost, the Core can reclaim a portion of the mana originally spent to create it. Learned item patterns do not reproduce living creatures or restore adventurers to life.
+
+The Faerie may explain Research and quest rewards. Main quest mana rewards are one-time gameplay progression rewards that the player chooses when to claim. The rewards establish no in-world donor, hidden reserve or natural source of mana.
+
+### Dungeon Formed Monsters
+
+Under `p49` “Dungeon Formed Monsters”, keep the formation description in `p50`–`p52`. Replace only `p53` “These monsters are bound to the dungeon while alive. They do not reproduce naturally within the dungeon.” Keep `p55` “Wild Monsters and Dungeon Born Creatures” and its body.
+
+**Manuscript text**
+
+A Dungeon Core learns reusable patterns for forming monsters. Knowledge of a base template gives the Core the ability to form that kind of monster. Forming an actual individual requires its own investment under the applicable formation rules.
+
+Each formed monster develops a unique template through its experiences, knowledge, skills and lawful advancement. The Core retains that template for as long as the individual belongs to it, including when the monster is defeated or unassigned. Advancing, evolving or changing the class of a monster develops the same individual. Moving or redeploying it preserves its identity. A newly formed monster has its own template and history.
+
+Defeat can destroy or disable the monster’s active manifestation. Under the applicable conditions and costs, the Core can use the retained template to restore the same individual to functional health. Retiring a monster relinquishes its unique template and retains the reusable formation knowledge. Retirement releases no living monster into the world. The Core cannot acquire a restorable template for an adventurer or another creature it did not form simply by observing it, encountering it or witnessing its death.
+
+### Reproduction in player dungeons
+
+Keep `p107` “Why Player Dungeons Do Not Reproduce Monsters”. Replace `p108` “In player controlled dungeons, monster reproduction does not occur because:” through `p110` “This explanation is purely narrative but keeps world logic consistent.” inclusive. Keep the broader world account at `p101` “Dungeon Formed Monster Reproduction” through `p105` “This is one of the primary reasons dungeon containment exists at all.” Keep `p112` “Dungeon Born Monsters and Internal Societies” and its body, including the rare ancient societies.
+
+**Manuscript text**
+
+Dungeon Formed Monsters do not reproduce naturally under the player’s Core. Ordinary play in the player’s dungeon does not include uncontrolled escape, migration, reproduction or independent monster populations. Wild monsters and Dungeon Born populations outside a Core’s control remain part of Eldara’s history. What happens to a formed monster’s unique template if it escapes a Core’s control remains unknown.
+
+### Heat and external risk
+
+Under `p65` “Political Pressure Recontextualized”, replace `p66` “Heat is not moral judgment.” through `p70` “Dungeon cores that exceed acceptable risk thresholds are treated as emergent disasters, regardless of intent.” inclusive. Keep `p72` “Moral Framing Clarified” and its body.
+
+**Manuscript text**
+
+Heat expresses how external powers assess risk and how much danger they are willing to tolerate. Dungeon expansion, monster lethality, adventurer casualties, economic output and uncontrolled mana risk all shape political judgment in Eldara. Institutions can treat a Core as a threat regardless of its intent. Raids in the setting are containment actions.
+
+Actual deaths, surviving witnesses and legitimate reports remain part of the world even while the player is away. Offline restrictions on changes in Heat are rules for fairness during play. They do not imply that outside powers can observe the player’s presence or that casualties or reports are erased. Raids do not occur while the player is offline.
+
+### The Faerie’s guidance
+
+In **MVP Narrative Role**, insert after `p92` “This framing allows help text to feel in universe rather than instructional.” and before `p94` “Post MVP Expansion”. Keep the earlier Faerie origin accounts and later possibilities as written.
+
+**Manuscript text**
+
+The Faerie is the sentient Core’s bound advisor. She has her own personality and limited agency and guides the Core consistently in tutorials, Help, practice and Research. She can explain existing rights and milestones. She does not grant automatic permissions, Research or mana.
+
+The two guided tutorial visits are genuine visits by incoming adventurers. The parties act and resolve their expeditions under the ordinary rules. The Faerie’s guidance implies neither a summoning power nor a guaranteed outcome. Isolated practice lessons award no lasting progress or rewards.
+
+### Mana overflow and Dungeon Breaks
+
+Keep `p128` “Mana Overflow”. Replace `p129` “Dungeons absorb mana continuously.” through `p132` “• Instability in dungeon structures • Rapid monster spawning • Breakdown of internal containment rules” inclusive. Keep `p134` “Dungeon Break Events” through `p138` “Dungeon breaks are rare but catastrophic.” Insert the final paragraph below after `p138` and before the next subsection. The first paragraph replaces `p129`–`p132`.
+
+**Manuscript text**
+
+In Eldara, sustained uncontrolled mana can overwhelm a dungeon’s containment. This is known as mana overflow. It can destabilize structures, accelerate monster spawning and weaken internal containment. The Core’s spendable mana limit in play does not trigger this phenomenon. The physical fate of discarded mana has not been established.
+
+Dungeon Breaks, uncontrolled spawning and escape remain world phenomena outside ordinary play in the player’s dungeon. Raids and Dungeon Breaks are outside MVP gameplay. Any future playable Breaks depend on an established raid system and separately approved design.
+
+### Adventurer activity and containment
+
+Replace `p140` “Why Adventurers Prevent Dungeon Breaks” through `p144` “This creates a powerful narrative justification for the mana, upkeep, and heat systems.” inclusive. Use **Adventurer Activity and Containment** as the replacement heading. Keep `p146` “The Age of Many Dungeons” and its body.
+
+**Manuscript text**
+
+**Adventurer Activity and Containment**
+
+Adventurer expeditions bring real costs to a dungeon. Damage to formed monsters can require recovery or revival, triggered traps can require restoration, and lost or collected stock can require replenishment. Genuine combat actions and adventurer deaths can also release mana that the Core can absorb. Both the income and the expense depend on what actually happens during the visit. Taking loot does not by itself establish a change in the dungeon’s internal mana density. These exchanges help explain why outside powers tolerate and monitor dungeon activity. They do not guarantee that adventurer traffic prevents a Dungeon Break.
+
+### Mana expenditure and death
+
+In **Internal and External Mana Use**, insert after `p330` “Most trained individuals use a mixture of both, even if they do not consciously think of it that way.” and before `p332` “II. Leveling as a Universal Phenomenon”. Use the first paragraph below there. In **Mana Physiology and Innate Potential**, insert the second paragraph after `p1001` “A fragile core limits long term growth.” and before `p1003` “III. Mana Pathways”. Keep the world’s existing descriptions of training, leveling and mana physiology.
+
+**Manuscript text**
+
+Adventurers and monsters expend mana in using skills and spells, internally or externally. Inefficiently used mana escapes into the surrounding environment as spill. A Dungeon Core can absorb some of that released mana.
+
+When a creature dies, mana it held is released. A qualifying killer may absorb part of it as experience. A Dungeon Core may absorb a portion of the mana released by an adventurer’s death. This does not let the Core restore the dead adventurer to life.
+
+### Equipment and unranked commodities
+
+Insert after `p882` “Most beings never leave Iron or Bronze.” and before `p884` “IV. Canonical Power Tiers”. Use **Equipment and Commodities** as the inserted subsection heading. Keep every being-tier name and level range in the original hierarchy, starting with `p885` “Iron Tier”. Material names elsewhere in the manuscript remain literal.
+
+**Manuscript text**
+
+**Equipment and Commodities**
+
+Ranked equipment uses the same hierarchy of names as the power tiers of beings. An equipment tier describes its quality or capability, and its actual material may differ from the name of that tier. A sufficiently capable adventurer may reasonably use gear one tier above their own. This says nothing about guaranteed equipment access for any particular adventurer.
+
+The player’s dungeon uses Iron for introductory ranked equipment and Bronze for advanced ranked equipment. Silver is the next rank in that hierarchy and remains outside the current equipment scope. Ordinary adventurers represented at Levels 1–20 are Iron-tier beings. Equipment rank, a being’s level and tier, Core Level, Research rank and item rarity measure distinct things.
+
+Ordinary goods, materials and treasures may have value without a power tier. Iron Ore is ore of iron, and Bronze Relic names a relic. Neither name assigns an equipment rank. The value of ordinary goods may vary with utility, quality, scarcity and demand in different places.
+
+### Retained accounts and mysteries
+
+Retain `p1832` “The Nature of Player Dungeons” through `p1841` “Unofficially, no one can disprove it.” and `p1858` “The Unnamed Sacrifice God” through `p1864` “The remaining gods refuse to speak its name, which has led many scholars to believe doing so carries a metaphysical cost.” Keep the distinction between the documented setting, attributed belief and legend. The newest Cores’ exact origins, a former mortal identity for the player, and the Sacrifice God and Faerie accounts remain at the original level of certainty. Leave all other history and higher tiers as written.
+
+## Repository reconciliation index
+
+The clauses below govern repository adoption, terminology, implementation scope and qualification. Use the manuscript operations above for external application. The [source and qualification trace](workshops-1-10-adoption-trace.md#lore-reconciliation) maps the final Lore Reconciliation Register v1.0 and the December 9 ratifications to every clause.
 
 ## Mana use and overflow
 
-Apply to *Internal and External Mana Use*, *Mana Physiology and Innate Potential*, *Why Adventurers Prevent Dungeon Breaks*, *Mana Overflow and Dungeon Breaks* and *Political Pressure Recontextualized*.
+Repository treatment of actual mana use, death, income, expenses and overflow.
 
 ### L1a
 Adventurers and monsters expend mana internally or externally in executing skills and spells. Inefficient expenditure releases spill into the environment, from which a Core can absorb a portion.
@@ -35,7 +153,7 @@ Check the narrative at the existing economy, recovery and offline evidence bound
 
 ## Monster formation and identity
 
-Apply to *Dungeon Formed Monsters*, *Wild Monsters and Dungeon Born Creatures*, *Monster Reproduction and Dungeon Born Creatures* and *Dungeon Born Monsters and Internal Societies*.
+Repository treatment of formation knowledge, identity, restoration, retirement and autonomous populations.
 
 ### L2a
 The Core learns reusable base formation templates through lawful starter permissions, Research and other authorized knowledge. Formation permission conveys the ability to create a monster. Each actual individual must be acquired by its approved rules.
@@ -69,7 +187,7 @@ Qualify acquisition, advancement, evolution, defeat, restoration, exact offline 
 
 ## Ranked equipment and unranked commodities
 
-Apply to *Canonical Power Tiers* and commodity references. The [catalog clause](workshops-1-10-blueprints-and-loot.md#equipment-crosswalk-and-catalog) governs exact successor values and authorization. Carry unrelated manuscript hierarchy and world facts forward.
+The [catalog clause](workshops-1-10-blueprints-and-loot.md#equipment-crosswalk-and-catalog) governs exact successor values and authorization. Carry unrelated manuscript hierarchy and world facts forward.
 
 ### L3a
 Iron, Bronze, Silver and subsequent canonical tiers apply to beings and ranked equipment. Equipment tier expresses quality or capability independent of physical material. Keep being ranges Iron 1–49, Bronze 50–99 and Silver 100–149 and the remaining canonical ranges. Ordinary MVP adventurers at Levels 1–20 are Iron-tier beings. Preserve the existing MVP individual progression cap.
@@ -113,7 +231,7 @@ Retain future canonical tiers without selecting new content or thresholds. Futur
 
 ## Research, Blueprints and quest rewards
 
-Apply to *The Dungeon Faerie*, monster formation, mana-shaped goods and the economic role of adventurers.
+Repository treatment of genuine evidence, separate transactions and quest rewards.
 
 ### L4a
 Research is the Core learning and mastering reliable capacities through knowledge, experimentation and mana investment. Keep approved categories, prerequisites and authentic evidence.
@@ -147,7 +265,7 @@ Carry consistent terminology across Research, Arcanology, progression, loot, onb
 
 ## Heat, fairness and narrative presentation
 
-Apply to *Political Pressure Recontextualized*, *Moral Framing Clarified*, *The Player’s Role Reframed*, *The Dungeon Faerie*, *The Nature of Player Dungeons* and *The Unnamed Sacrifice God*.
+Repository treatment of actual causality, fairness and presentation.
 
 ### L5a
 Heat represents external risk assessment and political tolerance. Existing gameplay Heat sources reflect selected consequences. Moral alignment, divine judgment and unsupported lore risk variables stay outside the metric.
