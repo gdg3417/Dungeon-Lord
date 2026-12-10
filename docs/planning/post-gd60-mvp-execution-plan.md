@@ -2,6 +2,15 @@
 
 ## Active product milestones (2026-11-27)
 
+The 2026-12-10 adoption governs current sequencing after the [independently accepted #283 merge](../../Docs/testing/evidence/phase-8-starter-monsterology-final.md#2026-12-10-independent-disposition-and-merge). This section directs execution. The November 27 milestone allocation below retains the original scope and history.
+
+1. Complete independent review and owner merge of the documentation-only Workshops 1–10 and lore adoption. Use the [decision log and exact supersedence](decisions/gameplay-decision-log.md#2026-12-10-workshops-110-and-lore-adoption) and [source and evidence trace](decisions/workshops-1-10-adoption-trace.md).
+2. After adoption and a fresh dependency review, plan and qualify the spatial successor before dependent geometry, movement and timing features. Use deliberate playable slices for progression, Architecture, combat and adventurer ecology, paid loot/Ward, exact Living Dungeon and integrated UI. The [dependency roadmap](phase-8-dependency-roadmap.md#workshops-1-10-successor-sequence) governs activation dependencies and the remaining technical, authoring and evidence gates.
+3. Calibrate the actual integrated production reference and both starter paths through Floor 5 and Core 6 with the explicit conditional feature dispositions. Reach [MVP Testing Ready](phase-8-dependency-roadmap.md#integrated-calibration-and-product-completion), then conduct comprehensive testing, physical native qualification and applicable private alpha. Reach MVP Final Product Completion only after exact final qualification, independent review and owner acceptance.
+4. Maintain separate [private distribution and public-release prerequisites](phase-8-dependency-roadmap.md#private-native-qualification-and-public-release). Preserve H2 pause and exclude all sub-dungeons including Mana Farm from MVP and initial public release. Material approximation or spending requires its own approval under the controlling conditions.
+
+### Historical November 27 milestone allocation
+
 Owner-approved at verified main `bc0354dfb51ccf8ace19e31db2d73f27abe0b727` after #277. This section governs current execution and supersedes earlier recommended PR sequencing. The earlier phases, decisions and evidence below keep their original scope and baseline. Use [the gameplay decision register](decisions/gameplay-decision-log.md#active-milestone-dispositions-2026-11-27), the [Phase 8 dependency detail](phase-8-dependency-roadmap.md#current-product-milestone-ownership-2026-11-27) and the existing locked-scope checklist in this plan. Reassess ordering after each completed capability and bring prerequisites forward when needed.
 
 | Milestone | Open requirements, dependencies and acceptance |
