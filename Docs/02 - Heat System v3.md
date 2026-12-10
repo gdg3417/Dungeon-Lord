@@ -1,5 +1,9 @@
 **System Spec 2. Heat System (Draft v3 Locked Pending Final Numbers)**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [W7 T4.02 and L5](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#mana-and-heat-at-terminal-settlement) to both M6-FU0 stages and mixed-time deaths, survival, cap and actual tradeable extraction. Preserve original foreground composition. Replace login rebound or tier-reset interpretations with causal tier protection and discarded excess under the successor.
+
 **Purpose**
 
 Heat represents the world’s response to dungeon behavior. It ensures that danger, profit, and reputation remain in tension and prevents consequence free exploitation.

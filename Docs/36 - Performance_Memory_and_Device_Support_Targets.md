@@ -1,5 +1,9 @@
 **System Spec 36: Performance, Memory, and Device Support Targets**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [W9 device timing and native requirements](../docs/planning/phase-8-dependency-roadmap.md#private-native-qualification-and-public-release). No device execution waiver. Retain 30 FPS baseline, exactness, measured budgets and adverse workload with approval before formal qualification.
+
 *Dungeon Builder, locked design specification*
 
 | Status | Locked |

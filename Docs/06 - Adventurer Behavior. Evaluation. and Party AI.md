@@ -1,5 +1,9 @@
 **System Spec 6: Adventurer Behavior, Evaluation, and Party AI**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [actual movement and combat geometry](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#actual-movement-and-combat-geometry) and [legitimate perception and tactics](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#perception-party-behavior-and-defenders). Coarse shared-anchor, unavoidable strict shortest-route and universal transparency assumptions remain historical when a qualified successor activates. Preserve actual-level capture, typed damage and the verified transition of manual controls.
+
 **Status:** Locked (v1 for MVP), forward compatible for expanded synergy\
 **Scope:** MVP + forward compatible
 

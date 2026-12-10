@@ -1,5 +1,9 @@
 # Dungeon Lord: Production Dungeon Mobile UI Vision
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [production player experience amendment](decisions/workshops-1-10-living-dungeon-and-ui.md#map-live-observation-and-responsive-interaction) for selection, inspector orientation, actual live evidence and replacement of transitional manual/replay surfaces. Apply [bounded Analysis](decisions/workshops-1-10-living-dungeon-and-ui.md#bounded-analysis-and-truthful-hud) and the distinct [latest Return Summary](decisions/workshops-1-10-living-dungeon-and-ui.md#confirmed-inspection-and-return).
+
 **Status:** Owner-reviewed directional design reference, not an implementation specification or replacement for locked design decisions.  
 **Captured:** 2026-10-07  
 **Reference image:** [Five-screen mobile UI concept](assets/production-dungeon-mobile-ui-concept-2026-10-07.png)  
@@ -39,6 +43,8 @@ In a conflict, the existing locked specifications, especially `docs/planning/pha
 - Detailed intra-room monster/trap/loot placement is a **future capability**; the focused-room screen is a target interaction state, not proof the capability already exists.
 
 ## Building categories and inspector details
+
+**2026-12-10 successor precedence.** W8 U2.02 supersedes the historical room-first catalog restriction retained below. In the successor, players can choose monster, trap or loot content before selecting a room and deliberately target an eligible destination on the shared map. Room context and all placement constraints still govern the resulting edit. [Decision 39 predecessor and successor scope](phase-7a0-graphical-dungeon-editor-design-lock.md#decision-39---adding-room-content) · [Governing successor clause](decisions/workshops-1-10-living-dungeon-and-ui.md#map-live-observation-and-responsive-interaction).
 
 Intended visual category paradigm: **Rooms, Monsters, Traps, Loot**, presented in the persistent, horizontally scrollable category strip. For MVP content management, this does not make the categories peers at floor scope: Rooms may be browsed for floor-level construction, while Monsters, Traps, and Loot follow the room-first flow—select a room, then manage its contents in that room's context, in accordance with Phase 7A0 Decision 39. When no room is selected, the content tabs may stay visible but are disabled or direct the player to select a room; they never enable unscoped floor-level placement. The category strip may later accommodate **Floors**, environmental hazards, decorations, or other authored categories without a new layout, but none of these are automatically approved new game systems. If a Floors category is eventually used, its functions should be distinct from the side floor navigation selector. Do not prematurely build a generic category plugin framework.
 

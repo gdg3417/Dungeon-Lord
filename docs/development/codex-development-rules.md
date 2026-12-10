@@ -100,6 +100,8 @@ Required evidence:
 - Integration points are documented in issue summaries or implementation notes.
 
 ## Rule 8: Test and governance requirements
+
+The [AI Development Policy](../../Docs/process/AI_Model_Selection_Policy.md) and [repository entry point](../../AGENTS.md) apply in the owner-selected environment. Keep independent assessment, permission scope and original qualification outcomes across providers. The one-time G1.01 policy adoption exception is recorded in that authority.
 Requirements:
 - Any gameplay logic change must include or update Unit tests.
 - Any cross-system flow must include SIT coverage.

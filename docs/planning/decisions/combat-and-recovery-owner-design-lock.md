@@ -1,5 +1,9 @@
 # Combat and Reserve-Backed Floor Recovery Owner Design Lock
 
+### 2026-12-10 Workshop successor precedence
+
+The [merged recovery and successor mixed-cause clause](workshops-1-10-living-dungeon-and-ui.md#vacancy-and-mixed-recovery) governs readiness order, usable-only optional top-up and authenticated combat expiry. The foreground policy is qualified in #283. Protected offline deficit and mixed recovery are successor obligations. Preserve the [existing precise save and capture boundary](pre-release-development-save-policy-2026-11-19.md#2026-12-10-accepted-schema-23-boundary). The contextual [Normal Mode advance exception](workshops-1-10-progression-and-economy.md#individual-progression-and-commitment) shares the canonical writer.
+
 | Field | Decision |
 | --- | --- |
 | Status | **Owner-approved gameplay direction; implementation deferred** |

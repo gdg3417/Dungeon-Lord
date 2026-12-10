@@ -1,5 +1,9 @@
 **System Spec 35: Error Handling, Player Messaging, and Trust**
 
+### 2026-12-10 Workshop successor precedence
+
+Use [confirmed-prefix return and earlier-work refusal](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#confirmed-inspection-and-return) and actual localized blockers. Preserve honest stale quotes, authoritative status, no inferred elapsed credit or falsely completed work.
+
 *Dungeon Builder, locked design specification*
 
 | Status | Locked |

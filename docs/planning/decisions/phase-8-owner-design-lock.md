@@ -1,5 +1,9 @@
 # Phase 8 — Content, Progression and Economy Owner Design Lock
 
+### 2026-12-10 Workshop successor precedence
+
+The [Dec 10 adoption table](gameplay-decision-log.md#2026-12-10-workshops-110-and-lore-adoption) governs the explicit changes to prior room batch, equipment tiers, authentic progression, deployment, loot and exact offline scope. Section 3's historical combined room permission and Section 7's three-tier scope yield to independent Architecture permissions and Iron/Bronze only in the successor. Keep existing approvals and historical inputs in their original scope.
+
 **Status:** OWNER-APPROVED DESIGN / DOCUMENTATION RECONCILIATION CANDIDATE; **NOT implementation authorization or qualification** until independently reviewed/merged.  
 **Decision basis:** cumulative *Dungeon Lord — Phase 8 Content and Progression Decision Register* **v41 (2026-10-20)**, D01–D201 as applicable, plus the Mana Farm owner scope decision merged in PR #243. The companion [decision index](phase-8-decision-traceability-index.md) is a compact historical cross-reference, not a substitute for this governing interpretation.  
 **Repository baseline inspected:** `gdg3417/Dungeon-Lord` `main` at **`9b63400662c7d3534fe8443a43e7c1999384a84d`** (merged PR #245).  

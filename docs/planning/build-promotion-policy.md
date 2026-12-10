@@ -5,6 +5,8 @@ their scope. Use the [qualification supervisor readiness stages](../../Docs/test
 to schedule current evidence and the [test-stage matrix](test-stage-matrix.md)
 to identify applicable Unit, SIT and UAT requirements.
 
+The [2026-12-10 product and distribution gates](phase-8-dependency-roadmap.md#private-native-qualification-and-public-release) apply to Workshops 1–10 and later five-floor work. Distinguish Testing Ready, private native qualification, final product completion and public release. Review actual release scope and deployment separately. A documentation-only PR may publish as a draft after document validation, requires independent document review for merge, and cannot promote a gameplay build.
+
 ## 1. Draft PR and review readiness
 
 Open a draft when the approved scope has a coherent, reviewable change. Record

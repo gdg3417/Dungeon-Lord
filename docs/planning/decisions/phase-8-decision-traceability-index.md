@@ -6,6 +6,8 @@
 
 ## Interpretive precedence
 
+The 2026-12-10 [Workshops 1–10 adoption trace](workshops-1-10-adoption-trace.md) maps final and amended decisions to the current governing clauses and evidence ownership. Read the [explicit precedence](gameplay-decision-log.md#2026-12-10-workshops-110-and-lore-adoption) before the #280-era source and clause mappings below. Keep all original mappings for their source scope.
+
 - Effective owner approvals govern new feature design **only where explicitly reconciled** against existing authoritative specs; current `main` remains the shipped-facts authority.
 - D14, D18 and D20 retain original provisional/tentative labels; later approved D150/D157–D173 close or supersede the operative matter, not historical provenance.
 - D46→D174; D47→D106–D109; D54→D92; D109 research-verified language→D138 plus D196 for MVP; D160→D166/D171; D163→D172 and D164→D173; D184→D201 count-unit refinement; D130/D193→D195 bounded exception; D199 open fee→D200C. Do not replace this with a blanket later-number-wins rule.

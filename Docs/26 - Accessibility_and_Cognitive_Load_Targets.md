@@ -1,5 +1,9 @@
 # System Spec 26: Accessibility and Cognitive Load Targets
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [production orientation and accessibility matrix](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#research-quests-help-and-device-layouts) and [W9 physical deployment timing](../docs/planning/phase-8-dependency-roadmap.md#private-native-qualification-and-public-release) to successor evidence. Preserve essential warnings, fallback, input accessibility and safe rotation.
+
 Status: Locked v1
 
 Scope: MVP plus forward compatible

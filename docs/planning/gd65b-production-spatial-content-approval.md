@@ -1,5 +1,9 @@
 # GD65B production spatial content approval record
 
+### 2026-12-10 Workshop successor precedence
+
+The recorded 40% gross footprint ceiling remains the original coarse-profile authoring and qualification screen. The [successor spatial clause](decisions/workshops-1-10-spatial-and-ecology.md#structural-geometry-and-independent-capacity) governs independently weighted category budgets and physical fit/access/clearance for fine geometry. Retain exact released predecessor profiles.
+
 **Historical approval-record status:** This GD65B approval register remains authority for its approved content/pipeline decisions, while its implementation-status snapshots predate the completed activation/migration packets. Current main is merged PR #207 at `cf9ff2a261f6776bbd9f2d3939ca9db346488ca4`, canonical spatial state is active writable route/content authority, and save schema is 9.
 
 **Historical GD66 status (2026-07-31):** PR #186 is merged and `main` is at `7f62709c9c73164c549ee31a403c410f8c05c902`. GD65B is closed; GD66 is a candidate for approval in PR #187. Save schema remains 6; production Dungeon Spatial content remains inactive; existing route, economic-structure, and runtime save authorities remain unchanged. No migration or writable-authority transition has occurred, and Phase 2 migration implementation remains blocked until GD66 is approved and merged.

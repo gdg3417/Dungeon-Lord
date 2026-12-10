@@ -1,5 +1,9 @@
 **System Spec 1. Mana System**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the successor [300-mana starter and operating-cost clauses](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#starter-setup-and-tutorial-admission) over earlier opening grants, and [chronological capped passive accrual](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#exact-logical-time-and-handoff) over an offline lump grant. Keep pre-own-Heat active credit, single wallet, original paid receipts and the protected reserve.
+
 **Purpose**
 
 Mana is the primary economic resource that fuels progression, optimization, and long term strategic identity. Mana rewards high adventurer engagement, strong dungeon throughput, and intelligent risk management rather than passive hoarding.

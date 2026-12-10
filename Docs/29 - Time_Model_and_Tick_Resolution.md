@@ -1,5 +1,9 @@
 **System Spec 29: Time Model and Tick Resolution**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [one exact time authority](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#exact-logical-time-and-handoff) for actual movement, eligible passive credit and chronological committed events. Scoped offline attribution follows causal time and proven handoff. Earlier lump credit and summary timing are superseded for the integrated successor.
+
 **H1-F2 candidate amendment (2026-10-25):** [Eight approved H1 directions/status](planning/h1-f2-time-provenance-paired-cuts.md) govern the foundation. Checked seconds plus 100 ns fractions describe precision, not accuracy. Coordinator cuts pair full eligible monotonic horizons with captured wall endpoints and exact predecessors. UTC cannot schedule parties; partial cuts cannot invent wall timestamps. Storage elapsed time belongs to subsequent processing. Proposed schema 16 uses whole-second legacy mode until precision-aware settlement/classification is qualified. Recovery episodes and measured prospective overload remain deferred; independent review is required.
 
 *Dungeon Builder, locked design specification*

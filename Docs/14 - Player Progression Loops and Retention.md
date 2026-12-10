@@ -1,5 +1,9 @@
 **System Spec 14: Player Progression Loops & Retention**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [continuous optional progression](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#continuous-progression-and-scarcity) and the [36-quest claim contract](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#main-quests-and-claims). Historical elapsed-time estimates impose no progression gate or completion deadline. Distinguish player base/full completion from the product gates.
+
 **Status: Locked (v1)**\
 **Scope: MVP + forward compatible**
 

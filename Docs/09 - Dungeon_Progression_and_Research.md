@@ -1,5 +1,9 @@
 # System Spec 9: Dungeon Progression and Research
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [Core and Research](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#core-research-and-five-floors), [actual project authorization](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#equipment-crosswalk-and-catalog), and the [claimed Core 4/6 family pathway](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#core-research-and-five-floors). The starter root is free. Paid successor Research preserves explicit Start/Claim, eligible duration and independent slots. Separate valid private local verification and genuine remote public verification.
+
 Status: Locked v1
 
 Scope: MVP plus forward compatible

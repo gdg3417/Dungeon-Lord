@@ -1,5 +1,9 @@
 Status: Locked for MVP implementation support. Document date: January 15, 2026.
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [sequential Core claims and exact linked eligibility](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#core-research-and-five-floors). Preserve one durable Core Level with canonical capacity and passive sources. Claimed Core 4 reveals the other family, claimed Core 6 permits its ordinary paid project Start.
+
 Scope: Research branch rules, data model, MVP node set, and expansion policy.
 
 # 1. Purpose

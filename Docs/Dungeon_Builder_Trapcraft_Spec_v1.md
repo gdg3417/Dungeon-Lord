@@ -1,5 +1,9 @@
 Status: Locked for MVP implementation support. Document date: January 15, 2026.
 
+### 2026-12-10 Workshop successor precedence
+
+Preserve qualified restoration, authorizations and actual original payments. Apply the [Ward successor](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#perception-and-ward) over prior aptitude-first, Trapcraft prerequisite and survival assumptions. Apply [discount and calibration rules](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#operating-costs-and-calibration) without overriding current executable economics.
+
 Scope: Research branch rules, data model, MVP node set, and expansion policy.
 
 # 1. Purpose

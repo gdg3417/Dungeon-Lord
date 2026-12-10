@@ -1,5 +1,17 @@
 # PR #283 final qualification
 
+## 2026-12-10 independent disposition and merge
+
+PR #283 was independently accepted at `ca0ac8a598c4c9128c3dc28e247065891120faef` and squash-merged to main as `17a9a64188a318b2e9a97b854cbf6b87b1bed4a7`. The trees are identical. Qualified runtime and Windows build source `ae7e3140aaf3ea3af4ef07b6db27f9fa351a2d6c` differs from the reviewed head only in this packet, the technical checkpoint and the recovery UAT record. The qualification candidate used predecessor main `ce744639d4bdd2a1919d2ff295d22430ecf0717c`. Status statements in the original packet below describe the submission to review. [Merged PR](https://github.com/gdg3417/Dungeon-Lord/pull/283) · [Independent acceptance, Monsterology pt 2](https://chatgpt.com/c/6b11d8b2-c154-83ea-a448-7d60b7a59762) · [Completed GitHub code review](https://github.com/gdg3417/Dungeon-Lord/pull/283#issuecomment-7587573529).
+
+The independent reviewer accepted both case-level reconciliations under #282. EditMode accounted for all 3,030 cases with 2,996 applicable prior passes, 33 fresh passes and one authorized skip. PlayMode accounted for all 4,484 cases with 4,474 fresh passes and ten authorized skips. The reviewer checked 7,514 records, matching dispositions for all 34 adverse EditMode observations, fresh coverage for eight replaced assertions, and supported skip boundaries. The original campaign verdicts stand. The separate Windows filesystem gate, exact Windows x64 Development build, migrations and reopens for schemas 19–22, format-2 schema-23 refusal, four frozen checkpoints and isolated revival open/reopen retain the identities in this packet. The reviewer assessed the retained records and supplied assessment archive. Raw Windows logs, NUnit XML and native execution archives were outside the files directly supplied to that reviewer.
+
+The retained review archive SHA-256 is `787e426997933229b25ad0c288e8865c170bb4325bcfc7ddd6c494551eb15952`. The four JSON hashes below and adverse-evidence note SHA-256 `fe21f0afeaee815c8879cde03ec6684c5a2c1b013a3d73af1c09c7a7a4d108ba` match the retained local files and the independent review record. Adoption did not rerun qualification.
+
+The original owner verdicts remain: recruitment failed, injury/reserve was pending, five scenarios passed, and the mana observation remains qualitative. The four targeted interface retests passed. The isolated recovery retest was accepted with limited visibility into combat events. The corridor and Windows replacement exceptions are accepted intermittent risks with causes unconfirmed. Retain live combat readability, responsive layout and the owner's right-side landscape preference, negative operating margin, integrated economy calibration and responsiveness debt. The two-floor Windows Editor active-update p95 was 862.98 ms. The accepted sustained workload measured completion and carried no binding latency threshold. [Technical checkpoint](../../planning/phase-8-starter-monsterology-checkpoint.md#owner-acceptance-and-final-qualification) · [Recovery UAT record](../../planning/phase-8-starter-monsterology-recovery-uat.md).
+
+## Original qualification submission
+
 This packet records the gates for starter Monsterology at runtime and test source
 `ae7e3140aaf3ea3af4ef07b6db27f9fa351a2d6c`, based on main
 `ce744639d4bdd2a1919d2ff295d22430ecf0717c`. Independent merge-readiness

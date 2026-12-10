@@ -1,5 +1,9 @@
 # System Spec 27: Localization and Text System
 
+### 2026-12-10 Workshop successor precedence
+
+Use [canonical lore terminology](../docs/planning/decisions/workshops-1-10-world-lore-amendment.md#l5h), with distinct Research ranks, rarity, Core Level, being tiers and equipment tiers. Use Iron/Bronze for the active successor, with Iron Ore and Bronze Relic literal names. Apply stable localization keys and existing fallback. Historical labels and snapshots remain readable.
+
 Status: Locked v1
 
 Scope: MVP plus forward compatible

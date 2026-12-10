@@ -1,5 +1,9 @@
 # System Spec 21: Economy Sinks and Late Game Deflation Control
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [W1/W2 operating costs and calibration](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#operating-costs-and-calibration) and [G2.02 recovery](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#vacancy-and-mixed-recovery). Preserve paid spending, reserve and one authority. Craft I 5% replaces earlier 10% and later authorized ranks set total discounts.
+
 Status: Locked v1
 
 Scope: MVP plus forward compatible

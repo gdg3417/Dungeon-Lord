@@ -37,6 +37,10 @@ Unity Test Framework Windows player builds supply exactly one generated `Assets/
 **Historical GD65B5 final status:** Implementation and required owner validation passed at `c5eefae61e9bf3b7bf0a200e343f383f0122743b` in PR #186. PR #186 is merged; GD65B is closed and GD66 was subsequently approved in merged PR #187. The production spatial catalog remains inactive, existing runtime/save authority is unchanged, and save schema remains 6.
 
 
+## Workshops 1–10 qualification stages
+
+The [adoption qualification trace](decisions/workshops-1-10-qualification-trace.md) connects actual governing clauses and retained qualification to the owning future gates. This documentation-only adoption requires document/source reconciliation, scope and link checks and independent document review. Unit, SIT, owner gameplay UAT, Unity, build, native and performance executions are inapplicable to this diff. #283 evidence retains its exact prior disposition and source. Ongoing gameplay changes still apply the applicable Unit/SIT and owner-UAT readiness rules. W9 M3.04 defers the first planned physical device phase until [MVP Testing Ready](phase-8-dependency-roadmap.md#integrated-calibration-and-product-completion), with [specific evidence boundaries](phase-8-dependency-roadmap.md#private-native-qualification-and-public-release) and no waiver. Record actual missing native dependencies as blockers.
+
 ## Purpose
 This matrix defines Unit, SIT, UAT, required evidence, and build gate impact for Sprint 2 through Sprint 4 tickets.
 

@@ -1,5 +1,9 @@
 **System Spec 33: Build, Release, and Environment Strategy**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [Testing Ready, native private alpha and final/public gates](../docs/planning/phase-8-dependency-roadmap.md#private-native-qualification-and-public-release). Preserve safe signing, separation of actual platform qualification, save disclosure and public release authorization.
+
 *Dungeon Builder, locked design specification*
 
 | Status | Locked |

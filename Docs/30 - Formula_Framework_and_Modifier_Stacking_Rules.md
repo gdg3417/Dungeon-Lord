@@ -1,5 +1,9 @@
 **System Spec 30: Formula Framework and Modifier Stacking Rules**
 
+### 2026-12-10 Workshop successor precedence
+
+Preserve the global formula order and exact arithmetic. Apply [W1 provisional total discounts](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#operating-costs-and-calibration), [authentic costs and paid stock](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#owned-nodes-and-actual-paid-stock), and the existing pre-own-Heat and cap/reserve contracts.
+
 *Dungeon Builder, locked design specification*
 
 | Status | Locked |
