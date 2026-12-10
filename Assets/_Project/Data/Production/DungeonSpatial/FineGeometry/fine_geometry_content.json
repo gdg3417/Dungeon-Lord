@@ -1,0 +1,284 @@
+{
+    "Schema": "dungeon_spatial_fine_geometry",
+    "Version": 1,
+    "SourceSha256": "ed6ecf467282bd8be47994783ef030d6329a4c61107c1ad15c4993719f6eff7d",
+    "Status": "feasibility_fixture",
+    "Rows": [
+        {
+            "Id": "adventurer.class.cleric",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.mage",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.ranger",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.rogue",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.warrior",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Actor",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "placement.option.loot_node.basic",
+            "Kind": "Loot",
+            "Values": [
+                1,
+                2,
+                2,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "Id": "placement.option.loot_node.glittering_hoard",
+            "Kind": "Loot",
+            "Values": [
+                2,
+                3,
+                2,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "Id": "placement.option.loot_node.hidden_cache",
+            "Kind": "Loot",
+            "Values": [
+                1,
+                2,
+                2,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "Id": "adventurer.class.cleric",
+            "Kind": "Manifested",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "adventurer.class.mage",
+            "Kind": "Manifested",
+            "Values": [
+                60,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "adventurer.class.rogue",
+            "Kind": "Melee",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "adventurer.class.warrior",
+            "Kind": "Melee",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Melee",
+            "Values": [
+                6,
+                12,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Melee",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Monster",
+            "Values": [
+                2,
+                2,
+                2,
+                1,
+                0,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Monster",
+            "Values": [
+                2,
+                2,
+                2,
+                1,
+                0,
+                0
+            ]
+        },
+        {
+            "Id": "adventurer.class.ranger",
+            "Kind": "Projectile",
+            "Values": [
+                60,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "spatial.room.basic",
+            "Kind": "Room",
+            "Values": [
+                4,
+                2,
+                2
+            ]
+        },
+        {
+            "Id": "spatial.room.large_chamber",
+            "Kind": "Room",
+            "Values": [
+                8,
+                4,
+                4
+            ]
+        },
+        {
+            "Id": "spatial.room.rectangle",
+            "Kind": "Room",
+            "Values": [
+                6,
+                1,
+                2
+            ]
+        },
+        {
+            "Id": "spatial.fine.timing",
+            "Kind": "Timing",
+            "Values": [
+                1000000,
+                1414214,
+                1000,
+                2000,
+                125,
+                105,
+                1000
+            ]
+        },
+        {
+            "Id": "placement.option.trap.chilling_sigil",
+            "Kind": "Trap",
+            "Values": [
+                1,
+                1,
+                1,
+                0,
+                1,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.trap.snare",
+            "Kind": "Trap",
+            "Values": [
+                1,
+                2,
+                2,
+                0,
+                1,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.trap.spike",
+            "Kind": "Trap",
+            "Values": [
+                1,
+                2,
+                2,
+                0,
+                1,
+                0
+            ]
+        }
+    ]
+}
