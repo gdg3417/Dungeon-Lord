@@ -1,6 +1,6 @@
 # Starter Monsterology recovery retest
 
-The prior four targeted Monsterology owner retests passed. This isolated follow-up covers the approved recovery correction. Begin after independent readiness approval.
+The prior four targeted Monsterology owner retests passed. The owner accepted this isolated recovery retest with a live combat observability limitation. The instructions below record the tested procedure and expected behavior. [Owner observation and preservation record](phase-8-starter-monsterology-checkpoint.md#owner-acceptance-and-final-qualification)
 
 ## Launch
 
