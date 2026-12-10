@@ -12,14 +12,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Domain = "DL-H1F4-context-v3\n";
         private const string ActiveManaDomain = "DL-H1F4-context-v4\n";
         private const string TrapApparatusDomain = "DL-H1F4-context-v5\n";
+        private const string MonsterInvestmentDomain = "DL-H1F4-context-v6\n";
+        private const string RevivalRestorationDomain = "DL-H1F4-context-v7\n";
+        private const string QualifiedTrapRulesLf = "5a945f2fcd1c2dc8ea66a92be469eb5237748fe2074c4efcb87bd57ef2f91c66";
+        private const string QualifiedTrapRulesCrLf = "c4697e8636b75ece8440ae2fdccfa00a6c27b95f73734f6182126bbd73d63df2";
         private readonly byte[][] inputs;
+        private readonly string alternateHistoricalTrapDigest;
         internal string Digest { get; }
         internal string LegacyDigest { get; }
         internal string ActiveManaDigest { get; }
+        internal string TrapApparatusDigest { get; }
+        internal string PriorMonsterInvestmentDigest { get; }
 
         internal RecoveryContextIdentity(params byte[][] validatedInputs) : this(validatedInputs, null) { }
 
-        internal RecoveryContextIdentity(byte[][] validatedInputs, byte[] activeMana, byte[] trapRestoration = null)
+        internal RecoveryContextIdentity(byte[][] validatedInputs, byte[] activeMana, byte[] trapRestoration = null,
+            byte[] progression = null, byte[] actualCombat = null, byte[] revivalRestoration = null)
         {
             if (validatedInputs == null || validatedInputs.Length != ComponentCount ||
                 validatedInputs.Any(b => b == null || b.Length == 0)) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
@@ -27,8 +35,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LegacyDigest = DigestInputs(Domain, inputs);
             ActiveManaDigest = activeMana == null ? LegacyDigest : DigestInputs(ActiveManaDomain, inputs.Append(activeMana).ToArray());
             if (trapRestoration != null && activeMana == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
-            Digest = trapRestoration == null ? ActiveManaDigest :
+            TrapApparatusDigest = trapRestoration == null ? ActiveManaDigest :
                 DigestInputs(TrapApparatusDomain, inputs.Append(activeMana).Append(trapRestoration).ToArray());
+            if ((progression == null) != (actualCombat == null) || progression != null && trapRestoration == null)
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            if (revivalRestoration != null && progression == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            if (progression != null)
+            {
+                // The qualified schema-22 player shipped these exact LF rules.
+                // Windows development checkouts also supplied the exact CRLF form.
+                // Current bindings continue to hash the original consumed bytes.
+                byte[] alternate = SpatialContractSha256.Compute(trapRestoration) switch
+                {
+                    QualifiedTrapRulesLf => Encoding.ASCII.GetBytes(Encoding.ASCII.GetString(trapRestoration).Replace("\n", "\r\n")),
+                    QualifiedTrapRulesCrLf => Encoding.ASCII.GetBytes(Encoding.ASCII.GetString(trapRestoration).Replace("\r\n", "\n")),
+                    _ => null
+                };
+                if (alternate != null)
+                    alternateHistoricalTrapDigest = DigestInputs(TrapApparatusDomain, inputs.Append(activeMana).Append(alternate).ToArray());
+            }
+            var investmentInputs = inputs.Append(activeMana).Append(trapRestoration).Append(progression).Append(actualCombat);
+            PriorMonsterInvestmentDigest = progression == null ? TrapApparatusDigest :
+                DigestInputs(MonsterInvestmentDomain, investmentInputs.ToArray());
+            Digest = revivalRestoration == null ? PriorMonsterInvestmentDigest :
+                DigestInputs(RevivalRestorationDomain, investmentInputs.Append(revivalRestoration).ToArray());
         }
 
         private static string DigestInputs(string domain, byte[][] components)
@@ -50,6 +80,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == LegacyDigest;
         internal bool MatchesActiveMana(TimeProvenance time) =>
             time?.Mode == TimeProvenance.PreciseMode && time.RecoveryContextSha256 == ActiveManaDigest;
+        internal bool MatchesTrapApparatus(TimeProvenance time) =>
+            time?.Mode == TimeProvenance.PreciseMode && (time.RecoveryContextSha256 == TrapApparatusDigest ||
+                alternateHistoricalTrapDigest != null && time.RecoveryContextSha256 == alternateHistoricalTrapDigest);
 
         // Schema activation may add only successor registration records to the
         // compatibility table. No numerical rules or existing records are replaced.

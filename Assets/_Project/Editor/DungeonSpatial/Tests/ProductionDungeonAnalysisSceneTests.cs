@@ -622,7 +622,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(root.Save.livingDungeon.Parties.Count, Is.EqualTo(1));
             Assert.That(root.SaveService, Is.SameAs(service));
             var profile = service.ForegroundConfiguration.CreateProfile(root.SaveSpatialMigrationLimits.Canonical.ForSchema(13).Serialized);
-            var execution = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile);
+            var execution = LivingDungeonContracts.Restore(root.Save.livingDungeon.Parties.Single(), profile, progression: root.SaveService.MonsterRules?.Progression);
             long finish; RunOutcomeRecord expected;
             try
             {

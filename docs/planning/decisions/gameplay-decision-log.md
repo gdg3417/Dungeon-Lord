@@ -79,6 +79,8 @@ Use complete configuration proposals for owner approval (DEV-01). Treat approved
 
 **Source and status:** M1.01–04, M2.01–04, M5.01–03, M6.01 · approved 2026-11-30 with provisional numerical inputs.
 
+**2026-12-03 owner approval for starter advancement.** Scale HP proportionally and round half-up for every supported target level. Reject an advance if its exact result reaches or exceeds configured readiness while revival is still required. Revalidate live condition after the foreground flush and before any debit or publication. Preserve zero HP and revival where the result is lawful. Evaluate captured condition-debit obligations independently of revival. Paid full healing remains a possible future consideration. [3A.2 technical checkpoint](../../../Docs/planning/phase-8-starter-monsterology-checkpoint.md#technical-decisions)
+
 Use equivalent cumulative standard pricing for equivalent direct recruitment and advancement, regardless of purchase order. Record actual base and permanent level, form and class payments separately. Recruitment creates a new baseline-class identity. Evolution follows legal forward paths, keeps identity, level and proportional injury, and may fall back to a legal baseline class while preserving incompatible paid history as dormant. Research branches remain nonexclusive. A first individual class purchase pays full price. Reactivation of a previously purchased eligible class pays a reduced operating fee (provisional 25% rounded up). No backward or sibling form switching. Preserve DL-GAME-007–009: 100% eligible verified original base and provisional 80% of eligible verified permanent investment, including dormant payments, independent of condition. Exclude switching, research, recovery and other operating expenses. Move preserves state. Replacement has independent identity. Do not infer payment for valid legacy ownership.
 
 Shared claimed caps are 5/10/15/20 provisionally (rank mana 35/90/180, eligible minutes 10/30/60). Marginal level cost starts at 2 and rises by 1 per level, 209 cumulative at 20. No floor-based cap, separate minimum individual level, silent downgrade or automatic level gain. Show separate researched forms and use a shared recruitment-level preference. Contextual inspection handles paid individual advancement including in Edit Mode through atomic Save Changes. Preview actual cumulative cost, final stats/level and reserve. +1 initially, +5 at cap 10 and +10 at cap 20. Refuse invalid increments without partial purchase. Bulk advancement and target-level controls are future possibilities. Preference persistence, lineage/legacy validation, equivalent pricing under discounts and exact payment rounding remain implementation gates.
@@ -1320,3 +1322,14 @@ Copy this section for future owner decisions and append a new row to the decisio
 [research-action]: ../../../Assets/_Project/Scripts/Services/PlayerResearchActionHandler.cs
 [research-select]: ../../../Assets/_Project/Resources/research_starter_selection.json
 [research-rule]: ../../../Assets/_Project/Resources/ResearchTiming/adventurer_analysis_v1.json
+
+
+## 2026-12-04 Starter Monsterology recovery correction
+
+### DL-GAME-044 Revival restoration and optional funding
+
+The owner approved restoration in this order for eligible individuals and apparatus on vacant active floors. Heal surviving monsters to readiness, restore defeated monsters to combat-ready functional recovery, restore traps and future authorized reusable resources under their existing policies, then use eligible mana for optional full restoration of revived individuals. Complete higher-priority eligible restoration before any top-up. Occupied or inactive floors and returned custody do not block eligible restoration elsewhere.
+
+Keep the 66% ceiling-rounded readiness and functional threshold, 1 mana per HP, and the actual-level readiness reserve. Use usable mana above reserve for initial production top-ups. The same configured algorithm supports total remaining mana after all higher priorities are complete. Total remaining mana is qualified but disabled in production. The funding mode is part of the canonical recovery identity.
+
+The owner selected expiry when the individual fights again. At authoritative settlement, an executed attack by or against the individual ends the optional entitlement, including a legal attack with zero damage. Presence in a capture, a bypass, and unexecuted actions do not consume it. A survivor's injuries follow ordinary readiness healing. A new defeat starts functional revival again. Preserve eligibility across lawful movement, custody, redeployment, and proportional advancement. Full restoration and retirement end it. Replacement has independent condition and identity.

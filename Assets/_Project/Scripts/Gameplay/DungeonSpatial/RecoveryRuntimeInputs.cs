@@ -3,6 +3,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Text;
 using DungeonBuilder.M0.Economy;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
@@ -20,6 +21,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal PassiveOnlineManaConfigurationSnapshot Passive { get; }
         internal StructuralEconomySnapshot Economy { get; }
         internal MonsterRecoveryRules Monsters { get; }
+        internal MonsterProgressionRules Progression => Monsters.Progression;
         internal ActiveManaRules ActiveMana { get; }
         internal TrapRestorationRules TrapRestoration { get; }
         internal LivingDungeonForegroundConfig OneFloor { get; }
@@ -31,13 +33,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal RecoveryRuntimeInputs(byte[][] bytes, ProductionSpatialContentSnapshot production,
             SpatialContentValidationWorkloadLimits structuralLimits, CanonicalSpatialSerializationLimits limits,
             IEnumerable<byte[]> researchRules = null, IEnumerable<string> researchSelections = null,
-            byte[] starterResearchSelection = null, byte[] researchProjects = null, byte[] activeMana = null, byte[] trapRestoration = null)
+            byte[] starterResearchSelection = null, byte[] researchProjects = null, byte[] activeMana = null,
+            byte[] trapRestoration = null, byte[] progression = null, byte[] actualCombat = null, byte[] revivalRestoration = null)
         {
             byte[] retainedActiveMana = activeMana == null ? null : (byte[])activeMana.Clone();
             if (retainedActiveMana != null) ActiveMana = new ActiveManaRules(retainedActiveMana, limits.Serialized);
             byte[] retainedTraps = trapRestoration == null ? null : (byte[])trapRestoration.Clone();
             if (retainedTraps != null) TrapRestoration = new TrapRestorationRules(retainedTraps, limits.Serialized);
-            Identity = new RecoveryContextIdentity(bytes, retainedActiveMana, retainedTraps);
+            var actualRules = actualCombat == null ? null : new ActualLevelCombatRules(actualCombat);
+            byte[] retainedProgression = progression == null ? null : (byte[])progression.Clone();
+            var progressionRules = retainedProgression == null ? null : new MonsterProgressionRules(retainedProgression, actualRules);
+            byte[] retainedRevival = revivalRestoration == null ? null : (byte[])revivalRestoration.Clone();
+            Identity = new RecoveryContextIdentity(bytes, retainedActiveMana, retainedTraps, retainedProgression, actualRules?.Source, retainedRevival);
             string Text(int index) => new UTF8Encoding(false, true).GetString(Identity.GetInput(index));
             if (!BootstrapConfigValidationService.TryParseRunSimulationConfig(Text(0), out var config) ||
                 production == null ||
@@ -49,7 +56,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!passive.IsSuccess || !StructuralEconomySnapshot.TryParse(Identity.GetInput(2), production.Catalog, limits, out var economy))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             Passive = passive.Value; Economy = economy;
-            Monsters = MonsterRecoveryRules.CaptureBound(config, Identity.GetInput(3));
+            Monsters = MonsterRecoveryRules.CaptureBound(config, Identity.GetInput(3), progressionRules, retainedRevival);
+            if (actualRules != null && actualRules.EnabledMonsterIds.Any(option =>
+                !progressionRules.TryGetStats(option, Monsters.InitialLevel, out var stats) || stats.MaxHealth != Monsters.MaximumHealth(option)))
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             OneFloor = LivingDungeonForegroundConfig.Parse(Identity.GetInput(6));
             TwoFloor = LivingDungeonForegroundConfig.Parse(Identity.GetInput(7));
             if (OneFloor.TwoFloor || !TwoFloor.TwoFloor || OneFloor.UnitsPerSecond != TwoFloor.UnitsPerSecond ||

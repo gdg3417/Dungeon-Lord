@@ -103,8 +103,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 result.Changes = DescribeChanges(owned.State, candidate);
                 var recognized = DetachedRecognizedSaveStateSnapshot.Capture(current, limits);
-                long required = MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery);
-                result.RequiredReserveBefore = MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery);
+                long required = MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery, owned.MonsterContinuity);
+                result.RequiredReserveBefore = MonsterContinuity.RequiredReserve(owned.State, context.MonsterRecovery, owned.MonsterContinuity);
                 result.RequiredReserveAfter = required;
                 if (required > result.RequiredReserveBefore &&
                     current.structureRuntime.ManaReserve < required)

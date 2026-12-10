@@ -18,9 +18,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public const int IndependentResearchSlotsIntroduction = 20;
         public const int ActiveExpeditionEconomyIntroduction = 21;
         public const int TrapApparatusIntroduction = 22;
-        public const int CurrentWritableTarget = TrapApparatusIntroduction;
+        public const int MonsterInvestmentIntroduction = 23;
+        public const int CurrentWritableTarget = MonsterInvestmentIntroduction;
 
-        internal static bool HasTrapApparatus(int schema) => schema == TrapApparatusIntroduction;
+        internal static bool HasMonsterInvestment(int schema) => schema == MonsterInvestmentIntroduction;
+        internal static bool HasTrapApparatus(int schema) => schema == TrapApparatusIntroduction || HasMonsterInvestment(schema);
 
         internal static bool HasAuthoredRoutes(int schema) =>
             schema == AuthoredRouteIntroduction || HasIndependentResearchSlots(schema);
@@ -39,6 +41,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             IndependentResearchSlotsIntroduction => AuthoredRouteIntroduction,
             ActiveExpeditionEconomyIntroduction => AuthoredRouteIntroduction,
             TrapApparatusIntroduction => AuthoredRouteIntroduction,
+            MonsterInvestmentIntroduction => AuthoredRouteIntroduction,
             _ => schema
         };
     }

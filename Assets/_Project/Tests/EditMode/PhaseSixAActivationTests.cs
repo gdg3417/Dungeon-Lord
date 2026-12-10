@@ -19,8 +19,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void CurrentConstantsAndNativeEmptyCreationUseThirteen()
         {
             Fixture f = Fixture.Create(null);
-            Assert.That(SaveMigration.LatestSchemaVersion, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
-            Assert.That(CanonicalSaveSchemaVersions.CurrentWritableTarget, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
+            Assert.That(f.Context.WritableSchema, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
             var fs = new Gd66DetachedSpatialMigrationTransactionTests.DeterministicFileSystem();
             NativeCanonicalSaveResult created = NativeCanonicalSaveCreator.CreatePrecise(f.ActivePath, fs,
                 f.Runtime, f.Production, f.Profile, f.Acquisition,
@@ -28,7 +27,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(created.IsSuccess, Is.True, created.Reason);
             Assert.That(created.Validation.State.Floors, Is.Empty);
             Assert.That(Encoding.UTF8.GetString(created.Session.GetCurrentBytes()),
-                Does.Contain("\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget));
+                Does.Contain("\"schemaVersion\":" + CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
             string native = Encoding.UTF8.GetString(created.Session.GetCurrentBytes());
             Assert.That(native.Split(new[] { "\"sharedFloorKnowledge\"" },
                 StringSplitOptions.None).Length, Is.EqualTo(2));
@@ -39,7 +38,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             ContractJsonNode schemaVersion = root.Fields.Single(field => field.Key == "schemaVersion").Value;
             Assert.That(schemaVersion.Kind, Is.EqualTo(ContractJsonKind.Number));
             Assert.That(schemaVersion.Text, Is.EqualTo(
-                CanonicalSaveSchemaVersions.CurrentWritableTarget.ToString(CultureInfo.InvariantCulture)));
+                CanonicalSaveSchemaVersions.TrapApparatusIntroduction.ToString(CultureInfo.InvariantCulture)));
             CollectionAssert.AreEqual(created.Session.GetCurrentBytes(), fs.ReadAllBytes(f.ActivePath));
             Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 fs.ReadAllBytes(f.ActivePath), f.Context).CurrentTargetValidated, Is.True);

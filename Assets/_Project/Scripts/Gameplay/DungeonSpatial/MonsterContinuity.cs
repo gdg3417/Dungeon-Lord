@@ -11,11 +11,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // identity and option remain outside it; maximum HP is always configuration-derived.
     public sealed class MonsterContinuityState
     {
+        internal bool HasInvestment { get; }
+        internal bool HasRevivalRestoration { get; }
         internal MonsterContinuityRecord[] Records;
-        internal MonsterContinuityState(MonsterContinuityRecord[] records) { Records = records; }
+        internal MonsterContinuityState(MonsterContinuityRecord[] records, bool hasInvestment = false, bool hasRevivalRestoration = false)
+        {
+            if (hasRevivalRestoration && !hasInvestment) throw new ArgumentException(MonsterRecoveryRules.Invalid);
+            Records = records; HasInvestment = hasInvestment; HasRevivalRestoration = hasRevivalRestoration;
+        }
         public IReadOnlyList<MonsterContinuityRecord> Inspect() => Array.AsReadOnly((MonsterContinuityRecord[])Records.Clone());
-        internal MonsterContinuityState Copy() => new MonsterContinuityState(Records.Select(r => r.Copy()).ToArray());
-        internal static MonsterContinuityState Empty() => new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>());
+        internal MonsterContinuityState Copy() => new MonsterContinuityState(Records.Select(r => r.Copy()).ToArray(), HasInvestment, HasRevivalRestoration);
+        internal static MonsterContinuityState Empty(bool hasInvestment = false, bool hasRevivalRestoration = false) =>
+            new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>(), hasInvestment, hasRevivalRestoration);
+
+        internal MonsterContinuityState AdoptHistoricalCondition(bool hasRevivalRestoration = false) => !HasInvestment
+            ? new MonsterContinuityState(Records.Select(record => new MonsterContinuityRecord(record.AssignmentId,
+                record.Level, record.Health, record.RevivalRequired, MonsterInvestment.Historical())).ToArray(), true, hasRevivalRestoration)
+            : throw new InvalidOperationException(MonsterRecoveryRules.Invalid);
     }
 
     public sealed class MonsterContinuityRecord
@@ -24,10 +36,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int Level { get; }
         public int Health { get; internal set; }
         public bool RevivalRequired { get; internal set; }
-        internal MonsterContinuityRecord(string id, int level, int health, bool revival)
-        { AssignmentId = id; Level = level; Health = health; RevivalRequired = revival; }
-        internal MonsterContinuityRecord Copy() => new MonsterContinuityRecord(AssignmentId, Level, Health, RevivalRequired);
+        public bool AwaitingFullRestoration { get; internal set; }
+        internal MonsterInvestment Investment { get; }
+        internal MonsterContinuityRecord(string id, int level, int health, bool revival, MonsterInvestment investment = null,
+            bool awaitingFullRestoration = false)
+        {
+            AssignmentId = id; Level = level; Health = health; RevivalRequired = revival;
+            Investment = investment; AwaitingFullRestoration = awaitingFullRestoration;
+        }
+        internal MonsterContinuityRecord Copy() => new MonsterContinuityRecord(AssignmentId, Level, Health,
+            RevivalRequired, Investment, AwaitingFullRestoration);
     }
+
+    internal enum OptionalRevivalFunding { UsableManaOnly, TotalRemainingMana }
 
     // Snapshot combines the existing validated C0 health authority with C2's small
     // configuration-owned recovery policy. It never changes B1 serialized config bytes.
@@ -42,9 +63,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int ReadinessNumerator { get; }
         public int ReadinessDenominator { get; }
         public int ManaPerHealth { get; }
+        internal MonsterProgressionRules Progression { get; }
+        internal OptionalRevivalFunding? OptionalFunding { get; }
+        internal bool HasRevivalRestoration => OptionalFunding.HasValue;
         [Serializable] private sealed class Policy
         { public int FormatVersion, InitialLevel, ReadinessNumerator, ReadinessDenominator, ManaPerHealth; }
-        private MonsterRecoveryRules(CombatC0QualificationConfig combat, Policy policy)
+        private MonsterRecoveryRules(CombatC0QualificationConfig combat, Policy policy, MonsterProgressionRules progression,
+            OptionalRevivalFunding? optionalFunding)
         {
             if (combat == null || policy == null || policy.FormatVersion != 1 || policy.InitialLevel <= 0 ||
                 policy.ReadinessNumerator <= 0 || policy.ReadinessDenominator < policy.ReadinessNumerator || policy.ManaPerHealth <= 0)
@@ -52,6 +77,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             health = combat.Monsters.ToDictionary(m => m.Id, m => m.MonsterHealth, StringComparer.Ordinal);
             InitialLevel = policy.InitialLevel; ReadinessNumerator = policy.ReadinessNumerator;
             ReadinessDenominator = policy.ReadinessDenominator; ManaPerHealth = policy.ManaPerHealth;
+            Progression = progression; OptionalFunding = optionalFunding;
         }
         public static MonsterRecoveryRules Capture(RunSimulationConfig config)
         {
@@ -60,7 +86,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (asset == null) throw new ArgumentException(Invalid);
             return CaptureBound(config, asset.bytes);
         }
-        internal static MonsterRecoveryRules CaptureBound(RunSimulationConfig config, byte[] exactPolicy)
+        internal static MonsterRecoveryRules CaptureBound(RunSimulationConfig config, byte[] exactPolicy,
+            MonsterProgressionRules progression = null, byte[] revivalRestoration = null)
         {
             if (exactPolicy == null || config?.CombatC0?.Capture() == null) throw new ArgumentException(Invalid);
             var limits = new SpatialSerializedInputLimits(4096, 32, 16, 2048, 8);
@@ -68,7 +95,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!ContractJson.TryParse(exactPolicy, limits, issues, out var node, true) ||
                 !ContractJson.ValidateShape(node, new[] { "FormatVersion", "InitialLevel", "ReadinessNumerator", "ReadinessDenominator", "ManaPerHealth" }, issues) ||
                 node.Fields.Any(f => !ContractJson.Int(f.Value, out _))) throw new ArgumentException(Invalid);
-            return new MonsterRecoveryRules(config.CombatC0.Capture(), JsonUtility.FromJson<Policy>(System.Text.Encoding.UTF8.GetString(exactPolicy)));
+            OptionalRevivalFunding? optional = null;
+            if (revivalRestoration != null)
+            {
+                if (progression == null || !ContractJson.TryParse(revivalRestoration, limits, issues, out var revival, true) ||
+                    !ContractJson.ValidateShape(revival, new[] { "FormatVersion", "OptionalFunding" }, issues) ||
+                    !ContractJson.Int(revival.Fields[0].Value, out int version) || version != 1 ||
+                    !ContractJson.String(revival.Fields[1].Value, out var mode)) throw new ArgumentException(Invalid);
+                optional = mode switch
+                {
+                    "usable_mana_only" => OptionalRevivalFunding.UsableManaOnly,
+                    "total_remaining_mana" => OptionalRevivalFunding.TotalRemainingMana,
+                    _ => throw new ArgumentException(Invalid)
+                };
+            }
+            return new MonsterRecoveryRules(config.CombatC0.Capture(),
+                JsonUtility.FromJson<Policy>(System.Text.Encoding.UTF8.GetString(exactPolicy)), progression, optional);
         }
         internal bool SameRules(MonsterRecoveryRules other) => other != null && InitialLevel == other.InitialLevel &&
             ReadinessNumerator == other.ReadinessNumerator && ReadinessDenominator == other.ReadinessDenominator &&
@@ -83,7 +125,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return null;
         }
         public int MaximumHealth(string option) => health.TryGetValue(option, out int maximum) ? maximum : throw new ArgumentException(Invalid);
-        public int Readiness(string option) => checked((int)(((long)MaximumHealth(option) * ReadinessNumerator + ReadinessDenominator - 1) / ReadinessDenominator));
+        public int Readiness(string option) => ReadinessForMaximum(MaximumHealth(option));
+        internal int ReadinessForMaximum(int maximum) =>
+            checked((int)(((long)maximum * ReadinessNumerator + ReadinessDenominator - 1) / ReadinessDenominator));
+
+        internal int MaximumHealth(string option, MonsterContinuityRecord record) =>
+            record.Investment == null ? MaximumHealth(option) :
+            Progression != null && Progression.TryGetStats(option, record.Level, out var stats)
+                ? stats.MaxHealth : throw new ArgumentException(Invalid);
+
+        internal int Readiness(string option, MonsterContinuityRecord record) => ReadinessForMaximum(MaximumHealth(option, record));
     }
 
     internal static class MonsterContinuity
@@ -101,9 +152,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var owned = Owned(spatial).ToDictionary(a => a.Id, a => a.Option, StringComparer.Ordinal);
                 if (value?.Records == null || value.Records.Length > maximumRecords || value.Records.Length != owned.Count ||
                     value.Records.Any(r => r == null) || !value.Records.Select(r => r.AssignmentId).SequenceEqual(owned.Keys.OrderBy(id => id, StringComparer.Ordinal))) return false;
-                return value.Records.All(r => rules != null && owned.TryGetValue(r.AssignmentId, out var option) && r.Level == rules.InitialLevel &&
-                    r.Health >= 0 && r.Health <= rules.MaximumHealth(option) && (r.Health != 0 || r.RevivalRequired) &&
-                    (!r.RevivalRequired || r.Health < rules.Readiness(option)));
+                if (rules == null || value.HasInvestment && rules.Progression == null) return false;
+                return value.Records.All(r => owned.TryGetValue(r.AssignmentId, out var option) &&
+                    (value.HasInvestment ? r.Investment?.Valid(r.Level) == true : r.Investment == null && r.Level == rules.InitialLevel) &&
+                    r.Health >= 0 && r.Health <= rules.MaximumHealth(option, r) && (r.Health != 0 || r.RevivalRequired) &&
+                    (!r.RevivalRequired || r.Health < rules.Readiness(option, r)) &&
+                    (!r.AwaitingFullRestoration || value.HasRevivalRestoration && !r.RevivalRequired &&
+                        r.Health < rules.MaximumHealth(option, r)));
             }
             catch { return false; }
         }
@@ -130,69 +185,212 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!Valid(prior, before, rules, int.MaxValue)) throw new ArgumentException(MonsterRecoveryRules.Invalid);
             var old = Owned(before).ToDictionary(a => a.Id, a => a.Option, StringComparer.Ordinal);
             var records = prior.Records.ToDictionary(r => r.AssignmentId, StringComparer.Ordinal);
-            return new MonsterContinuityState(Owned(after).OrderBy(a => a.Id, StringComparer.Ordinal).Select(a => {
+            var next = Owned(after).OrderBy(a => a.Id, StringComparer.Ordinal).ToArray();
+            if (prior.HasInvestment && (next.Length != old.Count || next.Any(a => !old.ContainsKey(a.Id))))
+                throw new ArgumentException(MonsterRecoveryRules.Invalid);
+            return new MonsterContinuityState(next.Select(a => {
                 if (old.TryGetValue(a.Id, out var option))
                 { if (option != a.Option) throw new ArgumentException(MonsterRecoveryRules.Invalid); return records[a.Id].Copy(); }
                 return new MonsterContinuityRecord(a.Id, rules.InitialLevel, rules.MaximumHealth(a.Option), false);
-            }).ToArray());
+            }).ToArray(), prior.HasInvestment, prior.HasRevivalRestoration);
         }
         internal static void Write(ContractJsonWriter w, MonsterContinuityState value)
         {
-            w.Node(); w.Token("{\"FormatVersion\":1,\"Records\":["); w.Node(); bool first = true;
+            int format = value.HasRevivalRestoration ? 3 : value.HasInvestment ? 2 : 1;
+            w.Node(); w.Token("{\"FormatVersion\":"); w.Token(format.ToString(CultureInfo.InvariantCulture)); w.Token(",\"Records\":[");
+            w.Node(); bool first = true;
             foreach (var r in value.Records)
             {
                 if (!first) w.Token(","); first = false; w.Node(); w.Token("{\"AssignmentId\":"); w.String(r.AssignmentId);
                 w.Token(",\"Level\":"); w.Token(r.Level.ToString(CultureInfo.InvariantCulture));
                 w.Token(",\"Health\":"); w.Token(r.Health.ToString(CultureInfo.InvariantCulture));
-                w.Token(",\"RevivalRequired\":"); w.Token(r.RevivalRequired ? "true" : "false"); w.Token("}");
+                w.Token(",\"RevivalRequired\":"); w.Token(r.RevivalRequired ? "true" : "false");
+                if (value.HasInvestment)
+                {
+                    w.Token(",\"VerifiedBaseMana\":");
+                    w.Token(r.Investment.BaseMana?.ToString("R", CultureInfo.InvariantCulture) ?? "null");
+                    w.Token(",\"ProvenFromLevel\":"); w.Token(r.Investment.ProvenFromLevel.ToString(CultureInfo.InvariantCulture));
+                    w.Token(",\"MarginalMana\":["); w.Node();
+                    for (int i = 0; i < r.Investment.MarginalMana.Count; i++)
+                    {
+                        if (i != 0) w.Token(",");
+                        w.Token(r.Investment.MarginalMana[i].ToString("R", CultureInfo.InvariantCulture));
+                    }
+                    w.Token("]");
+                }
+                if (value.HasRevivalRestoration)
+                {
+                    w.Token(",\"AwaitingFullRestoration\":"); w.Token(r.AwaitingFullRestoration ? "true" : "false");
+                }
+                w.Token("}");
             }
             w.Token("]}");
         }
-        internal static bool TryRead(ContractJsonNode node, int maximumRecords, out MonsterContinuityState value)
+        internal static bool TryRead(ContractJsonNode node, int maximumRecords, out MonsterContinuityState value,
+            bool hasInvestment = false)
         {
             value = null; var issues = new SpatialIssueCollector(8);
             if (!ContractJson.ValidateShape(node, new[] { "FormatVersion", "Records" }, issues) ||
-                !ContractJson.Int(node.Fields[0].Value, out int format) || format != 1 || node.Fields[1].Value.Kind != ContractJsonKind.Array ||
+                !ContractJson.Int(node.Fields[0].Value, out int format) || (hasInvestment ? format != 2 && format != 3 : format != 1) ||
+                node.Fields[1].Value.Kind != ContractJsonKind.Array ||
                 node.Fields[1].Value.Items.Count > maximumRecords) return false;
+            string[] fields = { "AssignmentId", "Level", "Health", "RevivalRequired" };
+            if (hasInvestment) fields = fields.Concat(new[] { "VerifiedBaseMana", "ProvenFromLevel", "MarginalMana" }).ToArray();
+            if (format == 3) fields = fields.Append("AwaitingFullRestoration").ToArray();
             var records = new List<MonsterContinuityRecord>();
             foreach (var n in node.Fields[1].Value.Items)
             {
-                if (!ContractJson.ValidateShape(n, new[] { "AssignmentId", "Level", "Health", "RevivalRequired" }, issues) ||
+                if (!ContractJson.ValidateShape(n, fields, issues) ||
                     !ContractJson.String(n.Fields[0].Value, out var id) || string.IsNullOrWhiteSpace(id) ||
                     !ContractJson.Int(n.Fields[1].Value, out int level) || level <= 0 ||
                     !ContractJson.Int(n.Fields[2].Value, out int hp) || hp < 0 || n.Fields[3].Value.Kind != ContractJsonKind.Boolean) return false;
-                records.Add(new MonsterContinuityRecord(id, level, hp, n.Fields[3].Value.Text == "true"));
+                MonsterInvestment investment = null;
+                if (hasInvestment && !TryReadInvestment(n, level, out investment)) return false;
+                if (format == 3 && n.Fields[7].Value.Kind != ContractJsonKind.Boolean) return false;
+                records.Add(new MonsterContinuityRecord(id, level, hp, n.Fields[3].Value.Text == "true", investment,
+                    format == 3 && n.Fields[7].Value.Text == "true"));
             }
-            value = new MonsterContinuityState(records.ToArray()); return true;
+            value = new MonsterContinuityState(records.ToArray(), hasInvestment, format == 3); return true;
         }
-        internal static long RequiredReserve(DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules) =>
-            spatial.Floors.Where(f => f.ActivationState == FloorActivationState.Active).SelectMany(f => f.RoomContents.Assignments)
-                .Where(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)
-                .Aggregate(0L, (total, a) => checked(total + (long)rules.Readiness(a.OptionId) * rules.ManaPerHealth));
 
-        // Called on a detached complete-save candidate, never in encounter resolution.
-        // Occupancy is supplied by the caller; no scheduler or inferred occupancy is created.
-        internal static double Recover(MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules,
+        private static bool TryReadInvestment(ContractJsonNode node, int level, out MonsterInvestment investment)
+        {
+            investment = null;
+            var baseline = node.Fields[4].Value;
+            double? baseMana = null;
+            if (baseline.Kind != ContractJsonKind.Null)
+            {
+                if (!TryReadMana(baseline, out double paid)) return false;
+                baseMana = paid;
+            }
+            var marginal = node.Fields[6].Value;
+            if (!ContractJson.Int(node.Fields[5].Value, out int from) || from < 1 || from > level ||
+                marginal.Kind != ContractJsonKind.Array || marginal.Items.Count != level - from) return false;
+            var payments = new double[marginal.Items.Count];
+            for (int index = 0; index < payments.Length; index++)
+                if (!TryReadMana(marginal.Items[index], out payments[index])) return false;
+            investment = new MonsterInvestment(baseMana, from, payments);
+            return investment.Valid(level);
+        }
+
+        private static bool TryReadMana(ContractJsonNode node, out double value)
+        {
+            value = 0;
+            return node.Kind == ContractJsonKind.Number &&
+                double.TryParse(node.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                Economy.StructuralEconomySnapshot.Nonnegative(value) && !node.Text.StartsWith("-", StringComparison.Ordinal) &&
+                node.Text == value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        internal static long RequiredReserve(DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules,
+            MonsterContinuityState continuity = null)
+        {
+            var records = continuity?.HasInvestment == true
+                ? continuity.Records.ToDictionary(r => r.AssignmentId, StringComparer.Ordinal) : null;
+            return spatial.Floors.Where(f => f.ActivationState == FloorActivationState.Active).SelectMany(f => f.RoomContents.Assignments)
+                .Where(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)
+                .Aggregate(0L, (total, a) => checked(total + (long)(records == null ? rules.Readiness(a.OptionId) :
+                    rules.Readiness(a.OptionId, records[a.AssignmentId])) * rules.ManaPerHealth));
+        }
+
+        // The caller supplies vacancy and owns the final atomic publication.
+        internal static DungeonRestorationResult RestoreVacant(MonsterContinuityState value,
+            DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules, double wallet, ISet<string> occupiedFloors,
+            TrapRestorationRules trapRules, TrapApparatusState traps, CorridorContentAuthority corridor)
+        {
+            var eligible = RecoveryOrder(value, spatial, rules, wallet, occupiedFloors);
+            double afterMandatory = RecoverRequired(eligible, value.HasRevivalRestoration, rules, wallet, out bool monstersPending);
+            double afterReusable = afterMandatory;
+            bool trapsPending = false;
+            long reserve = trapRules != null || value.HasRevivalRestoration ? RequiredReserve(spatial, rules, value) : 0;
+            if (trapRules != null)
+                traps = trapRules.Restore(traps, spatial, corridor, occupiedFloors, reserve,
+                    afterMandatory, out afterReusable, out trapsPending);
+
+            // Additional authorized reusable resources are restored at this priority.
+            double remaining = afterReusable;
+            if (value.HasRevivalRestoration && !monstersPending && !trapsPending)
+            {
+                long protectedMana = rules.OptionalFunding == OptionalRevivalFunding.UsableManaOnly ? reserve : 0;
+                foreach (var (assignment, monster) in eligible)
+                {
+                    if (!monster.AwaitingFullRestoration) continue;
+                    int maximum = rules.MaximumHealth(assignment.OptionId, monster);
+                    if (!RestoreHealth(monster, maximum, rules.ManaPerHealth, protectedMana, ref remaining, exact: true))
+                        break;
+                    monster.AwaitingFullRestoration = false;
+                }
+            }
+            return new DungeonRestorationResult(remaining, wallet - afterMandatory, afterReusable - remaining,
+                afterMandatory - afterReusable, traps);
+        }
+
+        internal static double Recover(MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial,
+            MonsterRecoveryRules rules, double wallet, ISet<string> occupiedFloors) =>
+            RecoverRequired(RecoveryOrder(value, spatial, rules, wallet, occupiedFloors),
+                value.HasRevivalRestoration, rules, wallet, out _);
+
+        private static (RoomContentAssignment Assignment, MonsterContinuityRecord Monster)[] RecoveryOrder(
+            MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules,
             double wallet, ISet<string> occupiedFloors)
         {
             if (!Economy.StructuralEconomySnapshot.Nonnegative(wallet) || occupiedFloors == null || !Valid(value, spatial, rules, int.MaxValue))
                 throw new ArgumentException(MonsterRecoveryRules.Invalid);
             var records = value.Records.ToDictionary(r => r.AssignmentId, StringComparer.Ordinal);
-            var ordered = spatial.Floors.Where(f => f.ActivationState == FloorActivationState.Active && !occupiedFloors.Contains(f.FloorInstanceId))
+            return spatial.Floors.Where(f => f.ActivationState == FloorActivationState.Active && !occupiedFloors.Contains(f.FloorInstanceId))
                 .OrderBy(f => f.FloorIndex).ThenBy(f => f.FloorInstanceId, StringComparer.Ordinal)
                 .SelectMany(f => f.RoomContents.Assignments.Where(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)
-                    .OrderBy(a => a.Sequence).ThenBy(a => a.AssignmentId, StringComparer.Ordinal)).ToArray();
+                    .OrderBy(a => a.Sequence).ThenBy(a => a.AssignmentId, StringComparer.Ordinal))
+                .Select(a => (a, records[a.AssignmentId])).ToArray();
+        }
+
+        private static double RecoverRequired((RoomContentAssignment Assignment, MonsterContinuityRecord Monster)[] eligible,
+            bool trackRevival, MonsterRecoveryRules rules, double wallet, out bool pending)
+        {
             foreach (bool revival in new[] { false, true })
-                foreach (var a in ordered)
+                foreach (var (assignment, monster) in eligible)
                 {
-                    var r = records[a.AssignmentId]; int threshold = rules.Readiness(a.OptionId);
-                    if (r.RevivalRequired != revival || r.Health >= threshold) continue;
-                    int restored = (int)Math.Min(threshold - r.Health, Math.Floor(wallet / rules.ManaPerHealth));
-                    if (restored <= 0) return wallet;
-                    wallet -= checked((long)restored * rules.ManaPerHealth); r.Health += restored;
-                    if (r.Health >= threshold) r.RevivalRequired = false;
+                    int readiness = rules.Readiness(assignment.OptionId, monster);
+                    if (monster.RevivalRequired != revival || monster.Health >= readiness) continue;
+                    if (!RestoreHealth(monster, readiness, rules.ManaPerHealth, 0, ref wallet, exact: trackRevival))
+                    {
+                        pending = true;
+                        return wallet;
+                    }
+                    if (revival)
+                    {
+                        monster.RevivalRequired = false;
+                        monster.AwaitingFullRestoration = trackRevival &&
+                            monster.Health < rules.MaximumHealth(assignment.OptionId, monster);
+                    }
                 }
+            pending = false;
             return wallet;
         }
+
+        private static bool RestoreHealth(MonsterContinuityRecord monster, int target, int price, long protectedMana,
+            ref double wallet, bool exact)
+        {
+            double available = Math.Max(0, wallet - protectedMana);
+            int restored = (int)Math.Min(target - monster.Health, Math.Floor(available / price));
+            if (restored <= 0) return false;
+            long cost = checked((long)restored * price);
+            double next = wallet - cost;
+            if (exact && (next < protectedMana || wallet - next != cost))
+                throw new InvalidOperationException(MonsterRecoveryRules.Invalid);
+            wallet = next;
+            monster.Health += restored;
+            return monster.Health == target;
+        }
+    }
+
+    internal readonly struct DungeonRestorationResult
+    {
+        internal readonly double Wallet, MandatoryHealing, OptionalHealing, TrapRestoration;
+        internal readonly TrapApparatusState Traps;
+        internal double MonsterHealing => MandatoryHealing + OptionalHealing;
+
+        internal DungeonRestorationResult(double wallet, double mandatory, double optional, double trap, TrapApparatusState traps)
+        { Wallet = wallet; MandatoryHealing = mandatory; OptionalHealing = optional; TrapRestoration = trap; Traps = traps; }
     }
 }

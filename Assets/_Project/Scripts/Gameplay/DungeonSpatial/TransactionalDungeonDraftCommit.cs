@@ -12,7 +12,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (draft == null || currentRuntime?.structureRuntime == null || fileSystem == null)
                 return Failure(TransactionalDungeonDraft.InvalidReason);
-            var draftContext = new DungeonDraftContext(production, configuration, context.RoomContentOccupancy, limits, compatibility, removalPolicy);
+            var draftContext = new DungeonDraftContext(production, configuration, context.RoomContentOccupancy, limits, compatibility, removalPolicy) {
+                MonsterRuleIdentity = context.RecoveryInputs?.Progression == null ? null : context.RecoveryContext.Digest
+            };
             if (!draft.MatchesRuleContext(draftContext)) return Failure(TransactionalDungeonDraft.IncompatibleReason);
             var owned = ValidateSession(session);
             if (owned?.CurrentTargetValidated != true || !owned.IsValid ||
@@ -63,8 +65,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 economyModifiers, recovered.HasRouteRenovation ? recovered.ExplicitStructuralRetirements : null,
                 recovered.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
                 owned.CorridorContent, corridor);
+            MonsterDraftEconomy.AdjustQuote(priced, owned, final, recovered.MonsterIntents(), context, acquisition,
+                economy, currentRuntime.structureRuntime.ManaReserve, out var monsters);
             if (currentRuntime.structureRuntime.PlacementLocked) return Failure("ui.banner.place_blocked_heat_crisis");
-            if (priced.ContentAcquisitions > 0)
+            if (priced.ContentAcquisitions > 0 || priced.MonsterProgressionCost > 0)
             {
                 if (!purchaseInput.HasValue || purchaseInput.Value.ActionType != RestrictedActionType.Purchase)
                     return Failure("gate.error.offline_required");
@@ -75,7 +79,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, priced.ResultingMana, limits);
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
             var prepared = session.PrepareLiveReplacement(snapshot, final, priced.Investment,
-                corridor, knowledge, trapPayments: priced.TrapPayments);
+                corridor, knowledge, monsterContinuity: monsters, trapPayments: priced.TrapPayments);
             var result = PrepareAndPersist(activePath, fileSystem, session, prepared, false, ordinarySpend: priced.Cost > 0);
             if (result.IsSuccess) draft.Committed();
             return result;

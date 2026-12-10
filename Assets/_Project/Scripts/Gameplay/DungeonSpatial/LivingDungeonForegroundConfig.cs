@@ -87,9 +87,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             band == AdventurerTrafficPressureResolver.BandSteadyId ? data.SteadyInterval :
             band == AdventurerTrafficPressureResolver.BandHeavyId ? data.HeavyInterval :
             band == AdventurerTrafficPressureResolver.BandDangerousChurnId ? data.ChurnInterval : 0;
-        internal bool Matches(RunExecution e) => e?.Combat?.Kernel.RulesId == MonsterRecoveryRules.Executable &&
-            e.Snapshot?.Floors.Count >= 1 && e.Snapshot.Floors.Count <= (TwoFloor ? 2 : 1) && e.Snapshot.Floors[0].FloorIndex == 0 &&
-            e.TransferContract == TwoFloor &&
-            e.Snapshot.PostureId == RunPostureResolver.BalancedId && e.TimingMatches(Timing);
+        internal bool Matches(RunExecution execution) => MatchesProduction(execution, Id, Timing, null);
+
+        internal static bool MatchesProduction(RunExecution execution, string profileId, RunLogicalTiming timing,
+            MonsterProgressionRules progression)
+        {
+            bool twoFloor = profileId == TwoFloorProfileId;
+            var snapshot = execution?.Snapshot;
+            var kernel = execution?.Combat?.Kernel;
+            if (!IsProduction(profileId) || snapshot == null || kernel == null ||
+                execution.TransferContract != twoFloor || snapshot.Floors.Count < 1 ||
+                snapshot.Floors.Count > (twoFloor ? 2 : 1) ||
+                snapshot.Floors.Where((floor, index) => floor.FloorIndex != index).Any() ||
+                snapshot.PostureId != RunPostureResolver.BalancedId || !execution.TimingMatches(timing))
+                return false;
+
+            if (progression == null) return kernel.RulesId == MonsterRecoveryRules.Executable;
+            if (!twoFloor || kernel.RulesId != ActualLevelCombatRules.Executable ||
+                kernel.ActualRules?.Identity != progression.Combat.Identity ||
+                snapshot.ActiveManaRuleReference != progression.Combat.Identity)
+                return false;
+            int ordinaryLevel = snapshot.Configuration.PhaseFiveB.InitialLevel;
+            return snapshot.MonsterStarts.Records.All(record => record.Level <= progression.MaximumLevel) &&
+                execution.Party.Members.All(member => member.Level == ordinaryLevel && !member.IsElite);
+        }
     }
 }

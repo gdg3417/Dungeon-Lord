@@ -510,8 +510,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                  Find(root, "schemaVersion")?.Text == "19"))
                                 memberLimit = checked(memberLimit + (f.Names.Contains("livingDungeon") ? 1 : 0) +
                                     (f.Names.Contains(MonsterContinuity.Owner) ? 1 : 0) + (f.Names.Contains(TimeProvenance.Owner) ? 1 : 0));
-                            if (ReferenceEquals(f.Node, Find(root, "primary")) && Find(root, "schemaVersion")?.Text ==
-                                CanonicalSaveSchemaVersions.TrapApparatusIntroduction.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                            if (ReferenceEquals(f.Node, Find(root, "primary")) && Find(root, "schemaVersion")?.Text is "22" or "23")
                                 memberLimit = checked(memberLimit + (f.Names.Contains(TrapApparatusState.Owner) ? 1 : 0));
                             if (f.Names.Count > memberLimit) { reason = WorkloadExceededReason; errorOffset = p; return false; }
                             f.Name = name;
@@ -549,7 +548,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         f.Node.Elements.Add(child); f.CanClose = true;
                         int arrayLimit = limits.MaximumArrayElements;
                         if (limits.MaximumMonsterRecords > arrayLimit && Find(root, "schemaVersion")?.Text is
-                            "15" or "16" or "17" or "18" or "19" or "20" or "21" or "22")
+                            "15" or "16" or "17" or "18" or "19" or "20" or "21" or "22" or "23")
                         {
                             var primaryOwner = Find(root, "primary");
                             var monsters = primaryOwner == null ? null : Find(primaryOwner, MonsterContinuity.Owner);

@@ -12,6 +12,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
+        internal const int MaximumSupportedLevel = 20;
         private const string AuthoredRulesSha256 = "2a94d3edd849076667870a86b335b5413deeed26d19a20dac10aa3a21fcc9446";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
@@ -49,6 +50,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal byte[] Source => (byte[])source.Clone();
         internal int WithdrawalRounds => data.WithdrawalRounds;
         internal IEnumerable<string> ProfileIds => data.Profiles.Select(p => p.Id);
+        internal IEnumerable<string> EnabledMonsterIds => data.Profiles.Where(p => p.Monster && p.Enabled).Select(p => p.Id);
+        internal bool IsEnabledMonster(string id) => id != null && profiles.TryGetValue(id, out var profile) &&
+            profile.Monster && profile.Enabled;
 
         internal static ActualLevelCombatRules Load()
         {
@@ -99,13 +103,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 foreach (var reduction in p.SubtypeReductions) Number(reduction, -1, 1);
                 Number(p.WoundedThreshold, 0, 1);
                 Number(p.WoundedMitigation, 0, 1);
-                for (int level = 1; level <= 20; level++) Resolve(p.Id, level);
+                for (int level = 1; level <= MaximumSupportedLevel; level++) Resolve(p.Id, level);
             }
         }
 
         internal ActualCombatStats Resolve(string id, int level, bool requireEnabled = false)
         {
-            if (id == null || !profiles.TryGetValue(id, out var p) || level < 1 || level > 20 || requireEnabled && !p.Enabled)
+            if (id == null || !profiles.TryGetValue(id, out var p) || level < 1 || level > MaximumSupportedLevel || requireEnabled && !p.Enabled)
                 throw new ArgumentException(Invalid);
             var attributes = p.Start.Select((value, i) => Round(Number(value, 0, 500) +
                 (level - 1) * Number(p.Growth[i], 0, 50), 10)).ToArray();

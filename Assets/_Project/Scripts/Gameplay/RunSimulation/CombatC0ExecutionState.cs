@@ -39,7 +39,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     // Inspection returns immutable records/copies; it cannot advance or recalculate combat.
     public static class CombatC0Diagnostics
     {
-        public static bool IsCombatC0(RunOutcomeRecord outcome) => outcome?.CombatExecutable == CombatC0Config.Executable || outcome?.CombatExecutable == MonsterRecoveryRules.Executable;
+        public static bool IsCombatC0(RunOutcomeRecord outcome) => outcome?.CombatExecutable == CombatC0Config.Executable ||
+            outcome?.CombatExecutable == MonsterRecoveryRules.Executable || outcome?.CombatExecutable == ActualLevelCombatRules.Executable;
         public static bool IsCombatC2(RunOutcomeRecord outcome) => outcome?.CombatExecutable == MonsterRecoveryRules.Executable;
         public static IReadOnlyList<CombatC0Event> Events(RunOutcomeRecord outcome) =>
             Array.AsReadOnly((CombatC0Event[])(outcome?.CombatEvents ?? Array.Empty<CombatC0Event>()).Clone());

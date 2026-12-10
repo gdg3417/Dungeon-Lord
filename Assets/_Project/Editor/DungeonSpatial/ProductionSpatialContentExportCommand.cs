@@ -10,10 +10,28 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     public static class ProductionSpatialContentExportCommand
     {
         public const string MenuPath = "Tools/Dungeon Lord/Content/Export Production Spatial Content";
+        public const string ActualCombatMenuPath = "Tools/Dungeon Lord/Content/Export Actual Combat Content";
         private const string MessagePrefix = "Production spatial content export";
 
         [MenuItem(MenuPath)]
         public static void ExportProductionSpatialContentMenu() => ExecuteProductionSpatialContent();
+
+        [MenuItem(ActualCombatMenuPath)]
+        public static void ExportActualCombatContentMenu()
+        {
+            try
+            {
+                ActualCombatContentAuthoring.ExportProductionResource();
+                Debug.Log("Actual combat content export succeeded.");
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError("Actual combat content export failed: " + exception.Message);
+                throw;
+            }
+        }
+
+        public static void ExportActualCombatContentCommandLine() => ExportActualCombatContentMenu();
 
         public static void ExportProductionSpatialContentCommandLine() => ExecuteProductionSpatialContent();
 

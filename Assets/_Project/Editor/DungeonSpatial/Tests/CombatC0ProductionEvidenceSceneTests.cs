@@ -15,22 +15,19 @@ namespace DungeonBuilder.M0.Tests
 {
     public abstract partial class PhaseSevenA4ProductionSceneTests
     {
-        // Test artifact only: same production startup/manual transaction as the preserved
-        // 18-event input reproduction. No owner save is loaded and no input UI is exercised.
+        // The preserved 18-event reproduction uses the historical executable on
+        // production scene geometry. The detached outcome never replaces live combat.
         [UnityTest]
         public IEnumerator CombatC0ProductionEvidenceExport()
         {
             var root = GameRoot.Instance;
             Assert.That(root.TrySetQaManaFromDevPanel(true), Is.True);
             var config = root.RunSimulationConfig.CombatC0;
-            Assert.That(root.SimulateRunOnce(), Is.True);
-            var run = root.Save.runHistory.LatestOutcome;
-            var selected = root.Save.runHistory.RecentOutcomes.Last();
+            var before = root.SaveService.CanonicalSession.GetCurrentBytes();
+            var run = HistoricalSceneCombat(root);
             var events = CombatC0Diagnostics.Events(run);
             var monsters = CombatC0Diagnostics.Monsters(run);
             Assert.That(events.Count, Is.EqualTo(18));
-            Assert.That(selected.RunId, Is.EqualTo(run.RunId));
-            CollectionAssert.AreEqual(events, CombatC0Diagnostics.Events(selected));
             Assert.That(events.All(e => e.RunId == run.RunId && e.ExecutableId == MonsterRecoveryRules.Executable), Is.True);
             Assert.That(events.Select(e => e.Ordinal), Is.Ordered.And.Unique);
             Assert.That(events.Any(e => e.Kind == CombatC0EventKind.Attack && e.Damage > 0), Is.True);
@@ -54,7 +51,7 @@ namespace DungeonBuilder.M0.Tests
             void Line(FormattableString value) => report.AppendLine(value.ToString(CultureInfo.InvariantCulture));
             string Position(TileCoordinate? tile) => tile.HasValue
                 ? FormattableString.Invariant($"({tile.Value.X},{tile.Value.Y})") : "<none>";
-            report.AppendLine("Combat C0 authoritative production-path evidence — automated disposable fixture");
+            report.AppendLine("Historical C2 evidence on production scene geometry — automated disposable fixture");
             report.AppendLine("Not owner run-68/69/71/72. Input-reproduction findings are archived separately.");
             Line($"Unity={Application.unityVersion}; scene={root.gameObject.scene.name}; save={root.SaveService.SavePath}");
             Line($"run={run.RunId}; events={events.Count}; chargedWork={CombatC0Diagnostics.ChargedWork(run)}");
@@ -78,8 +75,9 @@ namespace DungeonBuilder.M0.Tests
                 Line($"ordinal={e.Ordinal}; runOrdinal={e.RunOrdinal}; actionOrdinal={e.ActionOrdinal}; round={e.Round}; run={e.RunId}; encounter={e.EncounterId ?? "<none>"}; executable={e.ExecutableId}; rules={e.RulesId}; ruleSource={e.RuleSourceId}; floor={e.FloorId}; room={e.RoomId}; kind={e.Kind}; reason={e.Reason}; actor={e.ActorId ?? "<none>"}; target={e.TargetId ?? "<none>"}; attack={e.AttackId ?? "<none>"}; targeting={e.TargetingId ?? "<none>"}; space={e.PositionSpace}; source={Position(e.SourcePosition)}; destination={Position(e.TargetPosition)}; beforeHP={e.HealthBefore}; afterHP={e.HealthAfter}; damage={e.Damage}; defeated={e.Defeated}");
             report.AppendLine("Resulting canonical aggregate run outcome (transient properties intentionally excluded):");
             report.AppendLine(JsonUtility.ToJson(run, true));
-            report.AppendLine("Economy/history after the existing atomic manual transaction:");
-            Line($"mana={root.Save.structureRuntime.ManaReserve}; heat={root.Save.structureRuntime.Heat}; nextRunSequence={root.Save.runHistory.NextRunSequence}; latest={run.RunId}; selected={selected.RunId}");
+            report.AppendLine("Live economy and history remain read-only during the detached historical calculation:");
+            Line($"mana={root.Save.structureRuntime.ManaReserve}; heat={root.Save.structureRuntime.Heat}; nextRunSequence={root.Save.runHistory.NextRunSequence}; historical={run.RunId}");
+            CollectionAssert.AreEqual(before, root.SaveService.CanonicalSession.GetCurrentBytes());
             string text = report.ToString();
             Assert.That(text.Split('\n').Count(l => l.StartsWith("ordinal=", StringComparison.Ordinal)), Is.EqualTo(events.Count));
             string directory = Path.GetFullPath("TestResults/combat-c0-authoritative");

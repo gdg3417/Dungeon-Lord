@@ -249,7 +249,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var f = Fixture.Create(null); var context = Context(f, "dormant");
             foreach (var bytes in new[] { Read("dormant"), Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(f.Session.GetCurrentBytes())
-                .Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.CurrentWritableTarget,
+                .Replace("\"schemaVersion\":" + CanonicalSaveSchemaVersions.TrapApparatusIntroduction,
                     "\"schemaVersion\":" + (CanonicalSaveSchemaVersions.CurrentWritableTarget + 1))) }) {
                 var fs = new FS.DeterministicFileSystem(); string path = FS.ActivePath("h1-f2-refuse"); fs.Seed(path, bytes);
                 var result = Coordinator(f, context).Load(path, Supported(fs, path));

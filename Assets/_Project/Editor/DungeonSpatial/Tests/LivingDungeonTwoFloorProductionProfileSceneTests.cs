@@ -130,11 +130,11 @@ namespace DungeonBuilder.M0.Tests
             byte[] bytes = File.ReadAllBytes(manifest.SeedPath);
             Assert.That(Gameplay.RunSimulation.RunCheckpointCodec.Identity(bytes), Is.EqualTo(manifest.SeedSha256));
             var seed = JsonUtility.FromJson<SeedEnvelope>(System.Text.Encoding.UTF8.GetString(bytes));
-            Assert.That(seed.schemaVersion, Is.EqualTo(CanonicalSaveSchemaVersions.CurrentWritableTarget));
+            Assert.That(seed.schemaVersion, Is.EqualTo(CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
             Assert.That(seed.primary?.timeProvenance, Is.Not.Null);
             Assert.That(seed.primary.lastSavedUtcUnix, Is.GreaterThan(0));
-            // Provider initialization only. SaveService independently proves the
-            // complete canonical save/context before it may capture recovery R.
+            // The exporter supplies fresh, closed schema-22 fixtures. Only the
+            // production loader can validate and migrate them to the current target.
             return new SceneClock { Now = new UnixTimePoint(seed.primary.lastSavedUtcUnix, seed.primary.timeProvenance.AccountedFraction100ns) };
         }
         private static IEnumerator AwaitRecoveryReady()
@@ -145,7 +145,12 @@ namespace DungeonBuilder.M0.Tests
                     typeof(GameRoot).GetMethod("OnApplicationFocus", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(root, new object[] { true });
                     root.ApplyPauseState(false);
                     if (root.GameplayServicesInitializedForTests && !root.TimeService.RecoveryClockActive && !root.TimeService.HasDeferredRecovery)
+                    {
+                        var migrated = JsonUtility.FromJson<SeedEnvelope>(System.Text.Encoding.UTF8.GetString(
+                            root.SaveService.CanonicalSession.GetCurrentBytes()));
+                        Assert.That(migrated.schemaVersion, Is.EqualTo(CanonicalSaveSchemaVersions.CurrentWritableTarget));
                         yield break;
+                    }
                 }
                 yield return null;
             }

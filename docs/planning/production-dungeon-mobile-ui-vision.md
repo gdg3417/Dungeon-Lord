@@ -90,6 +90,8 @@ Treat this guide and the linked image as a **versioned repository reference**. W
 
 The earlier concept and bottom-sheet descriptions above remain the historical portrait-first direction. After actual UAT, the owner approved the existing contextual editing surface on the **right during active landscape construction/content work**, and **at the bottom in portrait, which remains preferred**. The [dated Phase 7A0 addendum](phase-7a0-graphical-dungeon-editor-design-lock.md#owner-approved-responsive-editing-clarification--pr-242-2026-10-18) explicitly refines Decision 5; this is not an implied change inferred from the concept image.
 
+During starter Monsterology UAT for PR #283, the owner recorded a preference for contextual details and actions to sit to the right of the map in landscape, including Normal Mode inspection. In portrait, retain the vertical stack with the details below the map. Apply this direction during the broader responsive layout work.
+
 One responsive information architecture, configured Large text, reachable scrollable choices, distinct placement/whole-draft actions, safe areas and canonical gameplay ownership remain required. This does not authorize a general-purpose side inspector or changes to Normal mode, ordinary inspection, floor management, room movement or replay. Historical PR #231 exclusions of a future side inspector remain accurate for that packet; the narrow PR #242 owner approval is the later decision for active construction/content editing.
 
 Editor and requested Windows standalone owner usability checks passed at **1280×720/Large**. Broader automated coverage is recorded separately; physical touch, native mobile/performance and further hardware/resolution usability are not established by this approval. [Final qualification and preservation closeout](../../Docs/testing/evidence/pr242-usability/final-closeout.md). PR remains Draft pending independent final merge review.
@@ -101,3 +103,14 @@ The current production interface is functionally useful for gameplay, but is not
 Continue Phase 8 gameplay with temporary production UI where it enables real interaction and verification. Such UI must remain functional, understandable, localization-backed and accessible. A major visual redesign or finished artwork is not a prerequisite for the next Research slice. Substantial visual modernization is intended for late Phase 8 or early Phase 9, guided in part by family/friend gameplay feedback. Small earlier playtests may inform mechanics and usability. Complete visual acceptance is still required before release qualification, alongside functional experience, accessibility, mobile, save-integrity and gameplay-understanding gates.
 
 The next recommended gameplay slice from the 2026-11-19 verified baseline is Phase 8 Research, subject to latest-main and dependency review. The independent Research slots, configured upfront usable-mana cost, eligible elapsed/offline progress, durable lifecycle, and exactly-once claim model remain approved future behavior; this clarification does not claim it has shipped. See the [dated sequencing decision](decisions/mvp-execution-sequencing-2026-11-19.md).
+
+
+## Starter Monsterology owner follow-up (2026-12-04)
+
+For future construction UX, the owner prefers dragging monsters directly from the recruitment catalog onto the map and opening the monster, trap, and loot catalogs before selecting a specific room. Retain the preference for contextual actions to the right of the map in landscape and stacked below it in portrait.
+
+### Live combat readability
+
+During PR #283 recovery UAT, the owner needed completed replay to see individual attacks and defeats. B3B2 shows live movement and activity, with individual combat actions available in completed replay. Ordinary live gameplay should expose authenticated attacks, damage, HP changes, defeat and recovery through the existing combat evidence. Retain replay, combat timing and the existing simulation and persistence authorities.
+
+Review this as a candidate dependency before advanced Monsterology abilities. The work remains outside the starter Monsterology milestone.
