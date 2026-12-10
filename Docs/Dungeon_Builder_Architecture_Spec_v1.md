@@ -1,5 +1,9 @@
 Status: Locked for MVP implementation support. Document date: January 15, 2026.
 
+### 2026-12-10 Workshop successor precedence
+
+Replace the combined Environmental Architecture I successor grant with [independent Research, qualified movement and contextual retrofit](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#architecture-profiles-and-movement-exposure). Preserve eligible prior rights, single Core authority, prior-floor permit Start predicate, ranked shell progression and conditional design gates.
+
 Scope: Research branch rules, data model, MVP node set, and expansion policy.
 
 # 1. Purpose

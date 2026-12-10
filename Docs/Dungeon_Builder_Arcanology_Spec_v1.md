@@ -1,5 +1,9 @@
 Status: Locked for MVP implementation support. Document date: January 15, 2026.
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [L3 position-based authorization](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#equipment-crosswalk-and-catalog) over original three-band scope and names. Retain Fundamentals, separate free analysis, paid projects, stock and successor authoring review. Follow L5.03 for the [separate Ward permissions](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#perception-and-ward).
+
 Scope: Research branch rules, data model, MVP node set, and expansion policy.
 
 # 1. Purpose

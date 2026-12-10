@@ -1,5 +1,9 @@
 # System Spec 16: Adventurer Economy and External World Simulation
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [W5 Guild admission, return and nonreturn](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#guild-knowledge-and-natural-admission) over any private-expedition or hidden-state reputation interpretation. The introduction abstracts discovery. Ordinary production uses natural arrivals except two authentic tutorial triggers.
+
 Status: Locked (v1)\
 Scope: MVP with forward compatibility
 

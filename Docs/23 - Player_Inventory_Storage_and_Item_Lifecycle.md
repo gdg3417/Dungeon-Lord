@@ -1,5 +1,9 @@
 # System Spec 23: Player Inventory, Storage, and Item Lifecycle
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [exclusive live paid stock, seeded extraction and original-payment refund](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#custody-extraction-and-reward-value) in successor. Supersede admitted stock reservations, duplicate item inventory and historical deterministic rounding within that boundary. Keep existing receipts and readback.
+
 Status: Locked v1
 
 Scope: MVP plus forward compatible

@@ -1,5 +1,9 @@
 **System Spec 34: Backend Services and API Contract**
 
+### 2026-12-10 Workshop successor precedence
+
+Retain genuine remote Research verification as a separate public blocker. The [private gate](../docs/planning/phase-8-dependency-roadmap.md#private-native-qualification-and-public-release) uses the existing authentic local verification, with security/privacy for its actual scope.
+
 *Dungeon Builder, locked design specification*
 
 | Status | Locked |

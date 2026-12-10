@@ -1,5 +1,9 @@
 **System Spec 38: Dungeon Floor Spatial Capacity and Route Graph**
 
+### 2026-12-10 Workshop successor precedence
+
+For the successor, the [W3 weighted spatial contract](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#structural-geometry-and-independent-capacity) controls over §3 category counts and the 40% authoring ceiling in the initial profile clause. Keep the 40% screen for the coarse predecessor profiles only. Use physical fit/access/clearance, five-foot construction and one-foot tactical grid, actual movement and the precise [native transition gate](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#versioning-and-activation-gates).
+
 
 **Phase 6 final status (2026-10-01):** PR #220 is merged at `e9f93b8d742ccaba38c7de32b776970006791d93`; Phase 6 is complete. Atomic lifecycle and two-floor runs use immutable active-prefix run snapshots; online/offline passive mana consumes the Active-floor resolver. Writable schema 12 adds durable shared floor knowledge, whose applicability changes on material gameplay-affecting floor changes but not lifecycle activation alone. Knowledge-backed transitions and coarse aggregate reporting are complete; detailed causes remain same-session/transient. Historical A4 qualification remains recorded in the [A4 evidence](testing/evidence/phase6a4-atomic-lifecycle-two-floor-runs/implementation-evidence.md).
 

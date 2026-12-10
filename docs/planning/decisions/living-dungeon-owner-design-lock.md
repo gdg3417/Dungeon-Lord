@@ -1,5 +1,9 @@
 # Living Dungeon Owner Design Lock
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [exact chronological successor](workshops-1-10-living-dungeon-and-ui.md#exact-logical-time-and-handoff), [vacancy and protected mixed recovery](workshops-1-10-living-dungeon-and-ui.md#vacancy-and-mixed-recovery) and [causal Heat](workshops-1-10-living-dungeon-and-ui.md#mana-and-heat-at-terminal-settlement) where earlier text leaves them unresolved. Retain both M6-FU0 stages and H1 provenance. Existing foreground qualification proves only its recorded bounds.
+
 | Field | Decision |
 | --- | --- |
 | Status | **Owner-approved design lock; implementation deferred** |

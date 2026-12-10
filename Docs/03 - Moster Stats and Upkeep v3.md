@@ -1,5 +1,9 @@
 **System Spec 3. Monster Stats and Upkeep (Draft v3 Locked Pending Final Numbers)**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [merged recovery and successor mixed-deficit ordering](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#vacancy-and-mixed-recovery) and [paid individual rules](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#individual-progression-and-commitment). Same-individual revival preserves actual identity and the readiness/reserve contract. Qualified discretionary restoration uses usable mana only. The protected offline deficit and mixed entitlement remain successor work.
+
 **Purpose**
 
 Monsters define dungeon identity and difficulty. Their scaling and upkeep enforce tradeoffs between power, density, and sustainability.

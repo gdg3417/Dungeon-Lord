@@ -1,5 +1,9 @@
 # Dungeon Lord: Production Dungeon Mobile UI Vision
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [production player experience amendment](decisions/workshops-1-10-living-dungeon-and-ui.md#map-live-observation-and-responsive-interaction) for selection, inspector orientation, actual live evidence and replacement of transitional manual/replay surfaces. Apply [bounded Analysis](decisions/workshops-1-10-living-dungeon-and-ui.md#bounded-analysis-and-truthful-hud) and the distinct [latest Return Summary](decisions/workshops-1-10-living-dungeon-and-ui.md#confirmed-inspection-and-return).
+
 **Status:** Owner-reviewed directional design reference, not an implementation specification or replacement for locked design decisions.  
 **Captured:** 2026-10-07  
 **Reference image:** [Five-screen mobile UI concept](assets/production-dungeon-mobile-ui-concept-2026-10-07.png)  

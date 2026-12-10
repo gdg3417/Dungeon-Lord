@@ -1,5 +1,9 @@
 # SPEC LOCK SUMMARY (AUTHORITATIVE)
 
+### 2026-12-10 Workshop successor precedence
+
+The [active Workshop successor precedence](../docs/planning/decisions/gameplay-decision-log.md#2026-12-10-workshops-110-and-lore-adoption) applies over conflicting older scoped contracts. Read each affected spec's December 10 successor notice and preserve historical and qualified executable behavior.
+
 **Phase 6 final repository status (2026-10-01):** PR #220 is merged at `e9f93b8d742ccaba38c7de32b776970006791d93`; Phase 6 is complete. Schema 12 is writable and owns durable `sharedFloorKnowledge` with survivor-gated learning and run-snapshot isolation. Atomic lifecycle, contiguous Active-floor prefix semantics, immutable run-start snapshots, knowledge-backed transition perception, and coarse durable reporting are complete. Detailed transition causes remain same-session/transient.
 
 **Historical repository status (2026-09-26), superseded by the Phase 6 current status above:** Phase 3 is closed through merged PR #200, Phase 4 is complete through PR #207, the Phase 5 design lock is merged in PR #208, and Phase 5A is complete in PR #209. Current main is PR #210 at `75781a4cfb7a7e837c855608f9a0753139a1bf77`; canonical spatial state is active writable route/content authority, and current writable schema 10 owns optional-branch topology, `corridorContent`, and `sharedBranchKnowledge`. `DeadEnd = 6` and schema-10 optional-branch persistence are implemented. Phase 5B is the next gameplay packet; route choice, optional traversal, branch encounter resolution, branch-specific outcomes, run-driven knowledge learning, and production tuning remain unimplemented. Owner-approved initial configuration and implementation authority is recorded in the [Phase 5B production tuning and run-condition contract](../docs/planning/phase-5b-production-tuning-and-run-condition-contract.md), pending final external review. PR #210 makes `Docs/process/AI_Model_Selection_Policy.md` canonical.

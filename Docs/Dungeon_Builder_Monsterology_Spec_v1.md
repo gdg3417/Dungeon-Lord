@@ -1,5 +1,9 @@
 Status: Locked for MVP implementation support. Document date: January 15, 2026.
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [committed attainment and actual paid progression](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#individual-progression-and-commitment), [family roots](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#core-research-and-five-floors) and [same-individual formation](../docs/planning/decisions/workshops-1-10-world-lore-amendment.md#monster-formation-and-identity). Retain qualified #283 recovery, prose-level template distinction and authentic ability gates.
+
 Scope: Monster families, family members, evolutions, and their research unlocking rules. Forward compatible with post-MVP expansions.
 
 # 1. Purpose

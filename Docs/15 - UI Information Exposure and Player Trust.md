@@ -1,5 +1,9 @@
 **System Spec 15: UI, Information Exposure, and Player Trust**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [bounded, attributable Analysis](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#bounded-analysis-and-truthful-hud), [live observation](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#map-live-observation-and-responsive-interaction) and [latest completed Return Summary](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#confirmed-inspection-and-return). Preserve uncertainty, confirmed state and distinct captures. No detailed or unbounded report history requirement.
+
 **Status: Locked (v1)**\
 **Scope: MVP + forward compatible**
 

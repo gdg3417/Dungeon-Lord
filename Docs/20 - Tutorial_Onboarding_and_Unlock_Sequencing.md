@@ -1,5 +1,9 @@
 # System Spec 20: Tutorial, Onboarding, and Unlock Sequencing
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [starter setup, authentic two-visit guidance and skip/reopen](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#starter-setup-and-tutorial-admission) and the [committed quest and family gates](../docs/planning/decisions/workshops-1-10-progression-and-economy.md#main-quests-and-claims). 300 starter mana, one free F1 shell entitlement, legitimate guided outcomes and isolated practice supersede earlier conflicting starter values and training interpretations.
+
 Status: Locked v1
 
 Scope: MVP plus forward compatible

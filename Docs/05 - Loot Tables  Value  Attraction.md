@@ -1,5 +1,9 @@
 **System Spec 5: Loot Tables, Value, and Attraction**
 
+### 2026-12-10 Workshop successor precedence
+
+Apply the [paid loot, discovery and equipment amendment](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md). Its Iron/Bronze two-band catalog, actual level sources and funded live custody supersede prior Steel-inclusive active direction. Keep distinct actual extracted tradeable Heat, legitimate expected attraction and item creation cost.
+
 **Status: Locked (v1)\
 Scope: MVP + forward compatible**
 

@@ -1,5 +1,9 @@
 # System Spec 19: Content Pipeline and Data Authoring
 
+### 2026-12-10 Workshop successor precedence
+
+Source art, configuration, stable IDs and exports for the qualified successor from approved authored rows. Review [spatial profiles and time](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#architecture-profiles-and-movement-exposure) and [Iron/Bronze position crosswalk](../docs/planning/decisions/workshops-1-10-blueprints-and-loot.md#equipment-crosswalk-and-catalog). Preserve historical identifiers, literal commodities and actual paid provenance. No blanket conversion, legacy guesses or runtime publication by the adoption.
+
 **Current repository status (2026-09-18):** Phase 3 is closed through merged PR #200. Phase 4 packets #201 through #207 are merged. Current main is PR #207 at `cf9ff2a261f6776bbd9f2d3939ca9db346488ca4`; canonical spatial state is active writable route/content authority, and save schema is 9.
 
 **Historical Phase 2B3 status (2026-08-02), superseded by later Phase 2 packets:** Phase 2B3 adds detached, inactive canonical-spatial byte serialization, pinned migration-descriptor and identity contracts, pure relative sidecar naming, and migration-journal validation. Live save schema remains **6**. No whole-save serializer or raw interception exists; no migration or filesystem transaction executes; no canonical spatial reader, writer, or runtime authority is active. The next dependency is raw-envelope classification and lossless whole-save candidate construction using these pinned contracts, before any filesystem execution or activation.

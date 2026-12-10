@@ -1,5 +1,9 @@
 # System Spec 17: Save State, Offline Simulation, and Time Handling
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [exact chronology and confirmed-prefix handoff](../docs/planning/decisions/workshops-1-10-living-dungeon-and-ui.md#exact-logical-time-and-handoff) over offline lump credit or assumed lossy approximation. Preserve [supported save versions and refusal](../docs/planning/decisions/pre-release-development-save-policy-2026-11-19.md#2026-12-10-accepted-schema-23-boundary).
+
 Status: Locked (v1)\
 Scope: MVP with forward compatibility
 

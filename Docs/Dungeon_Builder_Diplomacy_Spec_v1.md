@@ -1,5 +1,9 @@
 Status: Locked for MVP implementation support. Document date: January 15, 2026.
 
+### 2026-12-10 Workshop successor precedence
+
+Apply [legitimate Guild reporting and public reach](../docs/planning/decisions/workshops-1-10-spatial-and-ecology.md#guild-knowledge-and-natural-admission) and preserve [causal Heat and lore](../docs/planning/decisions/workshops-1-10-world-lore-amendment.md#heat-fairness-and-narrative-presentation). World institutions do not observe application state. MVP raids remain excluded.
+
 Scope: Research branch rules, data model, MVP node set, and expansion policy.
 
 # 1. Purpose
