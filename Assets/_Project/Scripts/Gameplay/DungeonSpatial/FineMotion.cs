@@ -162,10 +162,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             get
             {
-                var movement = actors.Values.Where(actor => actor.Pending != null)
-                    .Select(actor => (long?)actor.Pending.Due).Min();
-                long? trap = traps?.NextDue;
-                return !movement.HasValue || (trap.HasValue && trap.Value < movement.Value) ? trap : movement;
+                long? due = traps?.NextDue;
+                foreach (var actor in actors.Values)
+                    if (actor.Pending != null && (!due.HasValue || actor.Pending.Due < due.Value))
+                        due = actor.Pending.Due;
+                return due;
             }
         }
 

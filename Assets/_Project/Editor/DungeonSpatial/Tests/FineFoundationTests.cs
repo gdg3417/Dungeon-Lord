@@ -56,9 +56,11 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(floor.CanStep(Mask(2), new FineCell(3, 3), 1, 1), Is.False);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void AuthoredFloorTwoKeepsFoldedSegmentsAndAdjacentRoomsSeparate(bool useCap)
+        [TestCase(false, false, false)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        [TestCase(false, true, true)]
+        public void AuthoredFloorTwoKeepsFoldedSegmentsAndAdjacentRoomsSeparate(bool useCap, bool straddled, bool rotated)
         {
             const string instance = "floor.fine.fixture";
             var catalog = JsonUtility.FromJson<SpatialContentCatalog>(File.ReadAllText(
@@ -98,7 +100,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     }
                 }
             };
-            if (useCap)
+            if (useCap || straddled)
             {
                 floor.Layout.Rooms = floor.Layout.Rooms.Take(2).ToArray();
                 floor.Layout.Nodes = floor.Layout.Nodes.Where(node => node.NodeId != "node.new")
@@ -110,8 +112,22 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 capEdge.Classification = RouteClassification.Optional;
                 capEdge.OptionalBranchId = "branch.cap";
                 floor.Layout.Edges = new[] { floor.Layout.Edges[0], doorway, floor.Layout.Edges[3], capEdge };
+                if (rotated)
+                {
+                    var first = floor.Layout.Rooms[0];
+                    first.RoomDefinitionId = "spatial.room.rectangle";
+                    first.Anchor = new TileCoordinate(1, 5);
+                    first.Orientation = CardinalOrientation.Ninety;
+                    floor.Layout.Edges[0].AuthoredGeometry.DestinationPointId = "east";
+                    doorway.AuthoredGeometry.SourcePointId = "north";
+                }
             }
             var fine = new FineFloorProjection(floor, catalog, new SpatialValidationWorkloadLimits(200), Array.Empty<FineCell>());
+            if (straddled)
+            {
+                CheckStationBoundary(fine.Geometry);
+                return;
+            }
             if (useCap)
             {
                 Assert.That(fine.Geometry.OpenFace(new FineCell(29, 32), new FineCell(30, 32)), Is.True);
@@ -178,6 +194,57 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                         Passage = passage.Select(item => new TileCoordinate(item.X, item.Y)).ToArray()
                     }
                 };
+        }
+
+        private static void CheckStationBoundary(FineFloorGeometry floor)
+        {
+            const string station = "room:room.a";
+            var live = Motion(floor, new[] {
+                Actor("a", 12, 8),
+                new FineMotion.ActorDefinition("d1", new FineCell(15, 34), Mask(2), 5, adventurer: false, station: station),
+                new FineMotion.ActorDefinition("d2", new FineCell(17, 34), Mask(2), 5, adventurer: false, station: station)
+            });
+            var retreat = new FineWithdrawal(floor, live, 8);
+            Move("a", 0, 1, 3);
+            Move("a", 1, 0, 5);
+            Move("a", 0, 1, 19);
+            Move("a", 1, 0, 3);
+            Move("d1", 0, -1, 10);
+            Move("d2", 0, -1, 10);
+            Assert.That(live.Position("a"), Is.EqualTo(new FineCell(20, 30)));
+            Assert.That(live.Position("d1"), Is.EqualTo(new FineCell(15, 24)));
+            Assert.That(live.Position("d2"), Is.EqualTo(new FineCell(17, 24)));
+            var defenders = new HashSet<FineCell>(Mask(2).At(live.Position("d1")).Concat(Mask(2).At(live.Position("d2"))));
+            // Every complete two-foot landing across the only walked mouth is obstructed.
+            Assert.That(Enumerable.Range(15, 4).All(x => Mask(2).At(new FineCell(x, 24)).Any(defenders.Contains)), Is.True);
+            // Their actual source bodies straddle the interface. Every protected
+            // sweep contains its source body, so no in-station-only yield exists.
+            Assert.That(Mask(2).At(live.Position("d1")).Any(cell => floor.Region(cell) != station), Is.True);
+            Assert.That(Mask(2).At(live.Position("d2")).Any(cell => floor.Region(cell) != station), Is.True);
+            long quiet = live.Now;
+            retreat.Begin();
+            for (int attempt = 0; attempt < 3000; attempt++)
+            {
+                var result = retreat.Continue(41, 4096);
+                Assert.That(live.Now, Is.EqualTo(quiet));
+                if (result == FineReturnProgress.Computing) continue;
+                Assert.That(result, Is.EqualTo(FineReturnProgress.Blocked));
+                Assert.That(live.NextDeadline, Is.Null);
+                Assert.That(live.Position("a"), Is.EqualTo(new FineCell(20, 30)));
+                TestContext.WriteLine("station boundary blocker time={0} expansions={1} recorded={2}",
+                    quiet, retreat.RepairExpansions, retreat.PeakSearchStates);
+                return;
+            }
+            throw new InvalidOperationException("station-boundary reference did not finish");
+
+            void Move(string id, int dx, int dy, int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Assert.That(retreat.StartOrdinary(new FineMotion.Request(id, dx, dy)), Is.EqualTo(FineReturnProgress.Started));
+                    retreat.Advance();
+                }
+            }
         }
 
         private static void CheckSurvivorReposition(FineFloorGeometry floor)

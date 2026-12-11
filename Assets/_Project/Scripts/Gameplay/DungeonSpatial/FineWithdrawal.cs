@@ -27,6 +27,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineMotion.Request[] plan = Array.Empty<FineMotion.Request>();
         private int cursor;
         private bool plannedStepInFlight;
+        private FineMotion.ActorDefinition[] quietRoster;
+        private long quietRevision = -1;
 
         internal int WitnessSteps => walked.Count;
         internal int RepairExpansions { get; private set; }
@@ -134,7 +136,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             inverseInFlight = false;
             plannedStepInFlight = false;
 
-            var roster = motion.InspectQuiet();
+            if (quietRoster == null || quietRevision != motion.Revision)
+            {
+                quietRoster = motion.InspectQuiet();
+                quietRevision = motion.Revision;
+            }
+            var roster = quietRoster;
             var survivors = roster.Where(actor => actor.Adventurer).ToArray();
             if (survivors.Length == 0) return FineReturnProgress.Wiped;
             if (floor.EntranceRegion != null && survivors.All(InEntrance)) return FineReturnProgress.ArrivedAtEntrance;

@@ -60,6 +60,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineReturnProgress Slice(int work, int stateCapacity, out FineMotion.Request[] plan)
         {
             plan = Array.Empty<FineMotion.Request>();
+            if (known.Count > stateCapacity) return FineReturnProgress.StorageExhausted;
             while (true)
             {
                 if (reconstruct != null)
@@ -82,7 +83,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (pending == null && successors.MoveNext()) pending = successors.Current;
                     if (pending != null)
                     {
-                        pending.Key = Key(pending);
+                        pending.Key = pending.Key ?? Key(pending);
                         if (!known.TryGetValue(pending.Key, out var existing) && known.Count >= stateCapacity)
                             return FineReturnProgress.StorageExhausted;
                         work--;

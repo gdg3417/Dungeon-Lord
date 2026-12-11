@@ -71,6 +71,28 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Test]
+        public void PoseCompactionKeepsGenuineReachedTrapReceiptsAndElapsedTime()
+        {
+            var contacts = new FineTrapContacts(new[] { Trap("sigil", 0, 0, -1, new FineCell(2, 0)) },
+                TrapInterval, .5, _ => true);
+            var floor = Room();
+            var motion = Motion(floor, contacts, Actor("a", 0, 0));
+            var withdrawal = new FineWithdrawal(floor, motion, 4);
+            Assert.That(withdrawal.StartOrdinary(new FineMotion.Request("a", 1, 0)), Is.EqualTo(FineReturnProgress.Started));
+            withdrawal.Advance();
+            Assert.That(motion.Held("a"), Is.True);
+            Assert.That(withdrawal.WitnessSteps, Is.EqualTo(1));
+            withdrawal.Advance();
+            Assert.That(withdrawal.StartOrdinary(new FineMotion.Request("a", -1, 0)), Is.EqualTo(FineReturnProgress.Started));
+            withdrawal.Advance();
+            Assert.That(withdrawal.WitnessSteps, Is.Zero);
+            Assert.That(motion.TrapOutcomes.Select(outcome => outcome.Reason), Is.EqualTo(new[] {
+                FineTrapResolution.Activated, FineTrapResolution.AlreadyActivated }));
+            Assert.That(motion.TrapOutcomes.Select(outcome => outcome.At), Is.EqualTo(new long[] { 1200000, 1400000 }));
+            Assert.That(motion.TrapOutcomes.Sum(outcome => outcome.HeatPressure), Is.EqualTo(-1));
+        }
+
+        [Test]
         public void SweptOnlyContactHoldsTheActualRecipientAndUsesCommittedCorpsePose()
         {
             var floor = Room();
