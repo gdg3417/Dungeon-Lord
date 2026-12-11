@@ -56,8 +56,9 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(floor.CanStep(Mask(2), new FineCell(3, 3), 1, 1), Is.False);
         }
 
-        [Test]
-        public void AuthoredFloorTwoKeepsFoldedSegmentsAndAdjacentRoomsSeparate()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AuthoredFloorTwoKeepsFoldedSegmentsAndAdjacentRoomsSeparate(bool useCap)
         {
             const string instance = "floor.fine.fixture";
             var catalog = JsonUtility.FromJson<SpatialContentCatalog>(File.ReadAllText(
@@ -97,12 +98,53 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     }
                 }
             };
+            if (useCap)
+            {
+                floor.Layout.Rooms = floor.Layout.Rooms.Take(2).ToArray();
+                floor.Layout.Nodes = floor.Layout.Nodes.Where(node => node.NodeId != "node.new")
+                    .Append(Node("optional.cap", FloorRouteNodeKind.DeadEnd)).ToArray();
+                var doorway = Edge("edge.door", "node.a", "node.b", "east", "west");
+                doorway.ConnectionKind = FloorRouteConnectionKind.DirectDoorway;
+                doorway.CorridorDefinitionId = null;
+                var capEdge = Edge("edge.cap", "node.b", "optional.cap", "east", "", (10, 6), (10, 7));
+                capEdge.Classification = RouteClassification.Optional;
+                capEdge.OptionalBranchId = "branch.cap";
+                floor.Layout.Edges = new[] { floor.Layout.Edges[0], doorway, floor.Layout.Edges[3], capEdge };
+            }
             var fine = new FineFloorProjection(floor, catalog, new SpatialValidationWorkloadLimits(200), Array.Empty<FineCell>());
+            if (useCap)
+            {
+                Assert.That(fine.Geometry.OpenFace(new FineCell(29, 32), new FineCell(30, 32)), Is.True);
+                Assert.That(fine.Geometry.OpenFace(new FineCell(29, 35), new FineCell(30, 35)), Is.False);
+                Assert.Throws<ArgumentException>(() => fine.AtPassage("edge.door", 0, new FineCell(0, 0)));
+                var cap = fine.AtPassage("edge.cap", 1, new FineCell(0, 0));
+                Assert.That(fine.IsTerminal(cap), Is.True);
+                Assert.That(fine.Resolve(cap), Is.EqualTo(new FineCell(50, 35)));
+                var trap = fine.AtPassage("edge.cap", 1, new FineCell(3, 0));
+                var loot = fine.AtPassage("edge.cap", 1, new FineCell(3, 2));
+                var permission = new CorridorTrapPermission(3, 1);
+                Assert.That(fine.ValidateCorridorFixtures("edge.cap", permission, new[] {
+                    (trap, FineCategory.Trap, Mask(2)), (loot, FineCategory.Loot, Mask(2)) }), Is.True);
+                Assert.That(fine.ValidateCorridorFixtures("edge.cap", permission, new[] {
+                    (trap, FineCategory.Trap, Mask(2)), (trap, FineCategory.Loot, Mask(2)) }), Is.False);
+                Assert.That(fine.ValidateCorridorFixtures("edge.cap", permission, new[] {
+                    (fine.AtPassage("edge.cap", 0, new FineCell(0, 0)), FineCategory.Loot, Mask(2)) }), Is.False);
+                Assert.That(fine.Geometry.OpenFace(new FineCell(49, 36), new FineCell(50, 36)), Is.False);
+                CheckOptionalEgress(fine.Geometry);
+
+                floor.Layout.Edges[3].AuthoredGeometry.Passage = new[] { new TileCoordinate(10, 6), new TileCoordinate(11, 6) };
+                var replaced = new FineFloorProjection(floor, catalog, new SpatialValidationWorkloadLimits(200),
+                    Array.Empty<FineCell>());
+                Assert.Throws<ArgumentException>(() => replaced.Resolve(cap));
+                return;
+            }
             Assert.That(fine.ToPassageCell("edge.incoming", 1, new FineCell(0, 0)), Is.EqualTo(new FineCell(25, 49)));
             Assert.That(fine.Geometry.OpenFace(new FineCell(22, 44), new FineCell(22, 45)), Is.True);
             Assert.That(fine.Geometry.OpenFace(new FineCell(27, 44), new FineCell(27, 45)), Is.False);
             Assert.That(fine.Geometry.OpenFace(new FineCell(27, 49), new FineCell(27, 50)), Is.False);
             Assert.That(fine.Geometry.OpenFace(new FineCell(32, 49), new FineCell(32, 50)), Is.True);
+            CheckHiddenWorld(fine.Geometry);
+            CheckRegrouping(fine.Geometry);
 
             SavedFixedSpatialStructure Fixed(string id, string def, int x, int y, FixedSpatialStructureKind kind) =>
                 new SavedFixedSpatialStructure
@@ -131,6 +173,96 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                         Passage = passage.Select(item => new TileCoordinate(item.X, item.Y)).ToArray()
                     }
                 };
+        }
+
+        private static void CheckHiddenWorld(FineFloorGeometry floor)
+        {
+            var expected = Trace(false);
+            Assert.That(Trace(true), Is.EqualTo(expected));
+            Assert.That(expected.Count(item => item.Reason == FineProposalDisposition.Occupied), Is.EqualTo(1));
+            Assert.That(expected.Last().End, Is.EqualTo(800000));
+
+            List<(string Actor, FineProposalDisposition Reason, long Start, long End)> Trace(bool hidden)
+            {
+                var actors = new List<FineMotion.ActorDefinition> { Actor("a", 15, 21), Actor("b", 15, 18) };
+                if (hidden)
+                    actors.Add(new FineMotion.ActorDefinition("occluded", new FineCell(28, 25), Mask(2), 5, adventurer: false));
+                var motion = Motion(floor, actors);
+                var withdrawal = new FineWithdrawal(floor, motion, 16);
+                var trace = new List<(string, FineProposalDisposition, long, long)>();
+                foreach (string id in new[] { "a", "b", "b", "b", "a" })
+                {
+                    long start = motion.Now;
+                    if (withdrawal.StartOrdinary(new FineMotion.Request(id, 0, 1)) == FineReturnProgress.Started)
+                        withdrawal.Advance();
+                    trace.Add((id, motion.LastProposal(id), start, motion.Now));
+                }
+                return trace;
+            }
+        }
+
+        private static void CheckOptionalEgress(FineFloorGeometry floor)
+        {
+            var trap = new FineTrapTrigger("branch.trap", "branch.segment.1", 0, new[] { new FineCell(52, 36) }, 0, 0, 0, -1);
+            var contacts = new FineTrapContacts(new[] { trap }, 1000000, .5, _ => true);
+            var live = new FineMotion(floor, new[] { Actor("a", 48, 31), Actor("b", 45, 31) }, 1000000, 1414214, 125, contacts);
+            var retreat = new FineWithdrawal(floor, live, 24);
+            for (int i = 0; i < 3; i++) Move("a", 1, 0);
+            Move("b", 1, 0);
+            for (int i = 0; i < 4; i++) Move("a", 0, 1);
+            Assert.That(live.Held("a"), Is.True);
+            retreat.Begin();
+            Assert.That(retreat.Continue(10), Is.EqualTo(FineReturnProgress.EventsPending));
+            retreat.Advance();
+            Assert.That(live.TrapOutcomes.Single().Reason, Is.EqualTo(FineTrapResolution.Activated));
+            for (int i = 0; i < 8; i++)
+            {
+                Assert.That(retreat.Continue(10), Is.EqualTo(FineReturnProgress.Started));
+                retreat.Advance();
+            }
+            Assert.That(retreat.Continue(10), Is.EqualTo(FineReturnProgress.ArrivedAtOrigin));
+            Assert.That(live.Position("a"), Is.EqualTo(new FineCell(48, 31)));
+            Assert.That(live.Position("b"), Is.EqualTo(new FineCell(45, 31)));
+
+            void Move(string actor, int dx, int dy)
+            {
+                Assert.That(retreat.StartOrdinary(new FineMotion.Request(actor, dx, dy)), Is.EqualTo(FineReturnProgress.Started));
+                Assert.That(retreat.Advance().Length, Is.EqualTo(1));
+            }
+        }
+
+        private static void CheckRegrouping(FineFloorGeometry floor)
+        {
+            foreach (int side in new[] { 2, 3 })
+            for (int count = 1; count <= 5; count++)
+            {
+                var entranceStart = new[] { new FineCell(10, 11), new FineCell(15, 12), new FineCell(15, 15),
+                    new FineCell(15, 18), new FineCell(15, 21) };
+                var entranceEnd = Enumerable.Range(0, 5).Select(index => new FineCell(17 - 3 * index, 0)).ToArray();
+                TestPack("fixed:fixed.entrance", entranceStart, entranceEnd, side, count);
+                var terminalStart = Enumerable.Range(0, 5).Select(index => new FineCell(55, 57 - 3 * index)).ToArray();
+                var terminalEnd = new[] { new FineCell(61, 67), new FineCell(58, 67), new FineCell(55, 67),
+                    new FineCell(61, 64), new FineCell(55, 64) };
+                TestPack("fixed:fixed.completion", terminalStart, terminalEnd, side, count);
+            }
+
+            void TestPack(string zone, FineCell[] starts, FineCell[] ends, int side, int count)
+            {
+                var actors = starts.Take(count).Select((start, index) => Actor("p" + index, start.X, start.Y, side)).ToArray();
+                var targets = actors.Select((actor, index) => (actor.Id, Target: ends[index])).ToDictionary(item => item.Id, item => item.Target);
+                Assert.That(FineRegrouping.Certify(floor, actors, targets, zone, 5000, out var route, out int expansions),
+                    Is.EqualTo(FineAccess.Reachable), zone + " " + side + " " + count);
+                var live = Motion(floor, actors);
+                foreach (var command in route)
+                {
+                    Assert.That(live.Start(new[] { command }).Length, Is.EqualTo(1));
+                    live.CompleteNext();
+                }
+                foreach (var actor in actors)
+                    Assert.That(live.Position(actor.Id), Is.EqualTo(targets[actor.Id]));
+                TestContext.WriteLine("{0} bodies={1}x{1} count={2} expansions={3} steps={4} logical={5}",
+                    zone, side, count, expansions, route.Length, live.Now);
+            }
         }
 
         [Test]
@@ -246,6 +378,21 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(FineGeometryAuthoring.Build(authored), Is.EqualTo(expected));
             var duplicate = Encoding.UTF8.GetString(authored) + Encoding.UTF8.GetString(authored).Split('\n')[1] + "\n";
             Assert.Throws<InvalidDataException>(() => FineGeometryAuthoring.Build(Encoding.UTF8.GetBytes(duplicate)));
+        }
+
+        [Test]
+        public void ExportedProfilesKeepIndependentReachAndRejectCrossDeliveryDuplicates()
+        {
+            const string actor = "adventurer.class.warrior";
+            string source = File.ReadAllText(FineGeometryAuthoring.InputPath);
+            byte[] expanded = Encoding.UTF8.GetBytes(source +
+                actor + ",Melee,4,18,12,reach_short,,,\n" + actor + ",Melee,12,18,12,reach_extended,,,\n");
+            byte[] export = FineGeometryAuthoring.Build(expanded);
+            Assert.That(FineGeometryAuthoring.ReadVerifiedAttack(expanded, export, actor, "reach_short").ReachQuarterFeet, Is.EqualTo(4));
+            Assert.That(FineGeometryAuthoring.ReadVerifiedAttack(expanded, export, actor, "ordinary").ReachQuarterFeet, Is.EqualTo(6));
+            Assert.That(FineGeometryAuthoring.ReadVerifiedAttack(expanded, export, actor, "reach_extended").ReachQuarterFeet, Is.EqualTo(12));
+            byte[] conflicting = Encoding.UTF8.GetBytes(source + actor + ",Projectile,60,18,12,ordinary,,,\n");
+            Assert.Throws<InvalidDataException>(() => FineGeometryAuthoring.Build(conflicting));
         }
 
         private static FineMotion.ActorDefinition Actor(string id, int x, int y, int side = 2) =>

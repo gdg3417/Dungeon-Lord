@@ -90,6 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly Func<FineReachedTrap, bool> canAuthorize;
         private readonly long interval;
         private readonly double mitigation;
+        private bool bound;
         internal long? NextDue => pending.Select(contact => (long?)contact.Due).Min();
 
         internal FineTrapContacts(IEnumerable<FineTrapTrigger> triggers, long interval,
@@ -113,6 +114,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal bool IsHeld(string actor) => pending.Any(contact => contact.Actor == actor);
+
+        internal void Bind()
+        {
+            if (bound) throw new InvalidOperationException("fine.trap.contacts_already_owned");
+            bound = true;
+        }
 
         internal void Reach(string actor, string visit, FineCell pose, ISet<FineCell> swept,
             ISet<FineCell> endpoint, long now, ICollection<FineTrapOutcome> outcomes)

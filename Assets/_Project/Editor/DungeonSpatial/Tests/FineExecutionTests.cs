@@ -127,7 +127,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var before = Mask(2);
             var after = new FineMask(new[] { new FineCell(0, 0), new FineCell(0, 1), new FineCell(0, 2) });
             var sweep = new FineMask(before.Offsets.Concat(after.Offsets).Distinct());
-            var turn = new FineMotion.FineTurn(0, 1, before, after, sweep);
+            var turn = new FineMotion.FineTurn(0, 1, before, after, sweep, sweep);
             var live = Motion(Room(), null, Actor("a", 0, 0), Actor("b", 5, 0));
             Assert.That(live.Start(new[] { new FineMotion.Request("a", turn), new FineMotion.Request("b", turn) }).Length, Is.EqualTo(2));
             Assert.That(live.Orientation("a"), Is.Zero);
@@ -158,6 +158,82 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
             Assert.That(FinePlacement.HasCardinalAccess(wall, Mask(2).At(new FineCell(4, 1)),
                 new HashSet<FineCell> { new FineCell(6, 2) }), Is.False);
+        }
+
+        [Test]
+        public void TwoFloorDueCutReconstructsFromAdmissionAcrossPartitions()
+        {
+            var whole = Replay(64);
+            Assert.That(Replay(1), Is.EqualTo(whole));
+            Assert.That(Replay(3), Is.EqualTo(whole));
+            Assert.That(whole.Skip(whole.Count - 6), Is.EqualTo(new[] {
+                "passive", "floor.0:RecipientDefeated", "floor.1:arrived", "vacant.recover",
+                "release.whole.party", "admission.considered.after.release" }));
+            var oldEpoch = new FineOuterTime(long.MaxValue - 1, 999);
+            Assert.That(oldEpoch.AddMicroseconds(2).Milliseconds, Is.EqualTo(long.MaxValue));
+            Assert.That(oldEpoch.AddMicroseconds(2).SubMillisecond, Is.EqualTo(1));
+            Assert.Throws<OverflowException>(() => oldEpoch.AddMicroseconds(1001));
+
+            List<string> Replay(int budget)
+            {
+                var traces = new List<string>();
+                var floor = Room();
+                var contacts = new FineTrapContacts(new[] { Trap("spike", 0, 2, 0, new FineCell(2, 0)) },
+                    TrapInterval, .5, _ => true);
+                var source = Motion(floor, contacts, Actor("source", 0, 0), Actor("entrant", 0, 2));
+                var destination = Motion(floor, null, Actor("destination", 0, 0));
+                source.Start(new[] { new FineMotion.Request("source", 1, 0) });
+                destination.Start(new[] { new FineMotion.Request("destination", 1, 0) });
+                var floors = new[] { source, destination };
+                var epoch = new FineOuterTime(long.MaxValue - 4000, 0);
+                bool destinationOccupied = true;
+                int completed = 0;
+                while (floors.Any(runtime => runtime.NextDeadline.HasValue))
+                {
+                    for (int eventCut = 0; eventCut < budget && floors.Any(runtime => runtime.NextDeadline.HasValue); eventCut++)
+                    {
+                        long due = floors.Where(runtime => runtime.NextDeadline.HasValue).Min(runtime => runtime.NextDeadline.Value);
+                        var stamp = epoch.AddMicroseconds(due);
+                        if (due == 1200000)
+                        {
+                            Assert.That(stamp.CompareTo(new FineOuterTime(long.MaxValue - 2800, 0)), Is.Zero);
+                            traces.Add("passive");
+                            source.RemoveDefeated("source");
+                        }
+                        foreach (var pair in floors.Select((runtime, index) => (Runtime: runtime, Index: index)))
+                        {
+                            if (pair.Runtime.NextDeadline != due) continue;
+                            pair.Runtime.CompleteNext();
+                            if (pair.Index == 0)
+                            {
+                                if (due == 1200000)
+                                    traces.Add("floor.0:" + source.TrapOutcomes.Single().Reason);
+                            }
+                            else
+                            {
+                                traces.Add("floor.1:arrived");
+                                if (++completed < 6) destination.Start(new[] { new FineMotion.Request("destination", 1, 0) });
+                                else
+                                {
+                                    // Controlled outer dependencies. No actual transfer, recovery or admission authority.
+                                    Assert.That(destinationOccupied, Is.True);
+                                    destinationOccupied = false;
+                                    traces.Add("vacant.recover");
+                                    Assert.That(source.Health("entrant"), Is.EqualTo(1));
+                                    destinationOccupied = true;
+                                    traces.Add("release.whole.party");
+                                }
+                            }
+                        }
+                        if (due == 1200000)
+                        {
+                            Assert.That(destinationOccupied, Is.True);
+                            traces.Add("admission.considered.after.release");
+                        }
+                    }
+                }
+                return traces;
+            }
         }
 
         [TestCase(false, 1)]

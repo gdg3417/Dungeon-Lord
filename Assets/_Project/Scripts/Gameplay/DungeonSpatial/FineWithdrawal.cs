@@ -14,6 +14,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly FineMotion motion;
         private readonly int maximumWitnessSteps;
         private readonly List<FineMotion.Arrival> walked = new List<FineMotion.Arrival>();
+        private readonly Dictionary<string, int> quietCuts = new Dictionary<string, int>(StringComparer.Ordinal);
         private bool returning;
         private bool drainingOutward;
         private bool inverseInFlight;
@@ -28,6 +29,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.floor = floor;
             this.motion = motion;
             this.maximumWitnessSteps = maximumWitnessSteps;
+            if (motion.PendingMovements != 0) throw new ArgumentException("fine.withdrawal.admission_not_quiet");
+            RememberCut();
         }
 
         internal FineReturnProgress StartOrdinary(params FineMotion.Request[] requests)
@@ -44,6 +47,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!returning || drainingOutward)
             {
                 walked.AddRange(arrivals.Where(arrival => arrival.Adventurer));
+                if (arrivals.Any(arrival => arrival.Adventurer) && motion.PendingMovements == 0)
+                    RememberCut();
             }
             else if (inverseInFlight && arrivals.Any(arrival => arrival.Id == walked[walked.Count - 1].Id))
             {
@@ -52,6 +57,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             return arrivals;
         }
+
+        private void RememberCut()
+        {
+            // The atlas/geometry is immutable and this is pose evidence only. Trap
+            // authorization and casualty history remain in the motion authority.
+            // Defender state is deliberately absent from ordinary proof compaction.
+            var key = string.Concat(motion.InspectCommitted().Where(actor => actor.Adventurer).Select(actor =>
+                actor.Id.Length.ToString(CultureInfo.InvariantCulture) + ":" + actor.Id + ":" +
+                PoseKey(actor.Anchor) + ":" + actor.Orientation.ToString(CultureInfo.InvariantCulture) + ":" +
+                string.Join("/", actor.Mask.Offsets.Select(PoseKey)) + ";"));
+            if (quietCuts.TryGetValue(key, out int earlier))
+            {
+                walked.RemoveRange(earlier, walked.Count - earlier);
+                foreach (var stale in quietCuts.Where(cut => cut.Value > earlier).Select(cut => cut.Key).ToArray())
+                    quietCuts.Remove(stale);
+            }
+            else quietCuts.Add(key, walked.Count);
+        }
+
+        private static string PoseKey(FineCell cell) => cell.X.ToString(CultureInfo.InvariantCulture) +
+            "," + cell.Y.ToString(CultureInfo.InvariantCulture);
 
         internal void Begin()
         {
@@ -185,8 +211,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 queue.Add(node);
             }
 
-            private static string Key(FineCell[] poses) => string.Join("|", poses.Select(cell =>
-                cell.X.ToString(CultureInfo.InvariantCulture) + "," + cell.Y.ToString(CultureInfo.InvariantCulture)));
+            private static string Key(FineCell[] poses) => string.Join("|", poses.Select(PoseKey));
         }
     }
 }

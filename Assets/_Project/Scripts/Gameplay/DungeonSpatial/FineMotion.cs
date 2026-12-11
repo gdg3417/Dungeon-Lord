@@ -4,6 +4,8 @@ using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    internal enum FineProposalDisposition { Started, InFlight, PendingInteraction, InvalidGeometry, Occupied }
+
     internal sealed class FineMotion
     {
         internal readonly struct ActorDefinition
@@ -58,26 +60,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineMask Before { get; }
             internal FineMask After { get; }
             internal FineMask Clearance { get; }
+            internal FineMask Exposure { get; }
             internal FineTurn Reverse { get; }
 
-            internal FineTurn(int from, int to, FineMask before, FineMask after, FineMask clearance)
-                : this(from, to, before, after, clearance, null)
+            internal FineTurn(int from, int to, FineMask before, FineMask after, FineMask clearance, FineMask exposure)
+                : this(from, to, before, after, clearance, exposure, null)
             {
-                Reverse = new FineTurn(to, from, after, before, clearance, this);
+                Reverse = new FineTurn(to, from, after, before, clearance, exposure, this);
             }
 
-            private FineTurn(int from, int to, FineMask before, FineMask after, FineMask clearance, FineTurn paired)
+            private FineTurn(int from, int to, FineMask before, FineMask after, FineMask clearance,
+                FineMask exposure, FineTurn paired)
             {
                 if (from < 0 || from >= 8 || to < 0 || to >= 8 ||
                     ((from + 1) % 8 != to && (to + 1) % 8 != from) ||
                     before.Offsets.SequenceEqual(after.Offsets) ||
-                    before.Offsets.Concat(after.Offsets).Except(clearance.Offsets).Any())
+                    before.Offsets.Concat(after.Offsets).Except(exposure.Offsets).Any() ||
+                    exposure.Offsets.Except(clearance.Offsets).Any())
                     throw new ArgumentException("fine.motion.invalid_authored_turn");
                 From = from;
                 To = to;
                 Before = before;
                 After = after;
                 Clearance = clearance;
+                Exposure = exposure;
                 Reverse = paired;
             }
         }
@@ -133,6 +139,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly int corpsePercent;
         private readonly FineTrapContacts traps;
         private readonly List<FineTrapOutcome> trapOutcomes = new List<FineTrapOutcome>();
+        private readonly Dictionary<string, FineProposalDisposition> proposals =
+            new Dictionary<string, FineProposalDisposition>(StringComparer.Ordinal);
         private bool initialContactsEvaluated;
         private long revision;
 
@@ -143,6 +151,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int PendingMovements => actors.Values.Count(actor => actor.Pending != null);
         internal long Revision => revision;
         internal int Distance(int dx, int dy) => dx != 0 && dy != 0 ? diagonalDistance : cardinalDistance;
+        internal FineProposalDisposition LastProposal(string id) => proposals[id];
         internal IReadOnlyList<FineTrapOutcome> TrapOutcomes => trapOutcomes.AsReadOnly();
         internal long? NextDeadline
         {
@@ -181,7 +190,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     Health = definition.Health, Orientation = definition.Orientation
                 });
             }
-            if (traps != null) EvaluateAdmissionContacts();
+            if (traps != null)
+            {
+                traps.Bind();
+                EvaluateAdmissionContacts();
+            }
         }
 
         private void EvaluateAdmissionContacts()
@@ -205,11 +218,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal ActorDefinition[] InspectQuiet()
         {
             if (NextDeadline.HasValue) throw new InvalidOperationException("fine.motion.not_quiet");
-            return actors.Values.Select(actor => new ActorDefinition(actor.Definition.Id, actor.Anchor, actor.Mask,
+            return InspectCommitted();
+        }
+
+        internal ActorDefinition[] InspectCommitted() =>
+            actors.Values.Select(actor => new ActorDefinition(actor.Definition.Id, actor.Anchor, actor.Mask,
                 actor.Definition.DryFeetPerSecond, actor.Health, actor.Definition.TrapExpertise,
                 actor.Definition.RolePriority, actor.Definition.Visit, actor.Definition.Adventurer,
                 actor.Definition.Station, actor.Orientation)).ToArray();
-        }
 
         internal string[] Start(IEnumerable<Request> requests)
         {
@@ -218,6 +234,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 batch.Select(request => request.Id).Distinct(StringComparer.Ordinal).Count() != batch.Length)
                 throw new ArgumentException("fine.motion.invalid_request_batch");
 
+            proposals.Clear();
             var offered = new HashSet<string>(batch.Select(request => request.Id), StringComparer.Ordinal);
             var occupied = new Dictionary<FineCell, string>();
             foreach (var pair in actors)
@@ -233,12 +250,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var actor = actors[request.Id];
                 bool sameWait = actor.WaitingSince.HasValue && actor.WaitingRequest.SameAs(request);
-                if (sameWait && actor.WaitingRevision == revision) continue;
-                if (!sameWait) actor.WaitingSince = null;
-                if (actor.Pending != null || Held(request.Id) ||
-                    !TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var swept))
+                if (sameWait && actor.WaitingRevision == revision)
                 {
-                    RejectedRequests++;
+                    proposals.Add(request.Id, FineProposalDisposition.Occupied);
+                    continue;
+                }
+                if (!sameWait) actor.WaitingSince = null;
+                if (actor.Pending != null || Held(request.Id))
+                {
+                    Reject(request.Id, actor.Pending == null ? FineProposalDisposition.PendingInteraction : FineProposalDisposition.InFlight);
+                    continue;
+                }
+                if (!TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var swept))
+                {
+                    Reject(request.Id, FineProposalDisposition.InvalidGeometry);
                     continue;
                 }
                 bool conflict = false;
@@ -252,7 +277,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     actor.WaitingSince = actor.WaitingSince ?? Now;
                     actor.WaitingRevision = revision;
                     actor.WaitingRequest = request;
-                    RejectedRequests++;
+                    Reject(request.Id, FineProposalDisposition.Occupied);
                     continue;
                 }
 
@@ -273,6 +298,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 };
                 actor.WaitingSince = null;
                 foreach (var cell in swept) occupied[cell] = request.Id;
+                proposals.Add(request.Id, FineProposalDisposition.Started);
                 accepted.Add(request.Id);
             }
             return accepted.ToArray();
@@ -281,6 +307,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var actor = actors[request.Id];
                 return actor.WaitingSince.HasValue && actor.WaitingRequest.SameAs(request) ? actor.WaitingSince.Value : Now;
+            }
+
+            void Reject(string id, FineProposalDisposition reason)
+            {
+                proposals.Add(id, reason);
+                RejectedRequests++;
             }
         }
 
@@ -328,7 +360,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var entry in exposures)
             {
                 var endpoint = new HashSet<FineCell>(entry.Actor.Mask.At(entry.Actor.Anchor));
-                RecordReached(entry.Id, entry.Actor, entry.Transit.Turn == null ? entry.Transit.Reserved : endpoint, endpoint);
+                var turn = entry.Transit.Turn;
+                RecordReached(entry.Id, entry.Actor, turn == null ? entry.Transit.Reserved :
+                    new HashSet<FineCell>(turn.Exposure.At(entry.Actor.Anchor)), endpoint);
             }
             traps?.Resolve(Now, actors.ContainsKey, () => actors.Values.Where(actor => actor.Definition.Adventurer)
                 .Select(actor => actor.Definition.TrapExpertise).DefaultIfEmpty().Max(), ApplyDamage, trapOutcomes);

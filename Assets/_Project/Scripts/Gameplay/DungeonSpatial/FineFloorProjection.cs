@@ -101,6 +101,40 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return FineProjection.PassageCell(route.Path[address.Segment], route.Path[address.Segment + 1], address.Offset);
         }
 
+        // Each fixture mask is already oriented in its incoming segment frame.
+        // The existing claimed trap permission remains the independent edge quota.
+        internal bool ValidateCorridorFixtures(string edgeId, CorridorTrapPermission trapPermission,
+            IEnumerable<(PassageAddress Address, FineCategory Category, FineMask Mask)> fixtures)
+        {
+            if (!routes.TryGetValue(edgeId, out var route)) return false;
+            int traps = 0, loot = 0;
+            var occupied = new HashSet<FineCell>();
+            foreach (var item in fixtures)
+            {
+                var address = item.Address;
+                if (address.EdgeId != edgeId || address.Lineage != route.Lineage ||
+                    address.Segment < 0 || address.Segment >= route.Segments || item.Mask == null) return false;
+                if (item.Category == FineCategory.Trap)
+                {
+                    if (++traps > trapPermission.Capacity(route.Segments)) return false;
+                }
+                else if (item.Category == FineCategory.Loot)
+                {
+                    if (!IsTerminal(address) || ++loot > 1) return false;
+                }
+                else return false;
+
+                foreach (var point in item.Mask.At(address.Offset))
+                {
+                    if (point.X < 0 || point.Y < 0 || point.X >= FineProjection.Scale || point.Y >= FineProjection.Scale)
+                        return false;
+                    var cell = FineProjection.PassageCell(route.Path[address.Segment], route.Path[address.Segment + 1], point);
+                    if (!Geometry.Walkable(cell) || !occupied.Add(cell)) return false;
+                }
+            }
+            return true;
+        }
+
         private Route Authenticate(PassageAddress address)
         {
             if (address.EdgeId == null || !routes.TryGetValue(address.EdgeId, out var route) ||

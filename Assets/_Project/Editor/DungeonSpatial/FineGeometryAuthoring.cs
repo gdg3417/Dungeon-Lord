@@ -109,6 +109,16 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private static bool ValidId(string id) => id.Length != 0 && id.All(ch =>
             (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_');
 
+        internal static FineAttackProfile ReadVerifiedAttack(byte[] source, byte[] exported, string actor, string profile)
+        {
+            if (!Build(source).SequenceEqual(exported)) throw new InvalidDataException("fine.authoring.export_mismatch");
+            var data = JsonUtility.FromJson<Export>(Encoding.UTF8.GetString(exported));
+            var row = data.Rows.SingleOrDefault(item => item.Id == actor && item.ProfileId == profile && IsAttack(item.Kind));
+            if (row == null) throw new InvalidDataException("fine.authoring.unknown_attack");
+            return new FineAttackProfile((FineDeliveryKind)Enum.Parse(typeof(FineDeliveryKind), row.Kind),
+                row.Values[0], row.Values[1], row.Values[2]);
+        }
+
         public static void ExportForFeasibility()
         {
             byte[] candidate = Build(File.ReadAllBytes(InputPath));
