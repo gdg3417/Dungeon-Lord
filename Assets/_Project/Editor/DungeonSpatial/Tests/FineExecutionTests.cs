@@ -179,7 +179,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var after = new FineMask(new[] { new FineCell(0, 0), new FineCell(0, 1), new FineCell(0, 2) });
             var sweep = new FineMask(before.Offsets.Concat(after.Offsets).Distinct());
             var turn = new FineMotion.FineTurn(0, 1, before, after, sweep, sweep);
-            var live = Motion(Room(), null, Actor("a", 0, 0), Actor("b", 5, 0));
+            var turns = new[] { turn, turn.Reverse };
+            var live = Motion(Room(), null,
+                new FineMotion.ActorDefinition("a", new FineCell(0, 0), before, 5, turns: turns),
+                new FineMotion.ActorDefinition("b", new FineCell(5, 0), before, 5, turns: turns));
             Assert.That(live.Start(new[] { new FineMotion.Request("a", turn), new FineMotion.Request("b", turn) }).Length, Is.EqualTo(2));
             Assert.That(live.Orientation("a"), Is.Zero);
             live.Interrupt("a");
@@ -334,6 +337,55 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             {
                 Assert.That(withdrawal.StartOrdinary(new FineMotion.Request(id, dx, dy)), Is.EqualTo(FineReturnProgress.Started));
                 Assert.That(withdrawal.Advance().Length, Is.EqualTo(1));
+            }
+        }
+
+        [Test]
+        public void NarrowingPhysicalTurnRepairsWitnessWhereEveryStationTranslationFails()
+        {
+            var floor = new FineFloorGeometry(Enumerable.Range(2, 4).SelectMany(x => Enumerable.Range(5, 4)
+                .Select(y => Tile(x, y, "room"))).Append(Tile(3, 4, "passage")),
+                new[] { (new TileCoordinate(3, 4), new TileCoordinate(3, 5)) },
+                Mask(2).At(new FineCell(14, 25)).Concat(Mask(2).At(new FineCell(20, 25))));
+            var narrow = new FineMask(from x in Enumerable.Range(0, 2) from y in Enumerable.Range(0, 3) select new FineCell(x, y));
+            var wide = new FineMask(from x in Enumerable.Range(0, 3) from y in Enumerable.Range(0, 2) select new FineCell(x, y));
+            var covered = new FineMask(narrow.Offsets.Union(wide.Offsets));
+            var turn = new FineMotion.FineTurn(1, 0, narrow, wide, covered, covered);
+            var live = Motion(floor, null, Actor("a", 18, 23),
+                new FineMotion.ActorDefinition("d", new FineCell(16, 25), narrow, 5, adventurer: false,
+                    station: "room", orientation: 1, turns: new[] { turn, turn.Reverse }));
+            var retreat = new FineWithdrawal(floor, live, 16);
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.That(retreat.StartOrdinary(new FineMotion.Request("a", 0, 1)), Is.EqualTo(FineReturnProgress.Started));
+                retreat.Advance();
+            }
+            Assert.That(retreat.StartOrdinary(new FineMotion.Request("d", turn)), Is.EqualTo(FineReturnProgress.Started));
+            retreat.Advance();
+            Assert.That(StationTranslations(16), Is.EqualTo(new[] { new FineCell(17, 25) }));
+            Assert.That(StationTranslations(17), Is.EqualTo(new[] { new FineCell(16, 25) }));
+
+            retreat.Begin();
+            Assert.That(retreat.Continue(16), Is.EqualTo(FineReturnProgress.Started));
+            Assert.That(retreat.Advance().Single().Turn, Is.SameAs(turn.Reverse));
+            Assert.That(live.Now, Is.EqualTo(1200000));
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.That(retreat.Continue(16), Is.EqualTo(FineReturnProgress.Started));
+                retreat.Advance();
+            }
+            Assert.That(retreat.Continue(16), Is.EqualTo(FineReturnProgress.ArrivedAtOrigin));
+            Assert.That(live.Now, Is.EqualTo(2000000));
+
+            IEnumerable<FineCell> StationTranslations(int x)
+            {
+                var origin = new FineCell(x, 25);
+                var party = new HashSet<FineCell>(Mask(2).At(live.Position("a")));
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    if (FineMotion.TrySweep(floor, origin, wide, 0, new FineMotion.Request("d", dx, dy), out var swept) &&
+                        !swept.Overlaps(party) && swept.All(cell => floor.Region(cell) == "room"))
+                        yield return origin.Offset(dx, dy);
             }
         }
 

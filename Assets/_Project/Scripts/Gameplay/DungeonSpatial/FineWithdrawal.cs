@@ -131,6 +131,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private sealed class Node
             {
                 internal FineCell[] Poses;
+                internal FineMask[] Masks;
+                internal int[] Orientations;
                 internal long Distance;
                 internal long Order;
                 internal FineMotion.Request First;
@@ -160,7 +162,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var moverIds = new HashSet<string>(movers.Select(actor => actor.Id), StringComparer.Ordinal);
                 fixedCells = new HashSet<FineCell>(roster.Where(actor => !moverIds.Contains(actor.Id))
                     .SelectMany(actor => actor.Mask.At(actor.Anchor)));
-                Enqueue(new Node { Poses = movers.Select(actor => actor.Anchor).ToArray() });
+                Enqueue(new Node { Poses = movers.Select(actor => actor.Anchor).ToArray(),
+                    Masks = movers.Select(actor => actor.Mask).ToArray(),
+                    Orientations = movers.Select(actor => actor.Orientation).ToArray() });
             }
 
             internal FineReturnProgress FindFirst(int budget, out FineMotion.Request first)
@@ -171,8 +175,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var node = queue.Min;
                     queue.Remove(node);
                     Expansions++;
-                    if (node.Distance != costs[Key(node.Poses)]) continue;
-                    if (!movers.Where((actor, index) => actor.Mask.At(node.Poses[index]).Any(wanted.Contains)).Any())
+                    if (node.Distance != costs[Key(node)]) continue;
+                    if (!node.Masks.Where((mask, index) => mask.At(node.Poses[index]).Any(wanted.Contains)).Any())
                     {
                         first = node.First;
                         return FineReturnProgress.Started;
@@ -184,18 +188,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         var anchor = node.Poses[index];
                         var occupied = new HashSet<FineCell>(fixedCells);
                         for (int other = 0; other < movers.Length; other++)
-                            if (other != index) occupied.UnionWith(movers[other].Mask.At(node.Poses[other]));
+                            if (other != index) occupied.UnionWith(node.Masks[other].At(node.Poses[other]));
 
-                        for (int dx = -1; dx <= 1; dx++)
-                        for (int dy = -1; dy <= 1; dy++)
+                        foreach (var action in Actions(actor, node.Orientations[index]))
                         {
-                            var action = new FineMotion.Request(actor.Id, dx, dy);
-                            if (!FineMotion.TrySweep(floor, anchor, actor.Mask, actor.Orientation, action, out var sweep) ||
+                            if (!FineMotion.TrySweep(floor, anchor, node.Masks[index], node.Orientations[index], action, out var sweep) ||
                                 sweep.Overlaps(occupied) || sweep.Any(cell => floor.Region(cell) != actor.Station))
                                 continue;
                             var poses = (FineCell[])node.Poses.Clone();
-                            poses[index] = anchor.Offset(dx, dy);
-                            Enqueue(new Node { Poses = poses, Distance = checked(node.Distance + motion.Distance(dx, dy)),
+                            poses[index] = anchor.Offset(action.Dx, action.Dy);
+                            var masks = node.Masks;
+                            var orientations = node.Orientations;
+                            if (action.Turn != null)
+                            {
+                                masks = (FineMask[])masks.Clone();
+                                orientations = (int[])orientations.Clone();
+                                masks[index] = action.Turn.After;
+                                orientations[index] = action.Turn.To;
+                            }
+                            Enqueue(new Node { Poses = poses, Masks = masks, Orientations = orientations,
+                                Distance = checked(node.Distance + motion.Distance(action.Dx, action.Dy)),
                                 First = node.Distance == 0 ? action : node.First });
                         }
                     }
@@ -205,14 +217,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             private void Enqueue(Node node)
             {
-                string key = Key(node.Poses);
+                string key = Key(node);
                 if (costs.TryGetValue(key, out long prior) && prior <= node.Distance) return;
                 costs[key] = node.Distance;
                 node.Order = checked(ordinal++);
                 queue.Add(node);
             }
 
-            private static string Key(FineCell[] poses) => string.Join("|", poses.Select(PoseKey));
+            private static IEnumerable<FineMotion.Request> Actions(FineMotion.ActorDefinition actor, int orientation)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    if (dx != 0 || dy != 0) yield return new FineMotion.Request(actor.Id, dx, dy);
+                foreach (var turn in actor.Turns.Where(turn => turn.From == orientation).OrderBy(turn => turn.To))
+                    yield return new FineMotion.Request(actor.Id, turn);
+            }
+
+            private static string Key(Node node) => string.Join("|", node.Poses.Select((pose, index) =>
+                PoseKey(pose) + "," + node.Orientations[index].ToString(CultureInfo.InvariantCulture)));
         }
     }
 }

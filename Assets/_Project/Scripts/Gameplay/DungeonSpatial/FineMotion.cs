@@ -21,10 +21,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly bool Adventurer;
             internal readonly string Station;
             internal readonly int Orientation;
+            internal readonly IReadOnlyList<FineTurn> Turns;
 
             internal ActorDefinition(string id, FineCell anchor, FineMask mask, int dryFeetPerSecond,
                 int health = 1, double trapExpertise = 0, int rolePriority = 0, string visit = "fixture",
-                bool adventurer = true, string station = null, int orientation = 0)
+                bool adventurer = true, string station = null, int orientation = 0, IEnumerable<FineTurn> turns = null)
             {
                 Id = id;
                 Anchor = anchor;
@@ -37,6 +38,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Adventurer = adventurer;
                 Station = station;
                 Orientation = orientation;
+                Turns = Array.AsReadOnly((turns ?? Array.Empty<FineTurn>()).ToArray());
             }
         }
 
@@ -181,6 +183,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     definition.DryFeetPerSecond <= 0 || definition.DryFeetPerSecond > cardinalDistance ||
                     definition.Health <= 0 || !(definition.TrapExpertise >= 0 && definition.TrapExpertise <= 1) ||
                     definition.Orientation < 0 || definition.Orientation >= 8 ||
+                    !ValidTurnProfile(definition) ||
                     !floor.Fits(definition.Mask, definition.Anchor) ||
                     definition.Mask.At(definition.Anchor).Any(cell => !occupied.Add(cell)))
                     throw new ArgumentException("fine.motion.invalid_admission");
@@ -194,6 +197,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 traps.Bind();
                 EvaluateAdmissionContacts();
+            }
+        }
+
+        private static bool ValidTurnProfile(ActorDefinition actor)
+        {
+            if (actor.Turns == null || actor.Turns.Any(turn => turn == null)) return false;
+            var masks = new Dictionary<int, FineMask> { { actor.Orientation, actor.Mask } };
+            var edges = new HashSet<(int, int)>();
+            foreach (var turn in actor.Turns)
+            {
+                if (!edges.Add((turn.From, turn.To)) || !Allows(turn.From, turn.Before) || !Allows(turn.To, turn.After) ||
+                    !actor.Turns.Contains(turn.Reverse)) return false;
+            }
+            return true;
+
+            bool Allows(int orientation, FineMask mask)
+            {
+                if (masks.TryGetValue(orientation, out var prior)) return prior.Offsets.SequenceEqual(mask.Offsets);
+                masks.Add(orientation, mask);
+                return true;
             }
         }
 
@@ -225,7 +248,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             actors.Values.Select(actor => new ActorDefinition(actor.Definition.Id, actor.Anchor, actor.Mask,
                 actor.Definition.DryFeetPerSecond, actor.Health, actor.Definition.TrapExpertise,
                 actor.Definition.RolePriority, actor.Definition.Visit, actor.Definition.Adventurer,
-                actor.Definition.Station, actor.Orientation)).ToArray();
+                actor.Definition.Station, actor.Orientation, actor.Definition.Turns)).ToArray();
 
         internal string[] Start(IEnumerable<Request> requests)
         {
@@ -261,7 +284,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     Reject(request.Id, actor.Pending == null ? FineProposalDisposition.PendingInteraction : FineProposalDisposition.InFlight);
                     continue;
                 }
-                if (!TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var swept))
+                if ((request.Turn != null && !actor.Definition.Turns.Contains(request.Turn)) ||
+                    !TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var swept))
                 {
                     Reject(request.Id, FineProposalDisposition.InvalidGeometry);
                     continue;
