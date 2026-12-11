@@ -248,6 +248,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
 
             void TestPack(string zone, FineCell[] starts, FineCell[] ends, int side, int count)
             {
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
                 var actors = starts.Take(count).Select((start, index) => Actor("p" + index, start.X, start.Y, side)).ToArray();
                 var targets = actors.Select((actor, index) => (actor.Id, Target: ends[index])).ToDictionary(item => item.Id, item => item.Target);
                 Assert.That(FineRegrouping.Certify(floor, actors, targets, zone, 5000, out var route, out int expansions),
@@ -260,8 +262,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 }
                 foreach (var actor in actors)
                     Assert.That(live.Position(actor.Id), Is.EqualTo(targets[actor.Id]));
-                TestContext.WriteLine("{0} bodies={1}x{1} count={2} expansions={3} steps={4} logical={5}",
-                    zone, side, count, expansions, route.Length, live.Now);
+                long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - started;
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+                TestContext.WriteLine("{0} bodies={1}x{1} count={2} expansions={3} steps={4} logical={5} " +
+                    "reservationProbes={6} elapsedUs={7} allocated={8}", zone, side, count,
+                    expansions, route.Length, live.Now, live.ReservationChecks,
+                    elapsed * 1000000 / System.Diagnostics.Stopwatch.Frequency, bytes);
             }
         }
 
@@ -393,6 +399,53 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(FineGeometryAuthoring.ReadVerifiedAttack(expanded, export, actor, "reach_extended").ReachQuarterFeet, Is.EqualTo(12));
             byte[] conflicting = Encoding.UTF8.GetBytes(source + actor + ",Projectile,60,18,12,ordinary,,,\n");
             Assert.Throws<InvalidDataException>(() => FineGeometryAuthoring.Build(conflicting));
+        }
+
+        [Test]
+        public void RetainedRoomOrientationsFitAuthorizedMaximumCategoryCombinations()
+        {
+            var rows = FineGeometryAuthoring.ReadVerifiedRows(File.ReadAllBytes(FineGeometryAuthoring.InputPath),
+                File.ReadAllBytes(FineGeometryAuthoring.OutputPath));
+            var catalog = JsonUtility.FromJson<SpatialContentCatalog>(File.ReadAllText(
+                "Assets/_Project/Data/Production/DungeonSpatial/dungeon_spatial_content.json"));
+            foreach (var room in catalog.Rooms)
+            foreach (var orientation in room.AllowedOrientations)
+            {
+                var authored = rows.Single(row => row.Id == room.RoomDefinitionId && row.Kind == "Room");
+                var budgets = new Dictionary<FineCategory, int> {
+                    [FineCategory.Monster] = authored.Values[0], [FineCategory.Trap] = authored.Values[1], [FineCategory.Loot] = authored.Values[2] };
+                var content = new List<(FineCategory Category, int Weight, FineCell[] Mask)>();
+                Fill(FineCategory.Monster, "placement.option.monster.goblin", 5);
+                Fill(FineCategory.Trap, "placement.option.trap.spike", 9);
+                Fill(FineCategory.Loot, "placement.option.loot_node.glittering_hoard", 13);
+                var eligible = new HashSet<FineCell>(from x in Enumerable.Range(0, room.GrossFootprint.Width * 5)
+                    from y in Enumerable.Range(0, room.GrossFootprint.Height * 5) select Project(x, y));
+                Assert.That(FinePlacement.ValidateRoom(content, budgets, eligible), Is.Null,
+                    room.RoomDefinitionId + " / " + orientation);
+                var allButTarget = new HashSet<FineCell>(content.Take(content.Count - 1).SelectMany(item => item.Mask));
+                var shape = new FineFloorGeometry(eligible.Select(FineProjection.StructuralTile).Distinct().Select(tile =>
+                    new KeyValuePair<TileCoordinate, string>(tile, "room")), Array.Empty<(TileCoordinate, TileCoordinate)>(),
+                    Array.Empty<FineCell>());
+                // Find an authenticated-sized approach near the room's free wall, independently of rotation.
+                var seed = eligible.OrderBy(cell => cell).First(cell => shape.Fits(Mask(2), cell) &&
+                    !Mask(2).At(cell).Any(allButTarget.Contains));
+                Assert.That(FinePlacement.FindAccess(shape, Mask(2), seed,
+                    new HashSet<FineCell>(content.Last().Mask), allButTarget, 1000, eligible), Is.EqualTo(FineAccess.Reachable));
+
+                FineCell Project(int x, int y) => FineProjection.ToFloor(new FineCell(x, y),
+                    room.GrossFootprint.Width * 5, room.GrossFootprint.Height * 5, new TileCoordinate(0, 0), orientation);
+                void Fill(FineCategory category, string id, int baseY)
+                {
+                    int[] values = rows.Single(row => row.Id == id && row.Kind == category.ToString()).Values;
+                    Assert.That(budgets[category] % values[0], Is.Zero);
+                    for (int slot = 0; slot < budgets[category] / values[0]; slot++)
+                    {
+                        var cells = (from x in Enumerable.Range(1 + slot * 4, values[1])
+                            from y in Enumerable.Range(baseY, values[2]) select Project(x, y)).ToArray();
+                        content.Add((category, values[0], cells));
+                    }
+                }
+            }
         }
 
         private static FineMotion.ActorDefinition Actor(string id, int x, int y, int side = 2) =>

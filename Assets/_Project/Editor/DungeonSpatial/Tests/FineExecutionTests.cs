@@ -121,6 +121,57 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             }
         }
 
+        [TestCase(2, true)]
+        [TestCase(3, false)]
+        public void ObservedStationaryBodyAllowsOvertakingOnlyWithWholeBodySpace(int bodyWidth, bool canPass)
+        {
+            var expected = canPass ? FineAccess.Reachable : FineAccess.Unreachable;
+            var floor = new FineFloorGeometry(Enumerable.Range(0, 3).Select(x => Tile(x, 0, "passage")),
+                Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
+            var mover = new FineMotion.ActorDefinition("a", new FineCell(1, 0), Mask(bodyWidth), 5);
+            var blocker = new FineMotion.ActorDefinition("b", new FineCell(6, 0), Mask(bodyWidth), 5);
+            var bodies = new HashSet<FineCell>(blocker.Mask.At(blocker.Anchor));
+            var corpses = new HashSet<FineCell>();
+            var runtime = Motion(floor, null, mover, blocker);
+            int searches = 0, work = 0;
+            var goal = new FineCell(10, 0);
+            while (!runtime.Position("a").Equals(goal))
+            {
+                var current = runtime.InspectQuiet().First();
+                var result = FineNavigation.FindNext(floor, current, goal, bodies, corpses, null,
+                    1000000, 1414214, 125, 100, out var selected, out int expansions);
+                Assert.That(result, Is.EqualTo(expected));
+                work += expansions;
+                if (result != FineAccess.Reachable) break;
+                Assert.That(++searches, Is.LessThan(25));
+                Assert.That(runtime.Start(new[] { selected }).Length, Is.EqualTo(1));
+                runtime.CompleteNext();
+            }
+            Assert.That(runtime.Position("a").Equals(goal), Is.EqualTo(expected == FineAccess.Reachable));
+            TestContext.WriteLine("overtake={0} committed={1} expansions={2} reservations={3} logical={4}",
+                bodyWidth, searches, work, runtime.ReservationChecks, runtime.Now);
+        }
+
+        [Test]
+        public void QuietPoseLoopsCompactAndDefenderCannotFinishAnUncommittedOrdinaryMoveOnWithdrawal()
+        {
+            var floor = Room();
+            var live = Motion(floor, null, Actor("a", 0, 0),
+                new FineMotion.ActorDefinition("d", new FineCell(5, 0), Mask(2), 5, adventurer: false, station: "room"));
+            var retreat = new FineWithdrawal(floor, live, 4);
+            for (int i = 0; i < 20; i++)
+            {
+                Assert.That(retreat.StartOrdinary(new FineMotion.Request("a", i % 2 == 0 ? 1 : -1, 0)),
+                    Is.EqualTo(FineReturnProgress.Started));
+                retreat.Advance();
+            }
+            Assert.That(retreat.WitnessSteps, Is.Zero);
+            Assert.That(retreat.StartOrdinary(new FineMotion.Request("d", 1, 0)), Is.EqualTo(FineReturnProgress.Started));
+            retreat.Begin();
+            Assert.That(retreat.Continue(1), Is.EqualTo(FineReturnProgress.ArrivedAtOrigin));
+            Assert.That(live.Position("d"), Is.EqualTo(new FineCell(5, 0)));
+        }
+
         [Test]
         public void CompatiblePhysicalTurnsCommitTogetherAndInterruptedTurnReleasesSweep()
         {

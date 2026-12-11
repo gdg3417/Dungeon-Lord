@@ -84,6 +84,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (returning) return;
             returning = true;
             drainingOutward = true;
+            motion.HoldDefenders();
         }
 
         internal FineReturnProgress Continue(int maximumRepairExpansions)

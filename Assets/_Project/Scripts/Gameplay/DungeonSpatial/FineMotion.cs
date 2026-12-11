@@ -384,6 +384,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             revision = checked(revision + 1);
         }
 
+        internal void HoldDefenders()
+        {
+            foreach (var actor in actors)
+                if (!actor.Value.Definition.Adventurer) Interrupt(actor.Key);
+        }
+
         private void ApplyDamage(string id, int damage)
         {
             var actor = actors[id];

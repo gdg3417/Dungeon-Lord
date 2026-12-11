@@ -26,7 +26,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Serializable]
-        private sealed class Row
+        internal sealed class Row
         {
             public string Id;
             public string Kind;
@@ -111,12 +111,17 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
 
         internal static FineAttackProfile ReadVerifiedAttack(byte[] source, byte[] exported, string actor, string profile)
         {
-            if (!Build(source).SequenceEqual(exported)) throw new InvalidDataException("fine.authoring.export_mismatch");
-            var data = JsonUtility.FromJson<Export>(Encoding.UTF8.GetString(exported));
-            var row = data.Rows.SingleOrDefault(item => item.Id == actor && item.ProfileId == profile && IsAttack(item.Kind));
+            var row = ReadVerifiedRows(source, exported).SingleOrDefault(item =>
+                item.Id == actor && item.ProfileId == profile && IsAttack(item.Kind));
             if (row == null) throw new InvalidDataException("fine.authoring.unknown_attack");
             return new FineAttackProfile((FineDeliveryKind)Enum.Parse(typeof(FineDeliveryKind), row.Kind),
                 row.Values[0], row.Values[1], row.Values[2]);
+        }
+
+        internal static Row[] ReadVerifiedRows(byte[] source, byte[] exported)
+        {
+            if (!Build(source).SequenceEqual(exported)) throw new InvalidDataException("fine.authoring.export_mismatch");
+            return JsonUtility.FromJson<Export>(Encoding.UTF8.GetString(exported)).Rows;
         }
 
         public static void ExportForFeasibility()
