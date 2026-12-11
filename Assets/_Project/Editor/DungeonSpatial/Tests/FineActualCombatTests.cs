@@ -158,6 +158,55 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Test]
+        public void RoundCursorRejectsDuplicateOrSkippedOpportunitiesAndKeepsOrderedHits()
+        {
+            var batched = Run(false);
+            var sliced = Run(true);
+            Assert.That(sliced.Select(Describe), Is.EqualTo(batched.Select(Describe)));
+            Assert.That(sliced, Is.Not.Empty);
+            string Describe(FineActualCombat.Hit hit) =>
+                $"{hit.At}/{hit.Source}/{hit.Target}/{hit.Before}/{hit.After}";
+
+            FineActualCombat.Hit[] Run(bool slicedRound)
+            {
+                var rules = ActualLevelCombatRules.Load();
+                var floor = Floor(false);
+                var motion = Motion(floor, new[] {
+                    Body("rogue", new FineCell(1, 1), rules.Resolve(Rogue, 6).MaxHealth),
+                    Body("defender", new FineCell(3, 1), rules.Resolve(Skeleton, 3).MaxHealth, true)
+                });
+                var retreat = new FineWithdrawal(floor, motion, Policy());
+                var encounter = Encounter(floor, motion, retreat, rules, Bind("rogue", Rogue, 6), Bind("defender", Skeleton, 3));
+                encounter.ObserveDefender("defender");
+                Assert.That(encounter.Begin(), Is.True);
+                long due = encounter.NextRoundAt.Value;
+                if (!slicedRound)
+                {
+                    Assert.That(encounter.AdvanceNext(due, out _, out var all), Is.True);
+                    return all;
+                }
+
+                encounter.OpenDueRound(due);
+                var received = new System.Collections.Generic.List<FineActualCombat.Hit>();
+                Assert.Throws<InvalidOperationException>(() => encounter.CloseDueRound());
+                Assert.Throws<InvalidOperationException>(() => encounter.ApplyNextOpportunity(0, 1));
+                while (encounter.HasOpportunity)
+                {
+                    int index = encounter.NextOpportunityIndex.Value;
+                    var hit = encounter.ApplyNextOpportunity(0, index);
+                    if (hit.HasValue) received.Add(hit.Value);
+                    Assert.That(encounter.CompletedRounds, Is.Zero);
+                    Assert.That(motion.Now, Is.EqualTo(due));
+                    Assert.Throws<InvalidOperationException>(() => encounter.ApplyNextOpportunity(0, index));
+                }
+                encounter.CloseDueRound();
+                Assert.That(encounter.CompletedRounds, Is.EqualTo(1));
+                Assert.That(encounter.NextOpportunityIndex, Is.Null);
+                return received.ToArray();
+            }
+        }
+
+        [Test]
         public void MotionDeadlineRemainsEligibleWithoutAnActiveRound()
         {
             var rules = ActualLevelCombatRules.Load();

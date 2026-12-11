@@ -58,6 +58,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly Dictionary<FineCell, int> obstacles;
         private readonly HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
         private int rounds, ineffective;
+        private int? opportunityIndex;
+        private bool roundProgress;
+        private FineCombatStatus? roundTerminal;
         internal FineCombatStatus Status { get; private set; } = FineCombatStatus.Active;
         internal long? NextRoundAt { get; private set; }
         internal int CompletedRounds => rounds;
@@ -149,48 +152,83 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return true;
         }
 
+        internal int? NextOpportunityIndex => opportunityIndex;
+
+        internal void OpenDueRound(long due)
+        {
+            if (opportunityIndex.HasValue || NextRoundAt != due || motion.Now > due ||
+                motion.NextDeadline <= due)
+                throw new InvalidOperationException("fine.combat.invalid_round_cut");
+            if (motion.Now < due) motion.ReachDecisionTime(due);
+            opportunityIndex = 0;
+            roundProgress = false;
+            roundTerminal = TerminalStatus();
+        }
+
+        internal Hit? ApplyNextOpportunity(int expectedRound, int expectedIndex)
+        {
+            if (expectedRound != rounds || opportunityIndex != expectedIndex || NextRoundAt != motion.Now ||
+                !HasOpportunity || motion.NextDeadline <= motion.Now)
+                throw new InvalidOperationException("fine.combat.invalid_round_opportunity");
+
+            var source = order[expectedIndex];
+            opportunityIndex++;
+            if (motion.Held(source.Binding.Id)) return null;
+            var bodies = Bodies();
+            foreach (var target in order.Where(item => item.Defender != source.Defender)
+                .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
+                .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
+            {
+                if (!Eligible(source, target, bodies, out var pair)) continue;
+                string id = target.Binding.Id;
+                int before = motion.Health(id);
+                var victim = bodies[id];
+                bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
+                var action = rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats, before,
+                    penalized ? corpsePercent : 100);
+                motion.ApplyDamage(id, action.Damage);
+                int after = motion.Health(id);
+                roundProgress |= target.Defender && after < before;
+                roundTerminal = TerminalStatus();
+                return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action);
+            }
+            return null;
+        }
+
+        internal bool HasOpportunity => opportunityIndex.HasValue && opportunityIndex.Value < order.Length &&
+            !roundTerminal.HasValue;
+
+        internal void CloseDueRound()
+        {
+            if (!opportunityIndex.HasValue || HasOpportunity || NextRoundAt != motion.Now || motion.NextDeadline <= motion.Now)
+                throw new InvalidOperationException("fine.combat.incomplete_round");
+            int nextRound = checked(rounds + 1);
+            int nextIneffective = roundProgress ? 0 : checked(ineffective + 1);
+            var result = roundTerminal;
+            if (!result.HasValue && nextIneffective == rules.WithdrawalRounds)
+                result = FineCombatStatus.ProtectedRetreat;
+            if (!result.HasValue && nextRound == maximumRounds)
+                result = FineCombatStatus.WorkExhausted;
+            long? nextDue = result.HasValue ? (long?)null : checked(motion.Now + roundTime);
+
+            rounds = nextRound;
+            ineffective = nextIneffective;
+            if (result.HasValue) Status = result.Value;
+            if (Status == FineCombatStatus.ProtectedRetreat) retreat.Begin();
+            NextRoundAt = nextDue;
+            opportunityIndex = null;
+        }
+
         private Hit[] ResolveDueRound()
         {
-            if (NextRoundAt != motion.Now || motion.NextDeadline <= motion.Now)
-                throw new InvalidOperationException("fine.combat.invalid_round_cut");
-
+            if (!opportunityIndex.HasValue) OpenDueRound(motion.Now);
             var hits = new List<Hit>();
-            bool progress = false;
-            var terminal = TerminalStatus();
-            foreach (var source in order)
+            while (HasOpportunity)
             {
-                if (terminal.HasValue) break;
-                if (motion.Held(source.Binding.Id)) continue;
-                var bodies = Bodies();
-                foreach (var target in order.Where(item => item.Defender != source.Defender)
-                    .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
-                    .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
-                {
-                    if (!Eligible(source, target, bodies, out var pair)) continue;
-                    string id = target.Binding.Id;
-                    int before = motion.Health(id);
-                    var victim = bodies[id];
-                    bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
-                    var action = rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats, before,
-                        penalized ? corpsePercent : 100);
-                    motion.ApplyDamage(id, action.Damage);
-                    int after = motion.Health(id);
-                    progress |= target.Defender && after < before;
-                    hits.Add(new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action));
-                    terminal = TerminalStatus();
-                    break;
-                }
+                var hit = ApplyNextOpportunity(rounds, opportunityIndex.Value);
+                if (hit.HasValue) hits.Add(hit.Value);
             }
-            rounds++;
-            ineffective = progress ? 0 : ineffective + 1;
-            if (terminal.HasValue) Status = terminal.Value;
-            else if (ineffective == rules.WithdrawalRounds)
-            {
-                Status = FineCombatStatus.ProtectedRetreat;
-                retreat.Begin();
-            }
-            else if (rounds == maximumRounds) Status = FineCombatStatus.WorkExhausted;
-            NextRoundAt = Status == FineCombatStatus.Active ? checked(motion.Now + roundTime) : (long?)null;
+            CloseDueRound();
             return hits.ToArray();
         }
 
