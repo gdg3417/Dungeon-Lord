@@ -1,12 +1,13 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
-    "Version": 1,
-    "SourceSha256": "ed6ecf467282bd8be47994783ef030d6329a4c61107c1ad15c4993719f6eff7d",
+    "Version": 2,
+    "SourceSha256": "365ceeb971ec27a44a3d668f62c70d984ac218bff18cde579fe4b9700b1910ec",
     "Status": "feasibility_fixture",
     "Rows": [
         {
             "Id": "adventurer.class.cleric",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -18,6 +19,7 @@
         {
             "Id": "adventurer.class.mage",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -29,6 +31,7 @@
         {
             "Id": "adventurer.class.ranger",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -40,6 +43,7 @@
         {
             "Id": "adventurer.class.rogue",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -51,6 +55,7 @@
         {
             "Id": "adventurer.class.warrior",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -62,6 +67,7 @@
         {
             "Id": "placement.option.monster.goblin",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -73,6 +79,7 @@
         {
             "Id": "placement.option.monster.skeleton",
             "Kind": "Actor",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -84,6 +91,7 @@
         {
             "Id": "placement.option.loot_node.basic",
             "Kind": "Loot",
+            "ProfileId": "",
             "Values": [
                 1,
                 2,
@@ -96,6 +104,7 @@
         {
             "Id": "placement.option.loot_node.glittering_hoard",
             "Kind": "Loot",
+            "ProfileId": "",
             "Values": [
                 2,
                 3,
@@ -108,6 +117,7 @@
         {
             "Id": "placement.option.loot_node.hidden_cache",
             "Kind": "Loot",
+            "ProfileId": "",
             "Values": [
                 1,
                 2,
@@ -120,6 +130,7 @@
         {
             "Id": "adventurer.class.cleric",
             "Kind": "Manifested",
+            "ProfileId": "ordinary",
             "Values": [
                 6,
                 18,
@@ -129,6 +140,7 @@
         {
             "Id": "adventurer.class.mage",
             "Kind": "Manifested",
+            "ProfileId": "ordinary",
             "Values": [
                 60,
                 18,
@@ -138,6 +150,7 @@
         {
             "Id": "adventurer.class.rogue",
             "Kind": "Melee",
+            "ProfileId": "ordinary",
             "Values": [
                 6,
                 18,
@@ -147,6 +160,7 @@
         {
             "Id": "adventurer.class.warrior",
             "Kind": "Melee",
+            "ProfileId": "ordinary",
             "Values": [
                 6,
                 18,
@@ -156,6 +170,7 @@
         {
             "Id": "placement.option.monster.goblin",
             "Kind": "Melee",
+            "ProfileId": "ordinary",
             "Values": [
                 6,
                 12,
@@ -165,6 +180,7 @@
         {
             "Id": "placement.option.monster.skeleton",
             "Kind": "Melee",
+            "ProfileId": "ordinary",
             "Values": [
                 6,
                 18,
@@ -174,6 +190,7 @@
         {
             "Id": "placement.option.monster.goblin",
             "Kind": "Monster",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -186,6 +203,7 @@
         {
             "Id": "placement.option.monster.skeleton",
             "Kind": "Monster",
+            "ProfileId": "",
             "Values": [
                 2,
                 2,
@@ -198,6 +216,7 @@
         {
             "Id": "adventurer.class.ranger",
             "Kind": "Projectile",
+            "ProfileId": "ordinary",
             "Values": [
                 60,
                 18,
@@ -207,6 +226,7 @@
         {
             "Id": "spatial.room.basic",
             "Kind": "Room",
+            "ProfileId": "",
             "Values": [
                 4,
                 2,
@@ -216,6 +236,7 @@
         {
             "Id": "spatial.room.large_chamber",
             "Kind": "Room",
+            "ProfileId": "",
             "Values": [
                 8,
                 4,
@@ -225,6 +246,7 @@
         {
             "Id": "spatial.room.rectangle",
             "Kind": "Room",
+            "ProfileId": "",
             "Values": [
                 6,
                 1,
@@ -234,6 +256,7 @@
         {
             "Id": "spatial.fine.timing",
             "Kind": "Timing",
+            "ProfileId": "",
             "Values": [
                 1000000,
                 1414214,
@@ -247,6 +270,7 @@
         {
             "Id": "placement.option.trap.chilling_sigil",
             "Kind": "Trap",
+            "ProfileId": "",
             "Values": [
                 1,
                 1,
@@ -259,6 +283,7 @@
         {
             "Id": "placement.option.trap.snare",
             "Kind": "Trap",
+            "ProfileId": "",
             "Values": [
                 1,
                 2,
@@ -271,6 +296,7 @@
         {
             "Id": "placement.option.trap.spike",
             "Kind": "Trap",
+            "ProfileId": "",
             "Values": [
                 1,
                 2,
@@ -278,6 +304,33 @@
                 0,
                 1,
                 0
+            ]
+        },
+        {
+            "Id": "placement.option.trap.chilling_sigil",
+            "Kind": "Trigger",
+            "ProfileId": "",
+            "Values": [
+                1,
+                1
+            ]
+        },
+        {
+            "Id": "placement.option.trap.snare",
+            "Kind": "Trigger",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2
+            ]
+        },
+        {
+            "Id": "placement.option.trap.spike",
+            "Kind": "Trigger",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2
             ]
         }
     ]

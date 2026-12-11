@@ -1,13 +1,37 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     /// <summary>Compiles only validated authored route interfaces. Legacy inferred routes have no fine interpretation.</summary>
     internal sealed class FineFloorProjection
     {
-        private readonly Dictionary<string, TileCoordinate[]> routes;
+        private sealed class Route
+        {
+            internal TileCoordinate[] Path;
+            internal int Segments;
+            internal bool IsCap;
+            internal string Lineage;
+        }
+
+        internal readonly struct PassageAddress
+        {
+            internal readonly string EdgeId;
+            internal readonly string Lineage;
+            internal readonly int Segment;
+            internal readonly FineCell Offset;
+            internal PassageAddress(string edgeId, string lineage, int segment, FineCell offset)
+            {
+                EdgeId = edgeId;
+                Lineage = lineage;
+                Segment = segment;
+                Offset = offset;
+            }
+        }
+
+        private readonly Dictionary<string, Route> routes;
         internal FineFloorGeometry Geometry { get; }
 
         internal FineFloorProjection(SavedSpatialFloor floor, SpatialContentCatalog catalog,
@@ -33,12 +57,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     fixedStructure.Anchor, fixedStructure.Orientation, structuralLimits);
             }
 
-            routes = new Dictionary<string, TileCoordinate[]>(StringComparer.Ordinal);
+            routes = new Dictionary<string, Route>(StringComparer.Ordinal);
             var faces = new List<(TileCoordinate, TileCoordinate)>();
             foreach (var edge in floor.Layout.Edges)
             {
                 if (edge.AuthoredGeometry == null || !edge.AuthoredGeometry.TryResolve(floor, edge, catalog,
-                        out _, out _, out var path))
+                        out var source, out var destination, out var path))
                     throw new ArgumentException("fine.floor.unauthenticated_route");
                 var passage = edge.AuthoredGeometry.Passage;
                 for (int i = 0; i < passage.Length; i++)
@@ -46,19 +70,74 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     // Each segment has its own region. Geometric proximity never opens a segment face.
                     regions.Add(passage[i], "edge:" + edge.EdgeId + ":" + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
-                var addresses = new TileCoordinate[passage.Length + 1];
-                Array.Copy(path, addresses, addresses.Length);
-                routes.Add(edge.EdgeId, addresses);
+                bool cap = floor.Layout.Nodes.Single(node => node.NodeId == edge.DestinationNodeId).Kind == FloorRouteNodeKind.DeadEnd;
+                string lineage = Lineage(floor.FloorInstanceId, edge, path, source, destination, cap);
+                routes.Add(edge.EdgeId, new Route { Path = path, Segments = passage.Length, IsCap = cap, Lineage = lineage });
                 for (int i = 1; i < path.Length; i++) faces.Add((path[i - 1], path[i]));
             }
             Geometry = new FineFloorGeometry(regions, faces, blocked);
         }
 
         internal FineCell ToPassageCell(string edgeId, int segment, FineCell segmentLocal)
+            => Resolve(AtPassage(edgeId, segment, segmentLocal));
+
+        internal PassageAddress AtPassage(string edgeId, int segment, FineCell offset)
         {
-            if (!routes.TryGetValue(edgeId, out var route) || segment < 0 || segment >= route.Length - 1)
+            if (!routes.TryGetValue(edgeId, out var route) || segment < 0 || segment >= route.Segments)
                 throw new ArgumentException("fine.passage.invalid_address");
-            return FineProjection.PassageCell(route[segment], route[segment + 1], segmentLocal);
+            FineProjection.PassageCell(route.Path[segment], route.Path[segment + 1], offset);
+            return new PassageAddress(edgeId, route.Lineage, segment, offset);
+        }
+
+        internal bool IsTerminal(PassageAddress address)
+        {
+            var route = Authenticate(address);
+            return route.IsCap && address.Segment == route.Segments - 1;
+        }
+
+        internal FineCell Resolve(PassageAddress address)
+        {
+            var route = Authenticate(address);
+            return FineProjection.PassageCell(route.Path[address.Segment], route.Path[address.Segment + 1], address.Offset);
+        }
+
+        private Route Authenticate(PassageAddress address)
+        {
+            if (address.EdgeId == null || !routes.TryGetValue(address.EdgeId, out var route) ||
+                address.Lineage != route.Lineage || address.Segment < 0 || address.Segment >= route.Segments)
+                throw new ArgumentException("fine.passage.stale_address");
+            return route;
+        }
+
+        private static string Lineage(string floorId, FloorRouteEdge edge, TileCoordinate[] path,
+            RouteOpening source, RouteOpening destination, bool cap)
+        {
+            // Binary string framing avoids delimiter aliases and uses invariant coordinates.
+            using (var bytes = new System.IO.MemoryStream())
+            {
+                using (var writer = new System.IO.BinaryWriter(bytes, Encoding.UTF8, true))
+                {
+                    foreach (var value in new[] { floorId, edge.EdgeId, edge.SourceNodeId, edge.DestinationNodeId,
+                                 edge.OptionalBranchId, edge.CorridorDefinitionId, source.Id, source.SocketTypeId,
+                                 destination.Id, destination.SocketTypeId })
+                    {
+                        writer.Write(value != null);
+                        if (value != null) writer.Write(value);
+                    }
+                    writer.Write((int)edge.Classification);
+                    writer.Write((int)edge.ConnectionKind);
+                    writer.Write((int)source.Facing);
+                    writer.Write((int)destination.Facing);
+                    writer.Write(cap);
+                    writer.Write(path.Length);
+                    foreach (var tile in path)
+                    {
+                        writer.Write(tile.X);
+                        writer.Write(tile.Y);
+                    }
+                }
+                return SpatialContractSha256.Compute(bytes.ToArray());
+            }
         }
 
         private static void AddRectangle(Dictionary<TileCoordinate, string> regions, string id,

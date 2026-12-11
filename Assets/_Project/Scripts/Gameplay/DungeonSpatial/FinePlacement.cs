@@ -5,6 +5,7 @@ using System.Linq;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     internal enum FineCategory { Monster, Trap, Loot }
+    internal enum FineAccess { Reachable, Unreachable, WorkExhausted }
 
     internal static class FinePlacement
     {
@@ -40,11 +41,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static bool HasCardinalAccess(FineFloorGeometry floor, IEnumerable<FineCell> collector,
             ISet<FineCell> fixture)
         {
-            foreach (var cell in collector)
-            {
-                if (!floor.Walkable(cell) || fixture.Contains(cell)) return false;
-            }
-            foreach (var cell in collector)
+            var body = new HashSet<FineCell>(collector);
+            if (!floor.FitsCells(body) || body.Overlaps(fixture)) return false;
+            foreach (var cell in body)
             {
                 if (Accessible(cell.Offset(-1, 0)) || Accessible(cell.Offset(1, 0)) ||
                     Accessible(cell.Offset(0, -1)) || Accessible(cell.Offset(0, 1))) return true;
@@ -52,6 +51,39 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool Accessible(FineCell target) => fixture.Contains(target) && floor.OpenFace(cell, target);
             }
             return false;
+        }
+
+        // The supplied mask is already oriented. The entry pose and every intervening
+        // whole-body placement are checked. The budget is computation, not a route limit.
+        internal static FineAccess FindAccess(FineFloorGeometry floor, FineMask collector,
+            FineCell entry, ISet<FineCell> fixture, ISet<FineCell> occupied, int maximumExpansions,
+            ISet<FineCell> scope = null)
+        {
+            if (maximumExpansions <= 0) throw new ArgumentOutOfRangeException(nameof(maximumExpansions));
+            if (!floor.Fits(collector, entry) || collector.At(entry).Any(Blocked)) return FineAccess.Unreachable;
+            var seen = new HashSet<FineCell> { entry };
+            var frontier = new Queue<FineCell>();
+            frontier.Enqueue(entry);
+            while (frontier.Count > 0)
+            {
+                if (maximumExpansions-- == 0) return FineAccess.WorkExhausted;
+                var anchor = frontier.Dequeue();
+                if (HasCardinalAccess(floor, collector.At(anchor), fixture)) return FineAccess.Reachable;
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    var next = anchor.Offset(dx, dy);
+                    if (Math.Abs(dx) + Math.Abs(dy) != 1 || seen.Contains(next) ||
+                        !floor.CanStep(collector, anchor, dx, dy) ||
+                        FineTranslation.ExposedCells(collector, anchor, dx, dy).Any(Blocked)) continue;
+                    seen.Add(next);
+                    frontier.Enqueue(next);
+                }
+            }
+            return FineAccess.Unreachable;
+
+            bool Blocked(FineCell cell) =>
+                fixture.Contains(cell) || occupied.Contains(cell) || (scope != null && !scope.Contains(cell));
         }
     }
 }

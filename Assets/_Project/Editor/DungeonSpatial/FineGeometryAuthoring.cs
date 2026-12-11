@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private sealed class Export
         {
             public string Schema = "dungeon_spatial_fine_geometry";
-            public int Version = 1;
+            public int Version = 2;
             public string SourceSha256;
             public string Status = "feasibility_fixture";
             public Row[] Rows;
@@ -30,6 +30,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         {
             public string Id;
             public string Kind;
+            public string ProfileId;
             public int[] Values;
         }
 
@@ -40,16 +41,23 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 !rows[0].SequenceEqual(new[] { "Id", "Kind", "A", "B", "C", "D", "E", "F", "G" }))
                 throw new InvalidDataException("fine.authoring.invalid_csv");
             var content = rows.Skip(1).Select(Parse).OrderBy(row => row.Kind, StringComparer.Ordinal)
-                .ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();
-            if (content.GroupBy(row => (row.Kind, row.Id)).Any(group => group.Count() != 1))
+                .ThenBy(row => row.Id, StringComparer.Ordinal).ThenBy(row => row.ProfileId, StringComparer.Ordinal).ToArray();
+            if (content.GroupBy(row => (IsAttack(row.Kind) ? "Attack" : row.Kind, row.Id, row.ProfileId))
+                .Any(group => group.Count() != 1))
                 throw new InvalidDataException("fine.authoring.duplicate_id");
-            foreach (var actor in content.Where(row => row.Kind == "Actor"))
+            var actors = content.Where(row => row.Kind == "Actor").ToDictionary(row => row.Id, StringComparer.Ordinal);
+            var profiles = content.Where(row => IsAttack(row.Kind)).ToLookup(row => row.Id, StringComparer.Ordinal);
+            if (profiles.Any(group => !actors.ContainsKey(group.Key)) || actors.Any(pair =>
+                !profiles.Contains(pair.Key) || profiles[pair.Key].Any(row => row.Values[1] > pair.Value.Values[3])))
+                throw new InvalidDataException("fine.authoring.invalid_attack");
+            foreach (var trigger in content.Where(row => row.Kind == "Trigger"))
             {
-                var attacks = content.Where(row => row.Id == actor.Id &&
-                    (row.Kind == "Melee" || row.Kind == "Projectile" || row.Kind == "Manifested")).ToArray();
-                if (attacks.Length != 1 || attacks[0].Values[1] > actor.Values[3])
-                    throw new InvalidDataException("fine.authoring.invalid_attack");
+                if (!content.Any(row => row.Kind == "Trap" && row.Id == trigger.Id))
+                    throw new InvalidDataException("fine.authoring.orphan_trigger");
             }
+            if (content.Where(row => row.Kind == "Trap").Any(trap =>
+                !content.Any(row => row.Kind == "Trigger" && row.Id == trap.Id)))
+                throw new InvalidDataException("fine.authoring.missing_trigger");
             return ProductionSpatialGeneratedSetParser.SerializeCanonical(new Export
             {
                 SourceSha256 = SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(csv)),
@@ -59,8 +67,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
 
         private static Row Parse(string[] cells)
         {
-            if (cells.Length != 9 || cells[0].Length == 0 ||
-                cells[0].Any(ch => !(ch >= 'a' && ch <= 'z') && !(ch >= '0' && ch <= '9') && ch != '.' && ch != '_'))
+            if (cells.Length != 9 || !ValidId(cells[0]))
                 throw new InvalidDataException("fine.authoring.invalid_id");
 
             string kind = cells[1];
@@ -68,6 +75,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             switch (kind)
             {
                 case "Actor": count = 5; break;
+                case "Trigger": count = 2; break;
                 case "Monster":
                 case "Trap":
                 case "Loot": count = 6; break;
@@ -88,11 +96,18 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     throw new InvalidDataException("fine.authoring.invalid_value");
                 values[i] = value;
             }
-            if (cells.Skip(2 + count).Any(cell => cell.Length != 0) ||
+            bool attack = IsAttack(kind);
+            string profile = attack ? (cells[5].Length == 0 ? "ordinary" : cells[5]) : "";
+            if ((attack && !ValidId(profile)) || cells.Skip(2 + count + (attack ? 1 : 0)).Any(cell => cell.Length != 0) ||
                 (kind == "Actor" && values[4] > values[3]))
                 throw new InvalidDataException("fine.authoring.invalid_value");
-            return new Row { Id = cells[0], Kind = kind, Values = values };
+            return new Row { Id = cells[0], Kind = kind, ProfileId = profile, Values = values };
         }
+
+        private static bool IsAttack(string kind) => kind == "Melee" || kind == "Projectile" || kind == "Manifested";
+
+        private static bool ValidId(string id) => id.Length != 0 && id.All(ch =>
+            (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '_');
 
         public static void ExportForFeasibility()
         {

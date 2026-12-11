@@ -122,6 +122,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal bool Contains(FineCell cell) => regions.ContainsKey(FineProjection.StructuralTile(cell));
         internal bool Walkable(FineCell cell) => Contains(cell) && !blocked.Contains(cell);
+        internal string Region(FineCell cell) =>
+            regions.TryGetValue(FineProjection.StructuralTile(cell), out string region) ? region : null;
 
         internal bool OpenFace(FineCell a, FineCell b)
         {
@@ -133,8 +135,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal bool Fits(FineMask mask, FineCell anchor)
+            => FitsCells(new HashSet<FineCell>(mask.At(anchor)));
+
+        internal bool FitsCells(ISet<FineCell> cells)
         {
-            var cells = new HashSet<FineCell>(mask.At(anchor));
+            if (cells.Count == 0) return false;
             foreach (var cell in cells)
             {
                 if (!Walkable(cell)) return false;

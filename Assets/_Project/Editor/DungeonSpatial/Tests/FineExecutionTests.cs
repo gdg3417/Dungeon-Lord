@@ -1,0 +1,232 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using NUnit.Framework;
+
+namespace DungeonBuilder.M0.Editor.DungeonSpatial
+{
+    public sealed class FineExecutionTests
+    {
+        private const int TrapInterval = 1000000;
+
+        [Test]
+        public void SweptOnlyContactHoldsTheActualRecipientAndUsesCommittedCorpsePose()
+        {
+            var floor = Room();
+            var contacts = new FineTrapContacts(new[] { Trap("spike", 0, 4, 0, new FineCell(2, 0)) },
+                TrapInterval, .5, contact => contact.Trigger.PlacementBinding == "spike.bound");
+            var live = Motion(floor, contacts, Actor("entrant", 0, 0, health: 2),
+                Actor("expert", 5, 0, expertise: 1));
+            live.Start(new[] { new FineMotion.Request("entrant", 1, 1) });
+            live.CompleteNext();
+            Assert.That(live.Now, Is.EqualTo(282843));
+            Assert.That(live.Position("entrant"), Is.EqualTo(new FineCell(1, 1)));
+            Assert.That(live.Held("entrant"), Is.True);
+            Assert.That(live.Start(new[] { new FineMotion.Request("entrant", 0, 1),
+                new FineMotion.Request("expert", 1, 0) }), Is.EqualTo(new[] { "expert" }));
+            live.CompleteNext();
+            Assert.That(live.Now, Is.EqualTo(482843));
+            Assert.That(live.Health("entrant"), Is.EqualTo(2));
+            live.CompleteNext();
+
+            var outcome = live.TrapOutcomes.Single();
+            Assert.That(outcome.Reason, Is.EqualTo(FineTrapResolution.Activated));
+            Assert.That(outcome.Contact.Actor, Is.EqualTo("entrant"));
+            Assert.That(outcome.Contact.Visit, Is.EqualTo("visit.1"));
+            Assert.That(outcome.Contact.EndpointOverlap, Is.False);
+            Assert.That(outcome.Contact.Exposure, Is.EqualTo(new[] { new FineCell(2, 0) }));
+            Assert.That(outcome.Damage, Is.EqualTo(2));
+            Assert.That(outcome.At, Is.EqualTo(1282843));
+            Assert.That(live.Health("entrant"), Is.Zero);
+            Assert.That(live.HasCorpse(new FineCell(1, 1)), Is.True);
+            Assert.That(live.HasCorpse(new FineCell(0, 0)), Is.False);
+        }
+
+        [Test]
+        public void SharedReachedStepUsesOneDueCutAndSuppressesDeadRecipientBeforeSpending()
+        {
+            var contacts = new FineTrapContacts(new[] {
+                Trap("spike", 0, 2, 0, new FineCell(2, 1), new FineCell(2, 2)),
+                Trap("sigil", 1, 0, -1, new FineCell(2, 3)) }, TrapInterval, .5, _ => true);
+            var live = Motion(Room(), contacts, Actor("a", 0, 0), Actor("b", 0, 2, health: 3));
+            live.Start(new[] { new FineMotion.Request("b", 1, 0), new FineMotion.Request("a", 1, 0) });
+            Assert.That(live.CompleteNext().Length, Is.EqualTo(2));
+            live.RemoveDefeated("a");
+            Assert.That(live.NextDeadline, Is.EqualTo(1200000));
+            live.CompleteNext();
+            Assert.That(live.TrapOutcomes.Select(outcome => outcome.Reason), Is.EqualTo(new[] {
+                FineTrapResolution.RecipientDefeated, FineTrapResolution.Activated, FineTrapResolution.Activated }));
+            Assert.That(live.TrapOutcomes.Select(outcome => outcome.Damage), Is.EqualTo(new[]{ 0, 2, 0 }));
+            Assert.That(live.TrapOutcomes.Last().HeatPressure, Is.EqualTo(-1));
+            Assert.That(live.Health("b"), Is.EqualTo(1));
+            Assert.That(live.Held("b"), Is.False);
+        }
+
+        [Test]
+        public void ChecksInitialOverlapOnlyForAdventurersAndDoesNotContactOnInterruptedMove()
+        {
+            var contacts = new FineTrapContacts(new[] { Trap("initial", 0, 0, -1, new FineCell(0, 0)),
+                Trap("unreached", 1, 2, 0, new FineCell(2, 0)),
+                Trap("defender", 2, 2, 0, new FineCell(5, 0)) }, TrapInterval, .5, _ => true);
+            var live = Motion(Room(), contacts, Actor("a", 0, 0), Actor("d", 5, 0, defender: true));
+            Assert.That(live.Held("a"), Is.True);
+            Assert.That(live.Held("d"), Is.False);
+            live.CompleteNext();
+            Assert.That(live.TrapOutcomes.Single().Contact.ReachedAt, Is.Zero);
+            live.Start(new[] { new FineMotion.Request("a", 1, 0) });
+            live.Interrupt("a");
+            Assert.That(live.NextDeadline, Is.Null);
+            Assert.That(live.Position("a"), Is.EqualTo(new FineCell(0, 0)));
+            Assert.That(live.TrapOutcomes.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void CorpseUnionChargesActualAffectedPrimitiveOnly()
+        {
+            var one = new FineMask(new[] { new FineCell(0, 0) });
+            var live = Motion(Room(), null, Actor("a", 0, 0),
+                new FineMotion.ActorDefinition("c1", new FineCell(2, 0), one, 5),
+                new FineMotion.ActorDefinition("c2", new FineCell(0, 2), one, 5),
+                new FineMotion.ActorDefinition("grazing", new FineCell(3, 1), one, 5));
+            live.RemoveDefeated("c1");
+            live.RemoveDefeated("c2");
+            live.RemoveDefeated("grazing");
+            live.Start(new[] { new FineMotion.Request("a", 1, 1) });
+            live.CompleteNext();
+            Assert.That(live.Now, Is.EqualTo(353554));
+            live.Start(new[] { new FineMotion.Request("a", 0, 1) });
+            live.CompleteNext();
+            Assert.That(live.Now, Is.EqualTo(553554)); // x=3 edge touch is not exposure.
+            Assert.That(live.NextDeadline, Is.Null);
+        }
+
+        [Test]
+        public void OldEligibleWaitBeatsRepeatedNewOfferRegardlessOfEnumeration()
+        {
+            var a = new FineMotion.Request("a", 1, 0);
+            var b = new FineMotion.Request("b", -1, 0);
+            foreach (var first in new[] { new[] { a, b }, new[] { b, a } })
+            {
+                var live = Motion(Room(), null, Actor("a", 0, 0), Actor("b", 3, 0));
+                Assert.That(live.Start(first), Is.EqualTo(new[] { "a" }));
+                long rejected = live.RejectedRequests;
+                Assert.That(live.Start(new[] { b }), Is.Empty);
+                Assert.That(live.RejectedRequests, Is.EqualTo(rejected));
+                live.CompleteNext();
+                Assert.That(live.Start(new[] { b, new FineMotion.Request("a", -1, 0) }), Is.EqualTo(new[] { "a" }));
+                live.CompleteNext();
+                Assert.That(live.Start(new[] { a, b }), Is.EqualTo(new[] { "b" }));
+            }
+        }
+
+        [Test]
+        public void CompatiblePhysicalTurnsCommitTogetherAndInterruptedTurnReleasesSweep()
+        {
+            var before = Mask(2);
+            var after = new FineMask(new[] { new FineCell(0, 0), new FineCell(0, 1), new FineCell(0, 2) });
+            var sweep = new FineMask(before.Offsets.Concat(after.Offsets).Distinct());
+            var turn = new FineMotion.FineTurn(0, 1, before, after, sweep);
+            var live = Motion(Room(), null, Actor("a", 0, 0), Actor("b", 5, 0));
+            Assert.That(live.Start(new[] { new FineMotion.Request("a", turn), new FineMotion.Request("b", turn) }).Length, Is.EqualTo(2));
+            Assert.That(live.Orientation("a"), Is.Zero);
+            live.Interrupt("a");
+            Assert.That(live.Start(new[] { new FineMotion.Request("a", turn) }).Length, Is.EqualTo(1));
+            Assert.That(live.CompleteNext().Length, Is.EqualTo(2));
+            Assert.That(live.Now, Is.EqualTo(200000));
+            Assert.That(live.Orientation("a"), Is.EqualTo(1));
+            Assert.That(live.Start(new[] { new FineMotion.Request("a", turn) }), Is.Empty);
+        }
+
+        [Test]
+        public void ReachableAccessRejectsWallStraddlingAndNarrowPassage()
+        {
+            var floor = new FineFloorGeometry(new[] { Tile(0, 0, "one"), Tile(1, 0, "two") },
+                new[] { (new TileCoordinate(0, 0), new TileCoordinate(1, 0)) }, Array.Empty<FineCell>());
+            var fixture = new HashSet<FineCell>{ new FineCell(8, 2) };
+            var narrow = new HashSet<FineCell>(Enumerable.Range(0, 4).Select(y => new FineCell(5, y)));
+            Assert.That(FinePlacement.FindAccess(floor, Mask(2), new FineCell(1, 1), fixture, narrow, 100),
+                Is.EqualTo(FineAccess.Unreachable));
+            narrow.Clear();
+            Assert.That(FinePlacement.FindAccess(floor, Mask(2), new FineCell(1, 1), fixture, narrow, 100),
+                Is.EqualTo(FineAccess.Reachable));
+            Assert.That(FinePlacement.FindAccess(floor, Mask(2), new FineCell(1, 1), fixture, narrow, 1),
+                Is.EqualTo(FineAccess.WorkExhausted));
+
+            var wall = new FineFloorGeometry(new[] { Tile(0, 0, "one"), Tile(1, 0, "two") },
+                Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
+            Assert.That(FinePlacement.HasCardinalAccess(wall, Mask(2).At(new FineCell(4, 1)),
+                new HashSet<FineCell> { new FineCell(6, 2) }), Is.False);
+        }
+
+        [TestCase(false, 1)]
+        [TestCase(false, 100)]
+        [TestCase(true, 1)]
+        public void WalkedInverseAndLocalYieldUseRealTimeOnEitherSideOfAPassage(bool mirror, int slice)
+        {
+            // Same coarse Basic room and ordered passage mouth as the authored Floor Two fixture.
+            // Mirrored local poses require the opposite yield direction.
+            var floor = new FineFloorGeometry(Enumerable.Range(2, 4).SelectMany(x => Enumerable.Range(5, 4)
+                .Select(y => Tile(x, y, "room"))).Append(Tile(3, 4, "passage")),
+                new[] { (new TileCoordinate(3, 4), new TileCoordinate(3, 5)) }, Array.Empty<FineCell>());
+            int X(int value) => mirror ? 33 - value : value;
+            var live = Motion(floor, null, Actor("a", X(15), 23), Actor("d1", X(17), 25, defender: true),
+                Actor("d2", X(19), 25, defender: true));
+            var withdrawal = new FineWithdrawal(floor, live, 64);
+            Step("a", 0, 1);
+            Step("a", 0, 1);
+            Step("a", mirror ? 1 : -1, 0);
+            Step("d1", mirror ? 1 : -1, 0);
+            Assert.That(withdrawal.WitnessSteps, Is.EqualTo(3));
+            withdrawal.Begin();
+            int slices = 0, yields = 0, returns = 0;
+            while (true)
+            {
+                long before = live.Now;
+                var result = withdrawal.Continue(slice);
+                if (result == FineReturnProgress.ArrivedAtOrigin) break;
+                Assert.That(++slices, Is.LessThan(150));
+                Assert.That(live.Now, Is.EqualTo(before));
+                if (result == FineReturnProgress.Computing) continue;
+                Assert.That(result, Is.EqualTo(FineReturnProgress.Started));
+                var completed = withdrawal.Advance().Single();
+                if (completed.Adventurer) returns++;
+                else yields++;
+                Assert.That(live.Now, Is.GreaterThan(before));
+            }
+            Assert.That(returns, Is.EqualTo(3));
+            Assert.That(yields, Is.EqualTo(1));
+            Assert.That(live.Now, Is.EqualTo(1600000));
+            Assert.That(live.Position("a"), Is.EqualTo(new FineCell(X(15), 23)));
+            Assert.That(withdrawal.RepairExpansions, Is.GreaterThan(0));
+            TestContext.WriteLine("slice={0} replanning={1} reservations={2} logical={3}",
+                slice, withdrawal.RepairExpansions, live.ReservationChecks, live.Now);
+
+            void Step(string id, int dx, int dy)
+            {
+                Assert.That(withdrawal.StartOrdinary(new FineMotion.Request(id, dx, dy)), Is.EqualTo(FineReturnProgress.Started));
+                Assert.That(withdrawal.Advance().Length, Is.EqualTo(1));
+            }
+        }
+
+        private static FineTrapTrigger Trap(string name, int order, int damage, int heat, params FineCell[] cells) =>
+            new FineTrapTrigger(name, name + ".bound", order, cells, damage, damage, 0, heat);
+
+        private static FineMotion.ActorDefinition Actor(string name, int x, int y, int health = 1,
+            double expertise = 0, bool defender = false) =>
+            new FineMotion.ActorDefinition(name, new FineCell(x, y), Mask(2), 5, health,
+                expertise, visit: "visit.1", adventurer: !defender, station: defender ? "room" : null);
+
+        private static FineMotion Motion(FineFloorGeometry floor, FineTrapContacts traps, params FineMotion.ActorDefinition[] actors) =>
+            new FineMotion(floor, actors, 1000000, 1414214, 125, traps);
+
+        private static FineMask Mask(int side) => new FineMask(from x in Enumerable.Range(0, side)
+            from y in Enumerable.Range(0, side) select new FineCell(x, y));
+        private static KeyValuePair<TileCoordinate, string> Tile(int x, int y, string id) =>
+            new KeyValuePair<TileCoordinate, string>(new TileCoordinate(x, y), id);
+        private static FineFloorGeometry Room() => new FineFloorGeometry(new[] { Tile(0, 0, "room"), Tile(1, 0, "room") },
+            Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
+    }
+}
+#endif
