@@ -99,13 +99,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly Dictionary<TileCoordinate, string> regions;
         private readonly HashSet<(TileCoordinate, TileCoordinate)> interfaces;
         private readonly HashSet<FineCell> blocked;
+        private readonly Dictionary<TileCoordinate, (string Branch, int Depth)> optional;
+        private readonly HashSet<string> returnRegions;
+        internal string EntranceRegion { get; }
 
         internal FineFloorGeometry(IEnumerable<KeyValuePair<TileCoordinate, string>> tiles,
-            IEnumerable<(TileCoordinate From, TileCoordinate To)> openFaces, IEnumerable<FineCell> blockedCells)
+            IEnumerable<(TileCoordinate From, TileCoordinate To)> openFaces, IEnumerable<FineCell> blockedCells,
+            string entranceRegion = null, IReadOnlyDictionary<TileCoordinate, (string Branch, int Depth)> optionalTiles = null,
+            IEnumerable<string> returnRegions = null)
         {
             regions = tiles.ToDictionary(pair => pair.Key, pair => pair.Value);
             if (regions.Values.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("fine.floor.invalid_region");
+            if (entranceRegion != null && !regions.ContainsValue(entranceRegion))
+                throw new ArgumentException("fine.floor.invalid_entrance");
+            EntranceRegion = entranceRegion;
+            this.returnRegions = new HashSet<string>(returnRegions ?? regions.Values, StringComparer.Ordinal);
+            optional = optionalTiles == null ? new Dictionary<TileCoordinate, (string, int)>() :
+                optionalTiles.ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (optional.Any(pair => !regions.ContainsKey(pair.Key) || string.IsNullOrWhiteSpace(pair.Value.Branch) ||
+                pair.Value.Depth <= 0 || regions[pair.Key] == entranceRegion))
+                throw new ArgumentException("fine.floor.invalid_optional_region");
             interfaces = new HashSet<(TileCoordinate, TileCoordinate)>();
             foreach (var face in openFaces)
             {
@@ -124,6 +138,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool Walkable(FineCell cell) => Contains(cell) && !blocked.Contains(cell);
         internal string Region(FineCell cell) =>
             regions.TryGetValue(FineProjection.StructuralTile(cell), out string region) ? region : null;
+
+        internal (string Branch, int Depth) OptionalAt(FineCell cell) =>
+            optional.TryGetValue(FineProjection.StructuralTile(cell), out var branch) ? branch : default;
+
+        internal bool OnReturnRoute(FineCell cell) => returnRegions.Contains(Region(cell));
 
         internal bool OpenFace(FineCell a, FineCell b)
         {

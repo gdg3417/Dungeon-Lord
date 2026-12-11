@@ -59,6 +59,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             routes = new Dictionary<string, Route>(StringComparer.Ordinal);
             var faces = new List<(TileCoordinate, TileCoordinate)>();
+            var optional = new Dictionary<TileCoordinate, (string Branch, int Depth)>();
+            if (!RequiredFloorTraversal.TryResolve(floor.Layout, out var required))
+                throw new ArgumentException("fine.floor.invalid_required_route");
+            var requiredLinks = new HashSet<(string, string)>(required.Zip(required.Skip(1),
+                (source, destination) => (source.NodeId, destination.NodeId)));
+            var routeNodes = new HashSet<string>(required.Select(node => node.NodeId), StringComparer.Ordinal);
+            var returnRegions = new HashSet<string>(StringComparer.Ordinal);
             foreach (var edge in floor.Layout.Edges)
             {
                 if (edge.AuthoredGeometry == null || !edge.AuthoredGeometry.TryResolve(floor, edge, catalog,
@@ -69,13 +76,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     // Each segment has its own region. Geometric proximity never opens a segment face.
                     regions.Add(passage[i], "edge:" + edge.EdgeId + ":" + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    if (edge.Classification == RouteClassification.Optional)
+                        optional.Add(passage[i], (edge.OptionalBranchId, i + 1));
                 }
                 bool cap = floor.Layout.Nodes.Single(node => node.NodeId == edge.DestinationNodeId).Kind == FloorRouteNodeKind.DeadEnd;
                 string lineage = Lineage(floor.FloorInstanceId, edge, path, source, destination, cap);
                 routes.Add(edge.EdgeId, new Route { Path = path, Segments = passage.Length, IsCap = cap, Lineage = lineage });
+                if (requiredLinks.Contains((edge.SourceNodeId, edge.DestinationNodeId)) ||
+                    (edge.Classification == RouteClassification.Optional && routeNodes.Contains(edge.SourceNodeId)))
+                    foreach (var tile in path) returnRegions.Add(regions[tile]);
                 for (int i = 1; i < path.Length; i++) faces.Add((path[i - 1], path[i]));
             }
-            Geometry = new FineFloorGeometry(regions, faces, blocked);
+            var entrance = floor.FixedStructures.SingleOrDefault(item => item.Kind == FixedSpatialStructureKind.Entrance);
+            Geometry = new FineFloorGeometry(regions, faces, blocked,
+                entrance == null ? null : "fixed:" + entrance.FixedStructureInstanceId, optional, returnRegions);
         }
 
         internal FineCell ToPassageCell(string edgeId, int segment, FineCell segmentLocal)

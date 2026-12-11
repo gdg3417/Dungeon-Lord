@@ -12,6 +12,65 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private const int TrapInterval = 1000000;
 
         [Test]
+        public void SixtyFifthLegalMoveAndRejectedBatchesAreIndependentOfWitnessCapacity()
+        {
+            var floor = new FineFloorGeometry(from x in Enumerable.Range(0, 4)
+                from y in Enumerable.Range(0, 4) select Tile(x, y, "Basic"),
+                Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
+            var live = Motion(floor, null, Actor("a", 0, 0), Actor("d", 10, 16, defender: true));
+            var retreat = new FineWithdrawal(floor, live, 64);
+            var steps = new List<(int X, int Y)>();
+            for (int row = 0; row < 6; row++)
+            {
+                if (row != 0) steps.Add((0, 1));
+                for (int column = 0; column < 18; column++) steps.Add((row % 2 == 0 ? 1 : -1, 0));
+            }
+            for (int i = 0; i < steps.Count; i++)
+            {
+                if (i == 64)
+                {
+                    Assert.That(live.Position("a"), Is.EqualTo(new FineCell(11, 3)));
+                    Assert.That(live.Now, Is.EqualTo(12800000));
+                    Assert.That(retreat.WitnessSteps, Is.EqualTo(64));
+                    Assert.That(retreat.StartOrdinary(new FineMotion.Request("a", 2, 0)), Is.EqualTo(FineReturnProgress.Blocked));
+                    Assert.That(retreat.StartOrdinary(new FineMotion.Request("d", -1, 0)), Is.EqualTo(FineReturnProgress.Started));
+                    retreat.Advance();
+                    Assert.That(retreat.WitnessSteps, Is.EqualTo(64));
+                }
+                Assert.That(retreat.StartOrdinary(new FineMotion.Request("a", steps[i].X, steps[i].Y)),
+                    Is.EqualTo(FineReturnProgress.Started));
+                Assert.That(retreat.Advance().Length, Is.EqualTo(1));
+                if (i == 64) Assert.That(live.Position("a"), Is.EqualTo(new FineCell(10, 3)));
+            }
+            Assert.That(live.CompletedTransitions, Is.EqualTo(114));
+            Assert.That(retreat.DiscardedCacheSteps, Is.EqualTo(49));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DueLethalEntryIsResolvedBeforeWipeOrSurvivingEntranceArrival(bool includeSurvivor)
+        {
+            var floor = new FineFloorGeometry(new[] { Tile(0, 0, "entrance"), Tile(1, 0, "entrance") },
+                Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>(), "entrance");
+            var contacts = new FineTrapContacts(new[] { Trap("spike", 0, 2, 0, new FineCell(2, 0)) },
+                TrapInterval, .5, _ => true);
+            var actors = includeSurvivor ? new[] { Actor("a", 0, 0), Actor("b", 6, 0) } : new[] { Actor("a", 0, 0) };
+            var motion = Motion(floor, contacts, actors);
+            var withdrawal = new FineWithdrawal(floor, motion, 2);
+            Assert.That(withdrawal.StartOrdinary(new FineMotion.Request("a", 1, 0)), Is.EqualTo(FineReturnProgress.Started));
+            withdrawal.Begin();
+            Assert.That(withdrawal.Continue(1), Is.EqualTo(FineReturnProgress.EventsPending));
+            withdrawal.Advance();
+            Assert.That(motion.Held("a"), Is.True);
+            Assert.That(withdrawal.Continue(1), Is.EqualTo(FineReturnProgress.EventsPending));
+            withdrawal.Advance();
+            Assert.That(withdrawal.Continue(1), Is.EqualTo(includeSurvivor ?
+                FineReturnProgress.ArrivedAtEntrance : FineReturnProgress.Wiped));
+            Assert.That(motion.TrapOutcomes.Single().Contact.CommittedPose, Is.EqualTo(new FineCell(1, 0)));
+            Assert.That(motion.Now, Is.EqualTo(1200000));
+        }
+
+        [Test]
         public void SweptOnlyContactHoldsTheActualRecipientAndUsesCommittedCorpsePose()
         {
             var floor = Room();
@@ -168,7 +227,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(retreat.WitnessSteps, Is.Zero);
             Assert.That(retreat.StartOrdinary(new FineMotion.Request("d", 1, 0)), Is.EqualTo(FineReturnProgress.Started));
             retreat.Begin();
-            Assert.That(retreat.Continue(1), Is.EqualTo(FineReturnProgress.ArrivedAtOrigin));
+            Assert.That(retreat.Continue(1), Is.EqualTo(FineReturnProgress.IncompleteEvidence));
             Assert.That(live.Position("d"), Is.EqualTo(new FineCell(5, 0)));
         }
 
@@ -315,7 +374,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             {
                 long before = live.Now;
                 var result = withdrawal.Continue(slice);
-                if (result == FineReturnProgress.ArrivedAtOrigin) break;
+                if (result == FineReturnProgress.IncompleteEvidence) break;
                 Assert.That(++slices, Is.LessThan(150));
                 Assert.That(live.Now, Is.EqualTo(before));
                 if (result == FineReturnProgress.Computing) continue;
@@ -374,7 +433,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 Assert.That(retreat.Continue(16), Is.EqualTo(FineReturnProgress.Started));
                 retreat.Advance();
             }
-            Assert.That(retreat.Continue(16), Is.EqualTo(FineReturnProgress.ArrivedAtOrigin));
+            Assert.That(retreat.Continue(16), Is.EqualTo(FineReturnProgress.IncompleteEvidence));
             Assert.That(live.Now, Is.EqualTo(2000000));
 
             IEnumerable<FineCell> StationTranslations(int x)

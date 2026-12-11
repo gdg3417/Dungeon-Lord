@@ -97,13 +97,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly FineCell After;
             internal readonly FineTurn Turn;
             internal readonly bool Adventurer;
-            internal Arrival(string id, FineCell before, FineCell after, FineTurn turn, bool adventurer)
+            internal readonly FineMask BeforeMask;
+            internal Arrival(string id, FineCell before, FineCell after, FineTurn turn, bool adventurer,
+                FineMask beforeMask)
             {
                 Id = id;
                 Before = before;
                 After = after;
                 Turn = turn;
                 Adventurer = adventurer;
+                BeforeMask = beforeMask;
             }
 
             internal Request Inverse() => Turn == null
@@ -369,7 +372,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var actor = pair.Value;
                 var transit = actor.Pending;
                 if (transit?.Due != Now) continue;
-                arrivals.Add(new Arrival(pair.Key, actor.Anchor, transit.Destination, transit.Turn, actor.Definition.Adventurer));
+                arrivals.Add(new Arrival(pair.Key, actor.Anchor, transit.Destination, transit.Turn, actor.Definition.Adventurer, actor.Mask));
                 actor.Anchor = transit.Destination;
                 actor.RoundingDebt = transit.RoundingDebt;
                 if (transit.Turn != null)
