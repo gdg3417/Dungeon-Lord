@@ -12,11 +12,41 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private const int TrapInterval = 1000000;
 
         [Test]
+        public void WalkingAPhysicalShortcutDoesNotAuthorizeProtectedReturnAcrossIt()
+        {
+            // Four open coarse connections form a loop. Only the three authored
+            // route faces are eligible for withdrawal.
+            var entrance = new TileCoordinate(0, 0);
+            var first = new TileCoordinate(1, 0);
+            var second = new TileCoordinate(1, 1);
+            var last = new TileCoordinate(0, 1);
+            var route = new[] { (entrance, first), (first, second), (second, last) };
+            var floor = new FineFloorGeometry(new[] { Tile(0, 0, "entrance"), Tile(1, 0, "first"),
+                    Tile(1, 1, "second"), Tile(0, 1, "last") },
+                route.Append((entrance, last)), Array.Empty<FineCell>(), "entrance", returnFaces: route);
+            var start = new FineCell(2, 3);
+            var actor = new FineMotion.ActorDefinition("a", start, Mask(2), 5);
+            var live = Motion(floor, null, actor);
+            var atlas = new FineReturnAtlas(floor, live.InspectQuiet());
+            for (int i = 0; i < 2; i++)
+            {
+                Assert.That(live.Start(new[] { new FineMotion.Request("a", 0, 1) }).Length, Is.EqualTo(1));
+                atlas.Record(live.CompleteNext().Single());
+            }
+            var cut = live.InspectQuiet().Single();
+            var reverse = new FineMotion.Request("a", 0, -1);
+            Assert.That(atlas.KnowsEntrance("a"), Is.True);
+            Assert.That(atlas.KnowsRegion("last"), Is.True);
+            Assert.That(FineMotion.TrySweep(floor, cut, cut.Anchor, cut.Mask, cut.Orientation, reverse, out var sweep), Is.True);
+            Assert.That(atlas.Allows(cut.Id, cut.Anchor, cut.Mask, reverse, sweep), Is.False);
+        }
+
+        [Test]
         public void SixtyFifthLegalMoveAndRejectedBatchesAreIndependentOfWitnessCapacity()
         {
             var floor = new FineFloorGeometry(from x in Enumerable.Range(0, 4)
-                from y in Enumerable.Range(0, 4) select Tile(x, y, "Basic"),
-                Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
+                from y in Enumerable.Range(0, 4) select Tile(x, y, "room"),
+                Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>(), stationRooms: new[] { "room" });
             var live = Motion(floor, null, Actor("a", 0, 0), Actor("d", 10, 16, defender: true));
             var retreat = new FineWithdrawal(floor, live, 64);
             var steps = new List<(int X, int Y)>();
@@ -380,7 +410,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             // Mirrored local poses require the opposite yield direction.
             var floor = new FineFloorGeometry(Enumerable.Range(2, 4).SelectMany(x => Enumerable.Range(5, 4)
                 .Select(y => Tile(x, y, "room"))).Append(Tile(3, 4, "passage")),
-                new[] { (new TileCoordinate(3, 4), new TileCoordinate(3, 5)) }, Array.Empty<FineCell>());
+                new[] { (new TileCoordinate(3, 4), new TileCoordinate(3, 5)) }, Array.Empty<FineCell>(),
+                stationRooms: new[] { "room" });
             int X(int value) => mirror ? 33 - value : value;
             var live = Motion(floor, null, Actor("a", X(15), 23), Actor("d1", X(17), 25, defender: true),
                 Actor("d2", X(19), 25, defender: true));
@@ -427,7 +458,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var floor = new FineFloorGeometry(Enumerable.Range(2, 4).SelectMany(x => Enumerable.Range(5, 4)
                 .Select(y => Tile(x, y, "room"))).Append(Tile(3, 4, "passage")),
                 new[] { (new TileCoordinate(3, 4), new TileCoordinate(3, 5)) },
-                Mask(2).At(new FineCell(14, 25)).Concat(Mask(2).At(new FineCell(20, 25))));
+                Mask(2).At(new FineCell(14, 25)).Concat(Mask(2).At(new FineCell(20, 25))),
+                stationRooms: new[] { "room" });
             var narrow = new FineMask(from x in Enumerable.Range(0, 2) from y in Enumerable.Range(0, 3) select new FineCell(x, y));
             var wide = new FineMask(from x in Enumerable.Range(0, 3) from y in Enumerable.Range(0, 2) select new FineCell(x, y));
             var covered = new FineMask(narrow.Offsets.Union(wide.Offsets));
@@ -443,6 +475,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             }
             Assert.That(retreat.StartOrdinary(new FineMotion.Request("d", turn)), Is.EqualTo(FineReturnProgress.Started));
             retreat.Advance();
+            var defender = live.InspectQuiet().Single(actor => actor.Id == "d");
             Assert.That(StationTranslations(16), Is.EqualTo(new[] { new FineCell(17, 25) }));
             Assert.That(StationTranslations(17), Is.EqualTo(new[] { new FineCell(16, 25) }));
 
@@ -464,8 +497,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 var party = new HashSet<FineCell>(Mask(2).At(live.Position("a")));
                 for (int dx = -1; dx <= 1; dx++)
                 for (int dy = -1; dy <= 1; dy++)
-                    if (FineMotion.TrySweep(floor, origin, wide, 0, new FineMotion.Request("d", dx, dy), out var swept) &&
-                        !swept.Overlaps(party) && swept.All(cell => floor.Region(cell) == "room"))
+                    if (FineMotion.TrySweep(floor, defender, origin, wide, 0, new FineMotion.Request("d", dx, dy), out var swept) &&
+                        !swept.Overlaps(party))
                         yield return origin.Offset(dx, dy);
             }
         }
@@ -486,7 +519,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private static KeyValuePair<TileCoordinate, string> Tile(int x, int y, string id) =>
             new KeyValuePair<TileCoordinate, string>(new TileCoordinate(x, y), id);
         private static FineFloorGeometry Room() => new FineFloorGeometry(new[] { Tile(0, 0, "room"), Tile(1, 0, "room") },
-            Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>());
+            Array.Empty<(TileCoordinate, TileCoordinate)>(), Array.Empty<FineCell>(), stationRooms: new[] { "room" });
     }
 }
 #endif

@@ -126,6 +126,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             if (straddled)
             {
                 CheckStationBoundary(fine.Geometry);
+                CheckStationDoorwayBypass(fine.Geometry);
                 return;
             }
             if (useCap)
@@ -163,6 +164,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             CheckHiddenWorld(fine.Geometry);
             CheckRegrouping(fine.Geometry);
             CheckContinuation(fine.Geometry);
+            CheckThreeSurvivorsBeyondInverseCache(fine.Geometry);
             var withColumn = new FineFloorProjection(floor, catalog, new SpatialValidationWorkloadLimits(200),
                 Mask(2).At(new FineCell(10, 29)));
             CheckSurvivorReposition(withColumn.Geometry);
@@ -209,33 +211,63 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Move("a", 1, 0, 5);
             Move("a", 0, 1, 19);
             Move("a", 1, 0, 3);
-            Move("d1", 0, -1, 10);
-            Move("d2", 0, -1, 10);
+            Move("d1", 0, -1, 9);
+            Move("d2", 0, -1, 9);
             Assert.That(live.Position("a"), Is.EqualTo(new FineCell(20, 30)));
-            Assert.That(live.Position("d1"), Is.EqualTo(new FineCell(15, 24)));
-            Assert.That(live.Position("d2"), Is.EqualTo(new FineCell(17, 24)));
-            var defenders = new HashSet<FineCell>(Mask(2).At(live.Position("d1")).Concat(Mask(2).At(live.Position("d2"))));
-            // Every complete two-foot landing across the only walked mouth is obstructed.
-            Assert.That(Enumerable.Range(15, 4).All(x => Mask(2).At(new FineCell(x, 24)).Any(defenders.Contains)), Is.True);
-            // Their actual source bodies straddle the interface. Every protected
-            // sweep contains its source body, so no in-station-only yield exists.
-            Assert.That(Mask(2).At(live.Position("d1")).Any(cell => floor.Region(cell) != station), Is.True);
-            Assert.That(Mask(2).At(live.Position("d2")).Any(cell => floor.Region(cell) != station), Is.True);
             long quiet = live.Now;
-            retreat.Begin();
-            for (int attempt = 0; attempt < 3000; attempt++)
+            long revision = live.Revision;
+            foreach (var (id, x) in new[] { ("d1", 15), ("d2", 17) })
             {
-                var result = retreat.Continue(41, 4096);
-                Assert.That(live.Now, Is.EqualTo(quiet));
-                if (result == FineReturnProgress.Computing) continue;
-                Assert.That(result, Is.EqualTo(FineReturnProgress.Blocked));
-                Assert.That(live.NextDeadline, Is.Null);
-                Assert.That(live.Position("a"), Is.EqualTo(new FineCell(20, 30)));
-                TestContext.WriteLine("station boundary blocker time={0} expansions={1} recorded={2}",
-                    quiet, retreat.RepairExpansions, retreat.PeakSearchStates);
-                return;
+                Assert.That(retreat.StartOrdinary(new FineMotion.Request(id, 0, -1)), Is.EqualTo(FineReturnProgress.Blocked));
+                Assert.That(live.Position(id), Is.EqualTo(new FineCell(x, 25)));
+                Assert.That(() => Motion(floor, new[] {
+                    new FineMotion.ActorDefinition(id, new FineCell(x, 24), Mask(2), 5, adventurer: false, station: station)
+                }), Throws.ArgumentException);
             }
-            throw new InvalidOperationException("station-boundary reference did not finish");
+            Assert.That(live.Now, Is.EqualTo(quiet));
+            Assert.That(live.Revision, Is.EqualTo(revision));
+            Assert.That(live.NextDeadline, Is.Null);
+            CheckDoorwayTurn(floor, station);
+
+            retreat.Begin();
+            int partySteps = 0;
+            int yields = 0;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (int attempt = 0; attempt < 12000; attempt++)
+            {
+                long before = live.Now;
+                var result = retreat.Continue(41, 4096);
+                Assert.That(live.Now, Is.EqualTo(before));
+                if (result == FineReturnProgress.Computing) continue;
+                if (result == FineReturnProgress.ArrivedAtEntrance)
+                {
+                    Assert.That(partySteps, Is.Positive);
+                    Assert.That(yields, Is.EqualTo(2));
+                    Assert.That(Mask(2).At(live.Position("a")).All(cell => floor.Region(cell) == floor.EntranceRegion), Is.True);
+                    TestContext.WriteLine("station rejection time={0} return time={1} party steps={2} yields={3} expansions={4} states={5} frontier={6} elapsed ms={7}",
+                        quiet, live.Now, partySteps, yields, retreat.RepairExpansions, retreat.PeakSearchStates,
+                        retreat.PeakSearchFrontier, timer.ElapsedMilliseconds);
+                    return;
+                }
+                if (result == FineReturnProgress.StorageExhausted)
+                {
+                    Assert.That(partySteps + yields, Is.Zero);
+                    int expansions = retreat.RepairExpansions;
+                    Assert.That(retreat.Continue(149, 4096), Is.EqualTo(FineReturnProgress.StorageExhausted));
+                    Assert.That(retreat.RepairExpansions, Is.EqualTo(expansions));
+                    Assert.That(live.Now, Is.EqualTo(quiet));
+                    Assert.That(live.NextDeadline, Is.Null);
+                    TestContext.WriteLine("station return storage pause: time={0} expansions={1} states={2} frontier={3} elapsed ms={4}",
+                        quiet, expansions, retreat.PeakSearchStates, retreat.PeakSearchFrontier, timer.ElapsedMilliseconds);
+                    VerifyStationReturnWitness(floor, live.InspectQuiet());
+                    return;
+                }
+                Assert.That(result, Is.EqualTo(FineReturnProgress.Started));
+                if (retreat.Advance().Single().Adventurer) partySteps++;
+                else yields++;
+                Assert.That(live.Now, Is.GreaterThan(before));
+            }
+            throw new InvalidOperationException("station-boundary return did not finish");
 
             void Move(string id, int dx, int dy, int count)
             {
@@ -245,6 +277,106 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     retreat.Advance();
                 }
             }
+        }
+
+        private static void VerifyStationReturnWitness(FineFloorGeometry floor, FineMotion.ActorDefinition[] cut)
+        {
+            // Independent explicit witness from the exact paused cut. This is a
+            // feasibility control, not a second production driver or search pass.
+            var reference = Motion(floor, cut);
+            Take("d1", -1, 0, 2);
+            Take("a", -1, 0, 5);
+            Take("a", 0, -1, 19);
+            Take("a", -1, 0, 3);
+            Take("a", 0, -1, 3);
+            Assert.That(Mask(2).At(reference.Position("a")).All(cell => floor.Region(cell) == floor.EntranceRegion), Is.True);
+            Assert.That(reference.Position("d1"), Is.EqualTo(new FineCell(13, 25)));
+            Assert.That(reference.Position("d2"), Is.EqualTo(new FineCell(17, 25)));
+            Assert.That(reference.Now, Is.EqualTo(6400000));
+            TestContext.WriteLine("station witness: party steps=30 yields=2 elapsed logical us={0}", reference.Now);
+
+            void Take(string actor, int dx, int dy, int steps)
+            {
+                for (int i = 0; i < steps; i++)
+                {
+                    Assert.That(reference.Start(new[] { new FineMotion.Request(actor, dx, dy) }).Length, Is.EqualTo(1));
+                    Assert.That(reference.CompleteNext().Single().Id, Is.EqualTo(actor));
+                }
+            }
+        }
+
+        private static void CheckStationDoorwayBypass(FineFloorGeometry floor)
+        {
+            var live = Motion(floor, new[] { Actor("a", 12, 8),
+                new FineMotion.ActorDefinition("d", new FineCell(17, 32), Mask(2), 5,
+                    adventurer: false, station: "room:room.a") });
+            var retreat = new FineWithdrawal(floor, live, 64);
+            Move("a", 0, 1, 3);
+            Move("a", 1, 0, 3);
+            Move("a", 0, 1, 17);
+            Move("a", 1, 0, 5);
+            Move("d", 0, -1, 7);
+            retreat.Begin();
+            int moves = 0;
+            for (int slice = 0; slice < 600; slice++)
+            {
+                var progress = retreat.Continue(43, 4096);
+                if (progress == FineReturnProgress.Computing) continue;
+                if (progress == FineReturnProgress.ArrivedAtEntrance)
+                {
+                    Assert.That(live.Position("d"), Is.EqualTo(new FineCell(17, 25)));
+                    Assert.That(moves, Is.Positive);
+                    TestContext.WriteLine("station doorway bypass: party steps={0} logical us={1}", moves, live.Now);
+                    return;
+                }
+                Assert.That(progress, Is.EqualTo(FineReturnProgress.Started));
+                Assert.That(retreat.Advance().Single().Adventurer, Is.True);
+                moves++;
+            }
+            throw new InvalidOperationException("in-station doorway bypass did not finish");
+
+            void Move(string id, int dx, int dy, int count)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Assert.That(retreat.StartOrdinary(new FineMotion.Request(id, dx, dy)), Is.EqualTo(FineReturnProgress.Started));
+                    retreat.Advance();
+                }
+            }
+        }
+
+        private static void CheckDoorwayTurn(FineFloorGeometry floor, string station)
+        {
+            var origin = new FineCell(28, 32);
+            var wide = new FineMask(new[] { new FineCell(0, 0), new FineCell(1, 0) });
+            var tall = new FineMask(new[] { new FineCell(0, 0), new FineCell(0, 1) });
+            var exposure = new FineMask(wide.Offsets.Union(tall.Offsets));
+            var clearance = new FineMask(exposure.Offsets.Concat(new[] { new FineCell(1, 1), new FineCell(2, 0) }));
+            var turn = new FineMotion.FineTurn(0, 1, wide, tall, clearance, exposure);
+            Assert.That(floor.OpenFace(origin.Offset(1, 0), origin.Offset(2, 0)), Is.True);
+            Assert.That(floor.ContainsStationBody(station, wide.At(origin)), Is.True);
+            Assert.That(floor.ContainsStationBody(station, tall.At(origin)), Is.True);
+            Assert.That(floor.ContainsStationBody(station, clearance.At(origin)), Is.False);
+
+            FineMotion ActorAtDoor(bool adventurer) => Motion(floor, new[] {
+                new FineMotion.ActorDefinition("actor", origin, wide, 5, adventurer: adventurer,
+                    station: adventurer ? null : station, turns: new[] { turn, turn.Reverse })
+            });
+            var request = new FineMotion.Request("actor", turn);
+            var defender = ActorAtDoor(false);
+            Assert.That(defender.Start(new[] { request }), Is.Empty);
+            Assert.That(defender.Now, Is.Zero);
+            Assert.That(defender.NextDeadline, Is.Null);
+            Assert.That(defender.Start(new[] { new FineMotion.Request("actor", -1, 0) }).Length, Is.EqualTo(1));
+            defender.CompleteNext();
+            Assert.That(defender.Start(new[] { request }).Length, Is.EqualTo(1));
+            defender.CompleteNext();
+            Assert.That(defender.Now, Is.EqualTo(400000));
+
+            var party = ActorAtDoor(true);
+            Assert.That(party.Start(new[] { request }).Length, Is.EqualTo(1));
+            Assert.That(party.CompleteNext().Single().Turn, Is.SameAs(turn));
+            Assert.That(party.Now, Is.EqualTo(200000));
         }
 
         private static void CheckSurvivorReposition(FineFloorGeometry floor)
@@ -309,7 +441,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             {
                 var actors = new List<FineMotion.ActorDefinition> { Actor("a", 15, 21), Actor("b", 15, 18) };
                 if (hidden)
-                    actors.Add(new FineMotion.ActorDefinition("occluded", new FineCell(28, 25), Mask(2), 5, adventurer: false));
+                    actors.Add(new FineMotion.ActorDefinition("occluded", new FineCell(28, 25), Mask(2), 5, adventurer: false, station: "room:room.a"));
                 var motion = Motion(floor, actors);
                 var withdrawal = new FineWithdrawal(floor, motion, 16);
                 var trace = new List<(string, FineProposalDisposition, long, long)>();
@@ -437,6 +569,81 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     {
                         Assert.That(retreat.StartOrdinary(new FineMotion.Request("a", dx, dy)), Is.EqualTo(FineReturnProgress.Started));
                         Assert.That(retreat.Advance().Length, Is.EqualTo(1));
+                    }
+                }
+            }
+        }
+
+        private static void CheckThreeSurvivorsBeyondInverseCache(FineFloorGeometry floor)
+        {
+            Assert.That(Run(7), Is.EqualTo(Run(149)));
+
+            List<(string, FineCell, long)> Run(int work)
+            {
+                var live = Motion(floor, new[] { Actor("a", 12, 4), Actor("b", 12, 6), Actor("c", 12, 8) });
+                var retreat = new FineWithdrawal(floor, live, 64);
+                var walked = new List<FineMotion.Arrival>();
+                foreach (var (id, y, end) in new[] { ("c", 8, 35), ("b", 6, 33), ("a", 4, 31) })
+                {
+                    Move(id, 0, 1, 11 - y);
+                    Move(id, 1, 0, 5);
+                    Move(id, 0, 1, end - 11);
+                }
+                Assert.That(live.CompletedTransitions, Is.EqualTo(96));
+                Assert.That(live.Now, Is.EqualTo(19200000));
+                Assert.That(retreat.DiscardedCacheSteps, Is.EqualTo(32));
+
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var trace = new List<(string, FineCell, long)>();
+                retreat.Begin();
+                for (int slice = 0; slice < 20000; slice++)
+                {
+                    long time = live.Now;
+                    var progress = retreat.Continue(work, 4096);
+                    Assert.That(live.Now, Is.EqualTo(time));
+                    if (progress == FineReturnProgress.Computing) continue;
+                    if (progress == FineReturnProgress.ArrivedAtEntrance)
+                    {
+                        TestContext.WriteLine("three survivors: work={0} expansions={1} states={2} frontier={3} steps={4} ms={5}",
+                            work, retreat.RepairExpansions, retreat.PeakSearchStates, retreat.PeakSearchFrontier,
+                            trace.Count, timer.ElapsedMilliseconds);
+                        return trace;
+                    }
+                    if (progress == FineReturnProgress.StorageExhausted)
+                    {
+                        Assert.That(trace, Is.Empty);
+                        int expansions = retreat.RepairExpansions;
+                        Assert.That(retreat.Continue(work, 4096), Is.EqualTo(FineReturnProgress.StorageExhausted));
+                        Assert.That(retreat.RepairExpansions, Is.EqualTo(expansions));
+                        Assert.That(live.NextDeadline, Is.Null);
+                        Assert.That(live.Now, Is.EqualTo(19200000));
+                        TestContext.WriteLine("three-survivor storage pause: work={0} expansions={1} states={2} frontier={3} ms={4}",
+                            work, expansions, retreat.PeakSearchStates, retreat.PeakSearchFrontier, timer.ElapsedMilliseconds);
+                        var reference = Motion(floor, live.InspectQuiet());
+                        foreach (var step in walked.AsEnumerable().Reverse())
+                        {
+                            Assert.That(reference.Start(new[] { step.Inverse() }).Length, Is.EqualTo(1));
+                            var reversed = reference.CompleteNext().Single();
+                            trace.Add((reversed.Id, reversed.After, reference.Now));
+                        }
+                        Assert.That(reference.Now, Is.EqualTo(19200000));
+                        Assert.That(reference.InspectQuiet().All(actor =>
+                            actor.Mask.At(actor.Anchor).All(cell => floor.Region(cell) == floor.EntranceRegion)), Is.True);
+                        return trace;
+                    }
+                    Assert.That(progress, Is.EqualTo(FineReturnProgress.Started));
+                    var arrival = retreat.Advance().Single();
+                    trace.Add((arrival.Id, arrival.After, live.Now));
+                }
+                throw new InvalidOperationException("three-survivor return did not finish");
+
+                void Move(string id, int dx, int dy, int count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        Assert.That(retreat.StartOrdinary(new FineMotion.Request(id, dx, dy)),
+                            Is.EqualTo(FineReturnProgress.Started));
+                        walked.Add(retreat.Advance().Single());
                     }
                 }
             }

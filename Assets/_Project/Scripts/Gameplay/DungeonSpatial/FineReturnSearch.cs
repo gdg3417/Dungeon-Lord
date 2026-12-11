@@ -141,10 +141,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 occupied.ExceptWith(current.At(anchor));
                 foreach (var action in Actions(actor, node.Orientations[index]))
                 {
-                    if (!FineMotion.TrySweep(floor, anchor, current, node.Orientations[index], action, out var sweep) ||
+                    if (!FineMotion.TrySweep(floor, actor, anchor, current, node.Orientations[index], action, out var sweep) ||
                         sweep.Overlaps(occupied)) continue;
-                    if (actor.Adventurer ? !atlas.Allows(actor.Id, anchor, current, action, sweep) :
-                        sweep.Any(cell => floor.Region(cell) != actor.Station)) continue;
+                    if (actor.Adventurer && !atlas.Allows(actor.Id, anchor, current, action, sweep)) continue;
 
                     var poses = (FineCell[])node.Poses.Clone();
                     poses[index] = anchor.Offset(action.Dx, action.Dy);

@@ -59,6 +59,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             routes = new Dictionary<string, Route>(StringComparer.Ordinal);
             var faces = new List<(TileCoordinate, TileCoordinate)>();
+            var returnFaces = new List<(TileCoordinate, TileCoordinate)>();
             var optional = new Dictionary<TileCoordinate, (string Branch, int Depth)>();
             if (!RequiredFloorTraversal.TryResolve(floor.Layout, out var required))
                 throw new ArgumentException("fine.floor.invalid_required_route");
@@ -82,14 +83,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool cap = floor.Layout.Nodes.Single(node => node.NodeId == edge.DestinationNodeId).Kind == FloorRouteNodeKind.DeadEnd;
                 string lineage = Lineage(floor.FloorInstanceId, edge, path, source, destination, cap);
                 routes.Add(edge.EdgeId, new Route { Path = path, Segments = passage.Length, IsCap = cap, Lineage = lineage });
-                if (requiredLinks.Contains((edge.SourceNodeId, edge.DestinationNodeId)) ||
-                    (edge.Classification == RouteClassification.Optional && routeNodes.Contains(edge.SourceNodeId)))
+                bool returnEdge = edge.Classification == RouteClassification.Required
+                    ? requiredLinks.Contains((edge.SourceNodeId, edge.DestinationNodeId))
+                    : routeNodes.Contains(edge.SourceNodeId);
+                if (returnEdge)
                     foreach (var tile in path) returnRegions.Add(regions[tile]);
-                for (int i = 1; i < path.Length; i++) faces.Add((path[i - 1], path[i]));
+                for (int i = 1; i < path.Length; i++)
+                {
+                    var face = (path[i - 1], path[i]);
+                    faces.Add(face);
+                    if (returnEdge) returnFaces.Add(face);
+                }
             }
             var entrance = floor.FixedStructures.SingleOrDefault(item => item.Kind == FixedSpatialStructureKind.Entrance);
             Geometry = new FineFloorGeometry(regions, faces, blocked,
-                entrance == null ? null : "fixed:" + entrance.FixedStructureInstanceId, optional, returnRegions);
+                entrance == null ? null : "fixed:" + entrance.FixedStructureInstanceId, optional, returnRegions,
+                floor.Layout.Rooms.Select(room => "room:" + room.RoomInstanceId), returnFaces);
         }
 
         internal FineCell ToPassageCell(string edgeId, int segment, FineCell segmentLocal)

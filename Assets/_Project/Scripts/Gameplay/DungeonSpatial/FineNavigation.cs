@@ -25,7 +25,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             first = default;
             expansions = 0;
-            if (!floor.Fits(actor.Mask, actor.Anchor) || actor.Mask.At(actor.Anchor).Any(Blocked))
+            if (!floor.Fits(actor.Mask, actor.Anchor) ||
+                !FineMotion.AllowsScope(floor, actor, actor.Mask.At(actor.Anchor)) || actor.Mask.At(actor.Anchor).Any(Blocked))
                 return FineAccess.Unreachable;
             var frontier = new SortedSet<Candidate>(Comparer<Candidate>.Create((a, b) =>
                 a.Cost == b.Cost ? a.Anchor.CompareTo(b.Anchor) : a.Cost.CompareTo(b.Cost)));
@@ -46,8 +47,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 for (int dx = -1; dx <= 1; dx++)
                 for (int dy = -1; dy <= 1; dy++)
                 {
-                    if (!floor.CanStep(actor.Mask, current.Anchor, dx, dy)) continue;
-                    var swept = FineTranslation.ExposedCells(actor.Mask, current.Anchor, dx, dy);
+                    var action = new FineMotion.Request(actor.Id, dx, dy);
+                    if (!FineMotion.TrySweep(floor, actor, current.Anchor, actor.Mask, actor.Orientation, action, out var swept))
+                        continue;
                     if (swept.Any(Blocked)) continue;
                     var next = current.Anchor.Offset(dx, dy);
                     int distance = dx != 0 && dy != 0 ? diagonal : cardinal;
@@ -55,7 +57,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (known.TryGetValue(next, out long best) && best <= cost) continue;
                     known[next] = cost;
                     frontier.Add(new Candidate { Anchor = next, Cost = cost, First = current.Cost == 0
-                        ? new FineMotion.Request(actor.Id, dx, dy) : current.First });
+                        ? action : current.First });
                 }
             }
             return FineAccess.Unreachable;

@@ -53,8 +53,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var body = turn == null ? arrival.BeforeMask : turn.After;
             // A reservation/clearance-only cell supplies no new route permission.
             var endpoint = new HashSet<FineCell>(body.At(arrival.After));
-            var traversed = new HashSet<FineCell>(arrival.BeforeMask.At(arrival.Before));
-            traversed.UnionWith(endpoint);
+            var traversed = turn == null
+                ? FineTranslation.ExposedCells(arrival.BeforeMask, arrival.Before,
+                    arrival.After.X - arrival.Before.X, arrival.After.Y - arrival.Before.Y)
+                : new HashSet<FineCell>(turn.Exposure.At(arrival.Before));
             Observe(arrival.Id, traversed, endpoint);
         }
 
@@ -82,6 +84,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             foreach (var seam in Seams(exposure))
             {
+                if (!floor.OnReturnInterface(seam.Face.A, seam.Face.B)) continue;
                 if (seam.Branch == null)
                     changed |= route.RequiredDoors.Add(seam.Face);
                 else if (seam.Branch == branch)
@@ -102,9 +105,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var after = request.Turn == null ? mask : request.Turn.After;
             var destination = anchor.Offset(request.Dx, request.Dy);
             int previousDepth = Depth(mask.At(anchor));
+            // Turn clearance may extend beyond actual exposure. It cannot grant or exercise route rights.
+            var exposure = request.Turn == null ? swept : new HashSet<FineCell>(request.Turn.Exposure.At(anchor));
             if (Depth(after.At(destination)) > previousDepth ||
-                swept.Any(cell => !floor.OnReturnRoute(cell) || floor.OptionalAt(cell).Depth > previousDepth || !Knows(cell))) return false;
-            foreach (var seam in Seams(swept))
+                exposure.Any(cell => !floor.OnReturnRoute(cell) || floor.OptionalAt(cell).Depth > previousDepth || !Knows(cell)))
+                return false;
+            foreach (var seam in Seams(exposure))
             {
                 if (seam.Branch == null ? !route.RequiredDoors.Contains(seam.Face) :
                     seam.Branch != route.ActiveBranch || !route.OptionalDoors.Contains(seam.Face)) return false;

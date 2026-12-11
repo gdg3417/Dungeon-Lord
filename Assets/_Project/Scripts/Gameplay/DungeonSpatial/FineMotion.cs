@@ -189,6 +189,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     definition.Orientation < 0 || definition.Orientation >= 8 ||
                     !ValidTurnProfile(definition) ||
                     !floor.Fits(definition.Mask, definition.Anchor) ||
+                    !AllowsScope(floor, definition, definition.Mask.At(definition.Anchor)) ||
                     definition.Mask.At(definition.Anchor).Any(cell => !occupied.Add(cell)))
                     throw new ArgumentException("fine.motion.invalid_admission");
                 actors.Add(definition.Id, new Actor
@@ -289,7 +290,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     continue;
                 }
                 if ((request.Turn != null && !actor.Definition.Turns.Contains(request.Turn)) ||
-                    !TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var swept))
+                    !TrySweep(floor, actor.Definition, actor.Anchor, actor.Mask, actor.Orientation, request, out var swept))
                 {
                     Reject(request.Id, FineProposalDisposition.InvalidGeometry);
                     continue;
@@ -344,7 +345,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        internal static bool TrySweep(FineFloorGeometry floor, FineCell anchor, FineMask mask,
+        internal static bool AllowsScope(FineFloorGeometry floor, ActorDefinition actor, IEnumerable<FineCell> cells) =>
+            actor.Adventurer || floor.ContainsStationBody(actor.Station, cells);
+
+        internal static bool TrySweep(FineFloorGeometry floor, ActorDefinition actor, FineCell anchor, FineMask mask,
+            int orientation, Request request, out HashSet<FineCell> sweep)
+        {
+            if (TryGeometrySweep(floor, anchor, mask, orientation, request, out sweep) &&
+                AllowsScope(floor, actor, sweep)) return true;
+            sweep = null;
+            return false;
+        }
+
+        private static bool TryGeometrySweep(FineFloorGeometry floor, FineCell anchor, FineMask mask,
             int orientation, Request request, out HashSet<FineCell> sweep)
         {
             sweep = null;

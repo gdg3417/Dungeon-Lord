@@ -195,7 +195,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var request = step.Inverse();
             var actor = roster.Single(item => item.Id == step.Id);
             if (!actor.Anchor.Equals(step.After) ||
-                !FineMotion.TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var sweep) ||
+                !FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, request, out var sweep) ||
                 !atlas.Allows(actor.Id, actor.Anchor, actor.Mask, request, sweep))
             {
                 walked.RemoveAt(walked.Count - 1);
@@ -250,7 +250,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var request = step.Inverse();
                 occupied.ExceptWith(actor.Mask.At(actor.Anchor));
                 if (!actor.Anchor.Equals(step.After) ||
-                    !FineMotion.TrySweep(floor, actor.Anchor, actor.Mask, actor.Orientation, request, out var sweep) ||
+                    !FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, request, out var sweep) ||
                     sweep.Overlaps(occupied) || !atlas.Allows(actor.Id, actor.Anchor, actor.Mask, request, sweep)) return false;
                 var mask = request.Turn == null ? actor.Mask : request.Turn.After;
                 poses[actor.Id] = new FineMotion.ActorDefinition(actor.Id, step.Before, mask, actor.DryFeetPerSecond,
