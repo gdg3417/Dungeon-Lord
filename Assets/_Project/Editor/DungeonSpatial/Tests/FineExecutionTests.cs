@@ -81,6 +81,49 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Test]
+        public void RetreatActorContinuesWhileAnOlderDiagonalAndTurnRemainReserved()
+        {
+            var tiles = from x in Enumerable.Range(0, 3)
+                        from y in Enumerable.Range(0, 3)
+                        select Tile(x, y, x == 0 ? "entrance" : "route");
+            var faces = Enumerable.Range(0, 3).Select(y => (new TileCoordinate(0, y), new TileCoordinate(1, y)));
+            var floor = new FineFloorGeometry(tiles, faces, Array.Empty<FineCell>(), "entrance");
+            var wide = Mask(2);
+            var narrow = new FineMask(new[] { new FineCell(0, 0), new FineCell(0, 1), new FineCell(0, 2) });
+            var sweep = new FineMask(wide.Offsets.Union(narrow.Offsets));
+            var turn = new FineMotion.FineTurn(0, 1, wide, narrow, sweep, sweep);
+            var contacts = new FineTrapContacts(new[] { Trap("spike", 0, 2, 0, new FineCell(12, 12)) },
+                TrapInterval, .5, _ => true);
+            var live = Motion(floor, contacts, Actor("fast", 8, 1), Actor("held", 12, 12),
+                new FineMotion.ActorDefinition("diagonal", new FineCell(8, 5), wide, 2),
+                new FineMotion.ActorDefinition("turn", new FineCell(8, 10), wide, 1,
+                    turns: new[] { turn, turn.Reverse }));
+            var retreat = new FineWithdrawal(floor, live, RetreatPolicy);
+            foreach (int y in new[] { 1, 6, 11 })
+                retreat.ObserveKnownConnection(new FineCell(4, y), new FineCell(5, y));
+            Assert.That(retreat.StartOrdinary(new FineMotion.Request("diagonal", -1, 1),
+                new FineMotion.Request("turn", turn)), Is.EqualTo(FineReturnProgress.Started));
+            retreat.Begin();
+
+            for (int step = 1; step <= 3; step++)
+            {
+                FineReturnProgress result = FineReturnProgress.Computing;
+                for (int slice = 0; slice < 2000 && result == FineReturnProgress.Computing; slice++)
+                    result = retreat.Continue(37);
+                Assert.That(result, Is.EqualTo(FineReturnProgress.Started));
+                Assert.That(retreat.Advance().Single().Id, Is.EqualTo("fast"));
+                Assert.That(live.Position("fast"), Is.EqualTo(new FineCell(8 - step, 1)));
+                Assert.That(live.Now, Is.EqualTo(step * 200000L));
+                Assert.That(live.InFlight("diagonal"), Is.True);
+                Assert.That(live.Position("diagonal"), Is.EqualTo(new FineCell(8, 5)));
+                Assert.That(live.InFlight("turn"), Is.True);
+                Assert.That(live.Orientation("turn"), Is.Zero);
+                Assert.That(live.Held("held"), Is.True);
+            }
+            Assert.That(live.NextDeadline, Is.EqualTo(707107));
+        }
+
+        [Test]
         public void HeldRecipientDoesNotDelayAnotherSurvivorAndWipeCheckWaitsForContact()
         {
             var floor = new FineFloorGeometry(new[] { Tile(0, 0, "entrance"), Tile(1, 0, "route"), Tile(2, 0, "route") },

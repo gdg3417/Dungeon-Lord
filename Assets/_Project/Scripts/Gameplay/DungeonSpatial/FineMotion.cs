@@ -248,6 +248,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int Health(string id) => actors.TryGetValue(id, out var actor) ? actor.Health : 0;
         internal bool HasCorpse(FineCell cell) => corpses.Contains(cell);
         internal bool Held(string id) => traps?.IsHeld(id) == true;
+        internal bool InFlight(string id) => actors.TryGetValue(id, out var actor) && actor.Pending != null;
 
         internal ActorDefinition[] InspectQuiet()
         {

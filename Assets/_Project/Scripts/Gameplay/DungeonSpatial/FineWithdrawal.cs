@@ -47,7 +47,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             new Dictionary<string, Queue<FineReturnSearch.Step>>(StringComparer.Ordinal);
         private Queue<FineReturnSearch.Step> assistance;
         private bool returning;
-        private bool drainingOutward;
+        private readonly HashSet<string> outwardTransitions = new HashSet<string>(StringComparer.Ordinal);
         private long planningRevision = -1;
         private FineMotion.ActorDefinition[] roster;
         private IEnumerator<Job> jobs;
@@ -96,7 +96,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (returning) return;
             returning = true;
-            drainingOutward = motion.PendingMovements > 0;
+            foreach (var actor in motion.InspectCommitted())
+                if (actor.Adventurer && motion.InFlight(actor.Id)) outwardTransitions.Add(actor.Id);
             motion.HoldDefenders();
         }
 
@@ -105,7 +106,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var arrivals = motion.CompleteNext();
             foreach (var arrival in arrivals)
             {
-                if (!returning || drainingOutward) atlas.Record(arrival);
+                if (!returning || outwardTransitions.Remove(arrival.Id)) atlas.Record(arrival);
                 else
                 {
                     if (!Consume(assistance, arrival) && paths.TryGetValue(arrival.Id, out var path))
@@ -114,7 +115,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         reachedDefenders[arrival.Id] = (arrival.Turn?.After ?? arrival.BeforeMask).At(arrival.After).ToArray();
                 }
             }
-            if (motion.PendingMovements == 0) drainingOutward = false;
             return arrivals;
         }
 
@@ -122,10 +122,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!returning || work <= 0 || stateCapacity <= 0)
                 throw new InvalidOperationException("fine.withdrawal.invalid_continuation");
-            // Finish already admitted movement before planning a new batch.
-            // A pending trap holds its recipient and leaves other actors eligible.
-            if (motion.PendingMovements > 0) return FineReturnProgress.EventsPending;
-            drainingOutward = false;
+            // The motion authority retains each in-flight sweep. Only the actor
+            // whose own transition or held interaction is pending must wait.
             if (planningRevision != motion.Revision) RefreshCut();
             var survivors = roster.Where(actor => actor.Adventurer).ToArray();
             if (survivors.Length == 0)
@@ -139,14 +137,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var step = assistance.Peek();
                 var actor = roster.FirstOrDefault(member => member.Id == step.Request.Id);
-                if (Matches(actor, step) && !motion.Held(actor.Id))
+                if (!motion.InFlight(step.Request.Id))
                 {
-                    if (Start(step.Request)) return FineReturnProgress.Started;
-                    if (actor.Adventurer && motion.LastProposal(actor.Id) == FineProposalDisposition.Occupied &&
-                        FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, step.Request, out var sweep))
-                        RememberBlockers(Blocking(actor.Id, sweep));
+                    if (Matches(actor, step) && !motion.Held(actor.Id))
+                    {
+                        if (Start(step.Request)) return FineReturnProgress.Started;
+                        if (actor.Adventurer && motion.LastProposal(actor.Id) == FineProposalDisposition.Occupied &&
+                            FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, step.Request, out var sweep))
+                            RememberBlockers(Blocking(actor.Id, sweep));
+                    }
+                    if (actor.Id == null || !motion.Held(actor.Id)) assistance = null;
                 }
-                assistance = null;
             }
 
             while (true)
@@ -189,7 +190,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 jobs = null;
                 var requests = survivors.Where(ReadyForPath).Select(actor => paths[actor.Id].Peek().Request).ToArray();
                 if (requests.Length != 0 && motion.Start(requests).Length != 0) return FineReturnProgress.Started;
-                if (!coordinating && requests.Length != 0)
+                if (!coordinating && requests.Length != 0 && (assistance == null || assistance.Count == 0))
                 {
                     coordinating = true;
                     jobs = Coordinate(survivors.OrderBy(actor => paths.TryGetValue(actor.Id, out var path) ? path.Count : int.MaxValue)
@@ -212,7 +213,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (string id in paths.Keys.Except(roster.Select(actor => actor.Id)).ToArray()) paths.Remove(id);
             jobs?.Dispose();
             jobs = roster.Where(actor => actor.Adventurer && !InEntrance(actor.Anchor, actor.Mask) &&
-                    !motion.Held(actor.Id) && !ReadyForPath(actor))
+                    CanPlan(actor) && !ReadyForPath(actor))
                 .Where(actor => atlas.KnowsEntrance || actor.Mask.At(actor.Anchor).Any(cell => floor.OptionalAt(cell).Depth > 0))
                 .Select(actor => new Job
                 {
@@ -254,7 +255,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 foreach (var blocker in blockers)
                 {
-                    if (motion.Held(blocker.Id)) continue;
+                    if (!CanPlan(blocker)) continue;
                     var region = blocker.Station ?? floor.Region(blocker.Anchor);
                     var lane = IntendedLane(claimant, path, region);
                     if (lane.Count == 0) continue;
@@ -304,8 +305,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             floor.EntranceRegion != null && mask.At(anchor).All(cell => floor.Region(cell) == floor.EntranceRegion);
 
         private bool ReadyForPath(FineMotion.ActorDefinition actor) =>
-            !InEntrance(actor.Anchor, actor.Mask) && !motion.Held(actor.Id) &&
+            !InEntrance(actor.Anchor, actor.Mask) && CanPlan(actor) &&
             paths.TryGetValue(actor.Id, out var path) && path.Count != 0 && Matches(actor, path.Peek());
+
+        private bool CanPlan(FineMotion.ActorDefinition actor) =>
+            !motion.Held(actor.Id) && !motion.InFlight(actor.Id);
 
         private static bool Matches(FineMotion.ActorDefinition actor, FineReturnSearch.Step step) =>
             actor.Id != null && actor.Anchor.Equals(step.From) && actor.Orientation == step.Orientation;
