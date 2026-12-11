@@ -118,10 +118,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return arrivals;
         }
 
-        internal FineReturnProgress Continue(int work, int stateCapacity = int.MaxValue)
+        internal FineReturnProgress Continue(int work, int? stateCapacity = null)
         {
             if (!returning || work <= 0 || stateCapacity <= 0)
                 throw new InvalidOperationException("fine.withdrawal.invalid_continuation");
+            int maximum = floor.MaximumPoseStates;
+            int available = stateCapacity.HasValue ? Math.Min(stateCapacity.Value, maximum) : maximum;
             // The motion authority retains each in-flight sweep. Only the actor
             // whose own transition or held interaction is pending must wait.
             if (planningRevision != motion.Revision) RefreshCut();
@@ -160,7 +162,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         search = new FineReturnSearch(floor, motion, current.Actor, current.Goal, current.Allows, observedCorpses);
                     }
                     int before = search.Expansions;
-                    var result = search.Slice(ref work, stateCapacity, out var plan);
+                    var result = search.Slice(ref work, available, out var plan);
                     int expansions = search.Expansions - before;
                     if (coordinating) CooperationExpansions = checked(CooperationExpansions + expansions);
                     else NavigationExpansions = checked(NavigationExpansions + expansions);
@@ -190,6 +192,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 jobs = null;
                 var requests = survivors.Where(ReadyForPath).Select(actor => paths[actor.Id].Peek().Request).ToArray();
                 if (requests.Length != 0 && motion.Start(requests).Length != 0) return FineReturnProgress.Started;
+                // An existing sweep can clear at the next real deadline. Avoid
+                // opening a cooperation search on a cut where no intent started.
+                if (motion.PendingMovements > 0) return FineReturnProgress.EventsPending;
                 if (!coordinating && requests.Length != 0 && (assistance == null || assistance.Count == 0))
                 {
                     coordinating = true;

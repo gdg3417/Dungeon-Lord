@@ -1,0 +1,195 @@
+#if UNITY_EDITOR
+using System;
+using System.IO;
+using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
+using DungeonBuilder.M0.Tests.EditMode;
+using NUnit.Framework;
+
+namespace DungeonBuilder.M0.Editor.DungeonSpatial
+{
+    public sealed class FineActualCombatTests
+    {
+        private const string Rogue = "adventurer.class.rogue";
+        private const string Ranger = "adventurer.class.ranger";
+        private const string Skeleton = "placement.option.monster.skeleton";
+
+        [Test]
+        public void TypedActualLevelDamageUsesOneEligibleCorpseModifierBeforeRounding()
+        {
+            var plain = Hit(false);
+            var exposed = Hit(true);
+            Assert.That(plain.Action.Damage, Is.EqualTo(4));
+            Assert.That(exposed.Action.Damage, Is.EqualTo(5));
+            Assert.That(exposed.Before - exposed.After, Is.EqualTo(5));
+            Assert.That(exposed.Action.Power, Is.EqualTo(plain.Action.Power));
+            Assert.That(exposed.Action.SubtypeReduction, Is.EqualTo(plain.Action.SubtypeReduction));
+            Assert.That(exposed.Action.AppliedReduction, Is.EqualTo(plain.Action.AppliedReduction - .05m));
+            Assert.That(exposed.From, Is.EqualTo(new FineCell(2, 1)));
+            Assert.That(exposed.To, Is.EqualTo(new FineCell(3, 1)));
+
+            FineActualCombat.Hit Hit(bool corpse)
+            {
+                var rules = ActualLevelCombatRules.Load();
+                var floor = Floor(false);
+                var a = Body("rogue", new FineCell(1, 1), rules.Resolve(Rogue, 6).MaxHealth);
+                var d = Body("defender", new FineCell(corpse ? 4 : 3, 1), rules.Resolve(Skeleton, 3).MaxHealth, true);
+                var roster = corpse ? new[] { a, d,
+                    new FineMotion.ActorDefinition("fallen", new FineCell(3, 1), new FineMask(new[] { new FineCell(0, 0) }), 5) }
+                    : new[] { a, d };
+                var motion = Motion(floor, roster);
+                if (corpse)
+                {
+                    motion.RemoveDefeated("fallen");
+                    Assert.That(motion.Start(new[] { new FineMotion.Request("defender", -1, 0) }), Has.Length.EqualTo(1));
+                    Assert.That(motion.CompleteNext().Single().Id, Is.EqualTo("defender"));
+                }
+                var retreat = new FineWithdrawal(floor, motion, Policy());
+                var encounter = Encounter(floor, motion, retreat, rules, Bind("rogue", Rogue, 6), Bind("defender", Skeleton, 3));
+                Assert.That(encounter.Begin(), Is.False);
+                encounter.ObserveDefender("defender");
+                Assert.That(encounter.Begin(), Is.True);
+                Assert.That(encounter.AdvanceNext(encounter.NextRoundAt.Value, out var arrivals, out var hits), Is.True);
+                Assert.That(arrivals, Is.Empty);
+                return hits.Single(hit => hit.Source == "rogue");
+            }
+        }
+
+        [Test]
+        public void ActualZeroDamageRoundsStartProtectedRetreatThroughTheSameMotionAuthority()
+        {
+            var rules = ActualLevelCombatRules.Load();
+            var floor = Floor(true);
+            var motion = Motion(floor, new[] {
+                Body("ranger", new FineCell(6, 1), rules.Resolve(Ranger, 1).MaxHealth),
+                Body("defender", new FineCell(15, 1), rules.Resolve(Skeleton, 14).MaxHealth, true)
+            });
+            var retreat = new FineWithdrawal(floor, motion, Policy());
+            retreat.ObserveKnownConnection(new FineCell(4, 1), new FineCell(5, 1));
+            var encounter = Encounter(floor, motion, retreat, rules, Bind("ranger", Ranger, 1), Bind("defender", Skeleton, 14));
+            encounter.ObserveDefender("defender");
+            Assert.That(encounter.Begin(), Is.True);
+            for (int i = 1; i <= rules.WithdrawalRounds; i++)
+            {
+                long due = encounter.NextRoundAt.Value;
+                Assert.That(encounter.AdvanceNext(due - 1, out _, out _), Is.False);
+                Assert.That(encounter.AdvanceNext(due, out var arrivals, out var hits), Is.True);
+                Assert.That(arrivals, Is.Empty);
+                var hit = hits.Single();
+                Assert.That(hit.At, Is.EqualTo(i * 1000000L));
+                Assert.That(hit.Source, Is.EqualTo("ranger"));
+                Assert.That(hit.Action.Damage, Is.Zero);
+                Assert.That(hit.After, Is.EqualTo(hit.Before));
+            }
+            Assert.That(encounter.Status, Is.EqualTo(FineCombatStatus.ProtectedRetreat));
+            Assert.That(encounter.NextRoundAt, Is.Null);
+            long started = motion.Now;
+            for (int slice = 0; slice < 2000; slice++)
+            {
+                var result = retreat.Continue(17);
+                if (result == FineReturnProgress.Computing) continue;
+                if (result == FineReturnProgress.ArrivedAtEntrance)
+                {
+                    Assert.That(motion.Now, Is.GreaterThan(started));
+                    Assert.That(motion.Position("defender"), Is.EqualTo(new FineCell(15, 1)));
+                    Assert.That(motion.InspectCommitted().Single(actor => actor.Adventurer).Mask.At(motion.Position("ranger"))
+                        .All(cell => floor.Region(cell) == "entrance"), Is.True);
+                    return;
+                }
+                Assert.That(result, Is.EqualTo(FineReturnProgress.Started));
+                retreat.Advance();
+            }
+            Assert.Fail("actual combat retreat did not arrive");
+        }
+
+        [TestCase(6, false, false)]
+        [TestCase(12, true, false)]
+        [TestCase(12, false, true)]
+        public void IndividualActionUsesItsOwnReachAndSamePairClearance(int reach, bool screened, bool canEngage)
+        {
+            var rules = ActualLevelCombatRules.Load();
+            var floor = Floor(false);
+            var motion = Motion(floor, new[] {
+                Body("rogue", new FineCell(1, 1), rules.Resolve(Rogue, 6).MaxHealth),
+                Body("defender", new FineCell(5, 1), rules.Resolve(Skeleton, 3).MaxHealth, true)
+            });
+            var retreat = new FineWithdrawal(floor, motion, Policy());
+            var authored = Bind("rogue", Rogue, 6);
+            var attack = new FineAttackProfile(authored.Attack.Delivery, reach, authored.Attack.SourceHeightQuarterFeet,
+                authored.Attack.TargetHeightQuarterFeet);
+            var obstacles = screened ? Enumerable.Range(0, 5).ToDictionary(y => new FineCell(3, y), _ => 24) : null;
+            var encounter = new RunSimulationService(PhaseSixA4Tests.Eligible().Configuration)
+                .OpenFineCombat(floor, motion, retreat, rules, "room", new[] {
+                    new FineActualCombat.Binding(authored.Id, authored.Profile, authored.Level, authored.Height, authored.Order, attack),
+                    Bind("defender", Skeleton, 3)
+                }, checked(Timing[2] * Timing[6]), Timing[5], obstacles);
+            encounter.ObserveDefender("defender");
+            Assert.That(encounter.Begin(), Is.EqualTo(canEngage));
+            if (!canEngage) return;
+            Assert.That(encounter.AdvanceNext(encounter.NextRoundAt.Value, out _, out var hits), Is.True);
+            Assert.That(hits.Single().From, Is.EqualTo(new FineCell(2, 1)));
+            Assert.That(hits.Single().To, Is.EqualTo(new FineCell(5, 1)));
+        }
+
+        [Test]
+        public void EqualTimeLethalTrapSupersedesActualCombatActions()
+        {
+            var rules = ActualLevelCombatRules.Load();
+            var floor = Floor(false);
+            var source = Body("rogue", new FineCell(1, 1), 1);
+            var trap = new FineTrapTrigger("spike", "spike.bound", 0, new[] { source.Anchor }, 2, 2, 0, 0);
+            var contacts = new FineTrapContacts(new[] { trap }, 1000000, .5, _ => true);
+            var motion = new FineMotion(floor, new[] { source,
+                Body("defender", new FineCell(3, 1), rules.Resolve(Skeleton, 3).MaxHealth, true) },
+                Timing[0], Timing[1], Timing[4], contacts);
+            var retreat = new FineWithdrawal(floor, motion, Policy());
+            var encounter = Encounter(floor, motion, retreat, rules, Bind("rogue", Rogue, 6), Bind("defender", Skeleton, 3));
+            encounter.ObserveDefender("defender");
+            Assert.That(encounter.Begin(), Is.True);
+            Assert.That(encounter.AdvanceNext(999999, out _, out _), Is.False);
+            Assert.That(encounter.AdvanceNext(1000000, out var arrivals, out var hits), Is.True);
+            Assert.That(arrivals, Is.Empty);
+            Assert.That(hits, Is.Empty);
+            Assert.That(motion.Now, Is.EqualTo(1000000));
+            Assert.That(motion.TrapOutcomes.Single().Contact.Actor, Is.EqualTo("rogue"));
+            Assert.That(motion.HasCorpse(source.Anchor), Is.True);
+            Assert.That(encounter.Status, Is.EqualTo(FineCombatStatus.PartyWiped));
+        }
+
+        private static readonly byte[] Csv = File.ReadAllBytes(FineGeometryAuthoring.InputPath);
+        private static readonly byte[] Export = File.ReadAllBytes(FineGeometryAuthoring.OutputPath);
+        private static readonly FineGeometryAuthoring.Row[] Rows = FineGeometryAuthoring.ReadVerifiedRows(Csv, Export);
+        private static readonly int[] Timing = Rows.Single(row => row.Kind == "Timing").Values;
+
+        private static FineRetreatPolicy Policy() => FineGeometryAuthoring.ReadVerifiedRetreatPolicy(Csv, Export);
+
+        private static FineActualCombat.Binding Bind(string actor, string profile, int level) =>
+            new FineActualCombat.Binding(actor, profile, level, Rows.Single(row => row.Id == profile && row.Kind == "Actor").Values[3],
+                0, FineGeometryAuthoring.ReadVerifiedAttack(Csv, Export, profile, "ordinary"));
+
+        private static FineFloorGeometry Floor(bool entrance)
+        {
+            var tiles = Enumerable.Range(0, 4).Select(x => new System.Collections.Generic.KeyValuePair<TileCoordinate, string>(
+                new TileCoordinate(x, 0), entrance && x == 0 ? "entrance" : "room"));
+            return new FineFloorGeometry(tiles,
+                entrance ? new[] { (new TileCoordinate(0, 0), new TileCoordinate(1, 0)) } :
+                    Array.Empty<(TileCoordinate, TileCoordinate)>(),
+                Array.Empty<FineCell>(), entrance ? "entrance" : null, stationRooms: new[] { "room" });
+        }
+
+        private static FineMotion.ActorDefinition Body(string id, FineCell anchor, int health, bool defender = false) =>
+            new FineMotion.ActorDefinition(id, anchor, new FineMask(from y in Enumerable.Range(0, 2)
+                from x in Enumerable.Range(0, 2) select new FineCell(x, y)), 5, health,
+                adventurer: !defender, station: defender ? "room" : null);
+
+        private static FineMotion Motion(FineFloorGeometry floor, FineMotion.ActorDefinition[] roster) =>
+            new FineMotion(floor, roster, Timing[0], Timing[1], Timing[4]);
+
+        private static FineActualCombat Encounter(FineFloorGeometry floor, FineMotion motion, FineWithdrawal retreat,
+            ActualLevelCombatRules rules, params FineActualCombat.Binding[] bindings) =>
+            new RunSimulationService(PhaseSixA4Tests.Eligible().Configuration)
+                .OpenFineCombat(floor, motion, retreat, rules, "room", bindings, checked(Timing[2] * Timing[6]), Timing[5]);
+    }
+}
+#endif

@@ -377,6 +377,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return true;
         }
 
+        internal void ReachDecisionTime(long at)
+        {
+            if (at < Now || (NextDeadline.HasValue && NextDeadline.Value <= at))
+                throw new InvalidOperationException("fine.motion.unprocessed_deadline");
+            Now = at;
+        }
+
         internal Arrival[] CompleteNext()
         {
             long? next = NextDeadline;
@@ -434,8 +441,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!actor.Value.Definition.Adventurer) Interrupt(actor.Key);
         }
 
-        private void ApplyDamage(string id, int damage)
+        internal void ApplyDamage(string id, int damage)
         {
+            if (damage < 0) throw new ArgumentOutOfRangeException(nameof(damage));
             var actor = actors[id];
             actor.Health = Math.Max(0, actor.Health - damage);
             if (actor.Health == 0) RemoveDefeated(id);

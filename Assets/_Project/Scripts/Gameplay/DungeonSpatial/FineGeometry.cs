@@ -102,6 +102,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly Dictionary<TileCoordinate, (string Branch, int Depth)> optional;
         private readonly HashSet<string> stationRooms;
         internal string EntranceRegion { get; }
+        // For one fixed body and orientation, any one mask cell identifies its
+        // anchor. There are at most eight authored physical orientations.
+        internal int MaximumPoseStates => checked(regions.Count * FineProjection.Scale * FineProjection.Scale * 8);
 
         internal FineFloorGeometry(IEnumerable<KeyValuePair<TileCoordinate, string>> tiles,
             IEnumerable<(TileCoordinate From, TileCoordinate To)> openFaces, IEnumerable<FineCell> blockedCells,
