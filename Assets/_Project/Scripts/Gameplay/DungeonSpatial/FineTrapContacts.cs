@@ -183,8 +183,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             else
             {
                 int raw = RunEncounterResolver.Interpolate(trigger.MinimumDamage, trigger.MaximumDamage, trigger.Severity);
-                double multiplier = Math.Max(0d, Math.Min(1d, 1d - mitigation * expertise()));
-                nominal = (int)Math.Round(raw * multiplier, MidpointRounding.AwayFromZero);
+                nominal = RunEncounterResolver.MitigateTrapDamage(raw, mitigation, expertise());
                 damage(contact.Actor, nominal);
                 spent.Add(trigger.AssignmentId);
             }

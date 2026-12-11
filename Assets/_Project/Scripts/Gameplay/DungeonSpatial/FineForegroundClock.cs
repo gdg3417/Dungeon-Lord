@@ -17,16 +17,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly FineForegroundPhase Phase;
             internal readonly long Ordinal;
             internal readonly int Generation;
+            internal readonly long EventIndex;
 
-            internal Cut(FineOuterTime at, FineForegroundPhase phase, long ordinal, int generation = 0)
+            internal Cut(FineOuterTime at, FineForegroundPhase phase, long ordinal, int generation = 0, long eventIndex = 0)
             {
                 if (!at.IsInitialized || phase < FineForegroundPhase.Tick || phase > FineForegroundPhase.Child ||
-                    ordinal < 0 || generation < 0)
+                    ordinal < 0 || generation < 0 || eventIndex < 0)
                     throw new ArgumentException("fine.clock.invalid_event");
                 At = at;
                 Phase = phase;
                 Ordinal = ordinal;
                 Generation = generation;
+                EventIndex = eventIndex;
             }
 
             public int CompareTo(Cut other)
@@ -36,7 +38,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 int generation = Generation.CompareTo(other.Generation);
                 if (generation != 0) return generation;
                 int phase = Phase.CompareTo(other.Phase);
-                return phase == 0 ? Ordinal.CompareTo(other.Ordinal) : phase;
+                if (phase != 0) return phase;
+                int ordinal = Ordinal.CompareTo(other.Ordinal);
+                return ordinal == 0 ? EventIndex.CompareTo(other.EventIndex) : ordinal;
             }
         }
 
@@ -45,6 +49,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long? ClosedThrough => ProcessedThrough.IsInitialized ? ProcessedThrough.Milliseconds : (long?)null;
         internal FineOuterTime InProgress { get; private set; }
         internal Cut? LastApplied { get; private set; }
+        private Cut? openingEvent;
 
         internal void Accept(long milliseconds)
         {
@@ -72,6 +77,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return !earlier.HasValue || value.CompareTo(earlier.Value) < 0 ? value : earlier;
         }
 
+        internal Cut? SelectExpeditionMotion(FineOuterTime admission, long partySequence, FineMotion motion, Cut? earlier)
+        {
+            if (motion.NextTransitionAt is long movement)
+                earlier = Select(new Cut(admission.AddMicroseconds(movement), FineForegroundPhase.Motion, partySequence), earlier);
+            if (motion.NextTrapContact is FineReachedTrap contact)
+                earlier = Select(new Cut(admission.AddMicroseconds(contact.Due), FineForegroundPhase.Trap,
+                    partySequence, eventIndex: motion.TrapOutcomeCount), earlier);
+            return earlier;
+        }
+
         // Avoid computing an overflowing tick outside the accepted horizon.
         internal Cut? NextTick(long lastConsumedOrdinal, long millisecondsPerTick)
         {
@@ -92,14 +107,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 next.At.CompareTo(AcceptedThrough) > 0)
                 throw new InvalidOperationException("fine.clock.invalid_cut");
             InProgress = next.At;
+            openingEvent = next;
         }
 
         internal void RecordApplied(Cut applied)
         {
-            if (!applied.At.Equals(InProgress))
+            if (!applied.At.Equals(InProgress) ||
+                openingEvent.HasValue && applied.CompareTo(openingEvent.Value) != 0)
                 throw new InvalidOperationException("fine.clock.invalid_cut");
             Select(applied, null);
             LastApplied = applied;
+            openingEvent = null;
         }
 
         // Call only with a freshly selected frontier derived from the private
@@ -110,7 +128,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             next = Select(next, null);
             if (InProgress.IsInitialized)
             {
-                if (next.HasValue && next.Value.At.Equals(InProgress)) return false;
+                if (openingEvent.HasValue || (next.HasValue && next.Value.At.Equals(InProgress))) return false;
                 ProcessedThrough = InProgress;
                 InProgress = default;
                 LastApplied = null;

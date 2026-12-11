@@ -163,6 +163,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             (long)Distance(request.Dx, request.Dy) *
             (request.Turn == null && sweep.Overlaps(terrain) ? corpsePercent : 100);
         internal FineProposalDisposition LastProposal(string id) => proposals[id];
+        internal int TrapOutcomeCount => trapOutcomes.Count;
         internal IReadOnlyList<FineTrapOutcome> TrapOutcomes => trapOutcomes.AsReadOnly();
         internal FineReachedTrap NextTrapContact => traps?.PeekNext();
         internal long? NextTransitionAt
