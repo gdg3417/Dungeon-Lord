@@ -49,6 +49,8 @@ Record source, config, capture/rule/fixture/seed/save/build/platform identity, e
 
 `Dungeon_Lord_Workshop3_Qualification_and_Adoption_v1.0.md`. Locators address the original companion row. [Member hashes](workshops-1-10-source-inventory.md#exact-package-members).
 
+For the fine-geometry MVP successor, apply the [2026-12-11 owner amendment](gameplay-decision-log.md#2026-12-11-owner-amendment-to-dl-game-042-for-fine-geometry) to the route-choice and defender-yield portions of W3-Q04 and W5-Q07. The original rows and their verdicts remain historical evidence.
+
 | Route | Source line | Owner stage | Required production evidence | Owning clause |
 | --- | --- | --- | --- | --- |
 | W3-Q01 | 76 | Spatial contract | Actual five-to-one transforms, openings, walls, weighted budgets, nonoverlap and clearance | [Structural geometry and capacity][s1] |

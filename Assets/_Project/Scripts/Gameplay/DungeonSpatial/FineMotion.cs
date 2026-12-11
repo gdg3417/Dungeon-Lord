@@ -155,7 +155,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long CompletedTransitions { get; private set; }
         internal int PendingMovements => actors.Values.Count(actor => actor.Pending != null);
         internal long Revision => revision;
-        internal int Distance(int dx, int dy) => dx != 0 && dy != 0 ? diagonalDistance : cardinalDistance;
+        private int Distance(int dx, int dy) => dx != 0 && dy != 0 ? diagonalDistance : cardinalDistance;
+
+        // Speed is constant in a single-body plan. The sum of the scaled
+        // distances therefore orders estimated elapsed time before rounding.
+        internal long TravelNumerator(Request request, ISet<FineCell> sweep, ISet<FineCell> terrain) =>
+            (long)Distance(request.Dx, request.Dy) *
+            (request.Turn == null && sweep.Overlaps(terrain) ? corpsePercent : 100);
         internal FineProposalDisposition LastProposal(string id) => proposals[id];
         internal IReadOnlyList<FineTrapOutcome> TrapOutcomes => trapOutcomes.AsReadOnly();
         internal long? NextDeadline
@@ -310,12 +316,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     continue;
                 }
 
-                int distance = Distance(request.Dx, request.Dy);
-                // Unit translation exposure is exact. An authored turn clearance
-                // is conservative and has no translation distance through terrain.
-                int terrain = request.Turn == null && swept.Overlaps(corpses) ? corpsePercent : 100;
                 long denominator = actor.Definition.DryFeetPerSecond * 100L;
-                long numerator = checked((long)distance * terrain - actor.RoundingDebt);
+                long numerator = checked(TravelNumerator(request, swept, corpses) - actor.RoundingDebt);
                 long duration = (numerator + denominator - 1) / denominator;
                 actor.Pending = new Transit
                 {

@@ -241,6 +241,16 @@ The fallback completes the triggering round and preserves actual positions and c
 
 Same-room pursuit was optional. The fixed-anchor encounter resolves as a single staged interaction and has no pursuit timing or bounded re-engagement rules. Pursuit is deferred until post-MVP. Pursuit outside a monster’s stationed room is excluded from MVP.
 
+#### 2026-12-11 owner amendment to DL-GAME-042 for fine geometry
+
+**Scope and precedence.** The owner approved the Protected Retreat MVP policy for isolated fine-geometry execution in PR #285. For that successor it supersedes the reverse-only and advance-feasibility clauses of the December 2 amendment above, Workshop 3 S3.07a–i and S4.09, and the Stage A spatial contract. Historical coarse executables, captures, policies and source-specific verdicts retain their original meaning. The amendment neither activates fine geometry in production nor qualifies the original failed search campaigns.
+
+- Complete the triggering round and retain committed positions, condition, effects, carried loot and reached obligations. Make the occupied floor's Entrance Hall the party objective. Use actual individual movement along the fastest known lawful route by estimated travel time, including a known authenticated shortcut before first traversal. Preserve known optional egress and exclude new optional exploration, hidden connections and new loot objectives.
+- Disable new monster attacks and pursuit. Living monsters cooperate where the retreat path is obstructed. They may move proactively within their stationed rooms, with full-body sweep clearance, exclusive occupancy and positive movement time. Local coordination, waiting and legitimate replanning are lawful. Global minimum defender travel, preflight checks, complete inverse witnesses, ordinary movement vetoes and a complete return guarantee before movement are superseded.
+- Resolve reached contacts and applicable traps with their existing authorization, clocks, actual effects and casualties. Keep corpse terrain, all-survivor entrance regrouping, wipe precedence, floor occupancy, atomic transfer and exact-once settlement. Missing knowledge, physical blockage, unresolved local coordination and technical exhaustion retain authentic state. None confers arrival or settlement.
+- Admit the versioned authored policy `retreat.protected` version `1` with the execution rules and keep that selection pinned for deterministic reconstruction. Unsupported identities or versions fail explicitly. Contested retreat, player settings and successor persistence remain outside this scope.
+
+
 ### DL-GAME-043 Combat and recruitment qualification and source precedence
 
 **Source and status.** AP7.01–04 and AP1.13. Owner approved combat v0.1 in v0.18, integrated qualification in v0.22 and recruitment v0.1 at v1.0 closure on 2026-12-02. Initial baselines are provisional. All production acceptance is pending.

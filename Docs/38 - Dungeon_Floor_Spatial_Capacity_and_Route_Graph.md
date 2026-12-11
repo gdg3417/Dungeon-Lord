@@ -341,6 +341,8 @@ For Milestones 3–5 under DL-GAME-029–035, supersede any earlier MVP option f
 
 Ineffective-combat withdrawal uses the occupied floor’s Entrance Hall as a withdrawal-specific extraction endpoint. Follow the proven previously walked required path in reverse, including its room-local and floor-global socket joins. Floor 2 withdrawal ends at its own Entrance Hall. Ordinary exit and descent continue at Completion Terminals. [Owner amendment](planning/decisions/gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)
 
+For the fine-geometry MVP successor, the [2026-12-11 owner amendment](planning/decisions/gameplay-decision-log.md#2026-12-11-owner-amendment-to-dl-game-042-for-fine-geometry) governs known-route choice and cooperative yielding.
+
 DL-GAME-037 and DL-GAME-042 preserve authored geometry, one real occupancy authority, reachability and eligible target/opportunity identity. Constructed depth neither assigns level nor independently increases demand. A retreat follows the reviewed lawful route/outcome contract, with no teleport or geometry bypass. Existing room-local combat, legal range/LOS and conditional A2.C2 timing remain applicable.
 
 [Canonical supplement decisions](../docs/planning/decisions/gameplay-decision-log.md#2026-12-02-adventurer-and-combat-progression-adoption).

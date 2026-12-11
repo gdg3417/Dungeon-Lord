@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
-    "Version": 2,
-    "SourceSha256": "365ceeb971ec27a44a3d668f62c70d984ac218bff18cde579fe4b9700b1910ec",
+    "Version": 3,
+    "SourceSha256": "ebd800d5ce9a3450c72434857f493bd311916c8cc26694c28e974fea20da61b3",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -221,6 +221,14 @@
                 60,
                 18,
                 12
+            ]
+        },
+        {
+            "Id": "retreat.protected",
+            "Kind": "RetreatPolicy",
+            "ProfileId": "",
+            "Values": [
+                1
             ]
         },
         {

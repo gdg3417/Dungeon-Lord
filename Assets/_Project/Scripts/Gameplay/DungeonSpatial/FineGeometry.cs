@@ -100,16 +100,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly HashSet<(TileCoordinate, TileCoordinate)> interfaces;
         private readonly HashSet<FineCell> blocked;
         private readonly Dictionary<TileCoordinate, (string Branch, int Depth)> optional;
-        private readonly HashSet<string> returnRegions;
-        private readonly HashSet<(TileCoordinate, TileCoordinate)> returnInterfaces;
         private readonly HashSet<string> stationRooms;
         internal string EntranceRegion { get; }
 
         internal FineFloorGeometry(IEnumerable<KeyValuePair<TileCoordinate, string>> tiles,
             IEnumerable<(TileCoordinate From, TileCoordinate To)> openFaces, IEnumerable<FineCell> blockedCells,
             string entranceRegion = null, IReadOnlyDictionary<TileCoordinate, (string Branch, int Depth)> optionalTiles = null,
-            IEnumerable<string> returnRegions = null, IEnumerable<string> stationRooms = null,
-            IEnumerable<(TileCoordinate From, TileCoordinate To)> returnFaces = null)
+            IEnumerable<string> stationRooms = null)
         {
             regions = tiles.ToDictionary(pair => pair.Key, pair => pair.Value);
             if (regions.Values.Any(string.IsNullOrWhiteSpace))
@@ -117,7 +114,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (entranceRegion != null && !regions.ContainsValue(entranceRegion))
                 throw new ArgumentException("fine.floor.invalid_entrance");
             EntranceRegion = entranceRegion;
-            this.returnRegions = new HashSet<string>(returnRegions ?? regions.Values, StringComparer.Ordinal);
             this.stationRooms = new HashSet<string>(stationRooms ?? Array.Empty<string>(), StringComparer.Ordinal);
             if (this.stationRooms.Any(room => !regions.ContainsValue(room) || room == entranceRegion))
                 throw new ArgumentException("fine.floor.invalid_station_room");
@@ -135,14 +131,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 interfaces.Add((face.From, face.To));
                 interfaces.Add((face.To, face.From));
             }
-            returnInterfaces = new HashSet<(TileCoordinate, TileCoordinate)>();
-            foreach (var face in returnFaces ?? interfaces)
-            {
-                if (!interfaces.Contains(face))
-                    throw new ArgumentException("fine.floor.invalid_return_interface");
-                returnInterfaces.Add(face);
-                returnInterfaces.Add((face.Item2, face.Item1));
-            }
             blocked = new HashSet<FineCell>(blockedCells);
             if (blocked.Any(cell => !Contains(cell)))
                 throw new ArgumentException("fine.floor.invalid_blocked_cell");
@@ -155,11 +143,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal (string Branch, int Depth) OptionalAt(FineCell cell) =>
             optional.TryGetValue(FineProjection.StructuralTile(cell), out var branch) ? branch : default;
-
-        internal bool OnReturnRoute(FineCell cell) => returnRegions.Contains(Region(cell));
-
-        internal bool OnReturnInterface(TileCoordinate from, TileCoordinate to) =>
-            returnInterfaces.Contains((from, to));
 
         internal bool ContainsStationBody(string station, IEnumerable<FineCell> cells) =>
             station != null && stationRooms.Contains(station) && cells.All(cell => Region(cell) == station);

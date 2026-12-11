@@ -28,3 +28,4 @@ spatial.fine.timing,Timing,1000000,1414214,1000,2000,125,105,1000
 placement.option.trap.chilling_sigil,Trigger,1,1,,,,,
 placement.option.trap.snare,Trigger,2,2,,,,,
 placement.option.trap.spike,Trigger,2,2,,,,,
+retreat.protected,RetreatPolicy,1,,,,,,

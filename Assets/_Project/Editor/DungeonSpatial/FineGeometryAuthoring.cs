@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private sealed class Export
         {
             public string Schema = "dungeon_spatial_fine_geometry";
-            public int Version = 2;
+            public int Version = 3;
             public string SourceSha256;
             public string Status = "feasibility_fixture";
             public Row[] Rows;
@@ -58,6 +58,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             if (content.Where(row => row.Kind == "Trap").Any(trap =>
                 !content.Any(row => row.Kind == "Trigger" && row.Id == trap.Id)))
                 throw new InvalidDataException("fine.authoring.missing_trigger");
+            var retreat = content.Where(row => row.Kind == "RetreatPolicy").ToArray();
+            if (retreat.Length != 1)
+                throw new InvalidDataException("fine.authoring.invalid_retreat_policy_count");
+            ReadPolicy(retreat[0]);
             return ProductionSpatialGeneratedSetParser.SerializeCanonical(new Export
             {
                 SourceSha256 = SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(csv)),
@@ -76,6 +80,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             {
                 case "Actor": count = 5; break;
                 case "Trigger": count = 2; break;
+                case "RetreatPolicy": count = 1; break;
                 case "Monster":
                 case "Trap":
                 case "Loot": count = 6; break;
@@ -116,6 +121,21 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             if (row == null) throw new InvalidDataException("fine.authoring.unknown_attack");
             return new FineAttackProfile((FineDeliveryKind)Enum.Parse(typeof(FineDeliveryKind), row.Kind),
                 row.Values[0], row.Values[1], row.Values[2]);
+        }
+
+        internal static FineRetreatPolicy ReadVerifiedRetreatPolicy(byte[] source, byte[] exported) =>
+            ReadPolicy(ReadVerifiedRows(source, exported).Single(row => row.Kind == "RetreatPolicy"));
+
+        private static FineRetreatPolicy ReadPolicy(Row row)
+        {
+            try
+            {
+                return FineRetreatPolicy.Resolve(row.Id, row.Values[0]);
+            }
+            catch (ArgumentException exception)
+            {
+                throw new InvalidDataException("fine.authoring.unsupported_retreat_policy", exception);
+            }
         }
 
         internal static Row[] ReadVerifiedRows(byte[] source, byte[] exported)

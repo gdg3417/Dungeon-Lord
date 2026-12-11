@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
@@ -8,263 +7,328 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     internal enum FineReturnProgress
     {
         Started, EventsPending, ArrivedAtEntrance, Wiped, IncompleteEvidence,
-        Blocked, Computing, StorageExhausted, PlanFound
+        Blocked, CoordinationPending, Computing, StorageExhausted, PlanFound
     }
 
-    /// <summary>Protected return driver. The inverse list is a cache. FineMotion owns authoritative poses and deadlines.</summary>
+    internal sealed class FineRetreatPolicy
+    {
+        internal const string ProtectedId = "retreat.protected";
+        internal string Id => ProtectedId;
+        internal int Version => 1;
+
+        private FineRetreatPolicy() { }
+
+        internal static FineRetreatPolicy Resolve(string id, int version)
+        {
+            if (id != ProtectedId || version != 1)
+                throw new ArgumentException("fine.retreat.unsupported_policy");
+            return new FineRetreatPolicy();
+        }
+    }
+
+    /// <summary>Known-route retreat with timed individual movement and local cooperation.</summary>
     internal sealed class FineWithdrawal
     {
+        private sealed class Job
+        {
+            internal FineMotion.ActorDefinition Actor;
+            internal Func<FineCell, FineMask, bool> Goal;
+            internal Func<FineCell, FineMask, FineMotion.Request, ISet<FineCell>, bool> Allows;
+            internal bool Assistance;
+        }
+
         private readonly FineFloorGeometry floor;
         private readonly FineMotion motion;
         private readonly FineReturnAtlas atlas;
-        private readonly int cacheCapacity;
-        private readonly List<FineMotion.Arrival> walked = new List<FineMotion.Arrival>();
-        private readonly Dictionary<string, int> quietCuts = new Dictionary<string, int>(StringComparer.Ordinal);
+        private readonly HashSet<FineCell> observedCorpses = new HashSet<FineCell>();
+        private readonly Dictionary<string, FineCell[]> reachedDefenders =
+            new Dictionary<string, FineCell[]>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Queue<FineReturnSearch.Step>> paths =
+            new Dictionary<string, Queue<FineReturnSearch.Step>>(StringComparer.Ordinal);
+        private Queue<FineReturnSearch.Step> assistance;
         private bool returning;
         private bool drainingOutward;
-        private bool inverseInFlight;
-        private FineReturnSearch repair;
-        private FineMotion.Request[] plan = Array.Empty<FineMotion.Request>();
-        private int cursor;
-        private bool plannedStepInFlight;
-        private FineMotion.ActorDefinition[] quietRoster;
-        private long quietRevision = -1;
+        private long planningRevision = -1;
+        private FineMotion.ActorDefinition[] roster;
+        private IEnumerator<Job> jobs;
+        private Job current;
+        private FineReturnSearch search;
+        private bool coordinating;
+        private FineReturnProgress? stalled;
 
-        internal int WitnessSteps => walked.Count;
-        internal int RepairExpansions { get; private set; }
-        internal int RequiredRouteFacts => atlas.RequiredFacts;
-        internal int CompletedExcursions => atlas.CompletedExcursions;
-        internal int SearchStates => repair?.RetainedStates ?? 0;
+        internal FineRetreatPolicy Policy { get; }
+        internal int RouteFacts => atlas.Facts;
+        internal int NavigationExpansions { get; private set; }
+        internal int CooperationExpansions { get; private set; }
         internal int PeakSearchStates { get; private set; }
         internal int PeakSearchFrontier { get; private set; }
-        internal int DiscardedCacheSteps { get; private set; }
+        internal int PeakPlannedSteps { get; private set; }
 
-        internal FineWithdrawal(FineFloorGeometry floor, FineMotion motion, int maximumCachedSteps)
+        internal FineWithdrawal(FineFloorGeometry floor, FineMotion motion, FineRetreatPolicy policy)
         {
-            if (maximumCachedSteps <= 0) throw new ArgumentOutOfRangeException(nameof(maximumCachedSteps));
+            Policy = policy ?? throw new ArgumentNullException(nameof(policy));
             this.floor = floor;
             this.motion = motion;
-            cacheCapacity = maximumCachedSteps;
             if (motion.PendingMovements != 0) throw new ArgumentException("fine.withdrawal.admission_not_quiet");
             atlas = new FineReturnAtlas(floor, motion.InspectCommitted());
-            RememberCut();
+        }
+
+        internal void ObserveKnownConnection(FineCell from, FineCell to)
+        {
+            RequireOrdinary();
+            atlas.ObserveConnection(from, to);
+        }
+
+        internal void ObserveKnownCorpse(FineCell cell)
+        {
+            RequireOrdinary();
+            if (!motion.HasCorpse(cell)) throw new ArgumentException("fine.retreat.invalid_known_corpse");
+            observedCorpses.Add(cell);
         }
 
         internal FineReturnProgress StartOrdinary(params FineMotion.Request[] requests)
         {
-            if (returning) throw new InvalidOperationException("fine.withdrawal.already_protected");
+            RequireOrdinary();
             return motion.Start(requests).Length > 0 ? FineReturnProgress.Started : FineReturnProgress.Blocked;
         }
-
-        internal FineMotion.Arrival[] Advance()
-        {
-            var arrivals = motion.CompleteNext();
-            if (!returning || drainingOutward)
-            {
-                foreach (var arrival in arrivals)
-                {
-                    if (!arrival.Adventurer) continue;
-                    atlas.Record(arrival);
-                    if (walked.Count == cacheCapacity)
-                    {
-                        walked.RemoveAt(0);
-                        quietCuts.Clear();
-                        DiscardedCacheSteps = checked(DiscardedCacheSteps + 1);
-                    }
-                    walked.Add(arrival);
-                }
-                if (motion.NextDeadline == null) RememberCut();
-            }
-            else
-            {
-                if (inverseInFlight && arrivals.Any(arrival => arrival.Id == walked[walked.Count - 1].Id))
-                {
-                    walked.RemoveAt(walked.Count - 1);
-                    inverseInFlight = false;
-                }
-                if (plannedStepInFlight && arrivals.Any(arrival => arrival.Id == plan[cursor].Id))
-                {
-                    cursor++;
-                    plannedStepInFlight = false;
-                }
-            }
-            return arrivals;
-        }
-
-        private void RememberCut()
-        {
-            // Pose equivalence alone is insufficient. The atlas revision covers visited
-            // seams and excursion boundaries. Trap receipts live in the motion authority.
-            var key = atlas.Revision.ToString(CultureInfo.InvariantCulture) + "|" +
-                string.Concat(motion.InspectCommitted().Where(actor => actor.Adventurer).Select(actor =>
-                    actor.Id.Length.ToString(CultureInfo.InvariantCulture) + ":" + actor.Id + ":" +
-                    PoseKey(actor.Anchor) + ":" + actor.Orientation.ToString(CultureInfo.InvariantCulture) + ":" +
-                    string.Join("/", actor.Mask.Offsets.Select(PoseKey)) + ";"));
-            if (quietCuts.TryGetValue(key, out int earlier))
-            {
-                walked.RemoveRange(earlier, walked.Count - earlier);
-                foreach (var stale in quietCuts.Where(cut => cut.Value > earlier).Select(cut => cut.Key).ToArray())
-                    quietCuts.Remove(stale);
-            }
-            else
-            {
-                // Bound auxiliary cuts separately from route evidence and the exact event stream.
-                if (quietCuts.Count >= cacheCapacity) quietCuts.Clear();
-                quietCuts.Add(key, walked.Count);
-            }
-        }
-
-        private static string PoseKey(FineCell cell) => cell.X.ToString(CultureInfo.InvariantCulture) +
-            "," + cell.Y.ToString(CultureInfo.InvariantCulture);
 
         internal void Begin()
         {
             if (returning) return;
             returning = true;
-            drainingOutward = true;
+            drainingOutward = motion.PendingMovements > 0;
             motion.HoldDefenders();
         }
 
-        internal FineReturnProgress Continue(int work, int stateCapacity = 4096)
+        internal FineMotion.Arrival[] Advance()
+        {
+            var arrivals = motion.CompleteNext();
+            foreach (var arrival in arrivals)
+            {
+                if (!returning || drainingOutward) atlas.Record(arrival);
+                else
+                {
+                    if (!Consume(assistance, arrival) && paths.TryGetValue(arrival.Id, out var path))
+                        Consume(path, arrival);
+                    if (!arrival.Adventurer && reachedDefenders.ContainsKey(arrival.Id))
+                        reachedDefenders[arrival.Id] = (arrival.Turn?.After ?? arrival.BeforeMask).At(arrival.After).ToArray();
+                }
+            }
+            if (motion.PendingMovements == 0) drainingOutward = false;
+            return arrivals;
+        }
+
+        internal FineReturnProgress Continue(int work, int stateCapacity = int.MaxValue)
         {
             if (!returning || work <= 0 || stateCapacity <= 0)
                 throw new InvalidOperationException("fine.withdrawal.invalid_continuation");
-            // Reached contacts, including the last entrant's explicitly suppressed
-            // receipt after death, remain due before a return/wipe boundary.
-            if (motion.NextDeadline.HasValue) return FineReturnProgress.EventsPending;
+            // Finish already admitted movement before planning a new batch.
+            // A pending trap holds its recipient and leaves other actors eligible.
+            if (motion.PendingMovements > 0) return FineReturnProgress.EventsPending;
             drainingOutward = false;
-            inverseInFlight = false;
-            plannedStepInFlight = false;
-
-            if (quietRoster == null || quietRevision != motion.Revision)
-            {
-                quietRoster = motion.InspectQuiet();
-                quietRevision = motion.Revision;
-            }
-            var roster = quietRoster;
+            if (planningRevision != motion.Revision) RefreshCut();
             var survivors = roster.Where(actor => actor.Adventurer).ToArray();
-            if (survivors.Length == 0) return FineReturnProgress.Wiped;
-            if (floor.EntranceRegion != null && survivors.All(InEntrance)) return FineReturnProgress.ArrivedAtEntrance;
+            if (survivors.Length == 0)
+                return motion.NextDeadline.HasValue ? FineReturnProgress.EventsPending : FineReturnProgress.Wiped;
+            if (survivors.All(actor => InEntrance(actor.Anchor, actor.Mask)))
+                return motion.NextDeadline.HasValue ? FineReturnProgress.EventsPending : FineReturnProgress.ArrivedAtEntrance;
+            if (stalled.HasValue)
+                return motion.NextDeadline.HasValue ? FineReturnProgress.EventsPending : stalled.Value;
 
-            walked.RemoveAll(step => motion.Health(step.Id) == 0);
-            if (cursor < plan.Length && StartPlanned()) return FineReturnProgress.Started;
-            plan = Array.Empty<FineMotion.Request>();
-            cursor = 0;
-
-            if (floor.EntranceRegion == null || !survivors.All(actor => atlas.KnowsEntrance(actor.Id)))
-                return ContinuePartialWitness(work, stateCapacity, roster);
-
-            if (repair == null || repair.Revision != motion.Revision)
+            if (assistance?.Count > 0)
             {
-                // A zero-defender-movement inverse is fast only if its complete
-                // suffix has been checked through authentic all-survivor entrance.
-                if (TryCertifyCachedInverse(roster, out plan))
+                var step = assistance.Peek();
+                var actor = roster.FirstOrDefault(member => member.Id == step.Request.Id);
+                if (Matches(actor, step) && !motion.Held(actor.Id))
                 {
-                    walked.Clear();
-                    return StartPlanned() ? FineReturnProgress.Started : FineReturnProgress.IncompleteEvidence;
+                    if (Start(step.Request)) return FineReturnProgress.Started;
+                    if (actor.Adventurer && motion.LastProposal(actor.Id) == FineProposalDisposition.Occupied &&
+                        FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, step.Request, out var sweep))
+                        RememberBlockers(Blocking(actor.Id, sweep));
                 }
-                var moving = new HashSet<string>(roster.Where(actor => actor.Adventurer ||
-                    (actor.Station != null && atlas.KnowsRegion(actor.Station))).Select(actor => actor.Id), StringComparer.Ordinal);
-                repair = new FineReturnSearch(floor, motion, atlas, roster, moving);
+                assistance = null;
             }
-            var result = Slice(work, stateCapacity, out var replacement);
-            if (result != FineReturnProgress.PlanFound) return result;
-            plan = replacement;
-            walked.Clear();
-            return StartPlanned() ? FineReturnProgress.Started : FineReturnProgress.IncompleteEvidence;
+
+            while (true)
+            {
+                if (jobs != null && (search != null || jobs.MoveNext()))
+                {
+                    if (search == null)
+                    {
+                        current = jobs.Current;
+                        search = new FineReturnSearch(floor, motion, current.Actor, current.Goal, current.Allows, observedCorpses);
+                    }
+                    int before = search.Expansions;
+                    var result = search.Slice(ref work, stateCapacity, out var plan);
+                    int expansions = search.Expansions - before;
+                    if (coordinating) CooperationExpansions = checked(CooperationExpansions + expansions);
+                    else NavigationExpansions = checked(NavigationExpansions + expansions);
+                    PeakSearchStates = Math.Max(PeakSearchStates, search.RetainedStates);
+                    PeakSearchFrontier = Math.Max(PeakSearchFrontier, search.PeakFrontier);
+                    if (result == FineReturnProgress.Computing || result == FineReturnProgress.StorageExhausted) return result;
+                    search = null;
+                    if (plan.Length != 0)
+                    {
+                        if (current.Assistance)
+                        {
+                            assistance = new Queue<FineReturnSearch.Step>(plan);
+                            MeasurePlans();
+                            if (Start(plan[0].Request)) return FineReturnProgress.Started;
+                            assistance = null;
+                        }
+                        else
+                        {
+                            paths[current.Actor.Id] = new Queue<FineReturnSearch.Step>(plan);
+                            MeasurePlans();
+                        }
+                    }
+                    continue;
+                }
+
+                jobs?.Dispose();
+                jobs = null;
+                var requests = survivors.Where(ReadyForPath).Select(actor => paths[actor.Id].Peek().Request).ToArray();
+                if (requests.Length != 0 && motion.Start(requests).Length != 0) return FineReturnProgress.Started;
+                if (!coordinating && requests.Length != 0)
+                {
+                    coordinating = true;
+                    jobs = Coordinate(survivors.OrderBy(actor => paths.TryGetValue(actor.Id, out var path) ? path.Count : int.MaxValue)
+                        .ThenBy(actor => actor.RolePriority).ThenBy(actor => actor.Id, StringComparer.Ordinal)).GetEnumerator();
+                    continue;
+                }
+
+                // A failed local coordination attempt does not establish physical
+                // impossibility. Preserve this cut until legitimate state changes.
+                stalled = requests.Length != 0 ? FineReturnProgress.CoordinationPending :
+                    atlas.KnowsEntrance ? FineReturnProgress.Blocked : FineReturnProgress.IncompleteEvidence;
+                return motion.NextDeadline.HasValue ? FineReturnProgress.EventsPending : stalled.Value;
+            }
         }
 
-        private bool InEntrance(FineMotion.ActorDefinition actor) =>
-            floor.EntranceRegion != null && floor.Fits(actor.Mask, actor.Anchor) &&
-            actor.Mask.At(actor.Anchor).All(cell => floor.Region(cell) == floor.EntranceRegion);
-
-        private bool StartPlanned()
+        private void RefreshCut()
         {
-            if (cursor >= plan.Length || motion.Health(plan[cursor].Id) == 0 ||
-                motion.Start(new[] { plan[cursor] }).Length != 1) return false;
-            plannedStepInFlight = true;
+            planningRevision = motion.Revision;
+            roster = motion.InspectCommitted();
+            foreach (string id in paths.Keys.Except(roster.Select(actor => actor.Id)).ToArray()) paths.Remove(id);
+            jobs?.Dispose();
+            jobs = roster.Where(actor => actor.Adventurer && !InEntrance(actor.Anchor, actor.Mask) &&
+                    !motion.Held(actor.Id) && !ReadyForPath(actor))
+                .Where(actor => atlas.KnowsEntrance || actor.Mask.At(actor.Anchor).Any(cell => floor.OptionalAt(cell).Depth > 0))
+                .Select(actor => new Job
+                {
+                    Actor = actor,
+                    Goal = atlas.KnowsEntrance ? InEntrance : (anchor, mask) =>
+                        mask.At(anchor).All(cell => floor.OptionalAt(cell).Depth == 0),
+                    Allows = atlas.Allows
+                }).GetEnumerator();
+            search = null;
+            coordinating = false;
+            stalled = null;
+        }
+
+        private IEnumerable<Job> Coordinate(IEnumerable<FineMotion.ActorDefinition> survivors)
+        {
+            foreach (var claimant in survivors.Where(ReadyForPath))
+            {
+                var path = paths[claimant.Id];
+                var intended = path.Peek().Request;
+                if (!FineMotion.TrySweep(floor, claimant, claimant.Anchor, claimant.Mask, claimant.Orientation,
+                    intended, out var next)) continue;
+                var blockers = Blocking(claimant.Id, next);
+                RememberBlockers(blockers);
+                if (blockers.Length != 0 && atlas.KnowsEntrance)
+                {
+                    // Only reached blockers and fellow party members influence
+                    // the alternative. Unseen defenders do not enter party routing.
+                    var observed = new HashSet<FineCell>(reachedDefenders.Values.SelectMany(body => body));
+                    observed.UnionWith(roster.Where(actor => actor.Adventurer && actor.Id != claimant.Id)
+                        .SelectMany(actor => actor.Mask.At(actor.Anchor)));
+                    yield return new Job
+                    {
+                        Actor = claimant,
+                        Assistance = true,
+                        Goal = InEntrance,
+                        Allows = (anchor, mask, request, swept) =>
+                            !swept.Overlaps(observed) && atlas.Allows(anchor, mask, request, swept)
+                    };
+                }
+                foreach (var blocker in blockers)
+                {
+                    if (motion.Held(blocker.Id)) continue;
+                    var region = blocker.Station ?? floor.Region(blocker.Anchor);
+                    var lane = IntendedLane(claimant, path, region);
+                    if (lane.Count == 0) continue;
+                    var occupied = OtherBodies(blocker.Id);
+                    yield return new Job
+                    {
+                        Actor = blocker,
+                        Assistance = true,
+                        Goal = (anchor, mask) => mask.At(anchor).All(cell => floor.Region(cell) == region && !lane.Contains(cell)),
+                        Allows = (anchor, mask, request, swept) => !swept.Overlaps(occupied) &&
+                            (!blocker.Adventurer || atlas.Allows(anchor, mask, request, swept))
+                    };
+                }
+            }
+        }
+
+        private FineMotion.ActorDefinition[] Blocking(string id, ISet<FineCell> sweep) =>
+            roster.Where(actor => actor.Id != id && actor.Mask.At(actor.Anchor).Any(sweep.Contains)).ToArray();
+
+        private void RememberBlockers(IEnumerable<FineMotion.ActorDefinition> blockers)
+        {
+            foreach (var blocker in blockers)
+                if (!blocker.Adventurer) reachedDefenders[blocker.Id] = blocker.Mask.At(blocker.Anchor).ToArray();
+        }
+
+        private HashSet<FineCell> IntendedLane(FineMotion.ActorDefinition claimant, IEnumerable<FineReturnSearch.Step> path,
+            string region)
+        {
+            var lane = new HashSet<FineCell>();
+            var mask = claimant.Mask;
+            foreach (var step in path)
+            {
+                if (!FineMotion.TrySweep(floor, claimant, step.From, mask, step.Orientation, step.Request, out var sweep))
+                    break;
+                var local = sweep.Where(cell => floor.Region(cell) == region).ToArray();
+                if (local.Length == 0) break;
+                lane.UnionWith(local);
+                mask = step.Request.Turn?.After ?? mask;
+            }
+            return lane;
+        }
+
+        private HashSet<FineCell> OtherBodies(string id) =>
+            new HashSet<FineCell>(roster.Where(actor => actor.Id != id).SelectMany(actor => actor.Mask.At(actor.Anchor)));
+
+        private bool InEntrance(FineCell anchor, FineMask mask) =>
+            floor.EntranceRegion != null && mask.At(anchor).All(cell => floor.Region(cell) == floor.EntranceRegion);
+
+        private bool ReadyForPath(FineMotion.ActorDefinition actor) =>
+            !InEntrance(actor.Anchor, actor.Mask) && !motion.Held(actor.Id) &&
+            paths.TryGetValue(actor.Id, out var path) && path.Count != 0 && Matches(actor, path.Peek());
+
+        private static bool Matches(FineMotion.ActorDefinition actor, FineReturnSearch.Step step) =>
+            actor.Id != null && actor.Anchor.Equals(step.From) && actor.Orientation == step.Orientation;
+
+        private static bool Consume(Queue<FineReturnSearch.Step> path, FineMotion.Arrival arrival)
+        {
+            if (path == null || path.Count == 0) return false;
+            var step = path.Peek();
+            if (step.Request.Id != arrival.Id || !step.From.Equals(arrival.Before) ||
+                !step.From.Offset(step.Request.Dx, step.Request.Dy).Equals(arrival.After) ||
+                !ReferenceEquals(step.Request.Turn, arrival.Turn)) return false;
+            path.Dequeue();
             return true;
         }
 
-        private FineReturnProgress ContinuePartialWitness(int work, int stateCapacity, FineMotion.ActorDefinition[] roster)
+        private void MeasurePlans() =>
+            PeakPlannedSteps = Math.Max(PeakPlannedSteps, paths.Values.Sum(path => path.Count) + (assistance?.Count ?? 0));
+
+        private bool Start(FineMotion.Request request) => motion.Start(new[] { request }).Length == 1;
+
+        private void RequireOrdinary()
         {
-            // A retained local trace may still be exercised when admission never
-            // witnessed an entrance. That cut can never prove extraction.
-            if (walked.Count == 0) return FineReturnProgress.IncompleteEvidence;
-            var step = walked[walked.Count - 1];
-            var request = step.Inverse();
-            var actor = roster.Single(item => item.Id == step.Id);
-            if (!actor.Anchor.Equals(step.After) ||
-                !FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, request, out var sweep) ||
-                !atlas.Allows(actor.Id, actor.Anchor, actor.Mask, request, sweep))
-            {
-                walked.RemoveAt(walked.Count - 1);
-                return FineReturnProgress.Computing;
-            }
-
-            var blockers = roster.Where(item => item.Id != step.Id &&
-                item.Mask.At(item.Anchor).Any(sweep.Contains)).ToArray();
-            if (blockers.Length == 0)
-            {
-                repair = null;
-                inverseInFlight = motion.Start(new[] { request }).Length == 1;
-                return inverseInFlight ? FineReturnProgress.Started : FineReturnProgress.Blocked;
-            }
-            if (blockers.Any(item => item.Adventurer || item.Station == null)) return FineReturnProgress.IncompleteEvidence;
-
-            if (repair == null || repair.Revision != motion.Revision)
-            {
-                var stations = new HashSet<string>(blockers.Select(item => item.Station), StringComparer.Ordinal);
-                var movers = new HashSet<string>(roster.Where(item => !item.Adventurer && stations.Contains(item.Station))
-                    .Select(item => item.Id), StringComparer.Ordinal);
-                repair = new FineReturnSearch(floor, motion, atlas, roster, movers, sweep);
-            }
-            var result = Slice(work, stateCapacity, out var yields);
-            if (result != FineReturnProgress.PlanFound) return result;
-            plan = yields;
-            return StartPlanned() ? FineReturnProgress.Started : FineReturnProgress.IncompleteEvidence;
-        }
-
-        private FineReturnProgress Slice(int work, int stateCapacity, out FineMotion.Request[] replacement)
-        {
-            int previous = repair.Expansions;
-            var result = repair.Slice(work, stateCapacity, out replacement);
-            RepairExpansions = checked(RepairExpansions + repair.Expansions - previous);
-            PeakSearchStates = Math.Max(PeakSearchStates, repair.RetainedStates);
-            PeakSearchFrontier = Math.Max(PeakSearchFrontier, repair.PeakFrontier);
-            if (result == FineReturnProgress.PlanFound) repair = null;
-            return result;
-        }
-
-        private bool TryCertifyCachedInverse(FineMotion.ActorDefinition[] roster, out FineMotion.Request[] result)
-        {
-            result = Array.Empty<FineMotion.Request>();
-            if (walked.Count == 0) return false;
-            var poses = roster.ToDictionary(actor => actor.Id, StringComparer.Ordinal);
-            var occupied = new HashSet<FineCell>(roster.SelectMany(actor => actor.Mask.At(actor.Anchor)));
-            var candidate = new List<FineMotion.Request>();
-            for (int i = walked.Count - 1; i >= 0; i--)
-            {
-                var step = walked[i];
-                var actor = poses[step.Id];
-                var request = step.Inverse();
-                occupied.ExceptWith(actor.Mask.At(actor.Anchor));
-                if (!actor.Anchor.Equals(step.After) ||
-                    !FineMotion.TrySweep(floor, actor, actor.Anchor, actor.Mask, actor.Orientation, request, out var sweep) ||
-                    sweep.Overlaps(occupied) || !atlas.Allows(actor.Id, actor.Anchor, actor.Mask, request, sweep)) return false;
-                var mask = request.Turn == null ? actor.Mask : request.Turn.After;
-                poses[actor.Id] = new FineMotion.ActorDefinition(actor.Id, step.Before, mask, actor.DryFeetPerSecond,
-                    actor.Health, actor.TrapExpertise, actor.RolePriority, actor.Visit, actor.Adventurer, actor.Station,
-                    request.Turn?.To ?? actor.Orientation, actor.Turns);
-                occupied.UnionWith(mask.At(step.Before));
-                candidate.Add(request);
-                if (poses.Values.Where(item => item.Adventurer).All(InEntrance))
-                {
-                    result = candidate.ToArray();
-                    return true;
-                }
-            }
-            return false;
+            if (returning) throw new InvalidOperationException("fine.withdrawal.already_protected");
         }
     }
 }
