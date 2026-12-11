@@ -164,15 +164,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             (request.Turn == null && sweep.Overlaps(terrain) ? corpsePercent : 100);
         internal FineProposalDisposition LastProposal(string id) => proposals[id];
         internal IReadOnlyList<FineTrapOutcome> TrapOutcomes => trapOutcomes.AsReadOnly();
-        internal long? NextDeadline
+        internal FineReachedTrap NextTrapContact => traps?.PeekNext();
+        internal long? NextTransitionAt
         {
             get
             {
-                long? due = traps?.NextDue;
+                long? due = null;
                 foreach (var actor in actors.Values)
                     if (actor.Pending != null && (!due.HasValue || actor.Pending.Due < due.Value))
                         due = actor.Pending.Due;
                 return due;
+            }
+        }
+
+        internal long? NextDeadline
+        {
+            get
+            {
+                long? transition = NextTransitionAt, contact = traps?.NextDue;
+                if (!transition.HasValue) return contact;
+                return contact.HasValue ? Math.Min(transition.Value, contact.Value) : transition;
             }
         }
 
@@ -388,7 +399,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             long? next = NextDeadline;
             if (!next.HasValue) return Array.Empty<Arrival>();
-            Now = next.Value;
+            var arrivals = NextTransitionAt == next ? CompleteTransitionsAt(next.Value) : Array.Empty<Arrival>();
+            while (traps?.NextDue == next) ResolveTrapContact(NextTrapContact);
+            return arrivals;
+        }
+
+        internal Arrival[] CompleteTransitionsAt(long due)
+        {
+            if (due < Now || NextTransitionAt != due || traps?.NextDue < due)
+                throw new InvalidOperationException("fine.motion.invalid_transition_cut");
+            Now = due;
             var arrivals = new List<Arrival>();
             var exposures = new List<(string Id, Actor Actor, Transit Transit)>();
             foreach (var pair in actors)
@@ -415,17 +435,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 RecordReached(entry.Id, entry.Actor, turn == null ? entry.Transit.Reserved :
                     new HashSet<FineCell>(turn.Exposure.At(entry.Actor.Anchor)), endpoint);
             }
-            traps?.Resolve(Now, actors.ContainsKey, () => actors.Values.Where(actor => actor.Definition.Adventurer)
-                .Select(actor => actor.Definition.TrapExpertise).DefaultIfEmpty().Max(), ApplyDamage, trapOutcomes);
             CompletedTransitions = checked(CompletedTransitions + arrivals.Count);
             revision = checked(revision + 1);
             return arrivals.ToArray();
         }
 
+        internal FineTrapOutcome ResolveTrapContact(FineReachedTrap expected)
+        {
+            if (expected == null || expected.Due < Now || NextTransitionAt <= expected.Due ||
+                !ReferenceEquals(NextTrapContact, expected))
+                throw new InvalidOperationException("fine.trap.invalid_due_contact");
+            var outcome = traps.ResolveNext(expected.Due, expected, Health,
+                () => actors.Values.Where(actor => actor.Definition.Adventurer).Select(actor => actor.Definition.TrapExpertise)
+                    .DefaultIfEmpty().Max(), ApplyDamage);
+            Now = expected.Due;
+            trapOutcomes.Add(outcome);
+            revision = checked(revision + 1);
+            return outcome;
+        }
+
         private void RecordReached(string id, Actor actor, ISet<FineCell> exposure, ISet<FineCell> endpoint)
         {
             if (actor.Definition.Adventurer)
-                traps?.Reach(id, actor.Definition.Visit, actor.Anchor, exposure, endpoint, Now, trapOutcomes);
+                traps?.Reach(id, actor.Definition.Visit, actor.Anchor, exposure, endpoint, Now, actor.Health, trapOutcomes);
         }
 
         internal void Interrupt(string id)

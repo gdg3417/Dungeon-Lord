@@ -157,6 +157,57 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(encounter.Status, Is.EqualTo(FineCombatStatus.PartyWiped));
         }
 
+        [Test]
+        public void MotionDeadlineRemainsEligibleWithoutAnActiveRound()
+        {
+            var rules = ActualLevelCombatRules.Load();
+            var floor = Floor(false);
+            var motion = Motion(floor, new[] {
+                Body("rogue", new FineCell(1, 1), rules.Resolve(Rogue, 6).MaxHealth),
+                Body("defender", new FineCell(9, 1), rules.Resolve(Skeleton, 3).MaxHealth, true)
+            });
+            var retreat = new FineWithdrawal(floor, motion, Policy());
+            var encounter = Encounter(floor, motion, retreat, rules, Bind("rogue", Rogue, 6), Bind("defender", Skeleton, 3));
+            Assert.That(motion.Start(new[] { new FineMotion.Request("rogue", 1, 1) }), Has.Length.EqualTo(1));
+            var due = encounter.NextDeadline.Value;
+            Assert.That(encounter.NextRoundAt, Is.Null);
+            Assert.That(due, Is.EqualTo(282843));
+            Assert.That(encounter.AdvanceNext(due - 1, out _, out _), Is.False);
+            Assert.That(encounter.AdvanceNext(due, out var arrives, out var hits), Is.True);
+            Assert.That(arrives.Single().Id, Is.EqualTo("rogue"));
+            Assert.That(hits, Is.Empty);
+            Assert.That(encounter.NextDeadline, Is.Null);
+        }
+
+        [TestCase(24, 1, false)]
+        [TestCase(12, 1, true)]
+        [TestCase(24, 3, true)]
+        public void ProjectileRequiresSideOrOverheadClearanceOfFriendlyBodies(int blockerHeight, int blockerY, bool canEngage)
+        {
+            var rules = ActualLevelCombatRules.Load();
+            var floor = Floor(false);
+            var mask = new FineMask(new[] { new FineCell(0, 0) });
+            var motion = Motion(floor, new[] {
+                new FineMotion.ActorDefinition("ranger", new FineCell(1, 1), mask, 5, 1),
+                new FineMotion.ActorDefinition("ally", new FineCell(4, blockerY), mask, 5, 1),
+                new FineMotion.ActorDefinition("defender", new FineCell(8, 1), mask, 5, 1, adventurer: false, station: "room")
+            });
+            var retreat = new FineWithdrawal(floor, motion, Policy());
+            var shot = new FineAttackProfile(FineDeliveryKind.Projectile, 60, 18, 13);
+            var melee = new FineAttackProfile(FineDeliveryKind.Melee, 6, 12, 12);
+            var encounter = Encounter(floor, motion, retreat, rules,
+                new FineActualCombat.Binding("ranger", Ranger, 1, 24, 0, shot),
+                new FineActualCombat.Binding("ally", Rogue, 1, blockerHeight, 0, melee),
+                new FineActualCombat.Binding("defender", Skeleton, 3, 14, 0, melee));
+            encounter.ObserveDefender("defender");
+            Assert.That(encounter.Begin(), Is.EqualTo(canEngage));
+            if (!canEngage) return;
+            Assert.That(encounter.AdvanceNext(encounter.NextRoundAt.Value, out _, out var hits), Is.True);
+            var attack = hits.Single();
+            Assert.That(attack.From, Is.EqualTo(new FineCell(1, 1)));
+            Assert.That(attack.To, Is.EqualTo(new FineCell(8, 1)));
+        }
+
         private static readonly byte[] Csv = File.ReadAllBytes(FineGeometryAuthoring.InputPath);
         private static readonly byte[] Export = File.ReadAllBytes(FineGeometryAuthoring.OutputPath);
         private static readonly FineGeometryAuthoring.Row[] Rows = FineGeometryAuthoring.ReadVerifiedRows(Csv, Export);

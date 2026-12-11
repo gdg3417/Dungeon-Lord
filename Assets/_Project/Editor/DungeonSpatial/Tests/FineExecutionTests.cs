@@ -403,6 +403,35 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Test]
+        public void DueContactsCanBeConsumedIndividuallyInPredecessorOrder()
+        {
+            var contacts = new FineTrapContacts(new[] {
+                Trap("spike", 0, 4, 0, new FineCell(2, 1), new FineCell(2, 2)),
+                Trap("sigil", 1, 0, -1, new FineCell(2, 0), new FineCell(2, 3)) }, TrapInterval, .5, _ => true);
+            var live = Motion(Room(), contacts, Actor("a", 0, 0, health: 1), Actor("b", 0, 2, health: 3));
+            live.Start(new[] { new FineMotion.Request("b", 1, 0), new FineMotion.Request("a", 1, 0) });
+            Assert.That(live.CompleteTransitionsAt(live.NextTransitionAt.Value).Length, Is.EqualTo(2));
+            Assert.That(live.Held("a") && live.Held("b"), Is.True);
+            var first = live.NextTrapContact;
+            var lethal = live.ResolveTrapContact(first);
+            Assert.That(lethal.At, Is.EqualTo(1200000));
+            Assert.That(lethal.Damage, Is.EqualTo(4));
+            Assert.That(lethal.AppliedDamage, Is.EqualTo(1));
+            Assert.That(live.HasCorpse(new FineCell(1, 0)), Is.True);
+            Assert.That(live.Held("b"), Is.True);
+            Assert.Throws<InvalidOperationException>(() => live.ResolveTrapContact(first));
+            Assert.That(live.TrapOutcomes.Count, Is.EqualTo(1));
+            Assert.That(live.ResolveTrapContact(live.NextTrapContact).Reason, Is.EqualTo(FineTrapResolution.AlreadyActivated));
+            Assert.That(live.ResolveTrapContact(live.NextTrapContact).Reason, Is.EqualTo(FineTrapResolution.RecipientDefeated));
+            var zero = live.ResolveTrapContact(live.NextTrapContact);
+            Assert.That(zero.Reason, Is.EqualTo(FineTrapResolution.Activated));
+            Assert.That(zero.AppliedDamage, Is.Zero);
+            Assert.That(zero.HeatPressure, Is.EqualTo(-1));
+            Assert.That(live.Held("b"), Is.False);
+            Assert.That(live.NextDeadline, Is.Null);
+        }
+
+        [Test]
         public void ChecksInitialOverlapOnlyForAdventurersAndDoesNotContactOnInterruptedMove()
         {
             var contacts = new FineTrapContacts(new[] { Trap("initial", 0, 0, -1, new FineCell(0, 0)),

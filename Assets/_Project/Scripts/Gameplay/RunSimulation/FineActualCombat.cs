@@ -61,6 +61,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal FineCombatStatus Status { get; private set; } = FineCombatStatus.Active;
         internal long? NextRoundAt { get; private set; }
         internal int CompletedRounds => rounds;
+        internal long? NextDeadline
+        {
+            get
+            {
+                long? motionDue = motion.NextDeadline;
+                if (!NextRoundAt.HasValue) return motionDue;
+                return motionDue.HasValue ? Math.Min(NextRoundAt.Value, motionDue.Value) : NextRoundAt;
+            }
+        }
 
         internal FineActualCombat(FineFloorGeometry floor, FineMotion motion, FineWithdrawal retreat,
             ActualLevelCombatRules rules, CombatC0QualificationConfig config, string room, IEnumerable<Binding> bindings,
@@ -132,12 +141,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (horizon < motion.Now) throw new ArgumentOutOfRangeException(nameof(horizon));
             arrivals = Array.Empty<FineMotion.Arrival>();
             hits = Array.Empty<Hit>();
-            if (!NextRoundAt.HasValue) return false;
-            long? nextMotion = motion.NextDeadline;
-            long due = nextMotion.HasValue ? Math.Min(nextMotion.Value, NextRoundAt.Value) : NextRoundAt.Value;
-            if (due > horizon) return false;
-            if (nextMotion == due) arrivals = retreat.Advance();
-            else motion.ReachDecisionTime(due);
+            long? due = NextDeadline;
+            if (!due.HasValue || due.Value > horizon) return false;
+            if (motion.NextDeadline == due) arrivals = retreat.Advance();
+            else motion.ReachDecisionTime(due.Value);
             if (NextRoundAt == due) hits = ResolveDueRound();
             return true;
         }
@@ -213,9 +220,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var others = new Dictionary<FineCell, int>();
             foreach (var actor in bodies.Values)
             {
-                if (actor.Id == from.Id || actor.Id == to.Id ||
-                    (attack.Delivery == FineDeliveryKind.Projectile && actor.Adventurer == from.Adventurer))
-                    continue;
+                if (actor.Id == from.Id || actor.Id == to.Id) continue;
                 foreach (var cell in actor.Mask.At(actor.Anchor)) others.Add(cell, participants[actor.Id].Binding.Height);
             }
             return FineDelivery.TrySelectPair(floor, attack, from.Mask.At(from.Anchor), to.Mask.At(to.Anchor),

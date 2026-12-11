@@ -104,6 +104,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineMotion.Arrival[] Advance()
         {
             var arrivals = motion.CompleteNext();
+            RecordArrivals(arrivals);
+            return arrivals;
+        }
+
+        internal void RecordArrivals(IReadOnlyList<FineMotion.Arrival> arrivals)
+        {
             foreach (var arrival in arrivals)
             {
                 if (!returning || outwardTransitions.Remove(arrival.Id)) atlas.Record(arrival);
@@ -115,7 +121,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         reachedDefenders[arrival.Id] = (arrival.Turn?.After ?? arrival.BeforeMask).At(arrival.After).ToArray();
                 }
             }
-            return arrivals;
         }
 
         internal FineReturnProgress Continue(int work, int? stateCapacity = null)

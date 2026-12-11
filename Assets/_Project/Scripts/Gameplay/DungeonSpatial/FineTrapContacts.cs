@@ -68,14 +68,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal readonly FineReachedTrap Contact;
         internal readonly FineTrapResolution Reason;
         internal readonly int Damage;
+        internal readonly int HealthBefore, HealthAfter;
+        internal int AppliedDamage => HealthBefore - HealthAfter;
         internal readonly int HeatPressure;
         internal readonly long At;
 
-        internal FineTrapOutcome(FineReachedTrap contact, FineTrapResolution reason, int damage, int heatPressure, long at)
+        internal FineTrapOutcome(FineReachedTrap contact, FineTrapResolution reason, int damage, int healthBefore, int healthAfter, int heatPressure, long at)
         {
             Contact = contact;
             Reason = reason;
             Damage = damage;
+            HealthBefore = healthBefore;
+            HealthAfter = healthAfter;
             HeatPressure = heatPressure;
             At = at;
         }
@@ -86,12 +90,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         private readonly Dictionary<FineCell, List<FineTrapTrigger>> byCell = new Dictionary<FineCell, List<FineTrapTrigger>>();
         private readonly HashSet<string> spent = new HashSet<string>(StringComparer.Ordinal);
-        private readonly List<FineReachedTrap> pending = new List<FineReachedTrap>();
+        private readonly SortedSet<FineReachedTrap> pending = new SortedSet<FineReachedTrap>(
+            Comparer<FineReachedTrap>.Create(CompareContacts));
         private readonly Func<FineReachedTrap, bool> canAuthorize;
         private readonly long interval;
         private readonly double mitigation;
         private bool bound;
-        internal long? NextDue => pending.Select(contact => (long?)contact.Due).Min();
+        internal long? NextDue => pending.Min?.Due;
 
         internal FineTrapContacts(IEnumerable<FineTrapTrigger> triggers, long interval,
             double mitigation, Func<FineReachedTrap, bool> canAuthorize)
@@ -122,7 +127,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal void Reach(string actor, string visit, FineCell pose, ISet<FineCell> swept,
-            ISet<FineCell> endpoint, long now, ICollection<FineTrapOutcome> outcomes)
+            ISet<FineCell> endpoint, long now, int health, ICollection<FineTrapOutcome> outcomes)
         {
             var found = new Dictionary<FineTrapTrigger, List<FineCell>>();
             foreach (var cell in swept)
@@ -139,39 +144,53 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var contact = new FineReachedTrap(pair.Key, actor, visit, pose, pair.Value.OrderBy(cell => cell).ToArray(),
                     pair.Value.Any(endpoint.Contains), now, checked(now + interval));
                 if (spent.Contains(pair.Key.AssignmentId))
-                    outcomes.Add(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, 0, now));
-                else pending.Add(contact);
+                    outcomes.Add(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
+                else if (!pending.Add(contact))
+                    throw new InvalidOperationException("fine.trap.duplicate_reached_contact");
             }
         }
 
-        internal void Resolve(long now, Func<string, bool> alive, Func<double> expertise, Action<string, int> damage,
-            ICollection<FineTrapOutcome> outcomes)
+        internal FineReachedTrap PeekNext() => pending.Min;
+
+        private static int CompareContacts(FineReachedTrap left, FineReachedTrap right)
         {
-            // One interval per reached actor batch. At a shared due time older reached
-            // events win first, then placement order and stable actor identity.
-            var due = pending.Where(contact => contact.Due == now).OrderBy(contact => contact.ReachedAt)
-                .ThenBy(contact => contact.Trigger.Sequence).ThenBy(contact => contact.Trigger.AssignmentId, StringComparer.Ordinal)
-                .ThenBy(contact => contact.Actor, StringComparer.Ordinal).ToArray();
-            foreach (var contact in due)
+            int due = left.Due.CompareTo(right.Due);
+            if (due != 0) return due;
+            int reach = left.ReachedAt.CompareTo(right.ReachedAt);
+            if (reach != 0) return reach;
+            int placement = left.Trigger.Sequence.CompareTo(right.Trigger.Sequence);
+            if (placement != 0) return placement;
+            int assignment = StringComparer.Ordinal.Compare(left.Trigger.AssignmentId, right.Trigger.AssignmentId);
+            if (assignment != 0) return assignment;
+            int actor = StringComparer.Ordinal.Compare(left.Actor, right.Actor);
+            return actor != 0 ? actor : StringComparer.Ordinal.Compare(left.Visit, right.Visit);
+        }
+
+        internal FineTrapOutcome ResolveNext(long now, FineReachedTrap expected, Func<string, int> health,
+            Func<double> expertise, Action<string, int> damage)
+        {
+            var contact = PeekNext();
+            if (contact == null || contact.Due != now || !ReferenceEquals(contact, expected))
+                throw new InvalidOperationException("fine.trap.invalid_due_contact");
+
+            var trigger = contact.Trigger;
+            var reason = FineTrapResolution.Activated;
+            int before = health(contact.Actor);
+            int nominal = 0;
+            if (before == 0) reason = FineTrapResolution.RecipientDefeated;
+            else if (spent.Contains(trigger.AssignmentId)) reason = FineTrapResolution.AlreadyActivated;
+            else if (!canAuthorize(contact)) reason = FineTrapResolution.ApparatusUnavailable;
+            else
             {
-                var trigger = contact.Trigger;
-                var reason = FineTrapResolution.Activated;
-                int applied = 0;
-                if (!alive(contact.Actor)) reason = FineTrapResolution.RecipientDefeated;
-                else if (spent.Contains(trigger.AssignmentId)) reason = FineTrapResolution.AlreadyActivated;
-                else if (!canAuthorize(contact)) reason = FineTrapResolution.ApparatusUnavailable;
-                else
-                {
-                    int raw = RunEncounterResolver.Interpolate(trigger.MinimumDamage, trigger.MaximumDamage, trigger.Severity);
-                    double multiplier = Math.Max(0d, Math.Min(1d, 1d - mitigation * expertise()));
-                    applied = (int)Math.Round(raw * multiplier, MidpointRounding.AwayFromZero);
-                    damage(contact.Actor, applied);
-                    spent.Add(trigger.AssignmentId);
-                }
-                pending.Remove(contact);
-                outcomes.Add(new FineTrapOutcome(contact, reason, applied,
-                    reason == FineTrapResolution.Activated ? trigger.HeatPressure : 0, now));
+                int raw = RunEncounterResolver.Interpolate(trigger.MinimumDamage, trigger.MaximumDamage, trigger.Severity);
+                double multiplier = Math.Max(0d, Math.Min(1d, 1d - mitigation * expertise()));
+                nominal = (int)Math.Round(raw * multiplier, MidpointRounding.AwayFromZero);
+                damage(contact.Actor, nominal);
+                spent.Add(trigger.AssignmentId);
             }
+            pending.Remove(contact);
+            return new FineTrapOutcome(contact, reason, nominal, before, health(contact.Actor),
+                reason == FineTrapResolution.Activated ? trigger.HeatPressure : 0, now);
         }
     }
 }
