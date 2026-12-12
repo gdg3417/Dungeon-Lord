@@ -1,0 +1,297 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    // Produced by complete-save validation after regeneration of the reference.
+    // A decoded FineForegroundReference alone is not a validated save.
+    internal sealed class FineSavePublicationBinding
+    {
+        internal string SaveId { get; }
+        internal long Sequence { get; }
+        internal FineForegroundReference Reference { get; }
+        internal UnixTimePoint AccountedWall { get; }
+
+        internal FineSavePublicationBinding(string saveId, long sequence, FineForegroundReference reference, UnixTimePoint wall)
+        {
+            if (!FineAcceptedInputReceipt.IsHex(saveId, 32) || sequence < 1 || reference == null ||
+                wall == null || wall.Seconds <= 0 ||
+                reference.Inputs.Any(input => input.Kind == FineForegroundReference.InputKind.Observe &&
+                    input.WallEndpoint.CompareTo(wall) > 0))
+                throw new InvalidDataException(FineAcceptedInputReceipt.Invalid);
+            SaveId = saveId;
+            Sequence = sequence;
+            Reference = reference;
+            AccountedWall = wall;
+        }
+    }
+
+    // Separate bounded H1 evidence. It stores digests, not the input ledger
+    // or a second save. The active save rename selects the committed member.
+    internal sealed class FineAcceptedInputReceipt
+    {
+        internal const string Tag = "fine.h1.accepted-input.v1";
+        internal const string Invalid = "save.fine_input_provenance_invalid";
+        internal const int MaximumBytes = 1024;
+        internal string SaveId { get; }
+        internal long Sequence { get; }
+        internal string Predecessor { get; }
+        internal string PreviousReceipt { get; }
+        internal string Candidate { get; }
+        internal string ReferenceRoot { get; }
+        internal string Transcript { get; }
+        internal string Confirmed { get; }
+        internal string RecoveryContext { get; }
+        internal long Accepted { get; }
+        internal FineOuterTime Processed { get; }
+        internal long Closed { get; }
+        internal UnixTimePoint Wall { get; }
+
+        private FineAcceptedInputReceipt(string saveId, long sequence, string predecessor, string previousReceipt,
+            string candidate, string root, string transcript, string confirmed, string context, long accepted,
+            FineOuterTime processed, long closed, UnixTimePoint wall)
+        {
+            bool initial = sequence == 1;
+            if (!IsHex(saveId, 32) || sequence < 1 ||
+                (initial ? predecessor != "" || previousReceipt != "" :
+                    !IsHex(predecessor, 64) || !IsHex(previousReceipt, 64) || predecessor == candidate) ||
+                !IsHex(candidate, 64) || !IsHex(root, 64) || !IsHex(transcript, 64) ||
+                !IsHex(confirmed, 64) || !IsHex(context, 64) || !processed.IsInitialized ||
+                accepted < 0 || processed.CompareTo(new FineOuterTime(accepted, 0)) > 0 ||
+                closed != processed.Milliseconds || wall == null || wall.Seconds <= 0)
+                throw new InvalidDataException(Invalid);
+            SaveId = saveId;
+            Sequence = sequence;
+            Predecessor = predecessor;
+            PreviousReceipt = previousReceipt;
+            Candidate = candidate;
+            ReferenceRoot = root;
+            Transcript = transcript;
+            Confirmed = confirmed;
+            RecoveryContext = context;
+            Accepted = accepted;
+            Processed = processed;
+            Closed = closed;
+            Wall = wall;
+        }
+
+        internal static FineAcceptedInputReceipt Issue(FineSavePublicationBinding binding, byte[] candidate,
+            FineAcceptedInputReceipt previous, SpatialSerializedInputLimits limits)
+        {
+            var reference = binding.Reference;
+            var next = new FineAcceptedInputReceipt(binding.SaveId, binding.Sequence, previous?.Candidate ?? "",
+                previous == null ? "" : SpatialContractSha256.Compute(previous.Encode()),
+                SpatialContractSha256.Compute(candidate), reference.RootIdentity,
+                SpatialContractSha256.Compute(reference.Encode(limits)), reference.ConfirmedIdentity,
+                reference.RecoveryContext, reference.AcceptedThrough, reference.ProcessedThrough,
+                reference.ClosedThrough, binding.AccountedWall);
+            if (previous != null && !next.Follows(previous)) throw new InvalidDataException(Invalid);
+            return next;
+        }
+
+        internal bool Follows(FineAcceptedInputReceipt predecessor) =>
+            predecessor != null && predecessor.Sequence < long.MaxValue &&
+            Sequence == predecessor.Sequence + 1 && SaveId == predecessor.SaveId &&
+            Predecessor == predecessor.Candidate && PreviousReceipt == SpatialContractSha256.Compute(predecessor.Encode()) &&
+            ReferenceRoot == predecessor.ReferenceRoot && RecoveryContext == predecessor.RecoveryContext && Accepted >= predecessor.Accepted &&
+            Processed.CompareTo(predecessor.Processed) >= 0 && Wall.CompareTo(predecessor.Wall) >= 0;
+
+        internal bool Matches(byte[] active, FineSavePublicationBinding binding, SpatialSerializedInputLimits limits)
+        {
+            if (binding == null || SaveId != binding.SaveId || Sequence != binding.Sequence ||
+                Candidate != SpatialContractSha256.Compute(active)) return false;
+            var reference = binding.Reference;
+            return ReferenceRoot == reference.RootIdentity && Transcript == SpatialContractSha256.Compute(reference.Encode(limits)) &&
+                Confirmed == reference.ConfirmedIdentity && RecoveryContext == reference.RecoveryContext &&
+                Accepted == reference.AcceptedThrough && Processed.Equals(reference.ProcessedThrough) &&
+                Closed == reference.ClosedThrough && Wall.Equals(binding.AccountedWall);
+        }
+
+        internal byte[] Encode() => RunCheckpointCodec.Bytes(writer =>
+        {
+            writer.Write(Tag); writer.Write(FineSuccessorRegistry.Scheduler); writer.Write(FineSuccessorRegistry.Executable);
+            writer.Write(SaveId); writer.Write(Sequence); writer.Write(Predecessor); writer.Write(PreviousReceipt);
+            writer.Write(Candidate); writer.Write(ReferenceRoot); writer.Write(Transcript); writer.Write(Confirmed);
+            writer.Write(RecoveryContext); writer.Write(Accepted); writer.Write(Processed.Milliseconds);
+            writer.Write(Processed.SubMillisecond); writer.Write(Closed); writer.Write(Wall.Seconds); writer.Write(Wall.Fraction100ns);
+        });
+
+        internal static FineAcceptedInputReceipt Read(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length > MaximumBytes) throw new InvalidDataException(Invalid);
+            using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
+            if (reader.ReadString() != Tag || reader.ReadString() != FineSuccessorRegistry.Scheduler ||
+                reader.ReadString() != FineSuccessorRegistry.Executable) throw new InvalidDataException(Invalid);
+            var result = new FineAcceptedInputReceipt(reader.ReadString(), reader.ReadInt64(), reader.ReadString(),
+                reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(),
+                reader.ReadString(), reader.ReadInt64(), new FineOuterTime(reader.ReadInt64(), reader.ReadInt32()),
+                reader.ReadInt64(), new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()));
+            if (!ExactCompleteSaveAtomicPersistence.Same(bytes, result.Encode())) throw new InvalidDataException(Invalid);
+            return result;
+        }
+
+        internal static bool IsHex(string value, int length) => value?.Length == length &&
+            value.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f');
+    }
+
+    internal static partial class ExactCompleteSaveAtomicPersistence
+    {
+        internal enum FineOpenState { Missing, Confirmed, RecoveryRequired }
+
+        private sealed class FinePaths
+        {
+            internal string Active { get; }
+            internal string Directory { get; }
+            internal string Current { get; }
+            internal string Pending { get; }
+            internal string Preparation { get; }
+
+            internal FinePaths(string active, ISpatialMigrationFileSystem files)
+            {
+                if (string.IsNullOrEmpty(active) || Path.GetFullPath(active) != active) throw new IOException();
+                Active = active;
+                Directory = Path.GetDirectoryName(active);
+                Current = active + ".fine-input.receipt";
+                Pending = active + ".fine-input.pending";
+                Preparation = active + ".fine-input.prepare";
+                RequireContained(files, Active, Current, Pending, Preparation);
+            }
+
+            internal string CreationCandidate(string candidate) =>
+                Active + ".canonical-write-0000000000000000-" + candidate.Substring(0, 16) + ".candidate";
+
+            internal void RequireContained(ISpatialMigrationFileSystem files, params string[] paths)
+            {
+                if (paths.Any(path => !files.IsPathContainedWithoutRedirection(Directory, path))) throw new IOException();
+            }
+        }
+
+        // Only after the owning validator has authenticated this candidate
+        // may H1 issue a receipt. Startup uses the same validator to regenerate
+        // candidate semantics, and separately verifies the retained evidence.
+        internal static string PersistFine(string activePath, ISpatialMigrationFileSystem files,
+            byte[] original, byte[] candidate, SpatialSerializedInputLimits limits,
+            Func<byte[], FineSavePublicationBinding> validate)
+        {
+            if (files == null || candidate == null || validate == null || !limits.IsValid)
+                return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
+            try
+            {
+                var paths = new FinePaths(activePath, files);
+                var binding = validate((byte[])candidate.Clone());
+                if (binding == null) return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
+                // A stale caller must not retire the actual current transaction's evidence.
+                if (original == null ? files.Exists(paths.Active) : !files.Exists(paths.Active) ||
+                    !Same(files.ReadAllBytes(paths.Active), original))
+                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+                var status = RecoverFine(paths, files, limits, validate, out var active, out var previous);
+                if (original == null ? status != FineOpenState.Missing :
+                    status != FineOpenState.Confirmed || !Same(active, original))
+                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+                if (original != null && Same(original, candidate))
+                    return previous.Matches(candidate, binding, limits) ? null :
+                        DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+                var next = FineAcceptedInputReceipt.Issue(binding, candidate, previous, limits);
+
+                // Stage initial bytes before publication evidence. A creation
+                // candidate without that evidence cannot authorize a reset.
+                if (original == null)
+                {
+                    string creation = paths.CreationCandidate(next.Candidate);
+                    paths.RequireContained(files, creation);
+                    files.WriteAllBytesDurable(creation, candidate);
+                    if (!Same(files.ReadAllBytes(creation), candidate)) throw new IOException();
+                }
+
+                byte[] receipt = next.Encode();
+                files.WriteAllBytesDurable(paths.Preparation, receipt);
+                if (!Same(files.ReadAllBytes(paths.Preparation), receipt)) throw new IOException();
+                files.MoveSameDirectoryAtomic(paths.Preparation, paths.Pending);
+                files.FlushDirectory(paths.Directory);
+
+                if (original != null)
+                {
+                    var result = Persist(activePath, files, original, candidate, limits.MaximumCollectionRecords,
+                        durable => next.Matches(durable, validate(durable), limits));
+                    if (result != null) return result;
+                }
+
+                return RecoverFine(paths, files, limits, validate, out var durableActive, out var durableReceipt) ==
+                    FineOpenState.Confirmed && Same(durableActive, candidate) && durableReceipt.Sequence == next.Sequence
+                        ? null : DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+            }
+            catch { return DetachedCanonicalWriteAuthority.RecoveryRequiredReason; }
+        }
+
+        internal static FineOpenState RecoverFine(string activePath, ISpatialMigrationFileSystem files,
+            SpatialSerializedInputLimits limits, Func<byte[], FineSavePublicationBinding> validate, out byte[] active)
+        {
+            active = null;
+            try
+            {
+                if (files != null && limits.IsValid && validate != null)
+                    return RecoverFine(new FinePaths(activePath, files), files, limits, validate, out active, out _);
+            }
+            catch { active = null; }
+            return FineOpenState.RecoveryRequired;
+        }
+
+        private static FineOpenState RecoverFine(FinePaths paths, ISpatialMigrationFileSystem files,
+            SpatialSerializedInputLimits limits, Func<byte[], FineSavePublicationBinding> validate,
+            out byte[] active, out FineAcceptedInputReceipt retained)
+        {
+            const FineOpenState refused = FineOpenState.RecoveryRequired;
+            active = null;
+            retained = null;
+            bool preparing = files.Exists(paths.Preparation);
+            var current = files.Exists(paths.Current) ? FineAcceptedInputReceipt.Read(files.ReadAllBytes(paths.Current)) : null;
+            var pending = files.Exists(paths.Pending) ? FineAcceptedInputReceipt.Read(files.ReadAllBytes(paths.Pending)) : null;
+            if (pending != null && (preparing || (current == null ? pending.Sequence != 1 : !pending.Follows(current))))
+                return refused;
+
+            if (!files.Exists(paths.Active))
+            {
+                if (current != null || preparing) return refused;
+                if (pending == null) return DiscoverOwnedEvidence(paths.Active, files, limits.MaximumCollectionRecords).Count == 0
+                    ? FineOpenState.Missing : refused;
+                string creation = paths.CreationCandidate(pending.Candidate);
+                paths.RequireContained(files, creation);
+                if (!files.Exists(creation)) return refused;
+                var staged = files.ReadAllBytes(creation);
+                if (!pending.Matches(staged, validate(staged), limits)) return refused;
+                files.MoveSameDirectoryAtomic(creation, paths.Active);
+            }
+
+            var bytes = files.ReadAllBytes(paths.Active);
+            var binding = validate((byte[])bytes.Clone());
+            bool selectsCurrent = current?.Matches(bytes, binding, limits) == true;
+            bool selectsPending = pending?.Matches(bytes, binding, limits) == true;
+            if (selectsCurrent == selectsPending) return refused;
+            // Re-establish directory durability on cold recovery, even when
+            // the file and receipt already agree after an interrupted flush.
+            files.FlushDirectory(paths.Directory);
+            if (!Same(files.ReadAllBytes(paths.Active), bytes)) return refused;
+
+            retained = selectsPending ? pending : current;
+            if (selectsPending)
+            {
+                if (current == null) files.MoveSameDirectoryAtomic(paths.Pending, paths.Current);
+                else files.ReplaceSameDirectoryAtomic(paths.Pending, paths.Current);
+                files.FlushDirectory(paths.Directory);
+            }
+            if (!Same(files.ReadAllBytes(paths.Current), retained.Encode())) return refused;
+
+            // Retire only after one complete active/receipt pair has been proven.
+            if (selectsCurrent && pending != null) files.DeleteFile(paths.Pending);
+            if (preparing) files.DeleteFile(paths.Preparation);
+            if (SettleAllEvidence(files, paths.Active, paths.Directory, bytes, limits.MaximumCollectionRecords) != null)
+                return refused;
+            files.FlushDirectory(paths.Directory);
+            active = bytes;
+            return FineOpenState.Confirmed;
+        }
+    }
+}

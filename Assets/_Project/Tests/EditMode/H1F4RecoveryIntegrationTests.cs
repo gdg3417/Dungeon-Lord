@@ -3258,6 +3258,186 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
 
 
+        [Test]
+        public void H1FineInputReceiptDistinguishesAlternativeAcceptedHorizon()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            byte[] selected = test.Frame(1, 2), alternative = test.Frame(2, 2);
+            Assert.That(test.Publish(test.Initial, selected), Is.Null);
+            Assert.That(test.Recover(out var cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
+            CollectionAssert.AreEqual(selected, cold);
+            Assert.That(test.Files.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }));
+
+            var receipt = test.Files.ReadAllBytes(test.ReceiptPath);
+            test.Files.Seed(test.Path, alternative);
+            Assert.That(test.Validate(alternative), Is.Not.Null, "Separate wire-valid candidate.");
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(alternative, test.Files.ReadAllBytes(test.Path));
+            CollectionAssert.AreEqual(receipt, test.Files.ReadAllBytes(test.ReceiptPath));
+
+            test.Files.Seed(test.Path, selected);
+            test.Files.RemoveSeededEvidence(test.ReceiptPath);
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(selected, test.Files.ReadAllBytes(test.Path));
+
+            test.Files.Seed(test.ReceiptPath, receipt);
+            Assert.That(test.Publish(test.Initial, alternative), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+            Assert.That(test.Publish(selected, selected), Is.Null, "An exact retry spends no publication sequence.");
+            CollectionAssert.AreEqual(receipt, test.Files.ReadAllBytes(test.ReceiptPath));
+        }
+
+        [Test]
+        public void H1FineInputReceiptColdRecoveryAtEachDurableUpdateBoundary()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            byte[] selected = test.Frame(1, 2);
+            var observed = new ReceiptCrashSnapshots(test.Files);
+            Assert.That(test.Publish(test.Initial, selected, observed), Is.Null);
+
+            Assert.That(observed.Snapshots.Count, Is.GreaterThan(10));
+            bool sawPrior = false, sawSuccessor = false;
+            foreach (var snapshot in observed.Snapshots)
+            {
+                var cold = new Faults.DeterministicFileSystem();
+                foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
+                Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
+                    snapshot.Cut);
+                // Active-save replacement, rather than receipt promotion,
+                // determines whether the shorter observation is accepted.
+                CollectionAssert.AreEqual(snapshot.Files[test.Path], active, snapshot.Cut);
+                sawPrior |= active.SequenceEqual(test.Initial);
+                sawSuccessor |= active.SequenceEqual(selected);
+                Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
+                Assert.That(test.Recover(out var again, cold),
+                    Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed), snapshot.Cut);
+                CollectionAssert.AreEqual(active, again, snapshot.Cut);
+            }
+            Assert.That(sawPrior && sawSuccessor, Is.True);
+        }
+
+        [Test]
+        public void H1FineInputReceiptSeparatesCleanCreationFromUnprovedPreparation()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Missing));
+            var observed = new ReceiptCrashSnapshots(test.Files);
+            Assert.That(test.PublishFirst(observed), Is.Null);
+
+            foreach (var snapshot in observed.Snapshots)
+            {
+                var cold = new Faults.DeterministicFileSystem();
+                foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
+                bool stagedOnly = !snapshot.Files.ContainsKey(test.Path) &&
+                    !snapshot.Files.ContainsKey(test.Path + ".fine-input.pending");
+                if (stagedOnly)
+                {
+                    Assert.That(test.Recover(out _, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired),
+                        snapshot.Cut);
+                    Assert.That(cold.Paths, Is.EquivalentTo(snapshot.Files.Keys), snapshot.Cut);
+                    continue;
+                }
+                Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
+                    snapshot.Cut);
+                CollectionAssert.AreEqual(test.Initial, active);
+                Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
+            }
+        }
+
+        [Test]
+        public void H1FineInputReceiptContradictoryPendingAndTornPreparationPreserveProvenState()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            string prep = test.Path + ".fine-input.prepare";
+            string pending = test.Path + ".fine-input.pending";
+            test.Files.EnablePartialWriteFailure(6, path => path == prep);
+            Assert.That(test.Publish(test.Initial, test.Frame(1, 2)), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+            Assert.That(test.Files.Exists(prep), Is.True);
+            Assert.That(test.Recover(out var active), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
+            CollectionAssert.AreEqual(test.Initial, active);
+            Assert.That(test.Files.Exists(prep), Is.False);
+
+            var existing = test.Files.ReadAllBytes(test.ReceiptPath);
+            test.Files.Seed(pending, existing); // A valid receipt with the wrong predecessor and sequence.
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(existing, test.Files.ReadAllBytes(pending));
+            CollectionAssert.AreEqual(existing, test.Files.ReadAllBytes(test.ReceiptPath));
+            CollectionAssert.AreEqual(test.Initial, test.Files.ReadAllBytes(test.Path));
+        }
+
+        private sealed class ReceiptCrashSnapshots : ISpatialMigrationFileSystem
+        {
+            private readonly Faults.DeterministicFileSystem files;
+            internal readonly List<(string Cut, Dictionary<string, byte[]> Files)> Snapshots = new();
+
+            internal ReceiptCrashSnapshots(Faults.DeterministicFileSystem files) => this.files = files;
+
+            public bool Exists(string path) => files.Exists(path);
+            public byte[] ReadAllBytes(string path) => files.ReadAllBytes(path);
+            public bool IsPathContainedWithoutRedirection(string directory, string path) =>
+                files.IsPathContainedWithoutRedirection(directory, path);
+            public IReadOnlyList<string> EnumerateFiles(string directory, string pattern, int max) => files.EnumerateFiles(directory, pattern, max);
+            public void WriteAllBytesDurable(string path, byte[] bytes)
+            { files.WriteAllBytesDurable(path, bytes); Record("durable write", path); }
+            public void ReplaceSameDirectoryAtomic(string staging, string active)
+            { files.ReplaceSameDirectoryAtomic(staging, active); Record("atomic replacement", active); }
+            public void MoveSameDirectoryAtomic(string staging, string destination)
+            { files.MoveSameDirectoryAtomic(staging, destination); Record("no-clobber move", destination); }
+            public void FlushDirectory(string directory)
+            { files.FlushDirectory(directory); Record("directory flush", directory); }
+            public void DeleteFile(string path)
+            { files.DeleteFile(path); Record("evidence retirement", path); }
+
+            private void Record(string operation, string path) =>
+                Snapshots.Add((operation + " " + System.IO.Path.GetFileName(path), files.Paths.ToDictionary(
+                    name => name, name => files.ReadAllBytes(name))));
+        }
+
+        private sealed class FineReceiptFixture
+        {
+            private static readonly string Root = new string('a', 64), Context = new string('b', 64), SaveId = new string('c', 32);
+            internal readonly Faults.DeterministicFileSystem Files = new();
+            internal readonly string Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(), "fine-input-receipt-probe", "save.json"));
+            internal string ReceiptPath => Path + ".fine-input.receipt";
+            private static readonly SpatialSerializedInputLimits Limits = new(4096, 512, 16, 1024, 4);
+            private static readonly FineOuterTime Start = new(0, 0);
+            internal byte[] Initial => Frame(0, 1);
+
+            // Focused publication fixtures pass reference bytes through the wire
+            // validator. They do not open a native save or prove cold replay.
+            internal byte[] Frame(long horizon, int sequence)
+            {
+                var wall = new UnixTimePoint(100, (int)horizon * 10000);
+                var inputs = horizon == 0 ? Array.Empty<FineForegroundReference.RecordedInput>() : new[] {
+                    FineForegroundReference.RecordedInput.Observe(Start, Root, horizon, wall)
+                };
+                string state = SpatialContractSha256.Compute(RunCheckpointCodec.Bytes(w => { w.Write(horizon); w.Write(sequence); }));
+                return RunCheckpointCodec.Bytes(w =>
+                {
+                    w.Write(sequence);
+                    w.Write(FineForegroundReference.Create(Root, Context, state, horizon, Start, 0, inputs, Limits).Encode(Limits));
+                });
+            }
+
+            internal FineSavePublicationBinding Validate(byte[] data)
+            {
+                if (data.Length < 4 || !FineForegroundReference.TryDecode(data.Skip(4).ToArray(), Limits, out var reference)) return null;
+                using var reader = new BinaryReader(new MemoryStream(data, writable: false));
+                return new FineSavePublicationBinding(SaveId, reader.ReadInt32(), reference,
+                    new UnixTimePoint(100, (int)reference.AcceptedThrough * 10000));
+            }
+
+            internal string PublishFirst(ISpatialMigrationFileSystem files = null) => Publish(null, Initial, files);
+            internal string Publish(byte[] prior, byte[] next, ISpatialMigrationFileSystem files = null) =>
+                ExactCompleteSaveAtomicPersistence.PersistFine(Path, files ?? Files, prior, next, Limits, Validate);
+            internal ExactCompleteSaveAtomicPersistence.FineOpenState Recover(out byte[] active, ISpatialMigrationFileSystem files = null) =>
+                ExactCompleteSaveAtomicPersistence.RecoverFine(Path, files ?? Files, Limits, Validate, out active);
+        }
+
+
         private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {
             var fixture = supplied ?? MonsterologyStarterRoom();
