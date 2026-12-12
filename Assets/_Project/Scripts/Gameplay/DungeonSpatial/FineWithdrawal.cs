@@ -40,6 +40,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly FineFloorGeometry floor;
         private FineMotion motion;
         private FineReturnAtlas atlas;
+        private Dictionary<string, FineReturnAtlas> personal = new Dictionary<string, FineReturnAtlas>(StringComparer.Ordinal);
+        private Dictionary<string, HashSet<FineCell>> personalCorpses =
+            new Dictionary<string, HashSet<FineCell>>(StringComparer.Ordinal);
         private HashSet<FineCell> observedCorpses = new HashSet<FineCell>();
         private Dictionary<string, FineCell[]> reachedDefenders =
             new Dictionary<string, FineCell[]>(StringComparer.Ordinal);
@@ -79,6 +82,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var copy = (FineWithdrawal)MemberwiseClone();
             copy.motion = replacement;
             copy.atlas = atlas.ForkCanonical();
+            copy.personal = personal.ToDictionary(pair => pair.Key, pair => pair.Value.ForkCanonical(), StringComparer.Ordinal);
+            copy.personalCorpses = personalCorpses.ToDictionary(pair => pair.Key, pair => new HashSet<FineCell>(pair.Value), StringComparer.Ordinal);
             copy.observedCorpses = new HashSet<FineCell>(observedCorpses);
             copy.reachedDefenders = reachedDefenders.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
             copy.paths = paths.ToDictionary(pair => pair.Key, pair => new Queue<FineReturnSearch.Step>(pair.Value), StringComparer.Ordinal);
@@ -93,6 +98,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool SameAs(FineWithdrawal other) => other != null && atlas.SameAs(other.atlas) &&
             returning == other.returning && outwardTransitions.SetEquals(other.outwardTransitions) &&
             observedCorpses.SetEquals(other.observedCorpses) &&
+            personal.Count == other.personal.Count &&
+            personal.All(pair => other.personal.TryGetValue(pair.Key, out var proof) && pair.Value.SameAs(proof)) &&
+            personalCorpses.Count == other.personalCorpses.Count &&
+            personalCorpses.All(pair => other.personalCorpses.TryGetValue(pair.Key, out var terrain) && pair.Value.SetEquals(terrain)) &&
             reachedDefenders.Keys.OrderBy(id => id, StringComparer.Ordinal)
                 .SequenceEqual(other.reachedDefenders.Keys.OrderBy(id => id, StringComparer.Ordinal)) &&
             reachedDefenders.All(pair => pair.Value.SequenceEqual(other.reachedDefenders[pair.Key])) &&
@@ -123,6 +132,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             observedCorpses.Add(cell);
         }
 
+        internal void ObservePrivate(string actor, IEnumerable<(FineCell A, FineCell B)> openings, IEnumerable<FineCell> corpses)
+        {
+            RequireOrdinary();
+            var proof = atlas.ForkCanonical();
+            foreach (var opening in openings.OrderBy(pair => pair.A).ThenBy(pair => pair.B))
+                proof.ObserveConnection(opening.A, opening.B);
+            personal.Add(actor, proof);
+            var terrain = new HashSet<FineCell>(observedCorpses);
+            terrain.UnionWith(corpses);
+            personalCorpses.Add(actor, terrain);
+        }
+
+        private FineReturnAtlas ProofFor(string actor) => personal.TryGetValue(actor, out var proof) ? proof : atlas;
+
         internal FineReturnProgress StartOrdinary(params FineMotion.Request[] requests)
         {
             RequireOrdinary();
@@ -149,7 +172,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             foreach (var arrival in arrivals)
             {
-                if (!returning || outwardTransitions.Remove(arrival.Id)) atlas.Record(arrival);
+                if (!returning || outwardTransitions.Remove(arrival.Id)) ProofFor(arrival.Id).Record(arrival);
                 else
                 {
                     if (!Consume(assistance, arrival) && paths.TryGetValue(arrival.Id, out var path))
@@ -201,7 +224,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (search == null)
                     {
                         current = jobs.Current;
-                        search = new FineReturnSearch(floor, motion, current.Actor, current.Goal, current.Allows, observedCorpses);
+                        var terrain = personalCorpses.TryGetValue(current.Actor.Id, out var privateTerrain) ? privateTerrain : observedCorpses;
+                        search = new FineReturnSearch(floor, motion, current.Actor, current.Goal, current.Allows, terrain);
                     }
                     int before = search.Expansions;
                     var result = search.Slice(ref work, available, out var plan);
@@ -261,13 +285,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             jobs?.Dispose();
             jobs = roster.Where(actor => actor.Adventurer && !InEntrance(actor.Anchor, actor.Mask) &&
                     CanPlan(actor) && !ReadyForPath(actor))
-                .Where(actor => atlas.KnowsEntrance || actor.Mask.At(actor.Anchor).Any(cell => floor.OptionalAt(cell).Depth > 0))
+                .Where(actor => ProofFor(actor.Id).KnowsEntrance || actor.Mask.At(actor.Anchor).Any(cell => floor.OptionalAt(cell).Depth > 0))
                 .Select(actor => new Job
                 {
                     Actor = actor,
-                    Goal = atlas.KnowsEntrance ? InEntrance : (anchor, mask) =>
+                    Goal = ProofFor(actor.Id).KnowsEntrance ? InEntrance : (anchor, mask) =>
                         mask.At(anchor).All(cell => floor.OptionalAt(cell).Depth == 0),
-                    Allows = atlas.Allows
+                    Allows = ProofFor(actor.Id).Allows
                 }).GetEnumerator();
             search = null;
             coordinating = false;
@@ -284,7 +308,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     intended, out var next)) continue;
                 var blockers = Blocking(claimant.Id, next);
                 RememberBlockers(blockers);
-                if (blockers.Length != 0 && atlas.KnowsEntrance)
+                if (blockers.Length != 0 && ProofFor(claimant.Id).KnowsEntrance)
                 {
                     // Only reached blockers and fellow party members influence
                     // the alternative. Unseen defenders do not enter party routing.
@@ -297,7 +321,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Assistance = true,
                         Goal = InEntrance,
                         Allows = (anchor, mask, request, swept) =>
-                            !swept.Overlaps(observed) && atlas.Allows(anchor, mask, request, swept)
+                            !swept.Overlaps(observed) && ProofFor(claimant.Id).Allows(anchor, mask, request, swept)
                     };
                 }
                 foreach (var blocker in blockers)
@@ -313,7 +337,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Assistance = true,
                         Goal = (anchor, mask) => mask.At(anchor).All(cell => floor.Region(cell) == region && !lane.Contains(cell)),
                         Allows = (anchor, mask, request, swept) => !swept.Overlaps(occupied) &&
-                            (!blocker.Adventurer || atlas.Allows(anchor, mask, request, swept))
+                            (!blocker.Adventurer || ProofFor(blocker.Id).Allows(anchor, mask, request, swept))
                     };
                 }
             }

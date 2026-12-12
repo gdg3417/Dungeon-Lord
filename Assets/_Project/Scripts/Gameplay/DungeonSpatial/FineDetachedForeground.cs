@@ -155,6 +155,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        private sealed class IndividualObservation
+        {
+            internal readonly HashSet<FineCell> Cells = new HashSet<FineCell>();
+            internal readonly HashSet<FineCell> Corpses = new HashSet<FineCell>();
+            internal readonly HashSet<(FineCell A, FineCell B)> Openings = new HashSet<(FineCell, FineCell)>();
+            internal readonly HashSet<string> Defenders = new HashSet<string>(StringComparer.Ordinal);
+
+            internal IndividualObservation Fork()
+            {
+                var clone = new IndividualObservation();
+                clone.Cells.UnionWith(Cells);
+                clone.Corpses.UnionWith(Corpses);
+                clone.Openings.UnionWith(Openings);
+                clone.Defenders.UnionWith(Defenders);
+                return clone;
+            }
+
+            internal bool SameAs(IndividualObservation other) => Cells.SetEquals(other.Cells) &&
+                Corpses.SetEquals(other.Corpses) && Openings.SetEquals(other.Openings) && Defenders.SetEquals(other.Defenders);
+        }
+
         private sealed class Expedition
         {
             internal int Sequence, FloorOrdinal;
@@ -167,6 +188,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal HashSet<FineCell> Known = new HashSet<FineCell>();
             internal HashSet<(FineCell A, FineCell B)> KnownOpenings = new HashSet<(FineCell, FineCell)>();
             internal HashSet<string> KnownDefenders = new HashSet<string>(StringComparer.Ordinal);
+            internal Dictionary<string, IndividualObservation> Observations =
+                new Dictionary<string, IndividualObservation>(StringComparer.Ordinal);
+            internal long CommunicationEvents;
+
+            internal IndividualObservation ObserveAs(string actor)
+            {
+                if (!Observations.TryGetValue(actor, out var observation))
+                    Observations.Add(actor, observation = new IndividualObservation());
+                return observation;
+            }
             internal HashSet<(string Actor, FineCell Anchor)> Explored = new HashSet<(string, FineCell)>();
             internal long NavigationWork;
             internal bool RetreatRequired, CombatStalled;
@@ -192,6 +223,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 copy.Motion = Motion?.ForkCanonical();
                 copy.Combat = Combat?.ForkCanonical(copy.Motion);
                 copy.Withdrawal = Withdrawal?.ForkCanonical(copy.Motion);
+                copy.Observations = Observations.ToDictionary(pair => pair.Key, pair => pair.Value.Fork(), StringComparer.Ordinal);
                 copy.Known = new HashSet<FineCell>(Known);
                 copy.KnownCorpses = new HashSet<FineCell>(KnownCorpses);
                 copy.KnownOpenings = new HashSet<(FineCell A, FineCell B)>(KnownOpenings);
@@ -209,7 +241,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 TransferDue.Equals(other.TransferDue) && LandedAt.Equals(other.LandedAt) &&
                 MaintenanceAt.Equals(other.MaintenanceAt) && LandedCondition == other.LandedCondition &&
                 ActionEvidence == other.ActionEvidence && RetreatProgress == other.RetreatProgress &&
-                KnownCorpses.SetEquals(other.KnownCorpses) &&
+                KnownCorpses.SetEquals(other.KnownCorpses) && CommunicationEvents == other.CommunicationEvents &&
+                Observations.Count == other.Observations.Count && Observations.All(pair =>
+                    other.Observations.TryGetValue(pair.Key, out var observation) && pair.Value.SameAs(observation)) &&
                 RetreatRequired == other.RetreatRequired && CombatStalled == other.CombatStalled &&
                 AdventurerSpill == other.AdventurerSpill && MonsterSpill == other.MonsterSpill && ActionCount == other.ActionCount &&
                 DecisionDue.Equals(other.DecisionDue) && NavigationWork == other.NavigationWork && Known.SetEquals(other.Known) &&
@@ -342,6 +376,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long CompletedCombatActions => Primary.ActionCount;
         internal long? NextCombatDeadline => Primary.Combat?.NextRoundAt;
         internal long NavigationWork => Primary.NavigationWork;
+        internal long CommunicationEvents => Primary.CommunicationEvents;
         internal FineReturnProgress? RetreatProgress => Primary.RetreatProgress;
         internal System.Collections.Generic.IReadOnlyCollection<string> ObservedDefenders => Primary.KnownDefenders.ToArray();
         internal MonsterContinuityRecord DefenderCondition(string id) => confirmed.Continuity.Records.Single(row => row.AssignmentId == id).Copy();
@@ -1116,6 +1151,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var arrival in arrivals)
             {
                 if (!arrival.Adventurer) continue;
+                var observer = expedition.ObserveAs(arrival.Id);
                 var exposed = arrival.Turn == null
                     ? FineTranslation.ExposedCells(arrival.BeforeMask, arrival.Before,
                         arrival.After.X - arrival.Before.X, arrival.After.Y - arrival.Before.Y)
@@ -1126,8 +1162,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var next = point.Offset(direction.X, direction.Y);
                     if (point.CompareTo(next) < 0 && exposed.Contains(next) &&
                         floor.Region(point) != floor.Region(next) && floor.OpenFace(point, next))
-                        expedition.KnownOpenings.Add((point, next));
+                        observer.Openings.Add((point, next));
                 }
+                observer.Cells.UnionWith(exposed);
             }
         }
 
@@ -1158,6 +1195,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         expedition.Withdrawal.ObserveKnownConnection(opening.A, opening.B);
                     foreach (var cell in expedition.KnownCorpses.Where(expedition.Motion.HasCorpse).OrderBy(point => point))
                         expedition.Withdrawal.ObserveKnownCorpse(cell);
+                    foreach (var body in survivors)
+                        if (expedition.Observations.TryGetValue(body.Id, out var local))
+                            expedition.Withdrawal.ObservePrivate(body.Id, local.Openings,
+                                local.Corpses.Where(expedition.Motion.HasCorpse));
                     expedition.Withdrawal.Begin();
                 }
                 if (expedition.Collections.Count == 0)
@@ -1173,15 +1214,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             var sensed = ObserveTerrain(expedition, visit, survivors);
             ObserveDefenders(state, expedition);
-            var hostiles = bodies.Where(body => !body.Adventurer && expedition.KnownDefenders.Contains(body.Id)).ToArray();
-            var nodes = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment) &&
-                node.Cells.Any(expedition.Known.Contains)).ToArray();
+            ShareObservations(expedition, visit, survivors);
+            var liveDefenders = bodies.Where(body => !body.Adventurer).ToArray();
             OfferCollections(expedition, survivors.Where(body => sensed.Contains(body.Anchor) && !expedition.Motion.InFlight(body.Id))
                 .Select(body => body.Id));
             var requests = new List<FineMotion.Request>();
             var entrance = visit.Entrance[0];
-            var terminalMouths = expedition.KnownOpenings.SelectMany(pair => new[] { pair.A, pair.B })
-                .Where(cell => floor.Region(cell) == visit.Completion).Distinct().ToArray();
             int assemblyClearance = survivors.Max(body => Math.Max(
                 body.Mask.Offsets.Max(cell => cell.X) - body.Mask.Offsets.Min(cell => cell.X) + 1,
                 body.Mask.Offsets.Max(cell => cell.Y) - body.Mask.Offsets.Min(cell => cell.Y) + 1));
@@ -1191,6 +1229,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 expedition.Explored.Add((actor.Id, actor.Anchor));
                 if (expedition.Motion.InFlight(actor.Id) || expedition.Motion.Held(actor.Id) ||
                     expedition.Collections.Any(item => item.Collector == actor.Id)) continue;
+                var local = expedition.ObserveAs(actor.Id);
+                var hostiles = liveDefenders.Where(body => local.Defenders.Contains(body.Id) ||
+                    expedition.KnownDefenders.Contains(body.Id)).ToArray();
+                var nodes = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment) &&
+                    node.Cells.Any(cell => local.Cells.Contains(cell) || expedition.Known.Contains(cell))).ToArray();
+                var terminalMouths = local.Openings.Concat(expedition.KnownOpenings).SelectMany(pair => new[] { pair.A, pair.B })
+                    .Where(cell => floor.Region(cell) == visit.Completion).Distinct().ToArray();
                 var knownEnemies = hostiles.Where(enemy => enemy.Station == expedition.Combat?.Room).ToArray();
                 string TargetRegion(FineCell point) => floor.Region(point);
                 bool AtTerminal(FineCell anchor) => actor.Mask.At(anchor).All(cell => TargetRegion(cell) == visit.Completion);
@@ -1233,7 +1278,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     foreach (var direction in Cardinal)
                     {
                         var next = here.Anchor.Offset(direction.X, direction.Y);
-                        if (visited.Contains(next) || !KnownStep(here.Anchor, direction, actor, occupied)) continue;
+                        if (visited.Contains(next) || !KnownStep(here.Anchor, direction, actor, occupied, local)) continue;
                         visited.Add(next);
                         queue.Enqueue((next, here.Anchor.Equals(actor.Anchor) ? direction : here.First));
                     }
@@ -1244,16 +1289,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             expedition.Motion.Start(requests);
 
-            bool KnownStep(FineCell anchor, FineCell direction, FineMotion.ActorDefinition body, ISet<FineCell> occupied)
+            bool KnownStep(FineCell anchor, FineCell direction, FineMotion.ActorDefinition body, ISet<FineCell> occupied,
+                IndividualObservation local)
             {
                 var exposed = FineTranslation.ExposedCells(body.Mask, anchor, direction.X, direction.Y);
-                if (exposed.Any(cell => !expedition.Known.Contains(cell) || occupied.Contains(cell))) return false;
+                if (exposed.Any(cell => (!expedition.Known.Contains(cell) && !local.Cells.Contains(cell)) || occupied.Contains(cell)))
+                    return false;
                 foreach (var cell in body.Mask.At(anchor))
                 {
                     var next = cell.Offset(direction.X, direction.Y);
                     if (floor.Region(cell) == floor.Region(next)) continue;
                     var edge = cell.CompareTo(next) <= 0 ? (cell, next) : (next, cell);
-                    if (!expedition.KnownOpenings.Contains(edge)) return false;
+                    if (!expedition.KnownOpenings.Contains(edge) && !local.Openings.Contains(edge)) return false;
                 }
                 return floor.CanStep(body.Mask, anchor, direction.X, direction.Y);
             }
@@ -1261,33 +1308,82 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private HashSet<FineCell> ObserveTerrain(Expedition expedition, Visit visit, FineMotion.ActorDefinition[] party)
         {
-            var visible = new HashSet<FineCell>();
+            var presence = new HashSet<FineCell>();
             int reach = vision.ReachQuarterFeet / 4;
             foreach (var actor in party)
             {
                 var body = actor.Mask.At(actor.Anchor).ToArray();
-                visible.UnionWith(body);
+                presence.UnionWith(body);
+                var local = expedition.ObserveAs(actor.Id);
+                local.Corpses.UnionWith(body.Where(expedition.Motion.HasCorpse));
                 if (expedition.Explored.Contains((actor.Id, actor.Anchor))) continue;
+                var visible = new HashSet<FineCell>(body);
                 for (int x = -reach; x <= reach; x++)
                 for (int y = -reach; y <= reach; y++)
                 {
                     var target = actor.Anchor.Offset(x, y);
                     if (visible.Contains(target) || !visit.Geometry.Contains(target)) continue;
-                    if (FineDelivery.TrySelectPair(visit.Geometry, vision, body, new[] { target },
-                        NoBodyOcclusion, out _, visit.Solid)) visible.Add(target);
+                    if (CanSee(visit, body, new[] { target })) visible.Add(target);
+                }
+                local.Cells.UnionWith(visible);
+                local.Corpses.UnionWith(visible.Where(expedition.Motion.HasCorpse));
+                foreach (var point in visible)
+                foreach (var direction in Cardinal)
+                {
+                    var next = point.Offset(direction.X, direction.Y);
+                    if (point.CompareTo(next) >= 0 || !visible.Contains(next) ||
+                        visit.Geometry.Region(point) == visit.Geometry.Region(next) || !visit.Geometry.OpenFace(point, next)) continue;
+                    local.Openings.Add((point, next));
                 }
             }
-            expedition.Known.UnionWith(visible);
-            expedition.KnownCorpses.UnionWith(visible.Where(expedition.Motion.HasCorpse));
-            foreach (var point in visible)
-            foreach (var direction in Cardinal)
+            return presence;
+        }
+
+        private bool CanSee(Visit visit, IEnumerable<FineCell> from, IEnumerable<FineCell> to) =>
+            FineDelivery.TrySelectPair(visit.Geometry, vision, from, to, NoBodyOcclusion, out _, visit.Solid);
+
+        private void ShareObservations(Expedition expedition, Visit visit, FineMotion.ActorDefinition[] party)
+        {
+            var living = new HashSet<string>(party.Select(actor => actor.Id), StringComparer.Ordinal);
+            foreach (var observer in expedition.Observations.Keys.Where(id => !living.Contains(id)).ToArray())
+                expedition.Observations.Remove(observer);
+            // The party's common pool records an actual exchange along a chain
+            // of mutually visible living members. A separated member navigates
+            // with previous common facts and its own private observations.
+            if (party.Length < 2 || !HasCommunicationChain(party, visit)) return;
+            foreach (var actor in party)
             {
-                var next = point.Offset(direction.X, direction.Y);
-                if (point.CompareTo(next) >= 0 || !visible.Contains(next) ||
-                    visit.Geometry.Region(point) == visit.Geometry.Region(next) || !visit.Geometry.OpenFace(point, next)) continue;
-                expedition.KnownOpenings.Add((point, next));
+                var local = expedition.ObserveAs(actor.Id);
+                int before = expedition.Known.Count + expedition.KnownOpenings.Count +
+                    expedition.KnownCorpses.Count + expedition.KnownDefenders.Count;
+                expedition.Known.UnionWith(local.Cells);
+                expedition.KnownOpenings.UnionWith(local.Openings);
+                expedition.KnownCorpses.UnionWith(local.Corpses);
+                expedition.KnownDefenders.UnionWith(local.Defenders);
+                if (before != expedition.Known.Count + expedition.KnownOpenings.Count +
+                    expedition.KnownCorpses.Count + expedition.KnownDefenders.Count)
+                    expedition.CommunicationEvents = checked(expedition.CommunicationEvents + 1);
             }
-            return visible;
+        }
+
+        private bool HasCommunicationChain(FineMotion.ActorDefinition[] party, Visit visit)
+        {
+            var bodies = party.Select(actor => actor.Mask.At(actor.Anchor).ToArray()).ToArray();
+            var found = new HashSet<int> { 0 };
+            var queue = new Queue<int>();
+            queue.Enqueue(0);
+            while (queue.Count != 0)
+            {
+                int from = queue.Dequeue();
+                for (int next = 1; next < bodies.Length; next++)
+                {
+                    if (found.Contains(next) || !CanSee(visit, bodies[from], bodies[next]) || !CanSee(visit, bodies[next], bodies[from]))
+                        continue;
+                    found.Add(next);
+                    queue.Enqueue(next);
+                }
+            }
+            return found.Count == bodies.Length;
         }
 
         private void ObserveDefenders(State state, Expedition expedition)
@@ -1300,11 +1396,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Same-room line of sight at committed positions. A line behind a
             // closed face or a solid authored node cannot reveal a defender.
             var obstructions = visit.Solid;
-            var visible = visit.Defenders.Where(defender => bodies.TryGetValue(run + "/" + defender.Assignment, out var seen) &&
-                party.Any(actor => actor.Mask.At(actor.Anchor).Any(cell => visit.Geometry.Region(cell) == defender.Station) &&
-                    FineDelivery.TrySelectPair(visit.Geometry, vision, actor.Mask.At(actor.Anchor), seen.Mask.At(seen.Anchor),
-                        NoBodyOcclusion, out _, obstructions))).ToArray();
-            expedition.KnownDefenders.UnionWith(visible.Select(defender => run + "/" + defender.Assignment));
+            var visible = visit.Defenders.Where(defender =>
+            {
+                string id = run + "/" + defender.Assignment;
+                if (!bodies.TryGetValue(id, out var seen)) return false;
+                bool reached = false;
+                foreach (var actor in party)
+                {
+                    var origin = actor.Mask.At(actor.Anchor).ToArray();
+                    if (!origin.Any(cell => visit.Geometry.Region(cell) == defender.Station) ||
+                        !CanSee(visit, origin, seen.Mask.At(seen.Anchor))) continue;
+                    expedition.ObserveAs(actor.Id).Defenders.Add(id);
+                    reached = true;
+                }
+                return reached;
+            }).ToArray();
             if (visible.Length == 0) return;
             string station = expedition.Combat?.Room ?? visible[0].Station;
             if (expedition.Combat == null)
@@ -1543,6 +1649,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Combat = null;
             expedition.Withdrawal = null;
             expedition.Known.Clear();
+            expedition.Observations.Clear();
             expedition.KnownCorpses.Clear();
             expedition.KnownOpenings.Clear();
             expedition.KnownDefenders.Clear();
@@ -1605,6 +1712,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.FloorOrdinal = destination;
             party.LandedAt = cut.At;
             party.Known.Clear();
+            party.Observations.Clear();
             party.KnownCorpses.Clear();
             party.KnownOpenings.Clear();
             party.KnownDefenders.Clear();

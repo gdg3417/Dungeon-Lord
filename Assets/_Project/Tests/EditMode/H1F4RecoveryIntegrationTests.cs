@@ -2616,6 +2616,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 session.Promote(token);
             }
             Assert.That(session.NavigationWork, Is.Positive);
+            Assert.That(session.CommunicationEvents, Is.Positive);
             TestContext.WriteLine($"autonomous processed={session.ProcessedThrough.Milliseconds}, cuts={cuts}, next={session.NextLocalDeadline}, " +
                 string.Join(" ", session.Roster.Select(body =>
                     $"{body.Id}@{body.Anchor.X},{body.Anchor.Y}:{session.Geometry.Region(body.Anchor)}")));
