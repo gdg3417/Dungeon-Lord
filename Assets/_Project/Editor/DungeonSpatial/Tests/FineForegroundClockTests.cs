@@ -10,6 +10,64 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     public sealed class FineForegroundClockTests
     {
         [Test]
+        public void NativeReferenceWireRoundTripsOwedWorkAndOrderedSameTimeCommands()
+        {
+            string root = new string('a', 64), context = new string('b', 64), confirmed = new string('c', 64);
+            var limits = new SpatialSerializedInputLimits(4096, 512, 8, 1024, 4);
+            var start = new FineOuterTime(1000, 0);
+            var observedWall = new UnixTimePoint(100, 46321);
+            var inputs = new[] {
+                FineForegroundReference.RecordedInput.Admit(start, root, 1),
+                FineForegroundReference.RecordedInput.Admit(start, confirmed, 2),
+                FineForegroundReference.RecordedInput.Observe(start, context, 1283, observedWall)
+            };
+            var processed = new FineOuterTime(1282, 843);
+            var value = FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1282, inputs, limits);
+            byte[] bytes = value.Encode(limits);
+            Assert.That(FineForegroundReference.TryDecode(bytes, limits, out var decoded), Is.True);
+            Assert.That(decoded.RootIdentity, Is.EqualTo(root));
+            Assert.That(decoded.RecoveryContext, Is.EqualTo(context));
+            Assert.That(decoded.ConfirmedIdentity, Is.EqualTo(confirmed));
+            Assert.That(decoded.ProcessedThrough, Is.EqualTo(processed));
+            Assert.That(decoded.AcceptedThrough, Is.EqualTo(1283));
+            Assert.That(decoded.ClosedThrough, Is.EqualTo(1282));
+            Assert.That(decoded.Inputs.Select(input => input.Sequence), Is.EqualTo(new[] { 1, 2, 0 }));
+            Assert.That(decoded.Inputs[2].WallEndpoint, Is.EqualTo(observedWall));
+            CollectionAssert.AreEqual(bytes, decoded.Encode(limits));
+            Assert.That(FineForegroundReference.TryDecode(bytes.Append((byte)0).ToArray(), limits, out _), Is.False);
+            Assert.That(FineForegroundReference.TryDecode(bytes.Take(bytes.Length - 1).ToArray(), limits, out _), Is.False);
+            Assert.That(FineForegroundReference.TryDecode(bytes,
+                new SpatialSerializedInputLimits(bytes.Length - 1, 512, 8, 1024, 4), out _), Is.False);
+            Assert.That(FineForegroundReference.TryDecode(bytes,
+                new SpatialSerializedInputLimits(4096, 512, 2, 1024, 4), out _), Is.False);
+            Assert.Throws<System.IO.InvalidDataException>(() =>
+                FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1283, inputs, limits));
+            Assert.Throws<System.IO.InvalidDataException>(() =>
+                FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1282, inputs.Reverse(), limits));
+        }
+
+        [Test]
+        public void NativeRecoveryContextPinsExportWithoutChangingHistoricalBindings()
+        {
+            var common = Enumerable.Range(1, RecoveryContextIdentity.ComponentCount).Select(value => new[] { (byte)value }).ToArray();
+            var identity = new RecoveryContextIdentity(common, new byte[] { 20 }, new byte[] { 21 },
+                new byte[] { 22 }, new byte[] { 23 }, new byte[] { 24 });
+            var identical = new RecoveryContextIdentity(common, new byte[] { 20 }, new byte[] { 21 },
+                new byte[] { 22 }, new byte[] { 23 }, new byte[] { 24 });
+            var manifest = System.IO.File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            string historical = identity.Digest;
+            string successor = identity.FineSuccessorDigest(manifest);
+            Assert.That(successor, Is.EqualTo(identical.FineSuccessorDigest(manifest)));
+            Assert.That(successor, Is.Not.EqualTo(historical));
+            Assert.That(identity.Digest, Is.EqualTo(historical));
+            var changed = new RecoveryContextIdentity(common, new byte[] { 20 }, new byte[] { 21 },
+                new byte[] { 22 }, new byte[] { 23 }, new byte[] { 25 });
+            Assert.That(changed.FineSuccessorDigest(manifest), Is.Not.EqualTo(successor));
+            manifest[0] ^= 1;
+            Assert.Throws<ArgumentException>(() => identity.FineSuccessorDigest(manifest));
+        }
+
+        [Test]
         public void WideAbsoluteEpochDoesNotScaleAndRelativeTimeBorrowsExactly()
         {
             var origin = new FineOuterTime(long.MaxValue - 1, 900);

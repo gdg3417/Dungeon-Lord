@@ -19,6 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public const int ActiveExpeditionEconomyIntroduction = 21;
         public const int TrapApparatusIntroduction = 22;
         public const int MonsterInvestmentIntroduction = 23;
+        public const int FineGeometryIntroduction = 24;
         public const int CurrentWritableTarget = MonsterInvestmentIntroduction;
 
         internal static bool HasMonsterInvestment(int schema) => schema == MonsterInvestmentIntroduction;
@@ -42,7 +43,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ActiveExpeditionEconomyIntroduction => AuthoredRouteIntroduction,
             TrapApparatusIntroduction => AuthoredRouteIntroduction,
             MonsterInvestmentIntroduction => AuthoredRouteIntroduction,
+            FineGeometryIntroduction => FineSuccessorRegistry.SpatialRegistration,
             _ => schema
         };
+    }
+    // Approved allocations. The production opener remains on the historical
+    // writer until the complete native path is integrated and qualified.
+    internal static class FineSuccessorRegistry
+    {
+        internal const int SpatialRegistration = 24;
+        internal const int DraftJournal = 11;
+        internal const int DraftRecord = 10;
+        internal const int EnvelopeVersion = 1;
+        internal const string RecoveryContextDomain = "DL-H1F4-context-v8\n";
+        internal const string Admission = "fine.admission";
+        internal const string ForegroundReference = "fine.foreground.reference";
+        internal const string Replay = "fine.replay";
+        internal const string Scheduler = "fine.scheduler.exact.v1";
+        internal const string Executable = "fine.foreground.starter.v4";
+        internal const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
     }
 }

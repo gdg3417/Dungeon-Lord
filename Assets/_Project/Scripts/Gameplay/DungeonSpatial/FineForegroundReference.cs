@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    // This is a wire value. A successful decode grants no authority to
+    // admit an expedition, accept time, restore state, or publish a save.
+    internal sealed class FineForegroundReference
+    {
+        internal enum InputKind : byte { Observe, ManualAdmission }
+
+        internal readonly struct RecordedInput
+        {
+            internal InputKind Kind { get; }
+            internal FineOuterTime At { get; }
+            internal string Predecessor { get; }
+            internal long AcceptedThrough { get; }
+            internal UnixTimePoint WallEndpoint { get; }
+            internal int Sequence { get; }
+
+            private RecordedInput(InputKind kind, FineOuterTime at, string predecessor,
+                long acceptedThrough, UnixTimePoint wallEndpoint, int sequence)
+            {
+                Kind = kind;
+                At = at;
+                Predecessor = predecessor;
+                AcceptedThrough = acceptedThrough;
+                WallEndpoint = wallEndpoint;
+                Sequence = sequence;
+            }
+
+            internal static RecordedInput Observe(FineOuterTime at, string predecessor, long accepted, UnixTimePoint wall) =>
+                new RecordedInput(InputKind.Observe, at, predecessor, accepted, wall, 0);
+
+            internal static RecordedInput Admit(FineOuterTime at, string predecessor, int sequence) =>
+                new RecordedInput(InputKind.ManualAdmission, at, predecessor, 0, null, sequence);
+        }
+
+        // The root is a separate canonical record. The digest is an identity
+        // binding for a validated root supplied by the complete-save authority.
+        // No root or successor payload is embedded recursively in this value.
+        internal string RootIdentity { get; }
+        internal string RecoveryContext { get; }
+        internal string ConfirmedIdentity { get; }
+        internal long AcceptedThrough { get; }
+        internal FineOuterTime ProcessedThrough { get; }
+        internal long ClosedThrough { get; }
+        internal IReadOnlyList<RecordedInput> Inputs { get; }
+
+        private FineForegroundReference(string root, string context, string confirmed,
+            long accepted, FineOuterTime processed, long closed, RecordedInput[] inputs)
+        {
+            RootIdentity = root;
+            RecoveryContext = context;
+            ConfirmedIdentity = confirmed;
+            AcceptedThrough = accepted;
+            ProcessedThrough = processed;
+            ClosedThrough = closed;
+            Inputs = Array.AsReadOnly(inputs);
+        }
+
+        internal static FineForegroundReference Create(string root, string context, string confirmed,
+            long accepted, FineOuterTime processed, long closed, IEnumerable<RecordedInput> inputs,
+            SpatialSerializedInputLimits limits)
+        {
+            if (!limits.IsValid || !Digest(root) || !Digest(context) || !Digest(confirmed) ||
+                accepted < 0 || inputs == null || !processed.IsInitialized || closed != processed.Milliseconds ||
+                processed.CompareTo(new FineOuterTime(accepted, 0)) > 0)
+                throw new InvalidDataException(Invalid);
+            var ordered = inputs.Take(limits.MaximumCollectionRecords == int.MaxValue
+                ? int.MaxValue : limits.MaximumCollectionRecords + 1).ToArray();
+            if (ordered.Length > limits.MaximumCollectionRecords) throw new InvalidDataException(Invalid);
+            long? nextInputAt = null;
+            UnixTimePoint wall = null;
+            foreach (var input in ordered)
+            {
+                if (!input.At.IsInitialized || input.At.SubMillisecond != 0 ||
+                    nextInputAt.HasValue && nextInputAt.Value != input.At.Milliseconds || input.At.CompareTo(processed) > 0 ||
+                    !Digest(input.Predecessor)) throw new InvalidDataException(Invalid);
+                switch (input.Kind)
+                {
+                    case InputKind.Observe:
+                        if (input.AcceptedThrough <= input.At.Milliseconds || input.AcceptedThrough > accepted ||
+                            input.WallEndpoint == null || input.WallEndpoint.Seconds <= 0 ||
+                            wall != null && input.WallEndpoint.CompareTo(wall) < 0)
+                            throw new InvalidDataException(Invalid);
+                        wall = input.WallEndpoint;
+                        nextInputAt = input.AcceptedThrough;
+                        break;
+                    case InputKind.ManualAdmission:
+                        if (input.Sequence <= 0) throw new InvalidDataException(Invalid);
+                        nextInputAt = input.At.Milliseconds;
+                        break;
+                    default: throw new InvalidDataException(Invalid);
+                }
+            }
+            if (nextInputAt.HasValue && nextInputAt.Value != accepted) throw new InvalidDataException(Invalid);
+            return new FineForegroundReference(root, context, confirmed, accepted, processed, closed, ordered);
+        }
+
+        private const string Invalid = "fine.foreground.reference_invalid";
+
+        private static bool Digest(string value) => value?.Length == 64 &&
+            value.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f');
+
+        internal byte[] Encode(SpatialSerializedInputLimits limits)
+        {
+            if (!limits.IsValid || Inputs.Count > limits.MaximumCollectionRecords) throw new InvalidDataException(Invalid);
+            var bytes = RunCheckpointCodec.Bytes(writer =>
+            {
+                writer.Write(FineSuccessorRegistry.ForegroundReference);
+                writer.Write(FineSuccessorRegistry.EnvelopeVersion);
+                writer.Write(FineSuccessorRegistry.Scheduler);
+                writer.Write(FineSuccessorRegistry.Executable);
+                writer.Write(RootIdentity);
+                writer.Write(RecoveryContext);
+                writer.Write(ConfirmedIdentity);
+                writer.Write(AcceptedThrough);
+                writer.Write(ProcessedThrough.Milliseconds);
+                writer.Write(ProcessedThrough.SubMillisecond);
+                writer.Write(ClosedThrough);
+                writer.Write(Inputs.Count);
+                foreach (var input in Inputs)
+                {
+                    writer.Write((byte)input.Kind);
+                    writer.Write(input.At.Milliseconds);
+                    writer.Write(input.Predecessor);
+                    if (input.Kind == InputKind.Observe)
+                    {
+                        writer.Write(input.AcceptedThrough);
+                        writer.Write(input.WallEndpoint.Seconds);
+                        writer.Write(input.WallEndpoint.Fraction100ns);
+                    }
+                    else writer.Write(input.Sequence);
+                }
+            });
+            if (bytes.Length > limits.MaximumInputBytes) throw new InvalidDataException(Invalid);
+            return bytes;
+        }
+
+        internal static bool TryDecode(byte[] bytes, SpatialSerializedInputLimits limits, out FineForegroundReference reference)
+        {
+            reference = null;
+            if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes) return false;
+            try
+            {
+                using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
+                if (reader.ReadString() != FineSuccessorRegistry.ForegroundReference ||
+                    reader.ReadInt32() != FineSuccessorRegistry.EnvelopeVersion ||
+                    reader.ReadString() != FineSuccessorRegistry.Scheduler ||
+                    reader.ReadString() != FineSuccessorRegistry.Executable) return false;
+                string root = reader.ReadString(), context = reader.ReadString(), confirmed = reader.ReadString();
+                long a = reader.ReadInt64();
+                var p = new FineOuterTime(reader.ReadInt64(), reader.ReadInt32());
+                long c = reader.ReadInt64();
+                int count = reader.ReadInt32();
+                const int minimumInputBytes = 78; // Kind, timestamp, framed digest and sequence.
+                if (count < 0 || count > limits.MaximumCollectionRecords ||
+                    count > (reader.BaseStream.Length - reader.BaseStream.Position) / minimumInputBytes) return false;
+                var inputs = new RecordedInput[count];
+                for (int index = 0; index < inputs.Length; index++)
+                {
+                    var kind = (InputKind)reader.ReadByte();
+                    var at = new FineOuterTime(reader.ReadInt64(), 0);
+                    string predecessor = reader.ReadString();
+                    switch (kind)
+                    {
+                        case InputKind.Observe:
+                            long horizon = reader.ReadInt64();
+                            inputs[index] = RecordedInput.Observe(at, predecessor, horizon,
+                                new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()));
+                            break;
+                        case InputKind.ManualAdmission:
+                            inputs[index] = RecordedInput.Admit(at, predecessor, reader.ReadInt32());
+                            break;
+                        default: return false;
+                    }
+                }
+                var parsed = Create(root, context, confirmed, a, p, c, inputs, limits);
+                if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(parsed.Encode(limits)))
+                    return false;
+                reference = parsed;
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException || error is OverflowException ||
+                error is FormatException) { return false; }
+        }
+    }
+}

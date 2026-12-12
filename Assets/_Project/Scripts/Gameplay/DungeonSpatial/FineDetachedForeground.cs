@@ -15,8 +15,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         private const string Invalid = "fine.foreground.unproven";
         private const string Unsupported = "fine.foreground.unsupported_slice";
-        private const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
-        private const string Executable = "fine.foreground.starter.v4";
+        private const string ManifestSha256 = FineSuccessorRegistry.ManifestSha256;
+        private const string Executable = FineSuccessorRegistry.Executable;
 
         internal readonly struct Address
         {
