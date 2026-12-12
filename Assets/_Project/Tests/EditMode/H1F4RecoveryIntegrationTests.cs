@@ -3267,6 +3267,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string path = Path.Combine(Path.GetDirectoryName(fixture.ActivePath), "native-fine-bootstrap.json");
             var files = fixture.FileSystem;
             var start = new UnixTimePoint(100, 0);
+            string unresolved = Path.Combine(Path.GetDirectoryName(path), "native-fine-bootstrap.gd66-interrupted.journal.json");
+            byte[] unresolvedBytes = Encoding.UTF8.GetBytes("interrupted migration journal");
+            files.Seed(unresolved, unresolvedBytes);
+            var refused = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
+            Assert.That(refused.IsSuccess, Is.False);
+            Assert.That(files.Exists(path), Is.False);
+            Assert.That(files.Exists(path + ".fine-input.receipt"), Is.False);
+            CollectionAssert.AreEqual(unresolvedBytes, files.ReadAllBytes(unresolved));
+            files.RemoveSeededEvidence(unresolved);
             var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
@@ -3527,6 +3537,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(existing, test.Files.ReadAllBytes(pending));
             CollectionAssert.AreEqual(existing, test.Files.ReadAllBytes(test.ReceiptPath));
             CollectionAssert.AreEqual(test.Initial, test.Files.ReadAllBytes(test.Path));
+        }
+
+        [Test]
+        public void H1FineInputReceiptRetainsUnrelatedCanonicalRecoveryEvidence()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            string extra = test.Path + ".canonical-write-1111111111111111-2222222222222222.rollback";
+            test.Files.Seed(extra, test.Initial);
+            var before = test.Files.Paths.ToDictionary(path => path, test.Files.ReadAllBytes);
+            Assert.That(test.Recover(out var active), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            Assert.That(active, Is.Null);
+            Assert.That(test.Files.Paths, Is.EquivalentTo(before.Keys));
+            foreach (var file in before) CollectionAssert.AreEqual(file.Value, test.Files.ReadAllBytes(file.Key));
         }
 
         private sealed class ReceiptCrashSnapshots : ISpatialMigrationFileSystem

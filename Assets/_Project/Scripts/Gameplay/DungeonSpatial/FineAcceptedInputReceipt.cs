@@ -163,6 +163,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal string CreationCandidate(string candidate) =>
                 Active + ".canonical-write-0000000000000000-" + candidate.Substring(0, 16) + ".candidate";
 
+            internal bool OwnsEvidence(string path, FineAcceptedInputReceipt receipt)
+            {
+                if (receipt == null) return false;
+                if (receipt.Sequence == 1) return path == CreationCandidate(receipt.Candidate);
+                string stem = Active + ".canonical-write-" +
+                    receipt.Predecessor.Substring(0, 16) + "-" + receipt.Candidate.Substring(0, 16);
+                return path == stem + ".rollback" || path == stem + ".candidate";
+            }
+
             internal void RequireContained(ISpatialMigrationFileSystem files, params string[] paths)
             {
                 if (paths.Any(path => !files.IsPathContainedWithoutRedirection(Directory, path))) throw new IOException();
@@ -251,12 +260,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var pending = files.Exists(paths.Pending) ? FineAcceptedInputReceipt.Read(files.ReadAllBytes(paths.Pending)) : null;
             if (pending != null && (preparing || (current == null ? pending.Sequence != 1 : !pending.Follows(current))))
                 return refused;
+            // Historical H1 cleanup can enumerate all syntactically owned
+            // evidence. Native recovery must first prove that each artifact
+            // belongs to this pair before replacing receipts or retiring files.
+            var evidence = DiscoverOwnedEvidence(paths.Active, files, limits.MaximumCollectionRecords);
+            if (evidence.Any(path => !paths.OwnsEvidence(path, current) && !paths.OwnsEvidence(path, pending)))
+                return refused;
 
             if (!files.Exists(paths.Active))
             {
-                if (current != null || preparing) return refused;
-                if (pending == null) return DiscoverOwnedEvidence(paths.Active, files, limits.MaximumCollectionRecords).Count == 0
-                    ? FineOpenState.Missing : refused;
+                if (current != null || preparing || SpatialMigrationRecoveryEvidenceProbe.HasRecoveryRelevantEvidence(
+                        paths.Active, files, limits.MaximumCollectionRecords))
+                    return refused;
+                if (pending == null) return FineOpenState.Missing;
                 string creation = paths.CreationCandidate(pending.Candidate);
                 paths.RequireContained(files, creation);
                 if (!files.Exists(creation)) return refused;
@@ -287,9 +303,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Retire only after one complete active/receipt pair has been proven.
             if (selectsCurrent && pending != null) files.DeleteFile(paths.Pending);
             if (preparing) files.DeleteFile(paths.Preparation);
-            if (SettleAllEvidence(files, paths.Active, paths.Directory, bytes, limits.MaximumCollectionRecords) != null)
-                return refused;
+            // Creation can consume one of the evidence paths by moving it to Active.
+            foreach (string path in evidence)
+                if (files.Exists(path)) files.DeleteFile(path);
             files.FlushDirectory(paths.Directory);
+            if (!Same(files.ReadAllBytes(paths.Active), bytes)) return refused;
             active = bytes;
             return FineOpenState.Confirmed;
         }
