@@ -340,6 +340,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int NextSequence => confirmed.Runtime.runHistory.NextRunSequence;
         internal int TerminalCount => confirmed.TerminalCount;
         internal long CompletedCombatActions => Primary.ActionCount;
+        internal long? NextCombatDeadline => Primary.Combat?.NextRoundAt;
         internal long NavigationWork => Primary.NavigationWork;
         internal FineReturnProgress? RetreatProgress => Primary.RetreatProgress;
         internal System.Collections.Generic.IReadOnlyCollection<string> ObservedDefenders => Primary.KnownDefenders.ToArray();
@@ -1073,6 +1074,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     var arrivals = party.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(party.AdmittedAt));
                     party.Withdrawal?.RecordArrivals(arrivals);
+                    RecordTraversedOpenings(party, arrivals);
                     MarkDecision(party, cut.At);
                     ObserveDefenders(state, party);
                     if (!party.RetreatRequired && party.Combat?.NextRoundAt == null)
@@ -1108,15 +1110,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             state.Clock.RecordApplied(cut);
         }
 
+        private void RecordTraversedOpenings(Expedition expedition, IEnumerable<FineMotion.Arrival> arrivals)
+        {
+            var floor = visits[expedition.FloorOrdinal].Geometry;
+            foreach (var arrival in arrivals)
+            {
+                if (!arrival.Adventurer) continue;
+                var exposed = arrival.Turn == null
+                    ? FineTranslation.ExposedCells(arrival.BeforeMask, arrival.Before,
+                        arrival.After.X - arrival.Before.X, arrival.After.Y - arrival.Before.Y)
+                    : new HashSet<FineCell>(arrival.Turn.Exposure.At(arrival.Before));
+                foreach (var point in exposed)
+                foreach (var direction in Cardinal)
+                {
+                    var next = point.Offset(direction.X, direction.Y);
+                    if (point.CompareTo(next) < 0 && exposed.Contains(next) &&
+                        floor.Region(point) != floor.Region(next) && floor.OpenFace(point, next))
+                        expedition.KnownOpenings.Add((point, next));
+                }
+            }
+        }
+
         private void MarkDecision(Expedition expedition, FineOuterTime at)
         {
-            if (automaticMovement) expedition.DecisionDue = at;
+            if (automaticMovement || expedition.RetreatRequired) expedition.DecisionDue = at;
         }
 
         private void Plan(State state, Expedition expedition, FineOuterTime at)
         {
             expedition.DecisionDue = default;
-            if (!automaticMovement || expedition.TransferDue.IsInitialized || expedition.WaitingForVacancy ||
+            if ((!automaticMovement && !expedition.RetreatRequired) || expedition.TransferDue.IsInitialized || expedition.WaitingForVacancy ||
                 expedition.LandingBlocked || expedition.CombatStalled) return;
             long due = at.ElapsedSince(expedition.AdmittedAt);
             if (expedition.Motion.Now < due) expedition.Motion.ReachDecisionTime(due);

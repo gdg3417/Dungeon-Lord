@@ -2421,12 +2421,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
 
-        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1)]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false, 1)]
-        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true, 1)]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 1)]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 5)]
-        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option, bool automatic, int level)
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 5, false)]
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1, true)]
+        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option, bool automatic, int level, bool retreat)
         {
             var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
             var initial = fixture.State.Floors.Single();
@@ -2536,8 +2537,29 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 session.StartStep(actor.Id, path[index].X - path[index - 1].X, path[index].Y - path[index - 1].Y);
                 Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+                if (retreat && session.NextCombatDeadline.HasValue)
+                {
+                    // The private fixture can stop supplying ordinary moves. It
+                    // cannot order a retreat or grant a terminal receipt.
+                    for (int j = index; j > Math.Max(0, index - 2); j--)
+                    {
+                        session.StartStep(actor.Id, path[j - 1].X - path[j].X, path[j - 1].Y - path[j].Y);
+                        Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+                    }
+                    Advance(due + 120000);
+                    Assert.That(session.CompletedRun, Is.Not.Null, $"No terminal receipt. Retreat state: {session.RetreatProgress}");
+                    Assert.That(session.CompletedRun.Reason, Is.EqualTo(RunSimulationService.IneffectiveCombatReasonKey));
+                    Assert.That(session.RetreatProgress, Is.EqualTo(FineReturnProgress.ArrivedAtEntrance));
+                    Assert.That(session.Roster.All(member => !member.Adventurer || member.Mask.At(member.Anchor)
+                        .All(cell => session.Geometry.Region(cell) == session.Geometry.EntranceRegion)), Is.True);
+                    Assert.That(session.DefenderCondition(defender.AssignmentId).Health, Is.EqualTo(start.Health));
+                    Assert.That(session.VerifyReference(9, out _, out _, out _), Is.True);
+                    CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+                    return;
+                }
                 if (session.CompletedCombatActions != 0) break;
             }
+            Assert.That(retreat, Is.False, "The fixture never established the combat that would trigger retreat.");
             if (session.CompletedCombatActions == 0)
                 Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
             Assert.That(session.CompletedCombatActions, Is.Positive);
