@@ -68,6 +68,8 @@ The earlier missing design and initial numerical inputs are resolved by the owne
 
 ## Milestone 3 successor acceptance
 
+PR #285 qualifies the spatial successor with currently enabled production profiles, actual levels, current traps and reusable loot. Shield Brace, Precision Shot, Shaman Support, Rallying Order and Dread Presence retain their authored identities and acceptance gates in the subsequent playable combat and progression expansion. Use the [owner scope decision](decisions/gameplay-decision-log.md#pr-285-owner-amendment-to-dl-game-030-and-dl-game-042) when evaluating advanced-action coverage in this PR.
+
 The original 3A.1/3A.2 plan follows. #283 completed the qualified 3A.2 scope. Remaining actual-level admission and dependent successors follow the current roadmap.
 
 The owner approved two slices. 3A.1 supplies the actual-level executable, same-floor withdrawal and terminal receipts through isolated qualification. 3A.2 owns live progression, payments, retirement, recovery, settlement and contextual UI. Same-room pursuit is post-MVP. [Withdrawal amendment](decisions/gameplay-decision-log.md#2026-12-02-owner-amendment-to-dl-game-042)

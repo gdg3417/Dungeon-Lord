@@ -21,6 +21,10 @@ The owner ratified the final W1–9 registers, W10 v1.0 and Lore Reconciliation 
 | [World lore amendment](workshops-1-10-world-lore-amendment.md) | W10 L1–L5 and the verbatim L3g amendment control approved successor lore interpretation. The canonical world manuscript is external. Owner application remains pending. Approved lore carries no extra runtime system. |
 | [AI development authority](../../../Docs/process/AI_Model_Selection_Policy.md#authority-and-role-boundaries) | W10 G1.01/G4.01–06 replace v2.2's universal Codex-only scope and automatic permanent-review triggers while preserving the active Codex defaults and normal focused future maintenance. |
 
+## PR #285 owner amendment to DL-GAME-030 and DL-GAME-042
+
+The fine-geometry successor covers all five enabled ordinary adventurer classes, Goblin, Skeleton, their supported actual levels, current traps and reusable loot nodes. Shield Brace, Precision Shot, Shaman Support, Rallying Order and Dread Presence enter implementation and activation in the subsequent playable combat and progression expansion. Their approved designs, authored identities, disabled production profiles, MVP roadmap placement and future acceptance requirements remain in force. The successor retains separate ability reach, delivery, action selection, effects and cooldown boundaries for that expansion. This amendment approves no new tuning manifest.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
