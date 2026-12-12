@@ -2380,6 +2380,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, prepared);
             if (admitSecond)
             {
+                PhaseSixA4Tests.AddContent(fixture, 1, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.ChillingSigilOptionId);
                 PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
                 PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
             }
@@ -2407,10 +2408,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var floor1 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 0);
             var floor2 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 1);
             var trap = floor1.RoomContents.Assignments.Single();
+            var addresses = new List<FineDetachedForeground.Address> {
+                new FineDetachedForeground.Address(trap.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero)
+            };
+            var destinationTrap = floor2.RoomContents.Assignments.SingleOrDefault();
+            var destinationLocal = new FineCell(5, 5);
+            if (destinationTrap != null)
+                addresses.Add(new FineDetachedForeground.Address(destinationTrap.AssignmentId, destinationLocal, CardinalOrientation.Zero));
             byte[] root = h.Service.CanonicalSession.GetCurrentBytes();
             var session = h.Service.OpenDetachedFineForeground(
-                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"),
-                new[] { new FineDetachedForeground.Address(trap.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero) });
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), addresses);
             Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
             int first = session.NextSequence - 1;
             Assert.Throws<InvalidOperationException>(() => session.AdmitManual());
@@ -2476,7 +2483,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
                 Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
 
+                var trapRoom = floor2.Layout.Rooms.Single(room => room.RoomInstanceId == destinationTrap.RoomInstanceId);
+                var roomSize = h.F.Production.Catalog.Rooms.Single(room => room.RoomDefinitionId == trapRoom.RoomDefinitionId).GrossFootprint;
+                var trigger = FineProjection.ToFloor(destinationLocal, roomSize.Width * FineProjection.Scale,
+                    roomSize.Height * FineProjection.Scale, trapRoom.Anchor, trapRoom.Orientation);
+                Assert.That(session.Ready(destinationTrap.AssignmentId), Is.True);
+                var leading = session.RosterFor(first).OrderByDescending(actor => actor.Anchor.Y)
+                    .ThenBy(actor => actor.Id, StringComparer.Ordinal).First();
+                WalkActor(first, leading, anchor => leading.Mask.At(anchor).Contains(trigger));
+                Assert.That(session.Ready(destinationTrap.AssignmentId), Is.False);
+                Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
+                Assert.That(session.WaitingForVacancy(second), Is.True);
+                double originalPayment = session.PaymentBasis(destinationTrap.AssignmentId);
+                double spentBefore = session.RestorationSpent;
+                Assert.That(h.Inputs.TrapRestoration.TryRule(destinationTrap.OptionId, out var restorationRule), Is.True);
+
                 WalkToTerminal(first, floor2.FloorInstanceId);
+                Assert.That(session.Ready(destinationTrap.AssignmentId), Is.True);
+                Assert.That(session.RestorationSpent - spentBefore, Is.EqualTo(restorationRule.Cost));
+                Assert.That(session.PaymentBasis(destinationTrap.AssignmentId), Is.EqualTo(originalPayment));
                 var departure = session.TerminalFor(first);
                 Assert.That(departure, Is.Not.Null);
                 Assert.That(session.FloorFor(first), Is.Null);
@@ -2488,6 +2513,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Drain(1);
                 Assert.That(session.FloorFor(second), Is.EqualTo(floor2.FloorInstanceId));
                 Assert.That(session.TerminalFor(first), Is.SameAs(departure));
+                Assert.That(session.RestorationSpent - spentBefore, Is.EqualTo(restorationRule.Cost),
+                    "Repeated maintenance at authenticated landing cannot debit the same readiness right twice.");
 
                 WalkToTerminal(second, floor2.FloorInstanceId);
                 Assert.That(session.TerminalCount, Is.EqualTo(2));
@@ -2496,10 +2523,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();
             long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            long monoUsedBefore = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
             Assert.That(session.VerifyReference(1, out int cuts, out int retained, out int bytes), Is.True);
             long replayAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             timer.Stop();
-            TestContext.WriteLine($"reconstruction current-thread allocated bytes={replayAllocated}");
+            using (var process = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                string allocation = replayAllocated > 0 ? replayAllocated.ToString() : "counter unavailable";
+                TestContext.WriteLine($"reconstruction thread allocation={allocation}, mono-used-before={monoUsedBefore}, " +
+                    $"mono-used-after={UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong()}, process-peak={process.PeakWorkingSet64}");
+            }
             Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
             TestContext.WriteLine($"fine landing: due={due.Milliseconds}.{due.SubMillisecond:D3} ms cuts={cuts} inputs={retained} projection-bytes={bytes} replay-ms={timer.Elapsed.TotalMilliseconds:F2}");
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
@@ -2535,41 +2568,47 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var bodies = session.RosterFor(run);
                     var member = bodies.Where(a => !placed.Contains(a.Id)).OrderByDescending(a => a.Anchor.Y)
                         .ThenBy(a => a.Id, StringComparer.Ordinal).First();
-                    var blocked = new HashSet<FineCell>(bodies.Where(a => a.Id != member.Id).SelectMany(a => a.Mask.At(a.Anchor)));
-                    var frontier = new Queue<FineCell>();
-                    var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
-                    frontier.Enqueue(member.Anchor);
-                    while (frontier.Count > 0)
-                    {
-                        var from = frontier.Dequeue();
-                        for (int dx = -1; dx <= 1; dx++)
-                        for (int dy = -1; dy <= 1; dy++)
-                        {
-                            if (dx == 0 && dy == 0 || !layout.CanStep(member.Mask, from, dx, dy)) continue;
-                            var to = from.Offset(dx, dy);
-                            if (parents.ContainsKey(to) ||
-                                FineTranslation.ExposedCells(member.Mask, from, dx, dy).Overlaps(blocked)) continue;
-                            parents.Add(to, from);
-                            frontier.Enqueue(to);
-                        }
-                    }
-                    var goal = parents.Keys.Where(a => member.Mask.At(a).All(cell => layout.Region(cell) == session.CompletionFor(run)))
-                        .OrderByDescending(a => a.Y).ThenByDescending(a => a.X).First();
-                    var path = new List<FineCell> { goal };
-                    while (!path.Last().Equals(member.Anchor)) path.Add(parents[path.Last()]);
-                    path.Reverse();
-                    for (int i = 1; i < path.Count; i++)
-                    {
-                        session.StartStep(run, member.Id, path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y);
-                        while (session.LocalDeadlineFor(run) is long deadline)
-                        {
-                            Observe(Ceiling(session.OriginFor(run).AddMicroseconds(deadline)));
-                            Drain(1);
-                        }
-                        if (session.TransferDueFor(run).IsInitialized || session.WaitingForVacancy(run) ||
-                            session.FloorFor(run) != startingFloor) break;
-                    }
+                    WalkActor(run, member, anchor =>
+                        member.Mask.At(anchor).All(cell => layout.Region(cell) == session.CompletionFor(run)));
                     placed.Add(member.Id);
+                }
+            }
+
+            void WalkActor(int run, FineMotion.ActorDefinition member, Func<FineCell, bool> isGoal)
+            {
+                var startingFloor = session.FloorFor(run);
+                var layout = session.GeometryFor(run);
+                var blocked = new HashSet<FineCell>(session.RosterFor(run).Where(a => a.Id != member.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                var frontier = new Queue<FineCell>();
+                var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
+                frontier.Enqueue(member.Anchor);
+                while (frontier.Count > 0)
+                {
+                    var from = frontier.Dequeue();
+                    for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        if (dx == 0 && dy == 0 || !layout.CanStep(member.Mask, from, dx, dy)) continue;
+                        var to = from.Offset(dx, dy);
+                        if (parents.ContainsKey(to) || FineTranslation.ExposedCells(member.Mask, from, dx, dy).Overlaps(blocked)) continue;
+                        parents.Add(to, from);
+                        frontier.Enqueue(to);
+                    }
+                }
+                var goal = parents.Keys.Where(isGoal).OrderByDescending(a => a.Y).ThenByDescending(a => a.X).First();
+                var path = new List<FineCell> { goal };
+                while (!path.Last().Equals(member.Anchor)) path.Add(parents[path.Last()]);
+                path.Reverse();
+                for (int i = 1; i < path.Count; i++)
+                {
+                    session.StartStep(run, member.Id, path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y);
+                    while (session.LocalDeadlineFor(run) is long deadline)
+                    {
+                        Observe(Ceiling(session.OriginFor(run).AddMicroseconds(deadline)));
+                        Drain(1);
+                    }
+                    if (session.TransferDueFor(run).IsInitialized || session.WaitingForVacancy(run) ||
+                        session.FloorFor(run) != startingFloor) break;
                 }
             }
 
