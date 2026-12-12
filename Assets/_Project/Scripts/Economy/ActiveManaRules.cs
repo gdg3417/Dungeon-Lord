@@ -52,10 +52,6 @@ namespace DungeonBuilder.M0.Economy
                 outcome.CombatEvents == null || outcome.CombatMonsters == null || outcome.ActiveMana != null ||
                 candidate?.structureRuntime == null || !StructuralEconomySnapshot.Nonnegative(candidate.structureRuntime.ManaReserve))
                 throw new InvalidOperationException(Invalid);
-            var heat = CurrentHeatTierResolver.Resolve(heatConfiguration, candidate.structureRuntime.Heat);
-            if (!heat.RuleResolved || !heatEfficiency.TryGetHeatEfficiency(heat.TierId, out double efficiency))
-                throw new InvalidOperationException(Invalid);
-
             double deaths, adventurerSpill, monsterSpill = 0;
             var actualRules = execution?.Combat?.Kernel.ActualRules;
             if (actualRules != null)
@@ -72,6 +68,23 @@ namespace DungeonBuilder.M0.Economy
                 if (!CombatC0Diagnostics.IsCombatC2(outcome)) throw new InvalidOperationException(Invalid);
                 (deaths, adventurerSpill) = MeasureHistorical(outcome);
             }
+
+            return ApplyAuthorizedCredit(candidate, outcome, heatConfiguration, heatEfficiency, economy, deaths,
+                adventurerSpill, monsterSpill);
+        }
+
+        internal static RunActiveManaReport ApplyAuthorizedCredit(SaveData candidate, RunOutcomeRecord outcome,
+            RunSimulationConfig heatConfiguration, PassiveOnlineManaConfigurationSnapshot heatEfficiency,
+            StructuralEconomySnapshot economy, double deaths, double adventurerSpill, double monsterSpill)
+        {
+            if (outcome == null || outcome.ActiveMana != null ||
+                !StructuralEconomySnapshot.Nonnegative(candidate.structureRuntime.ManaReserve) ||
+                !StructuralEconomySnapshot.Nonnegative(deaths) || !StructuralEconomySnapshot.Nonnegative(adventurerSpill) ||
+                !StructuralEconomySnapshot.Nonnegative(monsterSpill))
+                throw new InvalidOperationException(Invalid);
+            var heat = CurrentHeatTierResolver.Resolve(heatConfiguration, candidate.structureRuntime.Heat);
+            if (!heat.RuleResolved || !heatEfficiency.TryGetHeatEfficiency(heat.TierId, out double efficiency))
+                throw new InvalidOperationException(Invalid);
 
             var modifiers = new[] { new FormulaModifier("mana.active.heat", ModifierBucket.Heat,
                 ModifierType.MultiplicativePercent, efficiency - 1) };

@@ -18,11 +18,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ProductionSpatialContentSnapshot production, CanonicalSpatialSerializationLimits limits)
         {
             var snapshot = execution.Snapshot ?? throw new InvalidOperationException(Invalid);
-            var config = snapshot.Configuration;
             if (outcome.RunId != execution.Inspect().RunId || outcome.Party == null ||
                 execution.Combat != null && (outcome.CombatExecutable != execution.Combat.Kernel.RulesId ||
                     !CombatC0Diagnostics.IsCombatC2(outcome) && execution.Combat.Kernel.ActualRules == null))
                 throw new InvalidOperationException(Invalid);
+            ApplyAuthorized(candidate, owned, snapshot, outcome, currentConfig, production, limits);
+        }
+
+        // The selected executor has authenticated the terminal and owns the
+        // enclosing transaction. This composition grants no publication right.
+        internal static void ApplyAuthorized(SaveData candidate, DetachedCompleteSaveValidationResult owned,
+            ActiveFloorRunSnapshot snapshot, RunOutcomeRecord outcome, RunSimulationConfig currentConfig,
+            ProductionSpatialContentSnapshot production, CanonicalSpatialSerializationLimits limits)
+        {
+            var config = snapshot.Configuration;
             var heat = RunHeatStateApplyResolver.Resolve(config, candidate.structureRuntime.Heat, outcome.RunHeatDeltaSummary);
             if (!heat.RuleResolved) throw new InvalidOperationException(Invalid);
             outcome.RunHeatApplicationSummary = heat;

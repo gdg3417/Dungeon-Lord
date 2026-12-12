@@ -2111,13 +2111,103 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(h.Current.trapApparatus.IsReady(assignment), Is.True);
             TestContext.WriteLine($"{option} steps={path.Length} reached-us={reached.ReachedAt} due-us={reached.Due} HP={effect.HealthBefore}->{effect.HealthAfter} nominal={effect.Damage} paid-basis={basis} horizon={horizon}");
 
+            if (corridor) VerifyVacancyAndRecovery();
             var previousRoot = session.Begin();
             var currentWallet = h.Service.SetQaMana(h.Current, false);
             Assert.That(currentWallet.IsSuccess, Is.True, currentWallet.Reason);
             Assert.That(h.Service.CanonicalSession.GetCurrentBytes(), Is.Not.EqualTo(original));
             Assert.Throws<InvalidOperationException>(() => session.Advance(previousRoot, 1));
-            Assert.That(session.Ready(assignment), Is.False);
-            Assert.That(session.TotalTicks, Is.EqualTo(originalTicks + 1));
+            Assert.That(session.Ready(assignment), Is.EqualTo(corridor));
+
+            void VerifyVacancyAndRecovery()
+            {
+                var placedActors = new HashSet<string>(StringComparer.Ordinal);
+                int privatePauses = 0;
+                while (placedActors.Count < session.Roster.Length)
+                {
+                    var bodies = session.Roster;
+                    var member = bodies.Where(a => !placedActors.Contains(a.Id))
+                        .OrderByDescending(a => a.Anchor.Y).ThenBy(a => a.Id, StringComparer.Ordinal).First();
+                    var blocked = new HashSet<FineCell>(bodies.Where(a => a.Id != member.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                    var frontier = new Queue<FineCell>();
+                    var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
+                    frontier.Enqueue(member.Anchor);
+                    while (frontier.Count > 0)
+                    {
+                        var from = frontier.Dequeue();
+                        for (int dx = -1; dx <= 1; dx++)
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            if (dx == 0 && dy == 0 || !geometry.CanStep(member.Mask, from, dx, dy)) continue;
+                            var to = from.Offset(dx, dy);
+                            if (parents.ContainsKey(to) ||
+                                FineTranslation.ExposedCells(member.Mask, from, dx, dy).Overlaps(blocked)) continue;
+                            parents.Add(to, from);
+                            frontier.Enqueue(to);
+                        }
+                    }
+                    var goal = parents.Keys.Where(a => member.Mask.At(a).All(cell =>
+                        geometry.Region(cell) == session.CompletionRegion)).OrderByDescending(a => a.Y).ThenByDescending(a => a.X).First();
+                    var walk = new List<FineCell> { goal };
+                    while (!walk.Last().Equals(member.Anchor)) walk.Add(parents[walk.Last()]);
+                    walk.Reverse();
+                    for (int i = 1; i < walk.Count; i++)
+                    {
+                        session.StartStep(member.Id, walk[i].X - walk[i - 1].X, walk[i].Y - walk[i - 1].Y);
+                        long due = session.NextLocalDeadline.Value;
+                        Observe((due + 999) / 1000);
+                        DrainDeparture();
+                        while (session.NextLocalDeadline.HasValue && session.Occupied)
+                        {
+                            Observe((session.NextLocalDeadline.Value + 999) / 1000);
+                            DrainDeparture();
+                        }
+                        if (!session.Occupied) break;
+                        Assert.That(session.TerminalCount, Is.Zero);
+                        Assert.That(session.Ready(assignment), Is.False, "Occupied floors cannot restore independently");
+                    }
+                    placedActors.Add(member.Id);
+                    if (!session.Occupied) break;
+                }
+                Assert.That(session.Occupied, Is.False);
+                Assert.That(privatePauses, Is.GreaterThanOrEqualTo(2));
+                Assert.That(session.RetiredAt.IsInitialized, Is.True);
+                Assert.That(session.Roster.All(a => a.Mask.At(a.Anchor).All(p => geometry.Region(p) == session.CompletionRegion)), Is.True);
+                Assert.That(session.TerminalCount, Is.EqualTo(1));
+                Assert.That(session.ClearedRooms, Is.Zero);
+                Assert.That(session.RestorationSpent, Is.EqualTo(4));
+                Assert.That(session.Ready(assignment), Is.True);
+                Assert.That(session.PaymentBasis(assignment), Is.EqualTo(basis));
+                Assert.That(session.VerifyReference(1, out var retiredCuts, out _, out var retiredBytes), Is.True);
+                Assert.That(session.VerifyReference(7, out var wideRetiredCuts, out _, out var wideRetiredBytes), Is.True);
+                Assert.That((retiredCuts, retiredBytes), Is.EqualTo((wideRetiredCuts, wideRetiredBytes)));
+                TestContext.WriteLine($"terminal: at={session.RetiredAt.Milliseconds}.{session.RetiredAt.SubMillisecond:D3} ms restoration={session.RestorationSpent} cuts={retiredCuts} bytes={retiredBytes}");
+                int nextTick = (int)((horizon / 10000 + 1) * 10000);
+                Observe(nextTick);
+                Drain();
+                Assert.That(session.TerminalCount, Is.EqualTo(1));
+                Assert.That(session.RestorationSpent, Is.EqualTo(4));
+                Assert.Throws<InvalidOperationException>(() => session.StartStep(athlete.Id, 1, 0));
+                CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
+                CollectionAssert.AreEqual(original, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+                void DrainDeparture()
+                {
+                    while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                    {
+                        var token = session.Begin();
+                        while (!session.Advance(token, 1))
+                        {
+                            privatePauses++;
+                            Assert.That(session.Occupied, Is.True);
+                            Assert.That(session.TerminalCount, Is.Zero);
+                            Assert.That(session.Ready(assignment), Is.False);
+                            Assert.That(session.RestorationSpent, Is.Zero);
+                        }
+                        session.Promote(token);
+                    }
+                }
+            }
 
             FineDetachedForeground Open(FineCell local) => h.Service.OpenDetachedFineForeground(manifest,
                 new[] { new FineDetachedForeground.Address(assignment, local, CardinalOrientation.Zero, corridor ? 0 : (int?)null) });

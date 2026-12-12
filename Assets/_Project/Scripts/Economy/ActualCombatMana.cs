@@ -25,7 +25,7 @@ namespace DungeonBuilder.M0.Economy
             var monsters = execution.Combat.Kernel.InspectMonsters().Select(m => CombatC0Kernel.MonsterId(outcome.Party, m.AssignmentId))
                 .ToHashSet(StringComparer.Ordinal);
             var actions = new HashSet<(string Encounter, int Ordinal)>();
-            decimal adventurer = 0, monster = 0, deaths = 0;
+            decimal adventurer = 0, monster = 0;
             for (int i = 0; i < outcome.CombatEvents.Length; i++)
             {
                 var action = outcome.CombatEvents[i];
@@ -44,9 +44,10 @@ namespace DungeonBuilder.M0.Economy
                 if (fromMonster) monster += rules.Spill(action.TypedAttack, true);
                 else adventurer += rules.Spill(action.TypedAttack, false);
             }
-            foreach (var member in outcome.Party.Members.Where(m => !m.IsActive))
-                deaths += rules.Death(member.Level, member.IsElite);
-            return new ActualCombatMana(adventurer, monster, deaths);
+            return new ActualCombatMana(adventurer, monster, Deaths(outcome.Party, rules));
         }
+
+        internal static decimal Deaths(RunParty party, ActualLevelCombatRules rules) =>
+            party.Members.Where(member => !member.IsActive).Sum(member => rules.Death(member.Level, member.IsElite));
     }
 }

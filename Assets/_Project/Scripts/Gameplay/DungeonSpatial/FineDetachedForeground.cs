@@ -66,10 +66,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal TrapApparatusState Apparatus;
             internal SaveData Runtime;
             internal long TickOrdinal;
+            internal FineOuterTime RetiredAt, PendingMaintenance;
+            internal MonsterContinuityState Continuity;
+            internal double RestorationSpent;
+            internal double CreditedTerminalMana;
 
             internal State Fork() => new State {
                 Clock = Clock.Fork(), Motion = Motion.ForkCanonical(), Apparatus = Apparatus,
-                Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal
+                Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal,
+                RetiredAt = RetiredAt, PendingMaintenance = PendingMaintenance, Continuity = Continuity.Copy(),
+                RestorationSpent = RestorationSpent, CreditedTerminalMana = CreditedTerminalMana
             };
         }
 
@@ -113,6 +119,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly long tickWidth;
         private readonly RecoveryRuntimeInputs inputs;
         private readonly CanonicalPassiveManaService passive;
+        private readonly ActiveFloorRunSnapshot snapshot;
+        private readonly ActualAdmittedRoster admittedRoster;
+        private readonly string completionRegion;
+        private readonly RunSimulationService engine;
         private readonly int sequence;
         private readonly SpatialSerializedInputLimits serializationLimits;
         private State confirmed;
@@ -120,6 +130,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineFloorGeometry Geometry { get; }
         internal string AdmissionIdentity { get; }
+        internal string CompletionRegion => completionRegion;
+        internal FineOuterTime RetiredAt => confirmed.RetiredAt;
+        internal bool Occupied => !confirmed.RetiredAt.IsInitialized;
+        internal int TerminalCount => confirmed.Runtime.runHistory.RecentOutcomes.Count(o => o.RunId == RunSimulationService.RunId(sequence));
+        internal int ClearedRooms => confirmed.Runtime.runHistory.LatestOutcome?.ClearedRoomCount ?? 0;
+        internal double RestorationSpent => confirmed.RestorationSpent;
         internal double Wallet => confirmed.Runtime.structureRuntime.ManaReserve;
         internal long TotalTicks => confirmed.Runtime.totalTicks;
         internal double? PaidResearchUnits => confirmed.Runtime.researchProgress?.ProgressUnits;
@@ -167,14 +183,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             inputs = context.RecoveryInputs;
             var rules = inputs.Progression.Combat;
             var config = inputs.Configuration;
-            var snapshot = ActiveFloorRunSnapshot.Create(owned, context.Production, config, context.Limits,
+            snapshot = ActiveFloorRunSnapshot.Create(owned, context.Production, config, context.Limits,
                 inputs.Loot, null, runtime, RunPostureResolver.BalancedId,
                 inputs.TrapPermission(owned.CompletedResearch), owned.MonsterContinuity);
             snapshot.BindActiveMana(rules.Identity);
             sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
             if (sequence == int.MaxValue) throw new InvalidOperationException(Unsupported);
             string runId = RunSimulationService.RunId(sequence);
-            var roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
+            var roster = admittedRoster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
             var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
             admission.Validate(snapshot);
 
@@ -187,12 +203,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var projection = new FineFloorProjection(floor, catalog,
                 new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
             Geometry = projection.Geometry;
+            var terminal = floor.FixedStructures.Single(f => f.Kind == FixedSpatialStructureKind.CompletionTerminal);
+            completionRegion = "fixed:" + terminal.FixedStructureInstanceId;
             var addresses = placements;
             var captured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
                 .Where(t => t.FloorId == floor.FloorInstanceId).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
             if (captured.Length == 0 || !addresses.Select(a => a.Assignment).SequenceEqual(captured.Select(t => t.AssignmentId)))
                 throw new ArgumentException("fine.foreground.incomplete_placement");
-            var engine = new RunSimulationService(config, inputs.Loot);
+            engine = new RunSimulationService(config, inputs.Loot);
             var timing = rows.Single(r => r.Kind == "Timing").Values;
             var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
             var passages = new Dictionary<string, List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>>(StringComparer.Ordinal);
@@ -263,7 +281,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException(Invalid);
             confirmed = new State {
                 Clock = clock, Motion = motion, Apparatus = owned.TrapApparatus,
-                Runtime = CopyRuntime(runtime), TickOrdinal = start / tickWidth
+                Runtime = CopyRuntime(runtime), TickOrdinal = start / tickWidth, Continuity = owned.MonsterContinuity.Copy()
             };
             AdmissionIdentity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
             {
@@ -371,6 +389,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             RequireIdle();
             ReserveTranscriptInput();
+            if (confirmed.RetiredAt.IsInitialized) throw new InvalidOperationException("fine.foreground.retired");
             if (!confirmed.Clock.ProcessedThrough.Equals(confirmed.Clock.AcceptedThrough))
                 throw new InvalidOperationException("fine.foreground.owed_prefix");
             var next = confirmed.Fork();
@@ -506,12 +525,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             current = null;
         }
 
-        private FineForegroundClock.Cut? Frontier(State state) =>
-            state.Clock.SelectExpeditionMotion(admittedAt, sequence, state.Motion, state.Clock.NextTick(state.TickOrdinal, tickWidth));
+        private FineForegroundClock.Cut? Frontier(State state)
+        {
+            var clock = state.Clock;
+            var next = clock.NextTick(state.TickOrdinal, tickWidth);
+            if (!state.RetiredAt.IsInitialized)
+            {
+                next = clock.SelectExpeditionMotion(admittedAt, sequence, state.Motion, next);
+                // The terminal is a causal sibling of the motion/contact that
+                // actually establishes the last surviving body or reports wipe.
+                if (clock.InProgress.IsInitialized && CanRetire(state.Motion))
+                    next = clock.Select(new FineForegroundClock.Cut(clock.InProgress, FineForegroundPhase.Terminal, sequence), next);
+            }
+            if (state.PendingMaintenance.IsInitialized)
+                next = clock.Select(new FineForegroundClock.Cut(state.PendingMaintenance, FineForegroundPhase.Maintenance, sequence), next);
+            return next;
+        }
+
+        private bool CanRetire(FineMotion motion) =>
+            !motion.NextDeadline.HasValue && motion.InspectCommitted().All(actor => actor.Adventurer &&
+                actor.Mask.At(actor.Anchor).All(cell => Geometry.Region(cell) == completionRegion));
 
         private void Apply(State state, FineForegroundClock.Cut cut)
         {
             if (cut.Phase == FineForegroundPhase.Tick) CreditTick(state, cut);
+            else if (cut.Phase == FineForegroundPhase.Terminal) Settle(state, cut);
+            else if (cut.Phase == FineForegroundPhase.Maintenance) RestoreVacant(state, cut);
             else if (cut.Phase == FineForegroundPhase.Motion)
                 state.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(admittedAt));
             else if (cut.Phase == FineForegroundPhase.Trap)
@@ -533,7 +572,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private bool Matches(State expected, State actual) =>
             expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
-            expected.TickOrdinal == actual.TickOrdinal &&
+            expected.TickOrdinal == actual.TickOrdinal && expected.RetiredAt.Equals(actual.RetiredAt) &&
+            expected.PendingMaintenance.Equals(actual.PendingMaintenance) &&
+            expected.RestorationSpent == actual.RestorationSpent && expected.CreditedTerminalMana == actual.CreditedTerminalMana &&
+            ContinuityBytes(expected.Continuity).SequenceEqual(ContinuityBytes(actual.Continuity)) &&
+            JsonUtility.ToJson(expected.Runtime.sharedBranchKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedBranchKnowledge) &&
+            JsonUtility.ToJson(expected.Runtime.sharedFloorKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedFloorKnowledge) &&
             JsonUtility.ToJson(expected.Runtime) == JsonUtility.ToJson(actual.Runtime) &&
             SameSpatialView(expected.Runtime, actual.Runtime) &&
             expected.Motion.CanonicalProjection().SequenceEqual(actual.Motion.CanonicalProjection()) &&
@@ -554,6 +598,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (reason != null) throw new InvalidOperationException(reason);
             reason = DetachedCanonicalWriteAuthority.PaidTick(blueprint, inputs, cut.At.Milliseconds, tickWidth, out var paidBlueprint);
             if (reason != null) throw new InvalidOperationException(reason);
+            double before = runtime.structureRuntime.ManaReserve;
             long tick = checked(runtime.totalTicks + 1);
             var receipt = passive.ApplyTick(runtime, inputs.Configuration, tick);
             if (!receipt.Applied ||
@@ -562,6 +607,47 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.tick_refused");
             runtime.totalTicks = tick;
             state.TickOrdinal = cut.Ordinal;
+            if (state.RetiredAt.IsInitialized && runtime.structureRuntime.ManaReserve != before)
+                state.PendingMaintenance = cut.At;
+        }
+
+        private void Settle(State state, FineForegroundClock.Cut cut)
+        {
+            if (state.RetiredAt.IsInitialized || !CanRetire(state.Motion) ||
+                state.Runtime.runHistory.RecentOutcomes.Any(o => o.RunId == RunSimulationService.RunId(sequence)))
+                throw new InvalidOperationException("fine.foreground.invalid_terminal");
+            var rules = inputs.Progression.Combat;
+            var party = admittedRoster.CreateParty(inputs.Configuration.PhaseFiveB, RunSimulationService.RunId(sequence), rules);
+            foreach (var member in party.Members)
+                member.ApplyDamage(checked(member.CurrentHealth - state.Motion.Health(admittedRoster.Members[member.MemberOrdinal].Id)));
+            var activated = state.Motion.TrapOutcomes.Where(outcome => outcome.Reason == FineTrapResolution.Activated)
+                .Select((outcome, index) => new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId,
+                    deployments.Single(d => ReferenceEquals(d.Trigger, outcome.Contact.Trigger)).Owner.OptionId, index));
+            var outcome = engine.ComposeFineTrapTerminal(snapshot, party, sequence, activated);
+            var credit = ActiveManaRules.ApplyAuthorizedCredit(state.Runtime, outcome, inputs.Configuration, inputs.Passive,
+                inputs.Economy, (double)ActualCombatMana.Deaths(party, rules), 0, 0);
+            LivingDungeonOutcomeConsequences.ApplyAuthorized(state.Runtime, owned, snapshot, outcome, inputs.Configuration,
+                validationContext.Production, validationContext.Limits);
+            state.Runtime.runHistory.NextRunSequence = checked(sequence + 1);
+            state.CreditedTerminalMana = credit.Credited;
+            state.RetiredAt = cut.At;
+            state.PendingMaintenance = cut.At;
+            state.Motion.ReleaseFloorCorpses();
+        }
+
+        private void RestoreVacant(State state, FineForegroundClock.Cut cut)
+        {
+            if (!state.PendingMaintenance.Equals(cut.At) || !state.RetiredAt.IsInitialized)
+                throw new InvalidOperationException("fine.foreground.vacancy_unproven");
+            // This admitted execution has one floor and one party. A terminal
+            // retirement at the selected cut is the sole possible release.
+            var result = MonsterContinuity.RestoreVacant(state.Continuity, owned.State, inputs.Monsters,
+                state.Runtime.structureRuntime.ManaReserve, new HashSet<string>(StringComparer.Ordinal),
+                inputs.TrapRestoration, state.Apparatus, owned.CorridorContent);
+            state.Runtime.structureRuntime.ManaReserve = result.Wallet;
+            state.Apparatus = result.Traps;
+            state.RestorationSpent += result.TrapRestoration;
+            state.PendingMaintenance = default;
         }
 
         private static SaveData CopyRuntime(SaveData source)
@@ -574,7 +660,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             copy.validatedCanonicalSpatialState = spatial;
             copy.canonicalSpatialAuthority = spatial.Authority;
             copy.spatialFloors = spatial.Floors;
+            if (source.sharedBranchKnowledge != null)
+                copy.sharedBranchKnowledge = JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(JsonUtility.ToJson(source.sharedBranchKnowledge));
+            if (source.sharedFloorKnowledge != null)
+                copy.sharedFloorKnowledge = JsonUtility.FromJson<SharedFloorKnowledgeAuthority>(JsonUtility.ToJson(source.sharedFloorKnowledge));
             return copy;
+        }
+
+        private byte[] ContinuityBytes(MonsterContinuityState continuity)
+        {
+            var writer = new ContractJsonWriter(serializationLimits);
+            MonsterContinuity.Write(writer, continuity);
+            return writer.Finish();
         }
 
         private byte[] ApparatusBytes(TrapApparatusState apparatus)

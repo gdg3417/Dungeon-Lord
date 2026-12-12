@@ -753,6 +753,38 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
         }
 
+        // The early fine terminal handles actual exit/wipe for trap-only runs.
+        // It cannot claim a room clear, loot, combat actions or floor progression.
+        internal RunOutcomeRecord ComposeFineTrapTerminal(ActiveFloorRunSnapshot snapshot, RunParty party,
+            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated)
+        {
+            if (party.RunId != RunId(sequence)) throw new InvalidOperationException("fine.foreground.invalid_terminal");
+            var initial = snapshot.InitialRuntime;
+            var posture = RunPostureResolver.Resolve(_config, snapshot.PostureId);
+            int seed = ComputeResolverSeed(sequence, snapshot.TickStarted);
+            var reached = MvpPlacementEffectsResolver.ResolvePlacements(activated.ToArray(), _config);
+            var composition = BuildCompositionOutcomeSummary(reached, initial.ManaReserve);
+            var survival = party.DeriveSurvival(false);
+            var loot = new RunLootSummary {
+                LootTableId = _lootTableId, ResolverSeed = seed, ResolverSuccess = true,
+                ResolverErrorCode = (int)LootRollResolverErrorCode.None, GeneratedItemIds = Array.Empty<string>()
+            };
+            var extraction = ApplyPostureToExtractionSummary(LootExtractionResolver.Resolve(_lootConfig, loot,
+                survival, seed, _config.LootExtractionRoundingPolicyId, _config.LootExtractionRuleSourceId), loot, posture);
+            var heat = ApplyCompositionToHeatDeltaSummary(ApplyPostureToHeatDeltaSummary(
+                RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed), posture), composition);
+            string reason = party.IsWiped ? PartyWipedReasonKey : "run.reason.floor_exit";
+            return new RunOutcomeRecord {
+                Party = party, RunId = party.RunId, TickStarted = snapshot.TickStarted,
+                ReasonKey = reason, FinalRouteOutcomeKey = party.IsWiped ? RouteWipedKey : "run.route.floor_exit",
+                RunPostureId = posture.Id, HeatAtStart = initial.Heat, ManaAtStart = initial.ManaReserve,
+                CrisisActiveAtStart = initial.IsHeatCrisisActive, LootSummary = loot, SurvivalSummary = survival,
+                LootExtractionSummary = extraction, RunHeatDeltaSummary = heat, CompositionOutcomeSummary = composition,
+                LootBreakdown = RunLootBreakdownResolver.Resolve(_lootConfig, extraction),
+                ReachedRoutePlacementEffects = reached
+            };
+        }
+
         internal double FineTrapSeverity(ActiveFloorRunSnapshot snapshot, string option)
         {
             var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {

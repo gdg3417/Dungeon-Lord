@@ -342,6 +342,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int Orientation(string id) => actors[id].Orientation;
         internal int Health(string id) => actors.TryGetValue(id, out var actor) ? actor.Health : 0;
         internal bool HasCorpse(FineCell cell) => corpses.Contains(cell);
+        internal void ReleaseFloorCorpses() => corpses.Clear();
         internal bool Held(string id) => traps?.IsHeld(id) == true;
         internal bool InFlight(string id) => actors.TryGetValue(id, out var actor) && actor.Pending != null;
 
