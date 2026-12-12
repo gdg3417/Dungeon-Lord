@@ -2421,6 +2421,112 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
 
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId)]
+        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option)
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+            var initial = fixture.State.Floors.Single();
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                initial.RoomContents.Assignments.Single().AssignmentId, initial.FloorInstanceId)));
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, option);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var issued = h.Service.AdvanceForeground(h.Current,
+                h.Time.CaptureForegroundObservation(h.Service.CanonicalSession), h.Inputs.Bootstrap.tickSeconds,
+                (_, __) => Assert.Fail("The initial opportunity is issued before the first tick."));
+            Assert.That(issued.IsSuccess, Is.True, issued.Reason);
+            long due = h.Current.livingDungeon.Scheduler.NextOpportunityTime.Value;
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var defender = floor.RoomContents.Assignments.Single(assignment => assignment.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            var loot = floor.RoomContents.Assignments.Single(assignment => assignment.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId);
+            var defenderLocal = new FineCell(5, 5);
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var session = h.Service.OpenDetachedFineForeground(manifest, new[] {
+                new FineDetachedForeground.Address(defender.AssignmentId, defenderLocal, CardinalOrientation.Zero),
+                new FineDetachedForeground.Address(loot.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero)
+            }, admitImmediately: false);
+            int sequence = session.NextSequence;
+            long ordinal = session.OpportunityOrdinal;
+            Advance(due - 1);
+            Assert.That(session.NextSequence, Is.EqualTo(sequence));
+            Assert.That(session.FloorFor(sequence), Is.Null);
+            Advance(due);
+            Assert.That(session.NextSequence, Is.EqualTo(sequence + 1));
+            Assert.That(session.OpportunityOrdinal, Is.EqualTo(ordinal + 1));
+            Assert.That(session.OriginFor(sequence), Is.EqualTo(new FineOuterTime(due, 0)));
+            Assert.That(session.FloorFor(sequence), Is.EqualTo(floor.FloorInstanceId));
+            var body = session.Roster.Single(actor => !actor.Adventurer);
+            var start = session.DefenderCondition(defender.AssignmentId);
+            Assert.That(body.Health, Is.EqualTo(start.Health));
+            var stats = h.Inputs.Progression.Combat.Resolve(option, start.Level, requireEnabled: true);
+            Assert.That(start.Health, Is.LessThanOrEqualTo(stats.MaxHealth));
+
+            var actor = session.Roster.Where(b => b.Adventurer).OrderByDescending(b => b.Anchor.Y)
+                .ThenBy(b => b.Id, StringComparer.Ordinal).First();
+            var occupied = new HashSet<FineCell>(session.Roster.Where(b => b.Id != actor.Id).SelectMany(b => b.Mask.At(b.Anchor)));
+            var defenderCells = new HashSet<FineCell>(body.Mask.At(body.Anchor));
+            var queue = new Queue<FineCell>();
+            var prev = new Dictionary<FineCell, FineCell> { { actor.Anchor, actor.Anchor } };
+            queue.Enqueue(actor.Anchor);
+            FineCell? target = null;
+            var steps = new[] { new FineCell(0, 1), new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, -1) };
+            while (queue.Count != 0 && !target.HasValue)
+            {
+                var here = queue.Dequeue();
+                if (actor.Mask.At(here).All(cell => session.Geometry.Region(cell) == body.Station) &&
+                    FinePlacement.HasCardinalAccess(session.Geometry, actor.Mask.At(here), defenderCells))
+                {
+                    target = here;
+                    break;
+                }
+                foreach (var move in steps)
+                {
+                    var next = here.Offset(move.X, move.Y);
+                    if (prev.ContainsKey(next) || !session.Geometry.CanStep(actor.Mask, here, move.X, move.Y) ||
+                        FineTranslation.ExposedCells(actor.Mask, here, move.X, move.Y).Overlaps(occupied)) continue;
+                    prev.Add(next, here);
+                    queue.Enqueue(next);
+                }
+            }
+            Assert.That(target.HasValue, Is.True);
+            var path = new List<FineCell>();
+            for (var at = target.Value; !at.Equals(actor.Anchor); at = prev[at]) path.Add(at);
+            path.Add(actor.Anchor);
+            path.Reverse();
+            for (int index = 1; index < path.Count; index++)
+            {
+                session.StartStep(actor.Id, path[index].X - path[index - 1].X, path[index].Y - path[index - 1].Y);
+                Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+                if (session.CompletedCombatActions != 0) break;
+            }
+            if (session.CompletedCombatActions == 0)
+                Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+            Assert.That(session.CompletedCombatActions, Is.Positive);
+            var live = session.DefenderCondition(defender.AssignmentId);
+            Assert.That(session.Roster.Where(b => b.Id == body.Id).Select(b => b.Health).DefaultIfEmpty(0).Single(),
+                Is.EqualTo(live.Health));
+            Assert.That(session.VerifyReference(1, out _, out _, out _), Is.True);
+            Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Advance(long at)
+            {
+                h.Wall.Seconds = 100 + at / 1000;
+                h.Wall.Fraction = (int)((at % 1000) * 10000 + 1);
+                session.Observe();
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    object token = session.Begin();
+                    while (!session.Advance(token, 1)) { }
+                    session.Promote(token);
+                }
+            }
+        }
+
+
         private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {
             var fixture = supplied ?? MonsterologyStarterRoom();

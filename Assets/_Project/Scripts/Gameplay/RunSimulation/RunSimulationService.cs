@@ -769,7 +769,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         internal RunOutcomeRecord ComposeFineTerminal(ActiveFloorRunSnapshot snapshot, RunParty party,
-            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated, IEnumerable<RunLootSummary> collected)
+            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated, IEnumerable<RunLootSummary> collected, bool retreated)
         {
             if (party.RunId != RunId(sequence)) throw new InvalidOperationException("fine.foreground.invalid_terminal");
             var initial = snapshot.InitialRuntime;
@@ -792,10 +792,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 survival, seed, _config.LootExtractionRoundingPolicyId, _config.LootExtractionRuleSourceId), loot, posture);
             var heat = ApplyCompositionToHeatDeltaSummary(ApplyPostureToHeatDeltaSummary(
                 RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed), posture), composition);
-            string reason = party.IsWiped ? PartyWipedReasonKey : "run.reason.floor_exit";
+            string reason = party.IsWiped ? PartyWipedReasonKey : retreated ? IneffectiveCombatReasonKey : "run.reason.floor_exit";
             return new RunOutcomeRecord {
                 Party = party, RunId = party.RunId, TickStarted = snapshot.TickStarted,
-                ReasonKey = reason, FinalRouteOutcomeKey = party.IsWiped ? RouteWipedKey : "run.route.floor_exit",
+                ReasonKey = reason, FinalRouteOutcomeKey = party.IsWiped ? RouteWipedKey : retreated ? RouteRetreatedKey : "run.route.floor_exit",
                 RunPostureId = posture.Id, HeatAtStart = initial.Heat, ManaAtStart = initial.ManaReserve,
                 CrisisActiveAtStart = initial.IsHeatCrisisActive, LootSummary = loot, SurvivalSummary = survival,
                 LootExtractionSummary = extraction, RunHeatDeltaSummary = heat, CompositionOutcomeSummary = composition,

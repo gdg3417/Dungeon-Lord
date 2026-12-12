@@ -48,15 +48,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         private readonly FineFloorGeometry floor;
-        private readonly FineMotion motion;
-        private readonly FineWithdrawal retreat;
+        private FineMotion motion;
+        private FineWithdrawal retreat;
         private readonly ActualLevelCombatRules rules;
         private readonly string room;
         private readonly int roundTime, maximumRounds, corpsePercent;
         private readonly Participant[] order;
         private readonly Dictionary<string, Participant> participants;
         private readonly Dictionary<FineCell, int> obstacles;
-        private readonly HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
+        private HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
         private int rounds, ineffective;
         private int? opportunityIndex;
         private bool roundProgress;
@@ -76,7 +76,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         internal FineActualCombat(FineFloorGeometry floor, FineMotion motion, FineWithdrawal retreat,
             ActualLevelCombatRules rules, CombatC0QualificationConfig config, string room, IEnumerable<Binding> bindings,
-            int roundMicroseconds, int corpseIncomingPercent, IReadOnlyDictionary<FineCell, int> obstacles = null)
+            int roundMicroseconds, int corpseIncomingPercent, IReadOnlyDictionary<FineCell, int> obstacles = null, bool allowBystanders = false)
         {
             if (string.IsNullOrWhiteSpace(room) || roundMicroseconds <= 0 || corpseIncomingPercent < 100 ||
                 rules.WithdrawalRounds > config.MaximumRounds)
@@ -111,11 +111,39 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = profile.TargetClassOrder
                 });
             }
-            if (participants.Count != roster.Count || participants.Count > config.MaximumParticipants)
+            if ((!allowBystanders && participants.Count != roster.Count) || participants.Count > config.MaximumParticipants)
                 throw new ArgumentException("fine.combat.invalid_roster");
             order = participants.Values.OrderByDescending(item => item.Stats.Initiative).ThenBy(item => item.Defender)
                 .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal).ToArray();
         }
+
+        internal string Room => room;
+
+        internal FineActualCombat ForkCanonical(FineMotion replacement)
+        {
+            var candidate = (FineActualCombat)MemberwiseClone();
+            candidate.motion = replacement;
+            candidate.retreat = null;
+            candidate.observed = new HashSet<string>(observed, StringComparer.Ordinal);
+            return candidate;
+        }
+
+        internal Hit[] ActAt(long due)
+        {
+            OpenDueRound(due);
+            return ResolveDueRound();
+        }
+
+        internal byte[] CanonicalProjection() => RunCheckpointCodec.Bytes(writer =>
+        {
+            writer.Write(room);
+            writer.Write((int)Status);
+            writer.Write(rounds);
+            writer.Write(ineffective);
+            writer.Write(NextRoundAt ?? -1);
+            writer.Write(observed.Count);
+            foreach (string id in observed.OrderBy(value => value, StringComparer.Ordinal)) writer.Write(id);
+        });
 
         // Validated by the encounter's legitimate observation producer. Physical
         // existence and station membership alone do not make a defender known.
@@ -214,7 +242,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             rounds = nextRound;
             ineffective = nextIneffective;
             if (result.HasValue) Status = result.Value;
-            if (Status == FineCombatStatus.ProtectedRetreat) retreat.Begin();
+            if (Status == FineCombatStatus.ProtectedRetreat) retreat?.Begin();
             NextRoundAt = nextDue;
             opportunityIndex = null;
         }
@@ -258,8 +286,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var others = new Dictionary<FineCell, int>();
             foreach (var actor in bodies.Values)
             {
-                if (actor.Id == from.Id || actor.Id == to.Id) continue;
-                foreach (var cell in actor.Mask.At(actor.Anchor)) others.Add(cell, participants[actor.Id].Binding.Height);
+                if (actor.Id == from.Id || actor.Id == to.Id || !participants.TryGetValue(actor.Id, out var blocker)) continue;
+                foreach (var cell in actor.Mask.At(actor.Anchor)) others.Add(cell, blocker.Binding.Height);
             }
             return FineDelivery.TrySelectPair(floor, attack, from.Mask.At(from.Anchor), to.Mask.At(to.Anchor),
                 others, out pair, obstacles);

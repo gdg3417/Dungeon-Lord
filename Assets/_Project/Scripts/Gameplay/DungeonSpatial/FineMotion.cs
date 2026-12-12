@@ -259,12 +259,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // carry. The constructor validates every new pose and establishes initial
         // contacts at the actual run-relative landing time.
         internal FineMotion Land(FineFloorGeometry destination, IReadOnlyDictionary<string, FineCell> anchors,
-            string visit, long elapsed, FineTrapContacts contacts)
+            string visit, long elapsed, FineTrapContacts contacts, IEnumerable<ActorDefinition> defenders = null)
         {
-            if (NextDeadline.HasValue || elapsed < Now || actors.Count == 0 || anchors.Count != actors.Count ||
-                actors.Any(pair => !pair.Value.Definition.Adventurer || !anchors.ContainsKey(pair.Key)))
+            var survivors = actors.Where(pair => pair.Value.Definition.Adventurer).ToArray();
+            if (NextDeadline.HasValue || elapsed < Now || survivors.Length == 0 || anchors.Count != survivors.Length ||
+                survivors.Any(pair => !anchors.ContainsKey(pair.Key)))
                 throw new InvalidOperationException("fine.motion.unproven_landing");
-            var roster = actors.Select(pair =>
+            var roster = survivors.Select(pair =>
             {
                 var actor = pair.Value;
                 var profile = actor.Definition;
@@ -274,8 +275,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return new ActorDefinition(pair.Key, anchor, actor.Mask, profile.DryFeetPerSecond, actor.Health,
                     profile.TrapExpertise, profile.RolePriority, visit, orientation: actor.Orientation, turns: profile.Turns);
             }).ToArray();
-            var result = new FineMotion(destination, roster, cardinalDistance, diagonalDistance, corpsePercent, contacts, elapsed);
-            foreach (var pair in result.actors) pair.Value.RoundingDebt = actors[pair.Key].RoundingDebt;
+            var result = new FineMotion(destination, roster.Concat(defenders ?? Array.Empty<ActorDefinition>()),
+                cardinalDistance, diagonalDistance, corpsePercent, contacts, elapsed);
+            foreach (var pair in survivors) result.actors[pair.Key].RoundingDebt = pair.Value.RoundingDebt;
             result.trapOutcomes.InsertRange(0, trapOutcomes);
             result.CompletedTransitions = CompletedTransitions;
             result.ReservationChecks = ReservationChecks;

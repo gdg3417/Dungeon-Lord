@@ -86,11 +86,11 @@ namespace DungeonBuilder.M0
 
         // Controlled successor execution has no route to Prepare/AdoptForegroundSuccessor.
         internal FineDetachedForeground OpenDetachedFineForeground(byte[] verifiedManifest,
-            System.Collections.Generic.IEnumerable<FineDetachedForeground.Address> placement)
+            System.Collections.Generic.IEnumerable<FineDetachedForeground.Address> placement, bool admitImmediately = true)
         {
             if (!CanStartForeground() || recoveryTime == null || !recoveryTime.ForegroundPresentationActive)
                 throw new InvalidOperationException("fine.foreground.admission_unavailable");
-            return FineDetachedForeground.Open(this, recoveryTime, _validationContext, verifiedManifest, placement);
+            return FineDetachedForeground.Open(this, recoveryTime, _validationContext, verifiedManifest, placement, admitImmediately);
         }
 
         private bool CanStartForeground() => !foregroundRecoveryRequired && !CanonicalPublicationPending &&
