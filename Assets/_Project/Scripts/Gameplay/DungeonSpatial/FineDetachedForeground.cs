@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using DungeonBuilder.M0.Gameplay.RunSimulation;
 using UnityEngine;
@@ -9,7 +10,7 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // Nonpublishable foreground execution. The first supported composition is
-    // manual admission and room traps before the first economy/arrival boundary.
+    // manual admission, room traps and eligible foreground ticks.
     internal sealed class FineDetachedForeground
     {
         private const string Invalid = "fine.foreground.unproven";
@@ -61,8 +62,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineForegroundClock Clock;
             internal FineMotion Motion;
             internal TrapApparatusState Apparatus;
+            internal SaveData Runtime;
+            internal long TickOrdinal;
 
-            internal State Fork() => new State { Clock = Clock.Fork(), Motion = Motion.ForkCanonical(), Apparatus = Apparatus };
+            internal State Fork() => new State {
+                Clock = Clock.Fork(), Motion = Motion.ForkCanonical(), Apparatus = Apparatus,
+                Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal
+            };
         }
 
         private sealed class Transaction
@@ -88,6 +94,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly FineOuterTime admittedAt;
         private readonly long nextOuterWork;
         private readonly int maximumEvents;
+        private readonly long tickWidth;
+        private readonly RecoveryRuntimeInputs inputs;
+        private readonly CanonicalPassiveManaService passive;
         private readonly int sequence;
         private readonly SpatialSerializedInputLimits serializationLimits;
         private State confirmed;
@@ -95,6 +104,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineFloorGeometry Geometry { get; }
         internal string AdmissionIdentity { get; }
+        internal double Wallet => confirmed.Runtime.structureRuntime.ManaReserve;
+        internal long TotalTicks => confirmed.Runtime.totalTicks;
+        internal double? PaidResearchUnits => confirmed.Runtime.researchProgress?.ProgressUnits;
         internal FineOuterTime ProcessedThrough => confirmed.Clock.ProcessedThrough;
         internal FineOuterTime AcceptedThrough => confirmed.Clock.AcceptedThrough;
         internal long? ClosedThrough => confirmed.Clock.ClosedThrough;
@@ -133,7 +145,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.owned = owned;
             rootRuntime = runtime;
             serializationLimits = context.Limits.Serialized;
-            var inputs = context.RecoveryInputs;
+            inputs = context.RecoveryInputs;
             var rules = inputs.Progression.Combat;
             var config = inputs.Configuration;
             var snapshot = ActiveFloorRunSnapshot.Create(owned, context.Production, config, context.Limits,
@@ -179,12 +191,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             long start = Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             admittedAt = new FineOuterTime(start, 0);
-            int tickWidth = checked(inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
+            tickWidth = checked((long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
             if (tickWidth <= 0 || inputs.TwoFloor.UnitsPerSecond != 1000 ||
-                runtime.researchProgress != null || runtime.researchBlueprint?.Progress != null)
+                runtime.researchProgress != null && !ResearchTimingRules.IsPaidReference(runtime.researchProgress.RuleSourceIdUsed))
                 throw new InvalidOperationException(Unsupported);
-            nextOuterWork = Math.Min(checked((start / tickWidth + 1) * tickWidth),
-                owned.LivingDungeon.Scheduler?.NextOpportunityTime ?? long.MaxValue);
+            nextOuterWork = owned.LivingDungeon.Scheduler?.NextOpportunityTime ?? long.MaxValue;
+            passive = new CanonicalPassiveManaService(inputs.Passive, inputs.Economy, new FormulaEngine(),
+                context.Limits.Spatial, inputs.Bootstrap.tickSeconds);
             maximumEvents = inputs.TwoFloor.MaximumBoundaryEvents;
             if (checked(roster.Members.Count * deployments.Length) > maximumEvents)
                 throw new InvalidOperationException("fine.foreground.work_exhausted");
@@ -215,7 +228,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             clock.Accept(start);
             if (!clock.TryClose(clock.SelectExpeditionMotion(admittedAt, sequence, motion, null), false))
                 throw new InvalidOperationException(Invalid);
-            confirmed = new State { Clock = clock, Motion = motion, Apparatus = owned.TrapApparatus };
+            confirmed = new State {
+                Clock = clock, Motion = motion, Apparatus = owned.TrapApparatus,
+                Runtime = CopyRuntime(runtime), TickOrdinal = start / tickWidth
+            };
             AdmissionIdentity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
             {
                 writer.Write(Executable);
@@ -383,11 +399,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private FineForegroundClock.Cut? Frontier(State state) =>
-            state.Clock.SelectExpeditionMotion(admittedAt, sequence, state.Motion, null);
+            state.Clock.SelectExpeditionMotion(admittedAt, sequence, state.Motion, state.Clock.NextTick(state.TickOrdinal, tickWidth));
 
         private void Apply(State state, FineForegroundClock.Cut cut)
         {
-            if (cut.Phase == FineForegroundPhase.Motion)
+            if (cut.Phase == FineForegroundPhase.Tick) CreditTick(state, cut);
+            else if (cut.Phase == FineForegroundPhase.Motion)
                 state.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(admittedAt));
             else if (cut.Phase == FineForegroundPhase.Trap)
             {
@@ -408,8 +425,49 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private bool Matches(State expected, State actual) =>
             expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
+            expected.TickOrdinal == actual.TickOrdinal &&
+            JsonUtility.ToJson(expected.Runtime) == JsonUtility.ToJson(actual.Runtime) &&
+            SameSpatialView(expected.Runtime, actual.Runtime) &&
             expected.Motion.CanonicalProjection().SequenceEqual(actual.Motion.CanonicalProjection()) &&
             ApparatusBytes(expected.Apparatus).SequenceEqual(ApparatusBytes(actual.Apparatus));
+
+        private static bool SameSpatialView(SaveData expected, SaveData actual) =>
+            actual.validatedCanonicalSpatialState != null &&
+            ReferenceEquals(actual.canonicalSpatialAuthority, actual.validatedCanonicalSpatialState.Authority) &&
+            ReferenceEquals(actual.spatialFloors, actual.validatedCanonicalSpatialState.Floors) &&
+            JsonUtility.ToJson(expected.validatedCanonicalSpatialState) == JsonUtility.ToJson(actual.validatedCanonicalSpatialState);
+
+        private void CreditTick(State state, FineForegroundClock.Cut cut)
+        {
+            var runtime = state.Runtime;
+            var general = runtime.researchProgress;
+            var blueprint = runtime.researchBlueprint?.Progress;
+            string reason = DetachedCanonicalWriteAuthority.PaidTick(general, inputs, cut.At.Milliseconds, tickWidth, out var paidGeneral);
+            if (reason != null) throw new InvalidOperationException(reason);
+            reason = DetachedCanonicalWriteAuthority.PaidTick(blueprint, inputs, cut.At.Milliseconds, tickWidth, out var paidBlueprint);
+            if (reason != null) throw new InvalidOperationException(reason);
+            long tick = checked(runtime.totalTicks + 1);
+            var receipt = passive.ApplyTick(runtime, inputs.Configuration, tick);
+            if (!receipt.Applied ||
+                !DetachedCanonicalWriteAuthority.ApplyPaidTick(general, paidGeneral) ||
+                !DetachedCanonicalWriteAuthority.ApplyPaidTick(blueprint, paidBlueprint))
+                throw new InvalidOperationException("fine.foreground.tick_refused");
+            runtime.totalTicks = tick;
+            state.TickOrdinal = cut.Ordinal;
+        }
+
+        private static SaveData CopyRuntime(SaveData source)
+        {
+            var copy = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(source));
+            // These three references form the canonical passive resolver's
+            // validated floor view. Keep the complete alias set within the copy.
+            var spatial = JsonUtility.FromJson<DetachedCanonicalSpatialSaveState>(
+                JsonUtility.ToJson(source.validatedCanonicalSpatialState));
+            copy.validatedCanonicalSpatialState = spatial;
+            copy.canonicalSpatialAuthority = spatial.Authority;
+            copy.spatialFloors = spatial.Floors;
+            return copy;
+        }
 
         private byte[] ApparatusBytes(TrapApparatusState apparatus)
         {
@@ -419,4 +477,3 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
     }
 }
-

@@ -2081,6 +2081,34 @@ namespace DungeonBuilder.M0.Tests.EditMode
             if (width == 1) { Assert.That(effect.AppliedDamage, Is.Zero); Assert.That(effect.HeatPressure, Is.LessThan(0)); }
             else Assert.That(effect.AppliedDamage, Is.GreaterThan(0));
             Assert.Throws<InvalidOperationException>(() => session.Promote(valid));
+
+            long originalTicks = session.TotalTicks;
+            double originalMana = session.Wallet;
+            Drain();
+            Observe(10000);
+            var tick = session.Begin();
+            Assert.That(session.Advance(tick, 1), Is.True);
+            Assert.That(session.TotalTicks, Is.EqualTo(originalTicks));
+            Assert.That(session.Wallet, Is.EqualTo(originalMana));
+            var tickTx = typeof(FineDetachedForeground).GetField("current", flags).GetValue(session);
+            object tickWorking = tickTx.GetType().GetField("Working", flags).GetValue(tickTx);
+            var tickRuntime = (SaveData)tickWorking.GetType().GetField("Runtime", flags).GetValue(tickWorking);
+            tickRuntime.structureRuntime.ManaReserve += 1;
+            Assert.That(Assert.Throws<InvalidOperationException>(() => session.Promote(tick)).Message,
+                Is.EqualTo("fine.foreground.invalid_delta"));
+            Assert.That(session.Wallet, Is.EqualTo(originalMana));
+            var honestTick = session.Begin();
+            Assert.That(session.Advance(honestTick, 1), Is.True);
+            session.Promote(honestTick);
+            Assert.That(session.TotalTicks, Is.EqualTo(originalTicks + 1));
+            var passive = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
+                fixture.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
+            var rate = passive.ResolveRate(h.Current, h.Inputs.Configuration);
+            Assert.That(rate.RuleResolved, Is.True);
+            double credited = Math.Min(passive.ManaCapacity, originalMana + rate.ManaPerHour / 3600 * passive.TickSeconds);
+            Assert.That(session.Wallet, Is.EqualTo(credited).Within(0.000000001));
+            Assert.That(session.ClosedThrough, Is.EqualTo(10000));
+            Assert.That(h.Current.totalTicks, Is.EqualTo(originalTicks));
             CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
             CollectionAssert.AreEqual(original, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
             Assert.That(h.Current.trapApparatus.IsReady(trap.AssignmentId), Is.True);

@@ -546,7 +546,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return result;
         }
 
-        private static string PaidTick(ResearchProgressState progress, RecoveryRuntimeInputs bound, long time, long tickWidth,
+        internal static string PaidTick(ResearchProgressState progress, RecoveryRuntimeInputs bound, long time, long tickWidth,
             out (ResearchTimingRule Rule, long Earned) result)
         {
             result = default;
@@ -558,7 +558,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return null;
         }
 
-        private static bool ApplyPaidTick(ResearchProgressState progress, (ResearchTimingRule Rule, long Earned) tick)
+        internal static bool ApplyPaidTick(ResearchProgressState progress, (ResearchTimingRule Rule, long Earned) tick)
         {
             if (tick.Rule == null) return true;
             if (progress?.RuleSourceIdUsed != tick.Rule.Reference) return false;
