@@ -2011,11 +2011,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.Not.EqualTo(session.AdmissionIdentity));
             if (corridor)
                 Assert.Throws<ArgumentException>(() => h.Service.OpenDetachedFineForeground(manifest,
-                    new[] { new FineDetachedForeground.Address(assignment, placement, CardinalOrientation.Zero, 1) }));
+                    new[] { new FineDetachedForeground.Address(assignment, placement, CardinalOrientation.Zero, 1) }, automaticMovement: false));
             else Assert.Throws<ArgumentOutOfRangeException>(() => Open(new FineCell(-1, 0)));
             var wrong = (byte[])manifest.Clone();
             wrong[0] ^= 1;
-            Assert.Throws<ArgumentException>(() => h.Service.OpenDetachedFineForeground(wrong, Array.Empty<FineDetachedForeground.Address>()));
+            Assert.Throws<ArgumentException>(() => h.Service.OpenDetachedFineForeground(wrong, Array.Empty<FineDetachedForeground.Address>(), automaticMovement: false));
 
             long horizon = 0;
             foreach (var step in path)
@@ -2252,7 +2252,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 };
                 if (sibling) addresses.Add(new FineDetachedForeground.Address(siblingAssignment, local.Offset(width, 0),
                     CardinalOrientation.Zero));
-                return h.Service.OpenDetachedFineForeground(manifest, addresses);
+                return h.Service.OpenDetachedFineForeground(manifest, addresses, automaticMovement: false);
             }
 
             void Observe(long next)
@@ -2340,7 +2340,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var anchors = floor.RoomContents.Assignments.Select(assignment =>
                 new FineDetachedForeground.Address(assignment.AssignmentId, local, CardinalOrientation.Zero));
             var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
-            var session = h.Service.OpenDetachedFineForeground(manifest, anchors);
+            var session = h.Service.OpenDetachedFineForeground(manifest, anchors, automaticMovement: false);
             if (!withLoot)
             {
                 Assert.That(session.Roster, Is.Not.Empty);
@@ -2447,7 +2447,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var session = h.Service.OpenDetachedFineForeground(manifest, new[] {
                 new FineDetachedForeground.Address(defender.AssignmentId, defenderLocal, CardinalOrientation.Zero),
                 new FineDetachedForeground.Address(loot.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero)
-            }, admitImmediately: false);
+            }, admitImmediately: false, automaticMovement: false);
             int sequence = session.NextSequence;
             long ordinal = session.OpportunityOrdinal;
             Advance(due - 1);
@@ -2524,6 +2524,55 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     session.Promote(token);
                 }
             }
+        }
+
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FineDetachedForegroundReconstructsAutonomousStarterExpedition(bool withLoot)
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+            var initial = fixture.State.Floors.Single();
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                initial.RoomContents.Assignments.Single().AssignmentId, initial.FloorInstanceId)));
+            if (withLoot)
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId,
+                    MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var addresses = floor.RoomContents.Assignments.Select(assignment =>
+                new FineDetachedForeground.Address(assignment.AssignmentId, new FineCell(5, 5), CardinalOrientation.Zero));
+            byte[] captured = h.Service.CanonicalSession.GetCurrentBytes();
+            var session = h.Service.OpenDetachedFineForeground(
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), addresses);
+            Assert.Throws<InvalidOperationException>(() => session.StartStep(session.Roster[0].Id, 0, 1));
+            h.Wall.Seconds = 220;
+            session.Observe();
+            int cuts = 0;
+            while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+            {
+                Assert.That(++cuts, Is.LessThan(1100));
+                var token = session.Begin();
+                while (!session.Advance(token, 3)) { }
+                session.Promote(token);
+            }
+            Assert.That(session.NavigationWork, Is.Positive);
+            TestContext.WriteLine($"autonomous processed={session.ProcessedThrough.Milliseconds}, cuts={cuts}, next={session.NextLocalDeadline}, " +
+                string.Join(" ", session.Roster.Select(body =>
+                    $"{body.Id}@{body.Anchor.X},{body.Anchor.Y}:{session.Geometry.Region(body.Anchor)}")));
+            Assert.That(session.CompletedRun, Is.Not.Null, "The authenticated local planner must advance its own expedition to terminal.");
+            Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.floor_exit"));
+            if (withLoot)
+            {
+                Assert.That(session.CompletedRun.GeneratedLoot, Is.Positive);
+                Assert.That(session.CompletedRun.ExtractedLoot, Is.Positive);
+            }
+            Assert.That(session.VerifyReference(1, out int replayCuts, out int inputs, out int projection), Is.True);
+            Assert.That(inputs, Is.EqualTo(1), "Only the external clock observation is replay input");
+            Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
+            TestContext.WriteLine($"endogenous cuts={replayCuts} evidence={projection} navigation queries={session.NavigationWork}");
+            CollectionAssert.AreEqual(captured, h.Service.CanonicalSession.GetCurrentBytes());
         }
 
 
@@ -2623,7 +2672,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 addresses.Add(new FineDetachedForeground.Address(destinationTrap.AssignmentId, destinationLocal, CardinalOrientation.Zero));
             byte[] root = h.Service.CanonicalSession.GetCurrentBytes();
             var session = h.Service.OpenDetachedFineForeground(
-                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), addresses);
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), addresses, automaticMovement: false);
             Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
             int first = session.NextSequence - 1;
             Assert.Throws<InvalidOperationException>(() => session.AdmitManual());
@@ -2874,7 +2923,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var item = h.Current.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments.Single();
             var session = h.Service.OpenDetachedFineForeground(
                 File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"),
-                new[] { new FineDetachedForeground.Address(item.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero) });
+                new[] { new FineDetachedForeground.Address(item.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero) }, automaticMovement: false);
             h.Wall.Seconds = 110;
             h.Wall.Fraction = 1;
             session.Observe();

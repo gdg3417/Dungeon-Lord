@@ -22,6 +22,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Observe(new HashSet<FineCell>(actor.Mask.At(actor.Anchor)));
         }
 
+        private FineReturnAtlas(FineReturnAtlas source)
+        {
+            floor = source.floor;
+            regions.UnionWith(source.regions);
+            openings.UnionWith(source.openings);
+        }
+
+        internal FineReturnAtlas ForkCanonical() => new FineReturnAtlas(this);
+
+        internal bool SameAs(FineReturnAtlas other) =>
+            regions.SetEquals(other.regions) && openings.SetEquals(other.openings);
+
         // The caller supplies legitimate observations. Floor geometry authenticates
         // the exact connection but never supplies undiscovered connections.
         internal void ObserveConnection(FineCell from, FineCell to)

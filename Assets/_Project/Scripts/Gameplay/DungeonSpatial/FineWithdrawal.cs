@@ -38,16 +38,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private readonly FineFloorGeometry floor;
-        private readonly FineMotion motion;
-        private readonly FineReturnAtlas atlas;
-        private readonly HashSet<FineCell> observedCorpses = new HashSet<FineCell>();
-        private readonly Dictionary<string, FineCell[]> reachedDefenders =
+        private FineMotion motion;
+        private FineReturnAtlas atlas;
+        private HashSet<FineCell> observedCorpses = new HashSet<FineCell>();
+        private Dictionary<string, FineCell[]> reachedDefenders =
             new Dictionary<string, FineCell[]>(StringComparer.Ordinal);
-        private readonly Dictionary<string, Queue<FineReturnSearch.Step>> paths =
+        private Dictionary<string, Queue<FineReturnSearch.Step>> paths =
             new Dictionary<string, Queue<FineReturnSearch.Step>>(StringComparer.Ordinal);
         private Queue<FineReturnSearch.Step> assistance;
         private bool returning;
-        private readonly HashSet<string> outwardTransitions = new HashSet<string>(StringComparer.Ordinal);
+        private HashSet<string> outwardTransitions = new HashSet<string>(StringComparer.Ordinal);
         private long planningRevision = -1;
         private FineMotion.ActorDefinition[] roster;
         private IEnumerator<Job> jobs;
@@ -64,13 +64,50 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int PeakSearchFrontier { get; private set; }
         internal int PeakPlannedSteps { get; private set; }
 
-        internal FineWithdrawal(FineFloorGeometry floor, FineMotion motion, FineRetreatPolicy policy)
+        internal FineWithdrawal(FineFloorGeometry floor, FineMotion motion, FineRetreatPolicy policy, bool attachToCommittedMotion = false)
         {
             Policy = policy ?? throw new ArgumentNullException(nameof(policy));
             this.floor = floor;
             this.motion = motion;
-            if (motion.PendingMovements != 0) throw new ArgumentException("fine.withdrawal.admission_not_quiet");
+            if (!attachToCommittedMotion && motion.PendingMovements != 0) throw new ArgumentException("fine.withdrawal.admission_not_quiet");
             atlas = new FineReturnAtlas(floor, motion.InspectCommitted());
+        }
+
+        internal FineWithdrawal ForkCanonical(FineMotion replacement)
+        {
+            if (search != null) throw new InvalidOperationException("fine.retreat.unclosed_search");
+            var copy = (FineWithdrawal)MemberwiseClone();
+            copy.motion = replacement;
+            copy.atlas = atlas.ForkCanonical();
+            copy.observedCorpses = new HashSet<FineCell>(observedCorpses);
+            copy.reachedDefenders = reachedDefenders.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            copy.paths = paths.ToDictionary(pair => pair.Key, pair => new Queue<FineReturnSearch.Step>(pair.Value), StringComparer.Ordinal);
+            copy.assistance = assistance == null ? null : new Queue<FineReturnSearch.Step>(assistance);
+            copy.outwardTransitions = new HashSet<string>(outwardTransitions, StringComparer.Ordinal);
+            copy.jobs = null;
+            copy.current = null;
+            copy.planningRevision = -1;
+            return copy;
+        }
+
+        internal bool SameAs(FineWithdrawal other) => other != null && atlas.SameAs(other.atlas) &&
+            returning == other.returning && outwardTransitions.SetEquals(other.outwardTransitions) &&
+            observedCorpses.SetEquals(other.observedCorpses) &&
+            reachedDefenders.Keys.OrderBy(id => id, StringComparer.Ordinal)
+                .SequenceEqual(other.reachedDefenders.Keys.OrderBy(id => id, StringComparer.Ordinal)) &&
+            reachedDefenders.All(pair => pair.Value.SequenceEqual(other.reachedDefenders[pair.Key])) &&
+            paths.Keys.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(other.paths.Keys.OrderBy(id => id, StringComparer.Ordinal)) &&
+            paths.All(pair => pair.Value.SequenceEqual(other.paths[pair.Key])) &&
+            (assistance == null ? other.assistance == null : other.assistance != null && assistance.SequenceEqual(other.assistance));
+
+        // A local search is not a terminal receipt. The foreground may retain an
+        // unresolved retreat when its admitted local work allowance is exhausted.
+        internal void CloseLocalSearch()
+        {
+            jobs?.Dispose();
+            jobs = null;
+            current = null;
+            search = null;
         }
 
         internal void ObserveKnownConnection(FineCell from, FineCell to)

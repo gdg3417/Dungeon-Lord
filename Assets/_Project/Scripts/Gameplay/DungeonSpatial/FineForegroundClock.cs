@@ -6,7 +6,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // are in-memory only and are not the historical scheduler's wire format.
     internal enum FineForegroundPhase
     {
-        Tick, Motion, Trap, Action, Collection, Terminal, Maintenance, Occupation, Admission, Child
+        Tick, Motion, Trap, Action, Collection, Decision, Terminal, Maintenance, Occupation, Admission, Child
     }
 
     internal sealed class FineForegroundClock
