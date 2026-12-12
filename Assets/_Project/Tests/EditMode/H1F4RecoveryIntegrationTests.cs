@@ -3194,6 +3194,70 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
 
 
+        [Test]
+        public void FineNativeReferenceNeedsIndependentAcceptedInputEvidenceAfterH1Cleanup()
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, true);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var canonical = h.Service.CanonicalSession;
+            var rootBytes = canonical.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var execution = h.Service.OpenDetachedFineForeground(manifest, Array.Empty<FineDetachedForeground.Address>(),
+                admitImmediately: false);
+            var processed = execution.ProcessedThrough;
+            long closed = execution.ClosedThrough.Value;
+            string root = SpatialContractSha256.Compute(rootBytes);
+            var limits = h.F.Profile.Canonical.Serialized;
+
+            // Two actual observations over one verified root, with no further
+            // gameplay cut processed. A cold reader cannot derive which was
+            // accepted merely from that root and the unchanged processed cut.
+            h.Wall.Seconds = 100;
+            h.Wall.Fraction = 10_001;
+            var shorter = h.Time.CaptureForegroundObservation(canonical);
+            h.Wall.Fraction = 20_001;
+            var longer = h.Time.CaptureForegroundObservation(canonical);
+            Assert.That(longer.CapturedThrough, Is.EqualTo(shorter.CapturedThrough + 1));
+
+            // These are diagnostic framing bytes, never native save candidates.
+            byte[] Frame(ForegroundObservation value)
+            {
+                var inputs = new[] { FineForegroundReference.RecordedInput.Observe(processed,
+                    value.PredecessorSha256, value.CapturedThrough, value.WallEndpoint) };
+                var projectionIdentity = SpatialContractSha256.Compute(RunCheckpointCodec.Bytes(writer =>
+                {
+                    writer.Write(root);
+                    writer.Write(value.CapturedThrough);
+                    writer.Write(processed.Milliseconds);
+                    writer.Write(processed.SubMillisecond);
+                }));
+                return FineForegroundReference.Create(root, h.Inputs.Identity.Digest, projectionIdentity,
+                    value.CapturedThrough, processed, closed, inputs, limits).Encode(limits);
+            }
+
+            byte[] intended = Frame(shorter), alternative = Frame(longer);
+            string path = Path.Combine(Path.GetDirectoryName(h.F.ActivePath), "fine-reference-authority-probe");
+            h.F.FileSystem.Seed(path, rootBytes);
+            string verdict = ExactCompleteSaveAtomicPersistence.Persist(path, h.F.FileSystem, rootBytes, intended,
+                limits.MaximumCollectionRecords, bytes => bytes.SequenceEqual(intended));
+            Assert.That(verdict, Is.Null);
+            Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(path, h.F.FileSystem,
+                limits.MaximumCollectionRecords), Is.Empty);
+            Assert.That(FineForegroundReference.TryDecode(h.F.FileSystem.ReadAllBytes(path), limits, out var committed), Is.True);
+            Assert.That(FineForegroundReference.TryDecode(alternative, limits, out var other), Is.True);
+            Assert.That(committed.RootIdentity, Is.EqualTo(other.RootIdentity));
+            Assert.That(committed.ProcessedThrough, Is.EqualTo(other.ProcessedThrough));
+            Assert.That(committed.ClosedThrough, Is.EqualTo(other.ClosedThrough));
+            Assert.That(committed.AcceptedThrough, Is.LessThan(other.AcceptedThrough));
+            Assert.That(committed.ConfirmedIdentity, Is.Not.EqualTo(other.ConfirmedIdentity));
+            CollectionAssert.AreEqual(rootBytes, canonical.GetCurrentBytes());
+            TestContext.WriteLine($"Root={root}, P={processed.Milliseconds}.{processed.SubMillisecond:D3}, C={closed}, " +
+                $"published A={committed.AcceptedThrough}, alternate A={other.AcceptedThrough}; H1 rollback evidence after success=0");
+        }
+
+
+
         private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {
             var fixture = supplied ?? MonsterologyStarterRoom();
