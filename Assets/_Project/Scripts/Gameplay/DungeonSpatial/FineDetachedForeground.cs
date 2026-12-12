@@ -622,7 +622,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // The terminal is a causal sibling of the motion/contact that
                 // actually establishes the last surviving body or reports wipe.
                 if (state.TransferDue.IsInitialized)
-                    next = clock.Select(new FineForegroundClock.Cut(state.TransferDue, FineForegroundPhase.Occupation, sequence), next);
+                {
+                    // At landing time, drain maintenance against the old occupancy
+                    // first. A tick may already have selected this same barrier.
+                    var phase = WasMaintained(state, state.TransferDue)
+                        ? FineForegroundPhase.Occupation : FineForegroundPhase.Maintenance;
+                    next = clock.Select(new FineForegroundClock.Cut(state.TransferDue, phase, sequence), next);
+                }
                 else if (!state.LandingBlocked && clock.InProgress.IsInitialized && CanResolveTerminal(state))
                     next = clock.Select(new FineForegroundClock.Cut(clock.InProgress, FineForegroundPhase.Terminal, sequence), next);
             }
@@ -776,9 +782,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 state.TransferDue = default;
                 return;
             }
-            // The destination was vacant throughout this private cut. Run the
-            // incumbent maintenance reducer with source occupancy still pinned.
-            Restore(state, cut.At);
+            if (!WasMaintained(state, cut.At))
+                throw new InvalidOperationException("fine.foreground.maintenance_required");
             var landed = state.Motion.Land(next.Geometry, pack, RunSimulationService.RunId(sequence) + "/" + next.Floor,
                 cut.At.ElapsedSince(admittedAt), NewContacts(next));
             state.Motion = landed;
@@ -791,17 +796,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private void RestoreVacant(State state, FineForegroundClock.Cut cut)
         {
-            if (!state.PendingMaintenance.Equals(cut.At) || !state.RetiredAt.IsInitialized && visits.Length < 2)
+            bool scheduled = state.PendingMaintenance.Equals(cut.At);
+            bool incoming = state.TransferDue.Equals(cut.At) && CanResolveTerminal(state);
+            if (!scheduled && !incoming || !state.RetiredAt.IsInitialized && visits.Length < 2)
                 throw new InvalidOperationException("fine.foreground.vacancy_unproven");
             Restore(state, cut.At);
-            state.PendingMaintenance = default;
-            state.MaintenanceGeneration = 0;
+            if (scheduled)
+            {
+                state.PendingMaintenance = default;
+                state.MaintenanceGeneration = 0;
+            }
         }
+
+        private static bool WasMaintained(State state, FineOuterTime at) =>
+            state.LastMaintenanceAt.Equals(at) &&
+            state.LastMaintenanceFloorOrdinal == (state.RetiredAt.IsInitialized ? -1 : state.FloorOrdinal);
 
         private void Restore(State state, FineOuterTime at)
         {
+            if (WasMaintained(state, at)) return;
             int occupiedOrdinal = state.RetiredAt.IsInitialized ? -1 : state.FloorOrdinal;
-            if (state.LastMaintenanceAt.Equals(at) && state.LastMaintenanceFloorOrdinal == occupiedOrdinal) return;
             var occupied = new HashSet<string>(StringComparer.Ordinal);
             if (!state.RetiredAt.IsInitialized) occupied.Add(visits[state.FloorOrdinal].Floor);
             var result = MonsterContinuity.RestoreVacant(state.Continuity, owned.State, inputs.Monsters,

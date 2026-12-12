@@ -2406,7 +2406,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             Observe(due.AddMicroseconds(due.SubMillisecond == 0 ? 0 : 1000 - due.SubMillisecond).Milliseconds);
             int pauses = Drain(1);
-            Assert.That(pauses, Is.GreaterThanOrEqualTo(1));
+            Assert.That(pauses, Is.EqualTo(2), "Pause after destination maintenance and after landing before source maintenance");
             Assert.That(session.OccupiedFloor, Is.EqualTo(floor2.FloorInstanceId));
             Assert.That(session.LandedAt, Is.EqualTo(due));
             Assert.That(session.TerminalCount, Is.Zero);
