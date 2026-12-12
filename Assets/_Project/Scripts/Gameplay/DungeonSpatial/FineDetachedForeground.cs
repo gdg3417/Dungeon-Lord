@@ -1,0 +1,422 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
+using UnityEngine;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    // Nonpublishable foreground execution. The first supported composition is
+    // manual admission and room traps before the first economy/arrival boundary.
+    internal sealed class FineDetachedForeground
+    {
+        private const string Invalid = "fine.foreground.unproven";
+        private const string Unsupported = "fine.foreground.unsupported_slice";
+        private const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
+        private const string Executable = "fine.foreground.room_traps.v1";
+
+        internal readonly struct Address
+        {
+            internal readonly string Assignment;
+            internal readonly FineCell RoomLocal;
+            internal readonly CardinalOrientation Orientation;
+
+            internal Address(string assignment, FineCell roomLocal, CardinalOrientation orientation)
+            {
+                Assignment = assignment;
+                RoomLocal = roomLocal;
+                Orientation = orientation;
+            }
+        }
+
+        [Serializable]
+        private sealed class Row
+        {
+            public string Id = null, Kind = null;
+            public int[] Values = null;
+        }
+
+        [Serializable]
+        private sealed class Manifest
+        {
+            public Row[] Rows = null;
+        }
+
+        private sealed class Deployment
+        {
+            internal readonly CapturedTrap Owner;
+            internal readonly FineTrapTrigger Trigger;
+
+            internal Deployment(CapturedTrap owner, FineTrapTrigger trigger)
+            {
+                Owner = owner;
+                Trigger = trigger;
+            }
+        }
+
+        private sealed class State
+        {
+            internal FineForegroundClock Clock;
+            internal FineMotion Motion;
+            internal TrapApparatusState Apparatus;
+
+            internal State Fork() => new State { Clock = Clock.Fork(), Motion = Motion.ForkCanonical(), Apparatus = Apparatus };
+        }
+
+        private sealed class Transaction
+        {
+            internal readonly object Token = new object();
+            internal readonly State Prior, Working;
+            internal int Applied;
+
+            internal Transaction(State prior)
+            {
+                Prior = prior;
+                Working = prior.Fork();
+            }
+        }
+
+        private readonly DetachedCanonicalSaveSession root;
+        private readonly SaveService owner;
+        private readonly TimeService time;
+        private readonly DetachedCanonicalSaveSession.ForegroundPredecessor lineage;
+        private readonly DetachedCompleteSaveValidationResult owned;
+        private readonly SaveData rootRuntime;
+        private readonly Deployment[] deployments;
+        private readonly FineOuterTime admittedAt;
+        private readonly long nextOuterWork;
+        private readonly int maximumEvents;
+        private readonly int sequence;
+        private readonly SpatialSerializedInputLimits serializationLimits;
+        private State confirmed;
+        private Transaction current;
+
+        internal FineFloorGeometry Geometry { get; }
+        internal string AdmissionIdentity { get; }
+        internal FineOuterTime ProcessedThrough => confirmed.Clock.ProcessedThrough;
+        internal FineOuterTime AcceptedThrough => confirmed.Clock.AcceptedThrough;
+        internal long? ClosedThrough => confirmed.Clock.ClosedThrough;
+        internal FineMotion.ActorDefinition[] Roster => confirmed.Motion.InspectCommitted();
+        internal long? NextLocalDeadline => confirmed.Motion.NextDeadline;
+        internal FineReachedTrap Reached => confirmed.Motion.NextTrapContact;
+        internal FineTrapOutcome[] Effects => confirmed.Motion.TrapOutcomes.ToArray();
+        internal bool Ready(string assignment) => confirmed.Apparatus.IsReady(assignment);
+        internal double PaymentBasis(string assignment) => confirmed.Apparatus.RefundBasis(assignment);
+        internal bool CorpseAt(FineCell cell) => confirmed.Motion.HasCorpse(cell);
+
+        internal static FineDetachedForeground Open(SaveService owner, TimeService time,
+            DetachedCurrentTargetValidationContext context, byte[] manifest, IEnumerable<Address> placement)
+        {
+            var root = owner.CanonicalSession;
+            var owned = root.ValidateForegroundPredecessor(context, out var lineage);
+            var inputs = context.RecoveryInputs;
+            if (lineage?.Matches(root) != true || inputs?.Progression == null || inputs.TrapRestoration == null ||
+                owned.TrapApparatus == null || !owned.LivingDungeon.IsClosed || owned.LivingDungeon.Parties.Count != 0 ||
+                !CanonicalMvpRouteProjection.TryPublishValidated(owned, context.Production, out var runtime, out _))
+                throw new InvalidOperationException(Invalid);
+            if (manifest == null || SpatialContractSha256.Compute(manifest) != ManifestSha256)
+                throw new ArgumentException("fine.foreground.unbound_content");
+            var rows = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(manifest)).Rows;
+            return new FineDetachedForeground(owner, time, root, lineage, owned, context, runtime, rows, placement);
+        }
+
+        private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,
+            DetachedCanonicalSaveSession.ForegroundPredecessor lineage, DetachedCompleteSaveValidationResult owned,
+            DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, IEnumerable<Address> placement)
+        {
+            this.root = root;
+            this.owner = owner;
+            this.time = time;
+            this.lineage = lineage;
+            this.owned = owned;
+            rootRuntime = runtime;
+            serializationLimits = context.Limits.Serialized;
+            var inputs = context.RecoveryInputs;
+            var rules = inputs.Progression.Combat;
+            var config = inputs.Configuration;
+            var snapshot = ActiveFloorRunSnapshot.Create(owned, context.Production, config, context.Limits,
+                inputs.Loot, null, runtime, RunPostureResolver.BalancedId,
+                inputs.TrapPermission(owned.CompletedResearch), owned.MonsterContinuity);
+            snapshot.BindActiveMana(rules.Identity);
+            sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
+            if (sequence == int.MaxValue) throw new InvalidOperationException(Unsupported);
+            string runId = RunSimulationService.RunId(sequence);
+            var roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
+            var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
+            admission.Validate(snapshot);
+
+            var floor = owned.State.Floors.Single(f => f.FloorInstanceId == snapshot.Floors[0].FloorInstanceId);
+            if (snapshot.Floors.Count != 1 || floor.RoomContents.Assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId) ||
+                owned.CorridorContent.Assignments.Any(a => a.FloorInstanceId == floor.FloorInstanceId))
+                throw new InvalidOperationException(Unsupported);
+            var catalog = context.Production.Catalog;
+            Geometry = new FineFloorProjection(floor, catalog,
+                new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>()).Geometry;
+            var addresses = placement.OrderBy(a => a.Assignment, StringComparer.Ordinal).ToArray();
+            var captured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
+                .Where(t => t.FloorId == floor.FloorInstanceId).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
+            if (captured.Length == 0 || !addresses.Select(a => a.Assignment).SequenceEqual(captured.Select(t => t.AssignmentId)))
+                throw new ArgumentException("fine.foreground.incomplete_placement");
+            var engine = new RunSimulationService(config, inputs.Loot);
+            var timing = rows.Single(r => r.Kind == "Timing").Values;
+            var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
+            var floorTag = snapshot.Floors[0].KnowledgeFingerprint;
+            deployments = captured.Select((trap, index) => Compile(trap, addresses[index], index)).ToArray();
+
+            foreach (var pair in fixtures)
+            {
+                var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == pair.Key);
+                var budget = rows.Single(r => r.Id == room.RoomDefinitionId && r.Kind == "Room").Values;
+                var budgetByCategory = new Dictionary<FineCategory, int> {
+                    { FineCategory.Monster, budget[0] }, { FineCategory.Trap, budget[1] }, { FineCategory.Loot, budget[2] }
+                };
+                var eligible = new HashSet<FineCell>(pair.Value.SelectMany(f => f.Mask).Where(Geometry.Walkable));
+                if (FinePlacement.ValidateRoom(pair.Value, budgetByCategory, eligible) != null)
+                    throw new ArgumentException("fine.foreground.invalid_placement");
+            }
+
+            long start = Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
+            admittedAt = new FineOuterTime(start, 0);
+            int tickWidth = checked(inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
+            if (tickWidth <= 0 || inputs.TwoFloor.UnitsPerSecond != 1000 ||
+                runtime.researchProgress != null || runtime.researchBlueprint?.Progress != null)
+                throw new InvalidOperationException(Unsupported);
+            nextOuterWork = Math.Min(checked((start / tickWidth + 1) * tickWidth),
+                owned.LivingDungeon.Scheduler?.NextOpportunityTime ?? long.MaxValue);
+            maximumEvents = inputs.TwoFloor.MaximumBoundaryEvents;
+            if (checked(roster.Members.Count * deployments.Length) > maximumEvents)
+                throw new InvalidOperationException("fine.foreground.work_exhausted");
+            var party = roster.CreateParty(config.PhaseFiveB, runId, rules);
+            var occupied = new HashSet<FineCell>();
+            var entry = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.Entrance);
+            var footprint = catalog.FixedStructures.Single(s => s.StructureDefinitionId == entry.FixedStructureDefinitionId).GrossFootprint;
+            var entranceCells = Rectangle(footprint.Width * FineProjection.Scale, footprint.Height * FineProjection.Scale)
+                .Select(cell => FineProjection.ToFloor(cell, footprint.Width * FineProjection.Scale,
+                    footprint.Height * FineProjection.Scale, entry.Anchor, entry.Orientation)).OrderBy(cell => cell).ToArray();
+            var actors = new List<FineMotion.ActorDefinition>();
+            foreach (var member in party.Members)
+            {
+                var body = rows.Single(r => r.Id == member.ClassId && r.Kind == "Actor").Values;
+                var mask = new FineMask(Rectangle(body[0], body[1]));
+                var candidates = entranceCells.Where(cell => Geometry.Fits(mask, cell) && mask.At(cell)
+                    .All(p => Geometry.Region(p) == Geometry.EntranceRegion && !occupied.Contains(p))).ToArray();
+                if (candidates.Length == 0) throw new InvalidOperationException("fine.foreground.entrance_pack");
+                var anchor = candidates[0];
+                occupied.UnionWith(mask.At(anchor));
+                actors.Add(new FineMotion.ActorDefinition(roster.Members[member.MemberOrdinal].Id, anchor, mask, body[2],
+                    member.CurrentHealth, member.TrapExpertise, member.FormationPriority, runId + "/" + floor.FloorInstanceId));
+            }
+            var motion = new FineMotion(Geometry, actors, timing[0], timing[1], timing[4],
+                new FineTrapContacts(deployments.Select(t => t.Trigger), checked(timing[6] * 1000L),
+                    config.PhaseFiveB.TrapMitigationCoefficient, null));
+            var clock = new FineForegroundClock();
+            clock.Accept(start);
+            if (!clock.TryClose(clock.SelectExpeditionMotion(admittedAt, sequence, motion, null), false))
+                throw new InvalidOperationException(Invalid);
+            confirmed = new State { Clock = clock, Motion = motion, Apparatus = owned.TrapApparatus };
+            AdmissionIdentity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+            {
+                writer.Write(Executable);
+                writer.Write(SpatialContractSha256.Compute(owned.GetBytes()));
+                writer.Write(ManifestSha256);
+                writer.Write(FineRetreatPolicy.ProtectedId);
+                writer.Write(1);
+                writer.Write(start);
+                writer.Write(admission.Capture(sequence, snapshot, inputs.TwoFloor.Timing));
+                foreach (var deployment in deployments) writer.Write(deployment.Trigger.PlacementBinding);
+            }));
+
+            Deployment Compile(CapturedTrap trap, Address address, int index)
+            {
+                if (!trap.InRoom) throw new InvalidOperationException(Unsupported);
+                var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == trap.ContainerId);
+                var roomShape = catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                var shape = rows.Single(r => r.Kind == "Trap" && r.Id == trap.OptionId).Values;
+                var triggerShape = rows.Single(r => r.Kind == "Trigger" && r.Id == trap.OptionId).Values;
+                FineCell[] Project(int width, int height) => Rectangle(width, height).Select(cell =>
+                {
+                    var rotated = FineProjection.Rotate(cell, width, height, address.Orientation);
+                    return FineProjection.ToFloor(address.RoomLocal.Offset(rotated.X, rotated.Y),
+                        checked(roomShape.Width * FineProjection.Scale), checked(roomShape.Height * FineProjection.Scale),
+                        room.Anchor, room.Orientation);
+                }).ToArray();
+                var fixture = Project(shape[1], shape[2]);
+                var trigger = Project(triggerShape[0], triggerShape[1]);
+                if (!Geometry.ContainsStationBody("room:" + room.RoomInstanceId, fixture) ||
+                    !Geometry.ContainsStationBody("room:" + room.RoomInstanceId, trigger) ||
+                    !Geometry.FitsCells(new HashSet<FineCell>(fixture)) || trigger.Except(fixture).Any())
+                    throw new ArgumentException("fine.foreground.invalid_placement");
+                if (!fixtures.TryGetValue(room.RoomInstanceId, out var roomFixtures))
+                    fixtures.Add(room.RoomInstanceId, roomFixtures = new List<(FineCategory, int, FineCell[])>());
+                roomFixtures.Add((FineCategory.Trap, shape[0], fixture));
+                string identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+                {
+                    writer.Write(Executable);
+                    writer.Write(ManifestSha256);
+                    writer.Write(trap.Identity);
+                    writer.Write(floorTag);
+                    writer.Write(address.RoomLocal.X);
+                    writer.Write(address.RoomLocal.Y);
+                    writer.Write((int)address.Orientation);
+                    foreach (var cell in trigger.OrderBy(cell => cell)) { writer.Write(cell.X); writer.Write(cell.Y); }
+                }));
+                var damage = config.PhaseFiveB.DamageProfiles.Single(d => d.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
+                    d.OptionId == trap.OptionId);
+                var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {
+                    new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId, trap.OptionId, 0) }, config);
+                return new Deployment(trap, new FineTrapTrigger(trap.AssignmentId, identity, index, trigger,
+                    damage.MinimumDamage, damage.MaximumDamage, engine.FineTrapSeverity(snapshot, trap.OptionId), effects.HeatPressure));
+            }
+        }
+
+        private static IEnumerable<FineCell> Rectangle(int width, int height) =>
+            from x in Enumerable.Range(0, width) from y in Enumerable.Range(0, height) select new FineCell(x, y);
+
+        internal void Observe()
+        {
+            RequireIdle();
+            var observation = time.CaptureForegroundObservation(root);
+            if (observation.Context != ForegroundObservationContext.EligibleForeground ||
+                !observation.IsCurrentFor(time) || !observation.Matches(root, rootRuntime))
+                throw new InvalidOperationException(Invalid);
+            if (observation.CapturedThrough >= nextOuterWork) throw new InvalidOperationException(Unsupported);
+            var next = confirmed.Fork();
+            next.Clock.Accept(observation.CapturedThrough);
+            confirmed = next;
+        }
+
+        internal void StartStep(string actor, int dx, int dy)
+        {
+            RequireIdle();
+            if (!confirmed.Clock.ProcessedThrough.Equals(confirmed.Clock.AcceptedThrough))
+                throw new InvalidOperationException("fine.foreground.owed_prefix");
+            var next = confirmed.Fork();
+            next.Motion.ReachDecisionTime(next.Clock.ProcessedThrough.ElapsedSince(admittedAt));
+            if (next.Motion.Start(new[] { new FineMotion.Request(actor, dx, dy) }).Length != 1)
+                throw new InvalidOperationException("fine.foreground.motion_refused");
+            confirmed = next;
+        }
+
+        private bool RootCurrent() => ReferenceEquals(owner.CanonicalSession, root) &&
+            !owner.CanonicalPublicationPending && !owner.RequiresCanonicalRecovery && lineage.Matches(root);
+
+        private void RequireIdle()
+        {
+            if (current != null || !RootCurrent()) throw new InvalidOperationException(Invalid);
+        }
+
+        internal object Begin()
+        {
+            RequireIdle();
+            current = new Transaction(confirmed);
+            return current.Token;
+        }
+
+        private Transaction Require(object token)
+        {
+            if (current == null || !ReferenceEquals(current.Token, token) ||
+                !ReferenceEquals(current.Prior, confirmed) || !RootCurrent())
+                throw new InvalidOperationException(Invalid);
+            return current;
+        }
+
+        internal bool Advance(object token, int grant)
+        {
+            if (grant <= 0) throw new ArgumentOutOfRangeException(nameof(grant));
+            var tx = Require(token);
+            try
+            {
+                var clock = tx.Working.Clock;
+                if (!clock.InProgress.IsInitialized && tx.Applied > 0) return true;
+                var next = Frontier(tx.Working);
+                if (!clock.InProgress.IsInitialized && next.HasValue) clock.Begin(next.Value);
+                if (clock.TryClose(next, false)) return true;
+                while (grant-- > 0)
+                {
+                    if (++tx.Applied > maximumEvents)
+                        throw new InvalidOperationException("fine.foreground.work_exhausted");
+                    Apply(tx.Working, next.Value);
+                    next = Frontier(tx.Working);
+                    if (clock.TryClose(next, false)) return true;
+                }
+                return false;
+            }
+            catch
+            {
+                current = null;
+                throw;
+            }
+        }
+
+        internal void Abandon(object token)
+        {
+            Require(token);
+            current = null;
+        }
+
+        internal void Promote(object token)
+        {
+            var tx = Require(token);
+            if (tx.Working.Clock.InProgress.IsInitialized ||
+                !tx.Working.Clock.ProcessedThrough.IsInitialized ||
+                tx.Working.Clock.ProcessedThrough.CompareTo(tx.Prior.Clock.ProcessedThrough) <= 0)
+                throw new InvalidOperationException("fine.foreground.incomplete_boundary");
+            // Only the typed reducers in Apply can construct Working. Re-execute the
+            // exact cut to validate its complete permitted projection before adoption.
+            var expected = tx.Prior.Fork();
+            var next = Frontier(expected);
+            if (next.HasValue) expected.Clock.Begin(next.Value);
+            for (int index = 0; index < tx.Applied; index++)
+            {
+                Apply(expected, next.Value);
+                next = Frontier(expected);
+            }
+            if (!expected.Clock.TryClose(next, false) || !Matches(expected, tx.Working))
+            {
+                current = null;
+                throw new InvalidOperationException("fine.foreground.invalid_delta");
+            }
+            confirmed = expected;
+            current = null;
+        }
+
+        private FineForegroundClock.Cut? Frontier(State state) =>
+            state.Clock.SelectExpeditionMotion(admittedAt, sequence, state.Motion, null);
+
+        private void Apply(State state, FineForegroundClock.Cut cut)
+        {
+            if (cut.Phase == FineForegroundPhase.Motion)
+                state.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(admittedAt));
+            else if (cut.Phase == FineForegroundPhase.Trap)
+            {
+                var contact = state.Motion.NextTrapContact;
+                var deployed = deployments.Single(d => ReferenceEquals(d.Trigger, contact?.Trigger));
+                if (contact.Due != cut.At.ElapsedSince(admittedAt) || contact.Exposure.Count == 0 ||
+                    contact.Exposure.Except(deployed.Trigger.Cells).Any())
+                    throw new InvalidOperationException(Invalid);
+                var decision = state.Apparatus.Authorize(deployed.Owner, owned.State, owned.CorridorContent);
+                var outcome = state.Motion.ResolveTrapContact(contact, decision);
+                if (outcome.Reason == FineTrapResolution.Activated)
+                    state.Apparatus = state.Apparatus.SetReady(deployed.Owner.AssignmentId, false);
+            }
+            else throw new InvalidOperationException(Unsupported);
+            state.Clock.RecordApplied(cut);
+        }
+
+        private bool Matches(State expected, State actual) =>
+            expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
+            expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
+            expected.Motion.CanonicalProjection().SequenceEqual(actual.Motion.CanonicalProjection()) &&
+            ApparatusBytes(expected.Apparatus).SequenceEqual(ApparatusBytes(actual.Apparatus));
+
+        private byte[] ApparatusBytes(TrapApparatusState apparatus)
+        {
+            var writer = new ContractJsonWriter(serializationLimits);
+            apparatus.Write(writer);
+            return writer.Finish();
+        }
+    }
+}
+

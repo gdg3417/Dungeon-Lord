@@ -51,6 +51,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal Cut? LastApplied { get; private set; }
         private Cut? openingEvent;
 
+        internal FineForegroundClock Fork() => (FineForegroundClock)MemberwiseClone();
+
         internal void Accept(long milliseconds)
         {
             var horizon = new FineOuterTime(milliseconds, 0);

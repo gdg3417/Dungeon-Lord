@@ -732,7 +732,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return summary;
         }
 
-        private static string RunId(int sequence) => "run-" + sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        internal static string RunId(int sequence) => "run-" + sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         private void ValidateAssignments(MvpOrderedRouteRoom[] route)
         {
@@ -751,6 +751,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         throw new ArgumentException(PhaseFiveBConfigValidation.InvalidConfiguration);
                 }
             }
+        }
+
+        internal double FineTrapSeverity(ActiveFloorRunSnapshot snapshot, string option)
+        {
+            var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {
+                new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId, option, 0) }, _config);
+            return ResolveCasualtyPressure(BuildCompositionOutcomeSummary(effects, snapshot.InitialRuntime.ManaReserve),
+                RunPostureResolver.Resolve(_config, snapshot.PostureId));
         }
 
         private double ResolveCasualtyPressure(RunCompositionOutcomeSummary composition, RunPostureConfig posture)

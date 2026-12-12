@@ -125,6 +125,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long? WaitingSince;
             internal long WaitingRevision;
             internal Request WaitingRequest;
+            internal Actor Copy() => (Actor)MemberwiseClone();
         }
 
         private sealed class Transit
@@ -222,6 +223,88 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 EvaluateAdmissionContacts();
             }
         }
+
+        private FineMotion(FineMotion predecessor)
+        {
+            floor = predecessor.floor;
+            cardinalDistance = predecessor.cardinalDistance;
+            diagonalDistance = predecessor.diagonalDistance;
+            corpsePercent = predecessor.corpsePercent;
+            traps = predecessor.traps?.ForkCanonical();
+            foreach (var pair in predecessor.actors)
+            {
+                var actor = pair.Value.Copy();
+                if (actor.Pending is Transit transit)
+                    actor.Pending = new Transit {
+                        Destination = transit.Destination, Due = transit.Due, RoundingDebt = transit.RoundingDebt,
+                        Turn = transit.Turn, Reserved = new HashSet<FineCell>(transit.Reserved)
+                    };
+                actors.Add(pair.Key, actor);
+            }
+            corpses.UnionWith(predecessor.corpses);
+            trapOutcomes.AddRange(predecessor.trapOutcomes);
+            foreach (var pair in predecessor.proposals) proposals.Add(pair.Key, pair.Value);
+            initialContactsEvaluated = predecessor.initialContactsEvaluated;
+            revision = predecessor.revision;
+            Now = predecessor.Now;
+            ReservationChecks = predecessor.ReservationChecks;
+            RejectedRequests = predecessor.RejectedRequests;
+            CompletedTransitions = predecessor.CompletedTransitions;
+        }
+
+        internal FineMotion ForkCanonical() => new FineMotion(this);
+
+        internal byte[] CanonicalProjection() => RunSimulation.RunCheckpointCodec.Bytes(writer =>
+        {
+            writer.Write(Now); writer.Write(revision); writer.Write(initialContactsEvaluated);
+            writer.Write(ReservationChecks); writer.Write(RejectedRequests); writer.Write(CompletedTransitions);
+            writer.Write(actors.Count);
+            foreach (var pair in actors)
+            {
+                var actor = pair.Value;
+                writer.Write(pair.Key);
+                Cell(actor.Anchor);
+                Cells(actor.Mask.Offsets);
+                writer.Write(actor.Orientation); writer.Write(actor.Health); writer.Write(actor.RoundingDebt);
+                writer.Write(actor.WaitingSince ?? -1);
+                if (actor.WaitingSince.HasValue)
+                {
+                    writer.Write(actor.WaitingRevision); writer.Write(actor.WaitingRequest.Id);
+                    writer.Write(actor.WaitingRequest.Dx); writer.Write(actor.WaitingRequest.Dy);
+                    writer.Write(actor.WaitingRequest.Turn?.To ?? -1);
+                }
+                writer.Write(actor.Pending != null);
+                if (actor.Pending is Transit move)
+                {
+                    Cell(move.Destination);
+                    writer.Write(move.Due); writer.Write(move.RoundingDebt); writer.Write(move.Turn?.To ?? -1);
+                    Cells(move.Reserved);
+                }
+            }
+            Cells(corpses);
+            writer.Write(proposals.Count);
+            foreach (var pair in proposals.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                writer.Write(pair.Key); writer.Write((int)pair.Value);
+            }
+            writer.Write(traps != null);
+            traps?.WriteCanonicalProjection(writer);
+            writer.Write(trapOutcomes.Count);
+            foreach (var effect in trapOutcomes)
+            {
+                FineTrapContacts.WriteContact(writer, effect.Contact);
+                writer.Write((int)effect.Reason); writer.Write(effect.Damage); writer.Write(effect.HealthBefore);
+                writer.Write(effect.HealthAfter); writer.Write(effect.HeatPressure); writer.Write(effect.At);
+            }
+
+            void Cell(FineCell cell) { writer.Write(cell.X); writer.Write(cell.Y); }
+            void Cells(IEnumerable<FineCell> cells)
+            {
+                var ordered = cells.OrderBy(cell => cell).ToArray();
+                writer.Write(ordered.Length);
+                foreach (var cell in ordered) Cell(cell);
+            }
+        });
 
         private static bool ValidTurnProfile(ActorDefinition actor)
         {
@@ -441,14 +524,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return arrivals.ToArray();
         }
 
-        internal FineTrapOutcome ResolveTrapContact(FineReachedTrap expected)
+        internal FineTrapOutcome ResolveTrapContact(FineReachedTrap expected, RunSimulation.TrapAuthorization? canonical = null)
         {
             if (expected == null || expected.Due < Now || NextTransitionAt <= expected.Due ||
                 !ReferenceEquals(NextTrapContact, expected))
                 throw new InvalidOperationException("fine.trap.invalid_due_contact");
             var outcome = traps.ResolveNext(expected.Due, expected, Health,
                 () => actors.Values.Where(actor => actor.Definition.Adventurer).Select(actor => actor.Definition.TrapExpertise)
-                    .DefaultIfEmpty().Max(), ApplyDamage);
+                    .DefaultIfEmpty().Max(), ApplyDamage, canonical);
             Now = expected.Due;
             trapOutcomes.Add(outcome);
             revision = checked(revision + 1);

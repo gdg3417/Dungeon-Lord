@@ -93,6 +93,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly SortedSet<FineReachedTrap> pending = new SortedSet<FineReachedTrap>(
             Comparer<FineReachedTrap>.Create(CompareContacts));
         private readonly Func<FineReachedTrap, bool> canAuthorize;
+        private readonly HashSet<(string Visit, string Assignment)> visitActivations =
+            new HashSet<(string, string)>();
         private readonly long interval;
         private readonly double mitigation;
         private bool bound;
@@ -103,7 +105,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (interval <= 0 || double.IsNaN(mitigation) || double.IsInfinity(mitigation) || mitigation < 0)
                 throw new ArgumentException("fine.trap.invalid_rules");
-            this.canAuthorize = canAuthorize ?? throw new ArgumentNullException(nameof(canAuthorize));
+            this.canAuthorize = canAuthorize;
             this.interval = interval;
             this.mitigation = mitigation;
             var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -116,6 +118,43 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     list.Add(trigger);
                 }
             }
+        }
+
+        private FineTrapContacts(FineTrapContacts source)
+        {
+            if (source.canAuthorize != null) throw new InvalidOperationException("fine.trap.fixture_cannot_fork");
+            byCell = source.byCell; // Built once by admission and never mutated.
+            interval = source.interval;
+            mitigation = source.mitigation;
+            pending.UnionWith(source.pending);
+            visitActivations.UnionWith(source.visitActivations);
+            bound = true;
+        }
+
+        internal FineTrapContacts ForkCanonical() => new FineTrapContacts(this);
+
+        internal void WriteCanonicalProjection(System.IO.BinaryWriter writer)
+        {
+            if (canAuthorize != null) throw new InvalidOperationException("fine.trap.fixture_cannot_fork");
+            writer.Write(bound);
+            writer.Write(pending.Count);
+            foreach (var contact in pending) WriteContact(writer, contact);
+            writer.Write(visitActivations.Count);
+            foreach (var right in visitActivations.OrderBy(r => r.Visit, StringComparer.Ordinal)
+                .ThenBy(r => r.Assignment, StringComparer.Ordinal))
+            {
+                writer.Write(right.Visit);
+                writer.Write(right.Assignment);
+            }
+        }
+
+        internal static void WriteContact(System.IO.BinaryWriter writer, FineReachedTrap contact)
+        {
+            writer.Write(contact.Trigger.PlacementBinding); writer.Write(contact.Actor); writer.Write(contact.Visit);
+            writer.Write(contact.CommittedPose.X); writer.Write(contact.CommittedPose.Y);
+            writer.Write(contact.EndpointOverlap); writer.Write(contact.ReachedAt); writer.Write(contact.Due);
+            writer.Write(contact.Exposure.Count);
+            foreach (var cell in contact.Exposure) { writer.Write(cell.X); writer.Write(cell.Y); }
         }
 
         internal bool IsHeld(string actor) => pending.Any(contact => contact.Actor == actor);
@@ -143,7 +182,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var contact = new FineReachedTrap(pair.Key, actor, visit, pose, pair.Value.OrderBy(cell => cell).ToArray(),
                     pair.Value.Any(endpoint.Contains), now, checked(now + interval));
-                if (spent.Contains(pair.Key.AssignmentId))
+                if (canAuthorize != null && spent.Contains(pair.Key.AssignmentId))
                     outcomes.Add(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
                 else if (!pending.Add(contact))
                     throw new InvalidOperationException("fine.trap.duplicate_reached_contact");
@@ -167,8 +206,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal FineTrapOutcome ResolveNext(long now, FineReachedTrap expected, Func<string, int> health,
-            Func<double> expertise, Action<string, int> damage)
+            Func<double> expertise, Action<string, int> damage, TrapAuthorization? canonical = null)
         {
+            if (canonical.HasValue == (canAuthorize != null))
+                throw new InvalidOperationException("fine.trap.authority_mismatch");
             var contact = PeekNext();
             if (contact == null || contact.Due != now || !ReferenceEquals(contact, expected))
                 throw new InvalidOperationException("fine.trap.invalid_due_contact");
@@ -178,14 +219,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             int before = health(contact.Actor);
             int nominal = 0;
             if (before == 0) reason = FineTrapResolution.RecipientDefeated;
-            else if (spent.Contains(trigger.AssignmentId)) reason = FineTrapResolution.AlreadyActivated;
-            else if (!canAuthorize(contact)) reason = FineTrapResolution.ApparatusUnavailable;
+            else if (canonical.HasValue ? visitActivations.Contains((contact.Visit, trigger.AssignmentId)) :
+                spent.Contains(trigger.AssignmentId))
+                reason = FineTrapResolution.AlreadyActivated;
+            else if (canonical.HasValue ? canonical != TrapAuthorization.Activated : !canAuthorize(contact))
+                reason = FineTrapResolution.ApparatusUnavailable;
             else
             {
                 int raw = RunEncounterResolver.Interpolate(trigger.MinimumDamage, trigger.MaximumDamage, trigger.Severity);
                 nominal = RunEncounterResolver.MitigateTrapDamage(raw, mitigation, expertise());
                 damage(contact.Actor, nominal);
-                spent.Add(trigger.AssignmentId);
+                if (canonical.HasValue) visitActivations.Add((contact.Visit, trigger.AssignmentId));
+                else spent.Add(trigger.AssignmentId);
             }
             pending.Remove(contact);
             return new FineTrapOutcome(contact, reason, nominal, before, health(contact.Actor),
