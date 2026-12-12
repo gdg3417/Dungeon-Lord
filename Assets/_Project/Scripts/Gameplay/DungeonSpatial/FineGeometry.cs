@@ -139,6 +139,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException("fine.floor.invalid_blocked_cell");
         }
 
+        internal FineFloorGeometry WithBlocked(IEnumerable<FineCell> cells) =>
+            new FineFloorGeometry(regions, interfaces, blocked.Concat(cells), EntranceRegion, optional, stationRooms);
+
         internal bool Contains(FineCell cell) => regions.ContainsKey(FineProjection.StructuralTile(cell));
         internal bool Walkable(FineCell cell) => Contains(cell) && !blocked.Contains(cell);
         internal string Region(FineCell cell) =>

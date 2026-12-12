@@ -755,8 +755,21 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         // The early fine terminal handles actual exit/wipe for trap-only runs.
         // It cannot claim a room clear, loot, combat actions or floor progression.
-        internal RunOutcomeRecord ComposeFineTrapTerminal(ActiveFloorRunSnapshot snapshot, RunParty party,
-            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated)
+        internal RunLootSummary CollectFineReusableNode(ActiveFloorRunSnapshot snapshot, string run, string floor,
+            string branchOrRoom, string assignment, string option)
+        {
+            var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {
+                new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.LootNodeCategoryId, option, 0)
+            }, _config);
+            var composition = BuildCompositionOutcomeSummary(effects, snapshot.InitialRuntime.ManaReserve);
+            var posture = RunPostureResolver.Resolve(_config, snapshot.PostureId);
+            var loot = BuildLootSummary(BranchLootSeed(run, floor, branchOrRoom, assignment));
+            if (loot?.ResolverSuccess != true) throw new InvalidOperationException("fine.foreground.loot_unresolved");
+            return ApplyCompositionToLootSummary(ApplyPostureToLootSummary(loot, posture), composition);
+        }
+
+        internal RunOutcomeRecord ComposeFineTerminal(ActiveFloorRunSnapshot snapshot, RunParty party,
+            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated, IEnumerable<RunLootSummary> collected)
         {
             if (party.RunId != RunId(sequence)) throw new InvalidOperationException("fine.foreground.invalid_terminal");
             var initial = snapshot.InitialRuntime;
@@ -765,9 +778,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var reached = MvpPlacementEffectsResolver.ResolvePlacements(activated.ToArray(), _config);
             var composition = BuildCompositionOutcomeSummary(reached, initial.ManaReserve);
             var survival = party.DeriveSurvival(false);
+            var rewards = collected.ToArray();
             var loot = new RunLootSummary {
                 LootTableId = _lootTableId, ResolverSeed = seed, ResolverSuccess = true,
-                ResolverErrorCode = (int)LootRollResolverErrorCode.None, GeneratedItemIds = Array.Empty<string>()
+                ResolverErrorCode = (int)LootRollResolverErrorCode.None,
+                RollCount = rewards.Sum(reward => reward.RollCount),
+                GeneratedItemIds = rewards.SelectMany(reward => reward.GeneratedItemIds).ToArray(),
+                TotalGeneratedWorldValue = rewards.Sum(reward => reward.TotalGeneratedWorldValue),
+                TotalGeneratedReserveCost = rewards.Sum(reward => reward.TotalGeneratedReserveCost),
+                TotalGeneratedTradeableWorldValue = rewards.Sum(reward => reward.TotalGeneratedTradeableWorldValue)
             };
             var extraction = ApplyPostureToExtractionSummary(LootExtractionResolver.Resolve(_lootConfig, loot,
                 survival, seed, _config.LootExtractionRoundingPolicyId, _config.LootExtractionRuleSourceId), loot, posture);

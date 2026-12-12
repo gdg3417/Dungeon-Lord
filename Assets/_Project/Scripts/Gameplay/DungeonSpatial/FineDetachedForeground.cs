@@ -16,7 +16,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string Invalid = "fine.foreground.unproven";
         private const string Unsupported = "fine.foreground.unsupported_slice";
         private const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
-        private const string Executable = "fine.foreground.traps.v3";
+        private const string Executable = "fine.foreground.starter.v1";
 
         internal readonly struct Address
         {
@@ -61,12 +61,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         // Unity's run-history projection omits transient admitted roster and
         // active-mana evidence. Keep their immutable causal receipt on the cut.
+        private sealed class LootNode
+        {
+            internal readonly string Assignment, Option, Container, Identity;
+            internal readonly HashSet<FineCell> Cells;
+
+            internal LootNode(string assignment, string option, string container, string identity, IEnumerable<FineCell> cells)
+            {
+                Assignment = assignment;
+                Option = option;
+                Container = container;
+                Identity = identity;
+                Cells = new HashSet<FineCell>(cells);
+            }
+        }
+
         internal sealed class TerminalReceipt
         {
             internal readonly FineOuterTime At;
             internal readonly string RunId;
             internal readonly string Reason;
             internal readonly RunActiveManaReport Mana;
+            internal readonly int GeneratedLoot, ExtractedLoot;
             internal readonly IReadOnlyList<(string Id, int Level, bool Elite, int MaxHealth, int Health)> Roster;
 
             internal TerminalReceipt(FineOuterTime at, RunOutcomeRecord outcome, RunActiveManaReport mana)
@@ -75,13 +91,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 RunId = outcome.RunId;
                 Reason = outcome.ReasonKey;
                 Mana = mana;
+                GeneratedLoot = outcome.LootSummary?.TotalGeneratedWorldValue ?? 0;
+                ExtractedLoot = outcome.LootExtractionSummary?.TotalExtractedWorldValue ?? 0;
                 Roster = Array.AsReadOnly(outcome.Party.Members.Select(member =>
                     (CombatC0Kernel.MemberId(outcome.Party, member.MemberOrdinal), member.Level,
                         member.IsElite, member.MaxHealth, member.CurrentHealth)).ToArray());
             }
 
             internal bool SameAs(TerminalReceipt other) => other != null && At.Equals(other.At) &&
-                RunId == other.RunId && Reason == other.Reason && Roster.SequenceEqual(other.Roster) &&
+                RunId == other.RunId && Reason == other.Reason && GeneratedLoot == other.GeneratedLoot &&
+                ExtractedLoot == other.ExtractedLoot && Roster.SequenceEqual(other.Roster) &&
                 Mana.DeathMana == other.Mana.DeathMana && Mana.AdventurerSpillMana == other.Mana.AdventurerSpillMana &&
                 Mana.MonsterSpillMana == other.Mana.MonsterSpillMana && Mana.WalletBefore == other.Mana.WalletBefore &&
                 Mana.WalletAfter == other.Mana.WalletAfter;
@@ -93,6 +112,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineFloorGeometry Geometry;
             internal FineCell[] Entrance;
             internal Deployment[] Deployments;
+            internal LootNode[] Loot;
 
             internal Dictionary<string, FineCell> Pack(IEnumerable<FineMotion.ActorDefinition> actors)
             {
@@ -122,11 +142,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal TransientDepthObjective DepthObjective;
             internal bool WaitingForVacancy, LandingBlocked;
             internal TerminalReceipt CompletedRun;
+            internal FineMotion.ActorDefinition[] FinalBodies;
+            internal List<(long Due, string Collector, LootNode Node)> Collections =
+                new List<(long Due, string Collector, LootNode Node)>();
+            internal HashSet<string> Attempted = new HashSet<string>(StringComparer.Ordinal);
+            internal List<RunLootSummary> Rewards = new List<RunLootSummary>();
 
             internal Expedition Fork()
             {
                 var copy = (Expedition)MemberwiseClone();
-                copy.Motion = Motion.ForkCanonical();
+                copy.Motion = Motion?.ForkCanonical();
+                copy.Collections = new List<(long Due, string Collector, LootNode Node)>(Collections);
+                copy.Attempted = new HashSet<string>(Attempted, StringComparer.Ordinal);
+                copy.Rewards = new List<RunLootSummary>(Rewards);
                 return copy;
             }
 
@@ -137,7 +165,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 MaintenanceAt.Equals(other.MaintenanceAt) &&
                 WaitingForVacancy == other.WaitingForVacancy && LandingBlocked == other.LandingBlocked &&
                 (CompletedRun == null ? other.CompletedRun == null : CompletedRun.SameAs(other.CompletedRun)) &&
-                Motion.CanonicalProjection().SequenceEqual(other.Motion.CanonicalProjection());
+                Collections.Select(x => (x.Due, x.Collector, x.Node.Identity)).SequenceEqual(
+                    other.Collections.Select(x => (x.Due, x.Collector, x.Node.Identity))) && Attempted.SetEquals(other.Attempted) &&
+                Rewards.Select(reward => JsonUtility.ToJson(reward)).SequenceEqual(other.Rewards.Select(reward => JsonUtility.ToJson(reward))) &&
+                (Motion == null ? other.Motion == null && SameBodies(FinalBodies, other.FinalBodies) :
+                    other.Motion != null && Motion.CanonicalProjection().SequenceEqual(other.Motion.CanonicalProjection()));
+
+            private static bool SameBodies(FineMotion.ActorDefinition[] a, FineMotion.ActorDefinition[] b) =>
+                b != null && a.Length == b.Length && a.Zip(b, (left, right) =>
+                    left.Id == right.Id && left.Anchor.Equals(right.Anchor) && left.Health == right.Health &&
+                    left.Visit == right.Visit && left.Orientation == right.Orientation &&
+                    left.Mask.Offsets.SequenceEqual(right.Mask.Offsets)).All(equal => equal);
         }
 
         private sealed class State
@@ -146,6 +184,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal TrapApparatusState Apparatus;
             internal SaveData Runtime;
             internal long TickOrdinal, FundingRevision, OpportunityOrdinal;
+            internal int TerminalCount;
             internal long? NextOpportunity, LastOpportunity;
             internal SortedDictionary<int, Expedition> Expeditions = new SortedDictionary<int, Expedition>();
             internal long[] VacancyEpisodes;
@@ -157,7 +196,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal State Fork() => new State {
                 Clock = Clock.Fork(), Apparatus = Apparatus, Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal,
-                FundingRevision = FundingRevision, OpportunityOrdinal = OpportunityOrdinal,
+                FundingRevision = FundingRevision, OpportunityOrdinal = OpportunityOrdinal, TerminalCount = TerminalCount,
                 NextOpportunity = NextOpportunity, LastOpportunity = LastOpportunity,
                 VacancyEpisodes = (long[])VacancyEpisodes.Clone(),
                 Maintained = ((long Episode, long Funding)[])Maintained.Clone(),
@@ -239,11 +278,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long OpportunityOrdinal => confirmed.OpportunityOrdinal;
         internal long? LastOpportunity => confirmed.LastOpportunity;
         internal int NextSequence => confirmed.Runtime.runHistory.NextRunSequence;
-        internal int TerminalCount => confirmed.Expeditions.Values.Count(p => p.CompletedRun != null);
+        internal int TerminalCount => confirmed.TerminalCount;
+        internal int CarriedLoot => Primary.Rewards.Sum(reward => reward.TotalGeneratedWorldValue);
         internal int ClearedRooms => confirmed.Runtime.runHistory.LatestOutcome?.ClearedRoomCount ?? 0;
         internal double RestorationSpent => confirmed.RestorationSpent;
         internal TerminalReceipt CompletedRun => TerminalFor(sequence);
-        internal TerminalReceipt TerminalFor(int run) => confirmed.Expeditions[run].CompletedRun;
+        internal TerminalReceipt TerminalFor(int run) =>
+            confirmed.Expeditions.TryGetValue(run, out var party) ? party.CompletedRun : null;
         internal double Wallet => confirmed.Runtime.structureRuntime.ManaReserve;
         internal long TotalTicks => confirmed.Runtime.totalTicks;
         internal double? PaidResearchUnits => confirmed.Runtime.researchProgress?.ProgressUnits;
@@ -251,14 +292,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineOuterTime AcceptedThrough => confirmed.Clock.AcceptedThrough;
         internal long? ClosedThrough => confirmed.Clock.ClosedThrough;
         internal FineMotion.ActorDefinition[] Roster => RosterFor(sequence);
-        internal FineMotion.ActorDefinition[] RosterFor(int run) => confirmed.Expeditions[run].Motion.InspectCommitted();
+        internal FineMotion.ActorDefinition[] RosterFor(int run)
+        {
+            var party = confirmed.Expeditions[run];
+            return party.Motion?.InspectCommitted() ?? (FineMotion.ActorDefinition[])party.FinalBodies.Clone();
+        }
         internal long? NextLocalDeadline => LocalDeadlineFor(sequence);
-        internal long? LocalDeadlineFor(int run) => confirmed.Expeditions[run].Motion.NextDeadline;
-        internal FineReachedTrap Reached => Primary.Motion.NextTrapContact;
-        internal FineTrapOutcome[] Effects => Primary.Motion.TrapOutcomes.ToArray();
+        internal long? LocalDeadlineFor(int run) => LocalDeadline(confirmed.Expeditions[run]);
+        private static long? LocalDeadline(Expedition party)
+        {
+            long? motion = party.Motion?.NextDeadline;
+            if (party.Collections.Count == 0) return motion;
+            return Math.Min(motion ?? long.MaxValue, party.Collections[0].Due);
+        }
+
+        internal FineReachedTrap Reached => Primary.Motion?.NextTrapContact;
+        internal FineTrapOutcome[] Effects => Primary.Motion?.TrapOutcomes.ToArray() ?? Array.Empty<FineTrapOutcome>();
         internal bool Ready(string assignment) => confirmed.Apparatus.IsReady(assignment);
         internal double PaymentBasis(string assignment) => confirmed.Apparatus.RefundBasis(assignment);
-        internal bool CorpseAt(FineCell cell) => Primary.Motion.HasCorpse(cell);
+        internal bool CorpseAt(FineCell cell) => Primary.Motion?.HasCorpse(cell) == true;
 
         internal static FineDetachedForeground Open(SaveService owner, TimeService time,
             DetachedCurrentTargetValidationContext context, byte[] manifest, IEnumerable<Address> placement)
@@ -300,13 +352,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             var catalog = context.Production.Catalog;
             var active = snapshot.Floors.Select(f => owned.State.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
-            if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId)) ||
-                owned.CorridorContent.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) &&
-                    a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId))
+            bool Supported(string category) => category == MvpDungeonPlacementIds.TrapCategoryId ||
+                category == MvpDungeonPlacementIds.LootNodeCategoryId;
+            if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => !Supported(a.CategoryId))) ||
+                owned.CorridorContent.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) && !Supported(a.CategoryId)))
                 throw new InvalidOperationException(Unsupported);
             var allCaptured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
                 .Where(t => active.Any(f => f.FloorInstanceId == t.FloorId)).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
-            if (allCaptured.Length == 0 || !placements.Select(a => a.Assignment).SequenceEqual(allCaptured.Select(t => t.AssignmentId)))
+            var expectedAssignments = active.SelectMany(f => f.RoomContents.Assignments.Select(a => a.AssignmentId))
+                .Concat(owned.CorridorContent.Assignments.Where(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId))
+                    .Select(a => a.AssignmentId)).OrderBy(id => id, StringComparer.Ordinal);
+            if (!placements.Select(a => a.Assignment).SequenceEqual(expectedAssignments))
                 throw new ArgumentException("fine.foreground.incomplete_placement");
             engine = new RunSimulationService(config, inputs.Loot);
             timing = rows.Single(r => r.Kind == "Timing").Values;
@@ -357,6 +413,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var floorDeployments = captured.OrderBy(t => order[t.AssignmentId]).ThenBy(t => t.AssignmentId, StringComparer.Ordinal)
                     .Select((trap, index) => Compile(trap, byAssignment[trap.AssignmentId], index)).ToArray();
 
+                var loot = floor.RoomContents.Assignments.Where(a => a.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId)
+                    .Select(a => CompileLoot(a.AssignmentId, a.OptionId, a.RoomInstanceId, null, default))
+                    .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId &&
+                        a.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId)
+                        .Select(a => CompileLoot(a.AssignmentId, a.OptionId, a.OptionalBranchId, a.EdgeId, a.Tile)))
+                    .OrderBy(node => order[node.Assignment]).ThenBy(node => node.Assignment, StringComparer.Ordinal).ToArray();
+
                 foreach (var pair in fixtures)
                 {
                     var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == pair.Key);
@@ -371,7 +434,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
                 var permission = inputs.TrapPermission(owned.CompletedResearch);
                 foreach (var pair in passages)
-                    if (!permission.HasValue || !projection.ValidateCorridorFixtures(pair.Key, permission.Value, pair.Value))
+                    if (!projection.ValidateCorridorFixtures(pair.Key, permission.GetValueOrDefault(), pair.Value))
                         throw new ArgumentException("fine.foreground.invalid_passage_placement");
 
                 var entry = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.Entrance);
@@ -381,8 +444,56 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 int height = checked(footprint.Height * FineProjection.Scale);
                 var entrance = Rectangle(width, height).Select(cell =>
                     FineProjection.ToFloor(cell, width, height, entry.Anchor, entry.Orientation)).OrderBy(cell => cell).ToArray();
-                return new Visit { Floor = floor.FloorInstanceId, Geometry = geometry, Entrance = entrance,
-                    Completion = completionRegion, Deployments = floorDeployments };
+                return new Visit { Floor = floor.FloorInstanceId, Geometry = geometry.WithBlocked(loot.SelectMany(node => node.Cells)),
+                    Entrance = entrance, Completion = completionRegion, Deployments = floorDeployments, Loot = loot };
+
+                LootNode CompileLoot(string assignment, string option, string container, string edge, TileCoordinate tile)
+                {
+                    var address = byAssignment[assignment];
+                    var row = rows.Single(r => r.Id == option && r.Kind == "Loot").Values;
+                    var offsets = Rectangle(row[1], row[2])
+                        .Select(cell => FineProjection.Rotate(cell, row[1], row[2], address.Orientation)).ToArray();
+                    FineCell[] cells;
+                    string lineage = string.Empty;
+                    if (edge == null && !address.Segment.HasValue)
+                    {
+                        var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == container);
+                        var roomShape = catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                        cells = offsets.Select(cell => FineProjection.ToFloor(address.RoomLocal.Offset(cell.X, cell.Y),
+                            checked(roomShape.Width * FineProjection.Scale), checked(roomShape.Height * FineProjection.Scale),
+                            room.Anchor, room.Orientation)).ToArray();
+                        if (!geometry.ContainsStationBody("room:" + container, cells))
+                            throw new ArgumentException("fine.foreground.invalid_placement");
+                        if (!fixtures.TryGetValue(container, out var roomFixtures))
+                            fixtures.Add(container, roomFixtures = new List<(FineCategory, int, FineCell[])>());
+                        roomFixtures.Add((FineCategory.Loot, row[0], cells));
+                    }
+                    else if (edge != null && address.Segment is int segment)
+                    {
+                        var anchor = projection.AtPassage(edge, segment, address.RoomLocal);
+                        if (!projection.IsTerminal(anchor) || !projection.SegmentTile(anchor).Equals(tile))
+                            throw new ArgumentException("fine.foreground.incorrect_passage_segment");
+                        lineage = anchor.Lineage;
+                        cells = offsets.Select(cell => projection.ToPassageCell(edge, segment,
+                            address.RoomLocal.Offset(cell.X, cell.Y))).ToArray();
+                        if (!passages.TryGetValue(edge, out var passageFixtures))
+                            passages.Add(edge, passageFixtures = new List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>());
+                        passageFixtures.Add((anchor, FineCategory.Loot, new FineMask(offsets)));
+                    }
+                    else throw new ArgumentException("fine.foreground.invalid_address_kind");
+                    if (!geometry.FitsCells(new HashSet<FineCell>(cells)))
+                        throw new ArgumentException("fine.foreground.invalid_placement");
+                    string identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+                    {
+                        writer.Write(floorTag);
+                        writer.Write(assignment);
+                        writer.Write(option);
+                        writer.Write(container);
+                        writer.Write(lineage);
+                        foreach (var cell in cells.OrderBy(cell => cell)) { writer.Write(cell.X); writer.Write(cell.Y); }
+                    }));
+                    return new LootNode(assignment, option, container, identity, cells);
+                }
 
                 Deployment Compile(CapturedTrap trap, Address address, int index)
                 {
@@ -466,7 +577,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (OccupiedAt(state, 0) || state.Expeditions.Values.Count(p => !p.RetiredAt.IsInitialized) >= inputs.TwoFloor.Capacity)
                 throw new InvalidOperationException("fine.foreground.admission_occupied");
             int nextSequence = Math.Max(1, state.Runtime.runHistory.NextRunSequence);
-            if (nextSequence == int.MaxValue || state.Expeditions.Count >= serializationLimits.MaximumCollectionRecords)
+            if (nextSequence == int.MaxValue)
                 throw new InvalidOperationException("fine.foreground.work_exhausted");
 
             Restore(state);
@@ -506,6 +617,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(admission.Capture(nextSequence, snapshot, inputs.TwoFloor.Timing));
                 writer.Write(ApparatusBytes(state.Apparatus));
                 foreach (var deployment in deployments) writer.Write(deployment.Trigger.PlacementBinding);
+                foreach (var node in visits.SelectMany(floor => floor.Loot)) writer.Write(node.Identity);
             }));
             var expedition = new Expedition {
                 Sequence = nextSequence, Identity = identity, AdmittedAt = origin, Motion = motion, Roster = roster,
@@ -558,6 +670,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (expedition.RetiredAt.IsInitialized) throw new InvalidOperationException("fine.foreground.retired");
             if (expedition.TransferDue.IsInitialized || expedition.LandingBlocked || expedition.WaitingForVacancy)
                 throw new InvalidOperationException("fine.foreground.transfer_waiting");
+            if (expedition.Collections.Any(collection => collection.Collector == actor))
+                throw new InvalidOperationException("fine.foreground.collector_committed");
             expedition.Motion.ReachDecisionTime(next.Clock.ProcessedThrough.ElapsedSince(expedition.AdmittedAt));
             if (expedition.Motion.Start(new[] { new FineMotion.Request(actor, dx, dy) }).Length != 1)
                 throw new InvalidOperationException("fine.foreground.motion_refused");
@@ -595,7 +709,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             replay.DrainUntil(confirmed.Clock.ProcessedThrough, grant, ref consumed);
             cuts = consumed;
             retainedInputs = transcript.Count;
-            projectionBytes = confirmed.Expeditions.Values.Sum(p => p.Motion.CanonicalProjection().Length) +
+            projectionBytes = confirmed.Expeditions.Values.Sum(p => p.Motion?.CanonicalProjection().Length ?? 0) +
                 ApparatusBytes(confirmed.Apparatus).Length + Encoding.UTF8.GetByteCount(JsonUtility.ToJson(confirmed.Runtime));
             return Matches(confirmed, replay.confirmed);
         }
@@ -709,6 +823,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var party in state.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
             {
                 next = clock.SelectExpeditionMotion(party.AdmittedAt, party.Sequence, party.Motion, next);
+                if (party.Collections.Count != 0)
+                    next = clock.Select(new FineForegroundClock.Cut(party.AdmittedAt.AddMicroseconds(party.Collections[0].Due),
+                        FineForegroundPhase.Collection, party.Sequence, eventIndex: party.Attempted.Count - party.Collections.Count), next);
                 if (party.TransferDue.IsInitialized && party.TransferDue.CompareTo(clock.AcceptedThrough) <= 0)
                 {
                     int destination = party.FloorOrdinal + 1;
@@ -754,7 +871,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private bool CanResolveTerminal(Expedition party)
         {
             var visit = visits[party.FloorOrdinal];
-            return !party.Motion.NextDeadline.HasValue && party.Motion.InspectCommitted().All(actor => actor.Adventurer &&
+            return !LocalDeadline(party).HasValue && party.Motion.InspectCommitted().All(actor => actor.Adventurer &&
                 actor.Mask.At(actor.Anchor).All(cell => visit.Geometry.Region(cell) == visit.Completion));
         }
 
@@ -788,7 +905,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (cut.Phase == FineForegroundPhase.Terminal) ResolveCompletion(state, party, cut);
                 else if (cut.Phase == FineForegroundPhase.Occupation) Land(state, party, cut);
                 else if (cut.Phase == FineForegroundPhase.Motion)
-                    party.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(party.AdmittedAt));
+                    OfferCollections(party, party.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(party.AdmittedAt)));
+                else if (cut.Phase == FineForegroundPhase.Collection)
+                    Collect(party, cut.At.ElapsedSince(party.AdmittedAt));
                 else if (cut.Phase == FineForegroundPhase.Trap)
                 {
                     var contact = party.Motion.NextTrapContact;
@@ -806,12 +925,48 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             state.Clock.RecordApplied(cut);
         }
 
+        private void OfferCollections(Expedition expedition, FineMotion.Arrival[] arrivals)
+        {
+            var visit = visits[expedition.FloorOrdinal];
+            if (visit.Loot.Length == 0 || arrivals.Length == 0) return;
+            var roster = expedition.Motion.InspectCommitted();
+            var arrived = new HashSet<string>(arrivals.Select(arrival => arrival.Id), StringComparer.Ordinal);
+            long due = checked(expedition.Motion.Now + inputs.TwoFloor.Timing.LootInteractionUnits * 1000L);
+            foreach (var node in visit.Loot)
+            {
+                if (expedition.Attempted.Contains(node.Assignment)) continue;
+                foreach (var actor in roster)
+                {
+                    if (!actor.Adventurer || !arrived.Contains(actor.Id) || expedition.Motion.Held(actor.Id) ||
+                        expedition.Collections.Any(collection => collection.Collector == actor.Id) ||
+                        !FinePlacement.HasCardinalAccess(visit.Geometry, actor.Mask.At(actor.Anchor), node.Cells)) continue;
+                    expedition.Attempted.Add(node.Assignment);
+                    expedition.Collections.Add((due, actor.Id, node));
+                    break;
+                }
+            }
+        }
+
+        private void Collect(Expedition expedition, long due)
+        {
+            var next = expedition.Collections[0];
+            if (next.Due != due) throw new InvalidOperationException(Invalid);
+            expedition.Collections.RemoveAt(0);
+            if (expedition.Motion.Health(next.Collector) == 0) return;
+            var collector = expedition.Motion.InspectCommitted().Single(actor => actor.Id == next.Collector);
+            var visit = visits[expedition.FloorOrdinal];
+            if (!FinePlacement.HasCardinalAccess(visit.Geometry, collector.Mask.At(collector.Anchor), next.Node.Cells))
+                throw new InvalidOperationException("fine.foreground.unproven_collection");
+            expedition.Rewards.Add(engine.CollectFineReusableNode(expedition.Snapshot, RunSimulationService.RunId(expedition.Sequence),
+                visit.Floor, next.Node.Container, next.Node.Assignment, next.Node.Option));
+        }
+
         private bool Matches(State expected, State actual) =>
             expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
             expected.TickOrdinal == actual.TickOrdinal && expected.FundingRevision == actual.FundingRevision &&
             expected.OpportunityOrdinal == actual.OpportunityOrdinal && expected.NextOpportunity == actual.NextOpportunity &&
-            expected.LastOpportunity == actual.LastOpportunity &&
+            expected.LastOpportunity == actual.LastOpportunity && expected.TerminalCount == actual.TerminalCount &&
             expected.PendingMaintenance.Equals(actual.PendingMaintenance) && expected.MaintenanceGeneration == actual.MaintenanceGeneration &&
             expected.VacancyEpisodes.SequenceEqual(actual.VacancyEpisodes) && expected.Maintained.SequenceEqual(actual.Maintained) &&
             expected.RestorationSpent == actual.RestorationSpent &&
@@ -886,7 +1041,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!party.IsWiped && next < visits.Length)
             {
                 var decision = FloorTransitionDecision.Resolve(inputs.Configuration.PhaseSix, party,
-                    visits[floor].Floor, visits[next].Floor, 0,
+                    visits[floor].Floor, visits[next].Floor, expedition.Rewards.Sum(reward => reward.TotalGeneratedWorldValue),
                     expedition.DepthObjective.Pull(floor, true, visits.Length - 1),
                     FloorTransitionPerceptionResolver.Resolve(expedition.Snapshot, next, party));
                 if (decision.Descend)
@@ -900,7 +1055,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var activated = expedition.Motion.TrapOutcomes.Where(outcome => outcome.Reason == FineTrapResolution.Activated)
                 .Select((outcome, index) => new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId,
                     deployments.Single(d => d.Trigger.PlacementBinding == outcome.Contact.Trigger.PlacementBinding).Owner.OptionId, index));
-            var outcome = engine.ComposeFineTrapTerminal(expedition.Snapshot, party, run, activated);
+            var outcome = engine.ComposeFineTerminal(expedition.Snapshot, party, run, activated, expedition.Rewards);
             double before = state.Runtime.structureRuntime.ManaReserve;
             var credit = ActiveManaRules.ApplyAuthorizedCredit(state.Runtime, outcome, inputs.Configuration, inputs.Passive,
                 inputs.Economy, (double)ActualCombatMana.Deaths(party, rules), 0, 0);
@@ -910,7 +1065,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 state.FundingRevision = checked(state.FundingRevision + 1);
             expedition.CompletedRun = new TerminalReceipt(cut.At, outcome, credit);
             expedition.RetiredAt = cut.At;
-            expedition.Motion.ReleaseFloorCorpses();
+            expedition.FinalBodies = expedition.Motion.InspectCommitted();
+            expedition.Motion = null;
+            expedition.Snapshot = null;
+            expedition.Roster = null;
+            expedition.Rewards.Clear();
+            expedition.Attempted.Clear();
+            state.TerminalCount = checked(state.TerminalCount + 1);
+
+            // Live motion and snapshots end at settlement. Keep compact recent
+            // receipts within the canonical history window and the opening receipt.
+            var recent = new HashSet<string>(state.Runtime.runHistory.RecentOutcomes.Select(receipt => receipt.RunId), StringComparer.Ordinal);
+            foreach (var entry in state.Expeditions.Values.Where(entry => entry.CompletedRun != null &&
+                entry.Sequence != sequence && !recent.Contains(entry.CompletedRun.RunId)).ToArray())
+                state.Expeditions.Remove(entry.Sequence);
             Vacate(state, floor, cut.At, 0);
         }
 
