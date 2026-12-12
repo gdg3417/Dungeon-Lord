@@ -55,7 +55,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         public static PhaseFiveBRoutePlan ResolveFloor(DetachedCompleteSaveValidationResult owned,
-            SavedSpatialFloor selectedFloor, ProductionSpatialContentSnapshot production, RunSimulationConfig config)
+            SavedSpatialFloor selectedFloor, ProductionSpatialContentSnapshot production, RunSimulationConfig config,
+            SharedBranchKnowledgeAuthority branchKnowledge = null)
         {
             var projection = CanonicalRunnableFloorProjection.Resolve(selectedFloor, config, production);
             if (projection.AuthorityState != CanonicalMvpRuntimeAuthorityState.ValidatedCanonical) throw new ArgumentException(InvalidRoute);
@@ -84,7 +85,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         a.OptionalBranchId == edge.OptionalBranchId && a.EdgeId == edge.EdgeId).ToArray();
                     if (assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId && a.CategoryId != MvpDungeonPlacementIds.LootNodeCategoryId))
                         throw new ArgumentException(InvalidRoute);
-                    var knowledge = owned.BranchKnowledge.Records.SingleOrDefault(k => k.FloorInstanceId == floor.FloorInstanceId && k.OptionalBranchId == edge.OptionalBranchId);
+                    var knowledge = (branchKnowledge ?? owned.BranchKnowledge).Records.SingleOrDefault(k => k.FloorInstanceId == floor.FloorInstanceId && k.OptionalBranchId == edge.OptionalBranchId);
                     int requiredIndex = Array.FindIndex(required, r => r.FloorInstanceId == floor.FloorInstanceId && r.NodeId == origin.NodeId);
                     if (requiredIndex < 0) throw new ArgumentException(InvalidRoute);
                     PhaseFiveBRequiredRoom[] suffix = required.Skip(requiredIndex + 1).ToArray();

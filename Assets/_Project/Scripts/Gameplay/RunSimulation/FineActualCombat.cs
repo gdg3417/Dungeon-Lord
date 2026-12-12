@@ -128,10 +128,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return candidate;
         }
 
-        internal Hit[] ActAt(long due)
+        internal Hit[] ActAt(long due, Func<string, string, bool> knownTarget = null)
         {
             OpenDueRound(due);
-            return ResolveDueRound();
+            return ResolveDueRound(knownTarget);
         }
 
         internal byte[] CanonicalProjection() => RunCheckpointCodec.Bytes(writer =>
@@ -193,7 +193,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             roundTerminal = TerminalStatus();
         }
 
-        internal Hit? ApplyNextOpportunity(int expectedRound, int expectedIndex)
+        internal Hit? ApplyNextOpportunity(int expectedRound, int expectedIndex, Func<string, string, bool> knownTarget = null)
         {
             if (expectedRound != rounds || opportunityIndex != expectedIndex || NextRoundAt != motion.Now ||
                 !HasOpportunity || motion.NextDeadline <= motion.Now)
@@ -207,6 +207,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
                 .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
             {
+                if (!source.Defender && knownTarget != null && !knownTarget(source.Binding.Id, target.Binding.Id)) continue;
                 if (!Eligible(source, target, bodies, out var pair)) continue;
                 string id = target.Binding.Id;
                 int before = motion.Health(id);
@@ -247,13 +248,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             opportunityIndex = null;
         }
 
-        private Hit[] ResolveDueRound()
+        private Hit[] ResolveDueRound(Func<string, string, bool> knownTarget = null)
         {
             if (!opportunityIndex.HasValue) OpenDueRound(motion.Now);
             var hits = new List<Hit>();
             while (HasOpportunity)
             {
-                var hit = ApplyNextOpportunity(rounds, opportunityIndex.Value);
+                var hit = ApplyNextOpportunity(rounds, opportunityIndex.Value, knownTarget);
                 if (hit.HasValue) hits.Add(hit.Value);
             }
             CloseDueRound();

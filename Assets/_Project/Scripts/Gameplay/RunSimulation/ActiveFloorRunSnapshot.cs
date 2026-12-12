@@ -391,7 +391,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
             ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits,
             LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId,
-            CorridorTrapPermission? trapPermission, MonsterContinuityState actualMonsterStarts = null)
+            CorridorTrapPermission? trapPermission, MonsterContinuityState actualMonsterStarts = null,
+            SettlementKnowledge? predecessorKnowledge = null)
         {
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
@@ -422,7 +423,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 .OrderBy(f => f.FloorIndex).ThenBy(f => f.FloorInstanceId, StringComparer.Ordinal))
             {
                 if (floor.FloorIndex != floors.Count) throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
-                var plan = PhaseFiveBRouteProjection.ResolveFloor(owned, floor, production, config);
+                var plan = PhaseFiveBRouteProjection.ResolveFloor(owned, floor, production, config, predecessorKnowledge?.Branch);
                 foreach (var room in plan.RequiredRooms)
                 {
                     room.Room.Spatial = IntraroomSnapshot.Capture(floor, room.NodeId, production.Catalog,
@@ -455,7 +456,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 capturedConfiguration.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch = branchAssignments;
             }
             var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), capturedConfiguration, lootConfig, lootTableId,
-                owned.BranchKnowledge, owned.FloorKnowledge, executionInputs, postureId);
+                predecessorKnowledge?.Branch ?? owned.BranchKnowledge, predecessorKnowledge?.Floor ?? owned.FloorKnowledge,
+                executionInputs, postureId);
             if (trapPermission.HasValue) snapshot.BindTraps(owned.CorridorContent, trapPermission.Value);
             snapshot.CombatRules = config.CombatC0?.Capture();
             if (actualMonsterStarts == null) snapshot.monsterStarts = owned.MonsterContinuity?.Copy();

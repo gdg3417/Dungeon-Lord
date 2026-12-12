@@ -769,7 +769,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         internal RunOutcomeRecord ComposeFineTerminal(ActiveFloorRunSnapshot snapshot, RunParty party,
-            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated, IEnumerable<RunLootSummary> collected, bool retreated)
+            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated, IEnumerable<RunLootSummary> collected, bool retreated,
+            RunRoomResolutionSummary[] rooms, FloorTransitionEvidence[] transitions, BranchOutcomeEvidence[] branches,
+            TransientDepthObjective objective, bool deliberateExit, bool completedRoute)
         {
             if (party.RunId != RunId(sequence)) throw new InvalidOperationException("fine.foreground.invalid_terminal");
             var initial = snapshot.InitialRuntime;
@@ -777,7 +779,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             int seed = ComputeResolverSeed(sequence, snapshot.TickStarted);
             var reached = MvpPlacementEffectsResolver.ResolvePlacements(activated.ToArray(), _config);
             var composition = BuildCompositionOutcomeSummary(reached, initial.ManaReserve);
-            var survival = party.DeriveSurvival(false);
+            int configuredRooms = snapshot.Floors.Sum(floor => floor.MaterializePlan().RequiredRooms.Length);
+            bool success = !party.IsWiped && !retreated && !deliberateExit && completedRoute &&
+                rooms.Length == configuredRooms && rooms.All(room => room.Cleared);
+            var survival = party.DeriveSurvival(success);
             var rewards = collected.ToArray();
             var loot = new RunLootSummary {
                 LootTableId = _lootTableId, ResolverSeed = seed, ResolverSuccess = true,
@@ -792,10 +797,18 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 survival, seed, _config.LootExtractionRoundingPolicyId, _config.LootExtractionRuleSourceId), loot, posture);
             var heat = ApplyCompositionToHeatDeltaSummary(ApplyPostureToHeatDeltaSummary(
                 RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed), posture), composition);
-            string reason = party.IsWiped ? PartyWipedReasonKey : retreated ? IneffectiveCombatReasonKey : "run.reason.floor_exit";
+            string reason = party.IsWiped ? PartyWipedReasonKey : retreated ? IneffectiveCombatReasonKey :
+                success ? "run.reason.success" : deliberateExit ? "run.reason.floor_exit" : "run.reason.failed_threshold";
             return new RunOutcomeRecord {
-                Party = party, RunId = party.RunId, TickStarted = snapshot.TickStarted,
-                ReasonKey = reason, FinalRouteOutcomeKey = party.IsWiped ? RouteWipedKey : retreated ? RouteRetreatedKey : "run.route.floor_exit",
+                Party = party, RunId = party.RunId, TickStarted = snapshot.TickStarted, Success = success,
+                Score = success ? _config.BaseScoreOnSuccess + (int)Math.Round(composition.EffectiveManaReserve * _config.ScorePerManaPoint) : 0,
+                ReasonKey = reason, FinalRouteOutcomeKey = party.IsWiped ? RouteWipedKey : retreated ? RouteRetreatedKey :
+                    success ? RouteClearedKey : deliberateExit ? "run.route.floor_exit" :
+                    rooms.FirstOrDefault(room => !room.Cleared)?.RoomIndex == 0 ? RouteStoppedRoomOneKey : RouteStoppedRoomTwoKey,
+                RoomResolutions = rooms, FloorTransitions = transitions, BranchOutcomes = branches, DepthObjective = objective,
+                ReachedRoomCount = rooms.Length, ConfiguredRoomCount = configuredRooms,
+                ClearedRoomCount = rooms.Count(room => room.Cleared),
+                HighestRoomReached = rooms.LastOrDefault()?.RoomIndex ?? -1,
                 RunPostureId = posture.Id, HeatAtStart = initial.Heat, ManaAtStart = initial.ManaReserve,
                 CrisisActiveAtStart = initial.IsHeatCrisisActive, LootSummary = loot, SurvivalSummary = survival,
                 LootExtractionSummary = extraction, RunHeatDeltaSummary = heat, CompositionOutcomeSummary = composition,

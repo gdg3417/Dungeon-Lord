@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
@@ -256,6 +257,45 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(attack.From, Is.EqualTo(new FineCell(1, 1)));
             Assert.That(attack.To, Is.EqualTo(new FineCell(8, 1)));
         }
+
+        [TestCase(Ranger)]
+        [TestCase("adventurer.class.mage")]
+        public void APreviouslyDiscoveredDefenderNeedsAnAuthorizedCurrentTarget(string profile)
+        {
+            var floor = Floor(false);
+            var mask = new FineMask(new[] { new FineCell(0, 0) });
+            var rules = ActualLevelCombatRules.Load();
+            var seen = new FineCell(8, 1);
+            var traces = new List<(long Time, int Damage)>();
+
+            foreach (var shift in new[] { new FineCell(0, 1), new FineCell(1, 0) })
+            {
+                var motion = Motion(floor, new[] {
+                    new FineMotion.ActorDefinition("ranger", new FineCell(1, 1), mask, 5, 1),
+                    new FineMotion.ActorDefinition("defender", seen, mask, 5, 1, adventurer: false, station: "room")
+                });
+                var combat = Encounter(floor, motion, new FineWithdrawal(floor, motion, Policy()), rules,
+                    Bind("ranger", profile, 1), Bind("defender", Skeleton, 3));
+                combat.ObserveDefender("defender");
+                Assert.That(combat.Begin(), Is.True);
+                Assert.That(motion.Start(new[] { new FineMotion.Request("defender", shift.X, shift.Y) }), Is.Not.Empty);
+                motion.CompleteTransitionsAt(motion.NextDeadline.Value);
+
+                long first = combat.NextRoundAt.Value;
+                var withheld = combat.ActAt(first, (_, target) => motion.InspectCommitted()
+                    .Single(body => body.Id == target).Anchor.Equals(seen));
+                Assert.That(withheld, Is.Empty);
+                var newlyObserved = motion.InspectCommitted().Single(body => body.Id == "defender").Anchor;
+                long second = combat.NextRoundAt.Value;
+                var authorized = combat.ActAt(second, (_, target) => motion.InspectCommitted()
+                    .Single(body => body.Id == target).Anchor.Equals(newlyObserved));
+                Assert.That(authorized.Single().To, Is.EqualTo(newlyObserved));
+                traces.Add((first, authorized.Single().Before - authorized.Single().After));
+            }
+
+            Assert.That(traces[0], Is.EqualTo(traces[1]));
+        }
+
 
         private static readonly byte[] Csv = File.ReadAllBytes(FineGeometryAuthoring.InputPath);
         private static readonly byte[] Export = File.ReadAllBytes(FineGeometryAuthoring.OutputPath);

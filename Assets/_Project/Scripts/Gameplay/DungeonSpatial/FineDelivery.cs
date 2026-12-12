@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static bool TrySelectPair(FineFloorGeometry floor, FineAttackProfile attack,
             IEnumerable<FineCell> sources, IEnumerable<FineCell> targets,
             IReadOnlyDictionary<FineCell, int> bodyHeights, out (FineCell Source, FineCell Target) pair,
-            IReadOnlyDictionary<FineCell, int> physicalObstacles = null)
+            IReadOnlyDictionary<FineCell, int> physicalObstacles = null, Func<FineCell, bool> known = null)
         {
             pair = default;
             if (attack.ReachQuarterFeet <= 0) return false;
@@ -45,7 +45,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 long range = attack.ReachQuarterFeet;
                 if (x > range || y > range || x * x + y * y > range * range) continue;
                 if (!floor.Contains(source) || !floor.Contains(target) || source.Equals(target)) continue;
-                if (!Clear(floor, attack, source, target, bodyHeights, physicalObstacles)) continue;
+                if (!Clear(floor, attack, source, target, bodyHeights, physicalObstacles, known)) continue;
                 pair = (source, target);
                 return true;
             }
@@ -53,7 +53,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private static bool Clear(FineFloorGeometry floor, FineAttackProfile attack, FineCell from, FineCell to,
-            IReadOnlyDictionary<FineCell, int> bodies, IReadOnlyDictionary<FineCell, int> physicalObstacles)
+            IReadOnlyDictionary<FineCell, int> bodies, IReadOnlyDictionary<FineCell, int> physicalObstacles, Func<FineCell, bool> known)
         {
             long dx = (long)to.X - from.X;
             long dy = (long)to.Y - from.Y;
@@ -103,7 +103,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool Blocked(FineCell candidate, long begin, long beginDenominator, long end, long endDenominator)
             {
                 if (candidate.Equals(from) || candidate.Equals(to)) return false;
-                if (!floor.Contains(candidate)) return true;
+                if (known?.Invoke(candidate) == false || !floor.Contains(candidate)) return true;
                 int height = 0;
                 physicalObstacles?.TryGetValue(candidate, out height);
                 if (attack.Delivery != FineDeliveryKind.Manifested && bodies.TryGetValue(candidate, out int bodyHeight))

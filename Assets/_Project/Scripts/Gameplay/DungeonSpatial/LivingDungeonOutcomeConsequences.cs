@@ -9,6 +9,21 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    internal readonly struct SettlementKnowledge
+    {
+        internal readonly SharedBranchKnowledgeAuthority Branch;
+        internal readonly SharedFloorKnowledgeAuthority Floor;
+
+        internal SettlementKnowledge(SharedBranchKnowledgeAuthority branch, SharedFloorKnowledgeAuthority floor)
+        {
+            Branch = branch ?? throw new ArgumentNullException(nameof(branch));
+            Floor = floor ?? throw new ArgumentNullException(nameof(floor));
+        }
+
+        internal static SettlementKnowledge AtPredecessor(SaveData predecessor) =>
+            new SettlementKnowledge(predecessor.sharedBranchKnowledge, predecessor.sharedFloorKnowledge);
+    }
+
     // Shared pure consequence composition; eligibility remains in each caller.
     internal static class LivingDungeonOutcomeConsequences
     {
@@ -29,8 +44,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // enclosing transaction. This composition grants no publication right.
         internal static void ApplyAuthorized(SaveData candidate, DetachedCompleteSaveValidationResult owned,
             ActiveFloorRunSnapshot snapshot, RunOutcomeRecord outcome, RunSimulationConfig currentConfig,
-            ProductionSpatialContentSnapshot production, CanonicalSpatialSerializationLimits limits)
+            ProductionSpatialContentSnapshot production, CanonicalSpatialSerializationLimits limits,
+            SettlementKnowledge? predecessorKnowledge = null, ISet<string> completedFloors = null)
         {
+            var priorKnowledge = predecessorKnowledge ?? new SettlementKnowledge(owned.BranchKnowledge, owned.FloorKnowledge);
             var config = snapshot.Configuration;
             var heat = RunHeatStateApplyResolver.Resolve(config, candidate.structureRuntime.Heat, outcome.RunHeatDeltaSummary);
             if (!heat.RuleResolved) throw new InvalidOperationException(Invalid);
@@ -55,14 +72,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         floor.FloorInstanceId, out string fingerprint) && fingerprint == floor.KnowledgeFingerprint)
                         eligible.Add(floor.FloorInstanceId);
             var observations = (outcome.BranchOutcomes ?? Array.Empty<BranchOutcomeEvidence>()).Where(o =>
-                o.Fork != null && eligible.Contains(o.Fork.FloorInstanceId) && Unchanged(
-                    owned.BranchKnowledge.Records.SingleOrDefault(r => r.FloorInstanceId == o.Fork.FloorInstanceId && r.OptionalBranchId == o.Fork.OptionalBranchId),
+                o.Fork != null && (!predecessorKnowledge.HasValue || o.HasSurvivingWitness) &&
+                eligible.Contains(o.Fork.FloorInstanceId) && Unchanged(
+                    priorKnowledge.Branch.Records.SingleOrDefault(r => r.FloorInstanceId == o.Fork.FloorInstanceId && r.OptionalBranchId == o.Fork.OptionalBranchId),
                     snapshot.BranchKnowledge.Records.SingleOrDefault(r => r.FloorInstanceId == o.Fork.FloorInstanceId && r.OptionalBranchId == o.Fork.OptionalBranchId))).ToArray();
-            candidate.sharedBranchKnowledge = BranchKnowledgeLearning.Propose(owned.BranchKnowledge, observations,
+            candidate.sharedBranchKnowledge = BranchKnowledgeLearning.Propose(priorKnowledge.Branch, observations,
                 outcome.Party.ActiveCount > 0, outcome.RunId, config.PhaseFiveB.BranchDecision,
                 new BranchRunWorkload(config.PhaseFiveB.BranchDecision));
-            var proposedFloors = FloorKnowledgeLearning.Propose(snapshot, outcome);
-            var floors = PhaseSixFloorKnowledge.Canonicalize(owned.FloorKnowledge).Records.ToList();
+            var proposedFloors = FloorKnowledgeLearning.Propose(snapshot, outcome, completedFloors);
+            var floors = PhaseSixFloorKnowledge.Canonicalize(priorKnowledge.Floor).Records.ToList();
             foreach (var learned in proposedFloors.Records)
             {
                 var prior = floors.SingleOrDefault(r => r.FloorInstanceId == learned.FloorInstanceId);
