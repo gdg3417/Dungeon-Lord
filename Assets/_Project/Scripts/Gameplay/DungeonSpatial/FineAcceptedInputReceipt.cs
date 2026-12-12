@@ -282,6 +282,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
 
             var bytes = files.ReadAllBytes(paths.Active);
+            // Only a save selected by previously durable evidence may request
+            // causal reconstruction during recovery.
+            string candidateIdentity = SpatialContractSha256.Compute(bytes);
+            if (current?.Candidate != candidateIdentity && pending?.Candidate != candidateIdentity) return refused;
             var binding = validate((byte[])bytes.Clone());
             bool selectsCurrent = current?.Matches(bytes, binding, limits) == true;
             bool selectsPending = pending?.Matches(bytes, binding, limits) == true;

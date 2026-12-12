@@ -34,15 +34,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         public static DetachedRecognizedSaveStateSnapshotResult Capture(SaveData source,
-            SaveSpatialMigrationLimitsProfile limits)
+            SaveSpatialMigrationLimitsProfile limits) => limits == null
+                ? Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason)
+                : Capture(source, limits.Canonical);
+
+        private static DetachedRecognizedSaveStateSnapshotResult Capture(SaveData source,
+            CanonicalSpatialSerializationLimits limits)
         {
-            if (source == null || limits == null)
+            if (source == null || !limits.IsValid)
                 return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
             try
             {
                 byte[] json = Encoding.UTF8.GetBytes(JsonUtility.ToJson(source));
-                var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
-                if (!ContractJson.TryParse(json, limits.Canonical.Serialized, issues,
+                var issues = new SpatialIssueCollector(limits.Serialized.MaximumDiagnostics);
+                if (!ContractJson.TryParse(json, limits.Serialized, issues,
                     out ContractJsonNode root) || root.Kind != ContractJsonKind.Object)
                     return Failure(IsWorkloadFailure(issues)
                         ? DetachedWholeSaveCandidateSerializer.WorkloadExceededReason
@@ -51,7 +56,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (KeyValuePair<string, ContractJsonNode> field in root.Fields)
                 {
                     if (!DetachedCanonicalSaveSession.IsLiveRecognizedMember(field.Key)) continue;
-                    var writer = new ContractJsonWriter(limits.Canonical.Serialized);
+                    var writer = new ContractJsonWriter(limits.Serialized);
                     if (field.Key == "researchProgress" && source.researchProgress != null)
                         WriteResearchProgress(writer, field.Value, source.researchProgress);
                     else if (field.Key == BlueprintMember && source.researchBlueprint != null)
@@ -112,7 +117,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal static DetachedRecognizedSaveStateSnapshotResult CaptureWithMana(SaveData source,
-            double mana, SaveSpatialMigrationLimitsProfile limits)
+            double mana, SaveSpatialMigrationLimitsProfile limits) => limits == null
+                ? Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason)
+                : CaptureWithMana(source, mana, limits.Canonical);
+
+        internal static DetachedRecognizedSaveStateSnapshotResult CaptureWithMana(SaveData source,
+            double mana, CanonicalSpatialSerializationLimits limits)
         {
             var captured = Capture(source, limits);
             if (!captured.IsSuccess || !DungeonBuilder.M0.Economy.StructuralEconomySnapshot.Nonnegative(mana))
@@ -120,11 +130,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try
             {
                 var values = captured.Snapshot.values;
-                var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
+                var issues = new SpatialIssueCollector(limits.Serialized.MaximumDiagnostics);
                 if (!values.TryGetValue("structureRuntime", out byte[] bytes) ||
-                    !ContractJson.TryParse(bytes, limits.Canonical.Serialized, issues, out ContractJsonNode runtime) ||
+                    !ContractJson.TryParse(bytes, limits.Serialized, issues, out ContractJsonNode runtime) ||
                     runtime.Kind != ContractJsonKind.Object) return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
-                var writer = new ContractJsonWriter(limits.Canonical.Serialized);
+                var writer = new ContractJsonWriter(limits.Serialized);
                 writer.Node(); writer.Token("{"); bool first = true, found = false;
                 foreach (var field in runtime.Fields)
                 {

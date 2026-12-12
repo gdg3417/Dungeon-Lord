@@ -3295,8 +3295,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
             CollectionAssert.AreEqual(genesis, reopened.Session.GetCurrentBytes());
 
-            time.AttachSave(reopened.RuntimeProjection);
-            time.BeginForeground(1000, 0);
+            time.AdoptFineForeground(reopened);
             wall.Fraction = 10001;
             var shorter = time.CaptureForegroundObservation(reopened.Session);
             wall.Fraction = 20001;
@@ -3403,8 +3402,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             byte[] genesis = files.ReadAllBytes(path), genesisReceipt = files.ReadAllBytes(path + ".fine-input.receipt");
             var predecessor = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
             Assert.That(predecessor.IsSuccess, Is.True, predecessor.Reason);
-            time.AttachSave(predecessor.RuntimeProjection);
-            time.BeginForeground(1000, 0);
+            time.AdoptFineForeground(predecessor);
             wall.Fraction = 10001;
             var observation = time.CaptureForegroundObservation(predecessor.Session);
 
@@ -3429,6 +3427,103 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 $"receipt={SpatialContractSha256.Compute(files.ReadAllBytes(path + ".fine-input.receipt"))}");
         }
 
+
+        [Test]
+        public void H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce()
+        {
+            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+            string directory = Path.Combine(Application.persistentDataPath, "fine-native-cuts-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
+            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
+            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+            var files = preflight.FileSystem;
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var wall = new Clock();
+            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
+                fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            long initialTicks = created.RuntimeProjection.totalTicks;
+            double initialMana = created.RuntimeProjection.structureRuntime.ManaReserve;
+            var (before, firstClock, firstContext) = ColdOpen();
+            wall.Fraction = 10001;
+            var firstObservation = firstClock.CaptureForegroundObservation(before.Session);
+            var accepted = Accept(before, firstObservation, firstContext);
+            Assert.That(accepted.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
+            Assert.That(accepted.Validation.FinePublication.Reference.ClosedThrough, Is.Zero);
+            Assert.That(accepted.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
+            var closed = Process(accepted, firstContext);
+            Assert.That(closed.Validation.FinePublication.Sequence, Is.EqualTo(3));
+            Assert.That(closed.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(1, 0)));
+
+            var (restored, secondClock, secondContext) = ColdOpen();
+            CollectionAssert.AreEqual(closed.Session.GetCurrentBytes(), restored.Session.GetCurrentBytes());
+            int tick = checked(inputs.Bootstrap.tickSeconds * 1000);
+            wall.Seconds = 100 + tick / 1000;
+            wall.Fraction = 20001;
+            var secondObservation = secondClock.CaptureForegroundObservation(restored.Session);
+            var next = Accept(restored, secondObservation, secondContext);
+            Assert.That(next.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(tick + 2));
+            Assert.That(next.Validation.FinePublication.Reference.Inputs.Count, Is.EqualTo(2));
+            Assert.That(next.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
+            var atTick = Process(next, secondContext);
+            Assert.That(atTick.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(tick, 0)));
+            Assert.That(atTick.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
+            Assert.That(atTick.RuntimeProjection.structureRuntime.ManaReserve, Is.GreaterThan(initialMana));
+
+            var (owed, _, thirdContext) = ColdOpen();
+            Assert.That(owed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(tick));
+            Assert.That(owed.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(tick + 2));
+            var drained = Process(owed, thirdContext);
+            Assert.That(drained.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(tick + 2));
+            Assert.That(drained.RuntimeProjection.totalTicks, Is.EqualTo(atTick.RuntimeProjection.totalTicks));
+            Assert.That(drained.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(atTick.RuntimeProjection.structureRuntime.ManaReserve));
+            byte[] saved = files.ReadAllBytes(path);
+            var restoredAgain = ColdOpen().Opened;
+            CollectionAssert.AreEqual(saved, restoredAgain.Session.GetCurrentBytes());
+            Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, next.Session,
+                secondContext, fixture.Profile).IsSuccess, Is.False, "Stale closed-cut publication");
+            Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, before.Session,
+                firstContext, fixture.Profile, firstObservation).IsSuccess, Is.False, "Already consumed observation");
+            CollectionAssert.AreEqual(saved, files.ReadAllBytes(path));
+            TestContext.WriteLine($"native cuts through sequence {drained.Validation.FinePublication.Sequence}; " +
+                $"native bytes={saved.Length}, transcript bytes={drained.Validation.FinePublication.Reference.Encode(fixture.Profile.Canonical.Serialized).Length}, path={path}");
+
+            NativeCanonicalSaveResult Accept(NativeCanonicalSaveResult predecessor, ForegroundObservation observation,
+                DetachedCurrentTargetValidationContext context)
+            {
+                var result = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files,
+                    predecessor.Session, context, fixture.Profile, observation);
+                Assert.That(result.IsSuccess, Is.True, result.Reason);
+                return result;
+            }
+
+            NativeCanonicalSaveResult Process(NativeCanonicalSaveResult predecessor, DetachedCurrentTargetValidationContext context)
+            {
+                var result = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, predecessor.Session, context, fixture.Profile);
+                Assert.That(result.IsSuccess, Is.True, result.Reason);
+                return result;
+            }
+
+            (NativeCanonicalSaveResult Opened, TimeService Clock, DetachedCurrentTargetValidationContext Context) ColdOpen()
+            {
+                var clock = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+                var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                    LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
+                    fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
+                context.BindRecoveryInputs(inputs);
+                context.BindFineNative(manifest, clock);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var result = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+                Assert.That(result.IsSuccess, Is.True, result.Reason);
+                TestContext.WriteLine($"cold opener sequence {result.Validation.FinePublication.Sequence}: {watch.Elapsed.TotalMilliseconds:F2} ms");
+                clock.AdoptFineForeground(result);
+                return (result, clock, context);
+            }
+        }
 
         [Test]
         public void H1FineInputReceiptDistinguishesAlternativeAcceptedHorizon()

@@ -524,12 +524,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
             var validated = session.ValidateForegroundPredecessor(context, out var owned);
             if (owned == null || validated.FinePublication == null ||
-                !CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _) ||
-                !observation.Matches(session, runtime))
+                !observation.MatchesFine(session, validated.FinePublication.Reference))
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            var candidate = FineNativeBootstrap.Accept(prior, validated.FinePublication, observation, limits.Canonical.Serialized);
-            return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
-                PublishFineBootstrap(path, files, prior, candidate, context, limits);
+            try
+            {
+                var candidate = FineNativeBootstrap.Accept(prior, validated.FinePublication, observation, limits.Canonical.Serialized);
+                return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
+                    PublishFineBootstrap(path, files, prior, candidate, context, limits);
+            }
+            catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+        }
+
+        internal static NativeCanonicalSaveResult ProcessFineNativeCut(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            if (context?.IsFineNative != true || session == null)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+            var validated = session.ValidateForegroundPredecessor(context, out var owned);
+            if (owned == null || validated.FinePublication == null)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+            try
+            {
+                var prior = session.GetCurrentBytes();
+                var next = FineNativeBootstrap.Advance(prior, validated.FinePublication, context);
+                return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
+                    PublishFineBootstrap(path, files, prior, next, context, limits);
+            }
+            catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
         }
 
         internal static NativeCanonicalSaveResult PublishFineBootstrapCreation(string path, ISpatialMigrationFileSystem files,

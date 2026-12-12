@@ -10,6 +10,7 @@ namespace DungeonBuilder.M0
         private long foregroundSample, foregroundThrough;
         private bool foregroundFocused = true;
         private UnixTimePoint foregroundWall;
+        private NativeCanonicalSaveResult nativeForeground;
         private bool recoveryAwaitingForegroundHorizon;
         // Invalidate detached cuts on classification changes without sampling or
         // accounting any additional elapsed time at adoption.
@@ -51,6 +52,32 @@ namespace DungeonBuilder.M0
         }
         internal ForegroundObservation CaptureForegroundObservation(DetachedCanonicalSaveSession predecessor)
             => ForegroundObservation.Capture(this, predecessor);
+
+        internal void AdoptFineForeground(NativeCanonicalSaveResult publication)
+        {
+            var binding = publication?.Validation?.FinePublication;
+            if (publication?.IsSuccess != true || binding == null)
+                throw new InvalidOperationException(RecoveryEpisode.Invalid);
+            var before = nativeForeground?.Validation.FinePublication;
+            if (before == null)
+            {
+                if (HasForegroundClock) throw new InvalidOperationException(RecoveryEpisode.Invalid);
+                BeginForeground(1000, binding.Reference.AcceptedThrough);
+            }
+            else if (before.SaveId != binding.SaveId || binding.Sequence < before.Sequence ||
+                binding.Reference.AcceptedThrough > foregroundThrough)
+                throw new InvalidOperationException(RecoveryEpisode.Invalid);
+
+            if (foregroundWall == null || foregroundWall.CompareTo(binding.AccountedWall) < 0)
+                foregroundWall = binding.AccountedWall;
+            AttachSave(publication.RuntimeProjection);
+            nativeForeground = publication;
+        }
+
+        internal FineForegroundReference FineClockFor(DetachedCanonicalSaveSession predecessor) =>
+            nativeForeground != null && ReferenceEquals(nativeForeground.RuntimeProjection, _save) &&
+                ReferenceEquals(nativeForeground.Session, predecessor)
+                ? nativeForeground.Validation.FinePublication.Reference : null;
         internal (long Sample, long Through, long Accepted, long Closed, UnixTimePoint Wall, ForegroundObservationContext Context) ReadForegroundObservation()
         {
             if (!HasForegroundClock || _save == null)

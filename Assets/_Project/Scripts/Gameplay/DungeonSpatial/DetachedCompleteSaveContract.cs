@@ -36,6 +36,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal MonsterRecoveryRules MonsterRecovery => RecoveryInputs?.Monsters ?? baselineMonsterRecovery;
         internal RecoveryContextIdentity RecoveryContext { get; private set; }
         internal RecoveryRuntimeInputs RecoveryInputs { get; private set; }
+        private byte[] fineManifest;
         internal string FineRecoveryDigest { get; private set; }
         internal TimeService FineObservationOwner { get; private set; }
         internal bool IsFineNative => FineRecoveryDigest != null;
@@ -48,8 +49,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (IsFineNative || RecoveryContext == null || RecoveryInputs?.Monsters.HasRevivalRestoration != true)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             FineRecoveryDigest = RecoveryContext.FineSuccessorDigest(manifest);
+            fineManifest = (byte[])manifest.Clone();
             FineObservationOwner = observationOwner;
         }
+
+        internal byte[] GetFineManifest() => (byte[])fineManifest.Clone();
         internal void BindRecoveryInputs(RecoveryRuntimeInputs inputs, IHistoricalRecoveryEvidence evidence = null)
         {
             if (inputs == null || !inputs.ConsumedValuesStillBound(RoomContentOccupancy) ||

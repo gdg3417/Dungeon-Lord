@@ -591,6 +591,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineDetachedForeground(owner, time, root, lineage, owned, context, runtime, rows, manifest, placement, admitImmediately, automaticMovement);
         }
 
+        // Cold reconstruction has no live session or observation capability.
+        // Its only starting point is the independently validated native genesis.
+        internal static FineDetachedForeground OpenNativeEmptyReplay(DetachedCompleteSaveValidationResult genesis,
+            DetachedCurrentTargetValidationContext context, byte[] manifest)
+        {
+            if (genesis?.FinePublication?.Sequence != 1 || genesis.State.Floors.Length != 0 ||
+                !genesis.LivingDungeon.IsDormant ||
+                !CanonicalMvpRouteProjection.TryPublishValidated(genesis, context.Production, out var runtime, out _))
+                throw new InvalidOperationException(Invalid);
+            var rows = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(manifest)).Rows;
+            return new FineDetachedForeground(null, null, null, null, genesis, context, runtime, rows, manifest,
+                Array.Empty<Address>(), admitImmediately: false, automaticMovement: true);
+        }
+
+        internal void ReplayNativeHorizon(long through)
+        {
+            if (owner != null) throw new InvalidOperationException(Invalid);
+            RequireIdle();
+            var next = confirmed.Fork();
+            next.Clock.Accept(through);
+            confirmed = next;
+        }
+
+        internal SaveData CaptureNativeRuntime()
+        {
+            if (owner != null) throw new InvalidOperationException(Invalid);
+            RequireIdle();
+            return CopyRuntime(confirmed.Runtime);
+        }
+
         private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,
             DetachedCanonicalSaveSession.ForegroundPredecessor lineage, DetachedCompleteSaveValidationResult owned,
             DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, byte[] manifest, IEnumerable<Address> placement, bool admitImmediately, bool automaticMovement)
@@ -615,11 +645,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var config = inputs.Configuration;
             var admissionRuntime = CopyRuntime(runtime);
             var continuity = owned.MonsterContinuity.Copy();
-            var snapshot = Capture(admissionRuntime, continuity);
+            var snapshot = owner == null ? null : Capture(admissionRuntime, continuity);
             sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
 
             var catalog = context.Production.Catalog;
-            var active = snapshot.Floors.Select(f => owned.State.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
+            var active = snapshot == null ? Array.Empty<SavedSpatialFloor>() :
+                snapshot.Floors.Select(f => owned.State.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
             bool Supported(string category) => category == MvpDungeonPlacementIds.TrapCategoryId ||
                 category == MvpDungeonPlacementIds.LootNodeCategoryId || category == MvpDungeonPlacementIds.MonsterCategoryId;
             if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => !Supported(a.CategoryId))) ||
@@ -636,7 +667,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             engine = new RunSimulationService(config, inputs.Loot);
             timing = rows.Single(r => r.Kind == "Timing").Values;
             trapInterval = checked(timing[6] * 1000L);
-            visits = snapshot.Floors.Select((f, index) => CompileFloor(f, active[index])).ToArray();
+            visits = snapshot == null ? Array.Empty<Visit>() :
+                snapshot.Floors.Select((f, index) => CompileFloor(f, active[index])).ToArray();
             deployments = visits.SelectMany(v => v.Deployments).ToArray();
             long start = Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             tickWidth = checked((long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
@@ -1133,7 +1165,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.work_exhausted");
         }
 
-        private bool RootCurrent() => ReferenceEquals(owner.CanonicalSession, root) &&
+        private bool RootCurrent() => owner == null || ReferenceEquals(owner.CanonicalSession, root) &&
             !owner.CanonicalPublicationPending && !owner.RequiresCanonicalRecovery && lineage.Matches(root);
 
         private void RequireIdle()
