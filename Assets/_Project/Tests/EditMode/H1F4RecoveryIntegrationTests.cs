@@ -2712,6 +2712,119 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void FineReferenceReconstructionPinsTheFractionalConfirmedCutWithWorkOwed()
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, true);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, Array.Empty<FineDetachedForeground.Address>(),
+                automaticMovement: false);
+
+            var party = session.Roster;
+            var directions = new[] { (0, 1), (1, 0), (0, -1), (-1, 0) };
+            var diagonals = new[] { (1, 1), (-1, 1), (1, -1), (-1, -1) };
+            (string Id, int dx, int dy) step = default;
+            foreach (var actor in party)
+            {
+                var blocked = new HashSet<FineCell>(party.Where(other => other.Id != actor.Id)
+                    .SelectMany(other => other.Mask.At(other.Anchor)));
+                bool Fits(FineCell origin, (int x, int y) move) =>
+                    session.Geometry.CanStep(actor.Mask, origin, move.x, move.y) &&
+                    !FineTranslation.ExposedCells(actor.Mask, origin, move.x, move.y).Overlaps(blocked);
+                var previous = new Dictionary<FineCell, FineCell> { [actor.Anchor] = actor.Anchor };
+                var frontier = new Queue<FineCell>();
+                frontier.Enqueue(actor.Anchor);
+                while (frontier.Count > 0 && step.Id == null)
+                {
+                    var anchor = frontier.Dequeue();
+                    foreach (var diagonal in diagonals.Where(move => Fits(anchor, move)).Take(1))
+                    {
+                        step = (actor.Id, diagonal.Item1, diagonal.Item2);
+                        var path = new List<FineCell> { anchor };
+                        while (!path.Last().Equals(actor.Anchor)) path.Add(previous[path.Last()]);
+                        path.Reverse();
+                        for (int index = 1; index < path.Count; index++)
+                        {
+                            session.StartStep(actor.Id, path[index].X - path[index - 1].X, path[index].Y - path[index - 1].Y);
+                            var cardinal = session.OriginFor(session.NextSequence - 1).AddMicroseconds(session.NextLocalDeadline.Value);
+                            Observe(cardinal.Milliseconds + (cardinal.SubMillisecond == 0 ? 0 : 1));
+                            while (!session.AcceptedThrough.Equals(session.ProcessedThrough))
+                            {
+                                var positioning = session.Begin();
+                                while (!session.Advance(positioning, 3)) { }
+                                session.Promote(positioning);
+                            }
+                        }
+                    }
+                    foreach (var move in directions)
+                    {
+                        var next = anchor.Offset(move.Item1, move.Item2);
+                        if (previous.ContainsKey(next) || !Fits(anchor, move)) continue;
+                        previous.Add(next, anchor);
+                        frontier.Enqueue(next);
+                    }
+                }
+                if (step.Id != null) break;
+            }
+            Assert.That(step.Id, Is.Not.Null, "The authored entrance must give a party member a legal diagonal from a reachable pose.");
+            session.StartStep(step.Id, step.dx, step.dy);
+            var due = session.OriginFor(session.NextSequence - 1).AddMicroseconds(session.NextLocalDeadline.Value);
+            Assert.That(due.SubMillisecond, Is.Positive);
+            string floor = session.OccupiedFloor;
+            var before = session.ObserveConfirmedFloor(floor);
+            var moving = before.Actors.Single(actor => actor.Body.Id == step.Id);
+            Assert.That(moving.Transit.HasValue, Is.True);
+            Assert.That(moving.Transit.Value.StartedAt, Is.EqualTo(before.ProcessedAt));
+            Assert.That(moving.Transit.Value.DueAt, Is.EqualTo(due));
+            var destination = moving.Body.Anchor.Offset(step.dx, step.dy);
+            Assert.That(moving.Transit.Value.Destination, Is.EqualTo(destination));
+
+            Observe(due.Milliseconds + 500);
+            var token = session.Begin();
+            while (!session.Advance(token, 1)) { }
+            var unpromoted = session.ObserveConfirmedFloor(floor);
+            Assert.That(unpromoted.ProcessedAt, Is.EqualTo(before.ProcessedAt));
+            CollectionAssert.AreEqual(before.Actors.Select(actor => (actor.Body.Id, actor.Body.Anchor, actor.Transit?.DueAt)),
+                unpromoted.Actors.Select(actor => (actor.Body.Id, actor.Body.Anchor, actor.Transit?.DueAt)));
+            session.Promote(token);
+            var reached = session.ObserveConfirmedFloor(floor).Actors.Single(actor => actor.Body.Id == step.Id);
+            Assert.That(reached.Body.Anchor, Is.EqualTo(destination));
+            Assert.That(reached.Transit, Is.Null);
+            Assert.That(before.Actors.Single(actor => actor.Body.Id == step.Id).Transit.HasValue, Is.True);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(due));
+            Assert.That(session.AcceptedThrough.CompareTo(due), Is.Positive);
+
+            token = session.Begin();
+            Assert.That(session.Advance(token, 1), Is.True, "The remaining interval is privately closed.");
+            var reconstruction = session.BeginReferenceReconstruction();
+            Assert.That(reconstruction.Continue(1, 1), Is.False);
+            Assert.That(reconstruction.MatchesConfirmed, Is.False);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(due));
+            session.Abandon(token);
+            token = session.Begin();
+            Assert.That(session.Advance(token, 3), Is.True);
+            session.Promote(token);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(session.AcceptedThrough));
+
+            int slices = 1;
+            while (!reconstruction.Continue(1, 1)) Assert.That(++slices, Is.LessThan(100));
+            Assert.That(reconstruction.MatchesConfirmed, Is.True, "The cursor compares against the pinned cut, not the advanced source.");
+            Assert.That(reconstruction.RetainedInputs, Is.GreaterThanOrEqualTo(2));
+            Assert.That(session.VerifyReference(7, out int closedCuts, out _, out _), Is.True);
+            Assert.That(closedCuts, Is.EqualTo(reconstruction.Cuts + 1));
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Observe(long milliseconds)
+            {
+                h.Wall.Seconds = 100 + milliseconds / 1000;
+                h.Wall.Fraction = (int)(milliseconds % 1000 * 10000 + 1);
+                session.Observe();
+            }
+        }
+
+        [Test]
         public void FineDetachedForegroundReconstructsTwoEndogenousExpeditionsAcrossVacancy()
         {
             var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => PhaseSixA4Tests.ForceDescent(config, true));

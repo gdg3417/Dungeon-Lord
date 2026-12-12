@@ -516,6 +516,42 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineOuterTime ProcessedThrough => confirmed.Clock.ProcessedThrough;
         internal FineOuterTime AcceptedThrough => confirmed.Clock.AcceptedThrough;
         internal long? ClosedThrough => confirmed.Clock.ClosedThrough;
+        // The owner-facing view reads one confirmed cut. Timed targets describe
+        // accepted reservations; the committed body remains at its last pose.
+        internal sealed class FloorObservation
+        {
+            internal FineOuterTime ProcessedAt { get; }
+            internal int Sequence { get; }
+            internal bool ProtectedRetreat { get; }
+            internal bool WaitingForDestination { get; }
+            internal FineOuterTime TransferDue { get; }
+            internal IReadOnlyList<(FineMotion.ActorDefinition Body, FineMotion.ObservedTransit? Transit, bool Held)> Actors { get; }
+            internal IReadOnlyList<FineCell> CorpseCells { get; }
+
+            internal FloorObservation(FineOuterTime processedAt, int sequence, bool retreat, bool waiting,
+                FineOuterTime transferDue, FineMotion motion, FineOuterTime origin)
+            {
+                ProcessedAt = processedAt;
+                Sequence = sequence;
+                ProtectedRetreat = retreat;
+                WaitingForDestination = waiting;
+                TransferDue = transferDue;
+                Actors = motion.InspectPresentation(origin);
+                CorpseCells = motion.InspectCorpseCells();
+            }
+        }
+
+        internal FloorObservation ObserveConfirmedFloor(string floor)
+        {
+            if (!RootCurrent()) throw new InvalidOperationException(Invalid);
+            var cut = confirmed;
+            var occupant = cut.Expeditions.Values.SingleOrDefault(party =>
+                !party.RetiredAt.IsInitialized && visits[party.FloorOrdinal].Floor == floor);
+            if (occupant == null) return null;
+            return new FloorObservation(cut.Clock.ProcessedThrough, occupant.Sequence, occupant.RetreatRequired,
+                occupant.WaitingForVacancy || occupant.LandingBlocked, occupant.TransferDue, occupant.Motion, occupant.AdmittedAt);
+        }
+
         internal FineMotion.ActorDefinition[] Roster => RosterFor(sequence);
         internal FineMotion.ActorDefinition[] RosterFor(int run)
         {
@@ -999,45 +1035,96 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.owed_prefix");
         }
 
-        // Replay only externally authenticated commands and observations. Effect
-        // receipts are outputs and never accepted as replay inputs.
+        // A reconstruction owns an isolated replay and a pinned confirmed
+        // state. Its pending transaction has the same visibility boundary as
+        // ordinary execution; no partially drained timestamp is a result.
+        internal sealed class ReferenceReconstruction
+        {
+            private readonly FineDetachedForeground source, replay;
+            private readonly State expected;
+            private readonly Input[] inputs;
+            private int inputIndex;
+            private object pending;
+
+            internal ReferenceReconstruction(FineDetachedForeground source, bool reverseParties)
+            {
+                if (!source.RootCurrent()) throw new InvalidOperationException(Invalid);
+                this.source = source;
+                expected = source.confirmed;
+                inputs = source.transcript.ToArray();
+                replay = Open(source.owner, source.time, source.validationContext, source.manifest,
+                    source.placements, source.admitImmediately, source.automaticMovement);
+                if (source.admitImmediately && replay.AdmissionIdentity != source.AdmissionIdentity)
+                    throw new InvalidOperationException(Invalid);
+                replay.reversePartyEnumeration = reverseParties;
+            }
+
+            internal int Cuts { get; private set; }
+            internal int RetainedInputs => inputs.Length;
+            internal int ProjectionBytes { get; private set; }
+            internal bool Complete { get; private set; }
+            internal bool MatchesConfirmed { get; private set; }
+
+            // One work unit applies an input, advances one private slice, or
+            // verifies the result. Cut promotion uses the exact same reducer
+            // and full-delta verification as foreground execution.
+            internal bool Continue(int work, int eventsPerSlice)
+            {
+                if (work <= 0 || eventsPerSlice <= 0)
+                    throw new ArgumentOutOfRangeException(work <= 0 ? nameof(work) : nameof(eventsPerSlice));
+                if (!source.RootCurrent()) throw new InvalidOperationException(Invalid);
+                while (!Complete && work-- > 0)
+                {
+                    bool hasInput = inputIndex < inputs.Length;
+                    var end = hasInput ? replay.AcceptedThrough : expected.Clock.ProcessedThrough;
+                    int order = replay.ProcessedThrough.CompareTo(end);
+                    if (order > 0) throw new InvalidOperationException(Invalid);
+                    if (order < 0)
+                    {
+                        pending ??= replay.Begin();
+                        if (replay.Advance(pending, eventsPerSlice))
+                        {
+                            replay.Promote(pending);
+                            pending = null;
+                            Cuts = checked(Cuts + 1);
+                        }
+                        continue;
+                    }
+
+                    if (hasInput)
+                    {
+                        var input = inputs[inputIndex++];
+                        if (input.Observation != null) replay.AcceptObservation(input.Observation);
+                        else if (input.ManualAdmission)
+                        {
+                            if (replay.AdmitManual() != input.Sequence) throw new InvalidOperationException(Invalid);
+                        }
+                        else replay.StartStep(input.Sequence, input.Actor, input.Dx, input.Dy);
+                        continue;
+                    }
+
+                    MatchesConfirmed = source.Matches(expected, replay.confirmed);
+                    ProjectionBytes = expected.Expeditions.Values.Sum(p => p.Motion?.CanonicalProjection().Length ?? 0) +
+                        source.ApparatusBytes(expected.Apparatus).Length + Encoding.UTF8.GetByteCount(JsonUtility.ToJson(expected.Runtime));
+                    Complete = true;
+                }
+                return Complete;
+            }
+        }
+
+        internal ReferenceReconstruction BeginReferenceReconstruction(bool reverseParties = false) =>
+            new ReferenceReconstruction(this, reverseParties);
+
+        // Effect receipts are outputs and never accepted as replay inputs.
         internal bool VerifyReference(int grant, out int cuts, out int retainedInputs, out int projectionBytes, bool reverseParties = false)
         {
             if (grant <= 0) throw new ArgumentOutOfRangeException(nameof(grant));
-            if (!RootCurrent()) throw new InvalidOperationException(Invalid);
-            var replay = Open(owner, time, validationContext, manifest, placements, admitImmediately, automaticMovement);
-            if (admitImmediately && replay.AdmissionIdentity != AdmissionIdentity) throw new InvalidOperationException(Invalid);
-            replay.reversePartyEnumeration = reverseParties;
-            int consumed = 0;
-            foreach (var input in transcript)
-            {
-                replay.DrainUntil(replay.confirmed.Clock.AcceptedThrough, grant, ref consumed);
-                if (input.Observation != null) replay.AcceptObservation(input.Observation);
-                else if (input.ManualAdmission)
-                {
-                    if (replay.AdmitManual() != input.Sequence) throw new InvalidOperationException(Invalid);
-                }
-                else replay.StartStep(input.Sequence, input.Actor, input.Dx, input.Dy);
-            }
-            replay.DrainUntil(confirmed.Clock.ProcessedThrough, grant, ref consumed);
-            cuts = consumed;
-            retainedInputs = transcript.Count;
-            projectionBytes = confirmed.Expeditions.Values.Sum(p => p.Motion?.CanonicalProjection().Length ?? 0) +
-                ApparatusBytes(confirmed.Apparatus).Length + Encoding.UTF8.GetByteCount(JsonUtility.ToJson(confirmed.Runtime));
-            return Matches(confirmed, replay.confirmed);
-        }
-
-        private void DrainUntil(FineOuterTime end, int grant, ref int consumed)
-        {
-            while (confirmed.Clock.ProcessedThrough.CompareTo(end) < 0)
-            {
-                var token = Begin();
-                while (!Advance(token, grant)) { }
-                Promote(token);
-                consumed = checked(consumed + 1);
-            }
-            if (!confirmed.Clock.ProcessedThrough.Equals(end))
-                throw new InvalidOperationException(Invalid);
+            var reconstruction = BeginReferenceReconstruction(reverseParties);
+            while (!reconstruction.Continue(64, grant)) { }
+            cuts = reconstruction.Cuts;
+            retainedInputs = reconstruction.RetainedInputs;
+            projectionBytes = reconstruction.ProjectionBytes;
+            return reconstruction.MatchesConfirmed;
         }
 
         private void ReserveTranscriptInput()

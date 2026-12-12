@@ -113,6 +113,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 ? new Request(Id, Before.X - After.X, Before.Y - After.Y) : new Request(Id, Turn.Reverse);
         }
 
+        internal readonly struct ObservedTransit
+        {
+            internal FineCell Destination { get; }
+            internal FineOuterTime StartedAt { get; }
+            internal FineOuterTime DueAt { get; }
+            internal int DestinationOrientation { get; }
+
+            internal ObservedTransit(FineCell destination, FineOuterTime startedAt, FineOuterTime dueAt, int orientation)
+            {
+                Destination = destination;
+                StartedAt = startedAt;
+                DueAt = dueAt;
+                DestinationOrientation = orientation;
+            }
+        }
+
         private sealed class Actor
         {
             internal FineCell Anchor;
@@ -131,7 +147,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private sealed class Transit
         {
             internal FineCell Destination;
-            internal long Due;
+            internal long Started, Due;
             internal long RoundingDebt;
             internal HashSet<FineCell> Reserved;
             internal FineTurn Turn;
@@ -237,7 +253,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var actor = pair.Value.Copy();
                 if (actor.Pending is Transit transit)
                     actor.Pending = new Transit {
-                        Destination = transit.Destination, Due = transit.Due, RoundingDebt = transit.RoundingDebt,
+                        Destination = transit.Destination, Started = transit.Started, Due = transit.Due, RoundingDebt = transit.RoundingDebt,
                         Turn = transit.Turn, Reserved = new HashSet<FineCell>(transit.Reserved)
                     };
                 actors.Add(pair.Key, actor);
@@ -309,7 +325,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (actor.Pending is Transit move)
                 {
                     Cell(move.Destination);
-                    writer.Write(move.Due); writer.Write(move.RoundingDebt); writer.Write(move.Turn?.To ?? -1);
+                    writer.Write(move.Started); writer.Write(move.Due); writer.Write(move.RoundingDebt); writer.Write(move.Turn?.To ?? -1);
                     Cells(move.Reserved);
                 }
             }
@@ -390,6 +406,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 actor.Definition.RolePriority, actor.Definition.Visit, actor.Definition.Adventurer,
                 actor.Definition.Station, actor.Orientation, actor.Definition.Turns)).ToArray();
 
+        internal IReadOnlyList<(ActorDefinition Body, ObservedTransit? Transit, bool Held)> InspectPresentation(FineOuterTime origin) =>
+            Array.AsReadOnly(InspectCommitted().Select(body =>
+            {
+                var move = actors[body.Id].Pending;
+                ObservedTransit? transit = move == null ? null : new ObservedTransit(move.Destination,
+                    origin.AddMicroseconds(move.Started), origin.AddMicroseconds(move.Due), move.Turn?.To ?? body.Orientation);
+                return (body, transit, Held(body.Id));
+            }).ToArray());
+
+        internal IReadOnlyList<FineCell> InspectCorpseCells() => Array.AsReadOnly(corpses.OrderBy(cell => cell).ToArray());
+
         internal string[] Start(IEnumerable<Request> requests)
         {
             var batch = requests.ToArray();
@@ -451,6 +478,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 actor.Pending = new Transit
                 {
                     Destination = actor.Anchor.Offset(request.Dx, request.Dy),
+                    Started = Now,
                     Due = checked(Now + duration),
                     RoundingDebt = duration * denominator - numerator,
                     Reserved = swept,
