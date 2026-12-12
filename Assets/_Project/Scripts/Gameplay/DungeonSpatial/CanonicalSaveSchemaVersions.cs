@@ -22,7 +22,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public const int FineGeometryIntroduction = 24;
         public const int CurrentWritableTarget = MonsterInvestmentIntroduction;
 
-        internal static bool HasMonsterInvestment(int schema) => schema == MonsterInvestmentIntroduction;
+        internal static bool HasMonsterInvestment(int schema) => schema == MonsterInvestmentIntroduction || schema == FineGeometryIntroduction;
         internal static bool HasTrapApparatus(int schema) => schema == TrapApparatusIntroduction || HasMonsterInvestment(schema);
 
         internal static bool HasAuthoredRoutes(int schema) =>

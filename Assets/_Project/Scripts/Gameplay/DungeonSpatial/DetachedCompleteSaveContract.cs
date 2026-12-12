@@ -36,8 +36,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal MonsterRecoveryRules MonsterRecovery => RecoveryInputs?.Monsters ?? baselineMonsterRecovery;
         internal RecoveryContextIdentity RecoveryContext { get; private set; }
         internal RecoveryRuntimeInputs RecoveryInputs { get; private set; }
-        internal int WritableSchema => RecoveryInputs?.Progression == null
-            ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction : CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
+        internal string FineRecoveryDigest { get; private set; }
+        internal TimeService FineObservationOwner { get; private set; }
+        internal bool IsFineNative => FineRecoveryDigest != null;
+        internal int WritableSchema => IsFineNative ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
+            RecoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
+                CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
+
+        internal void BindFineNative(byte[] manifest, TimeService observationOwner = null)
+        {
+            if (IsFineNative || RecoveryContext == null || RecoveryInputs?.Monsters.HasRevivalRestoration != true)
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            FineRecoveryDigest = RecoveryContext.FineSuccessorDigest(manifest);
+            FineObservationOwner = observationOwner;
+        }
         internal void BindRecoveryInputs(RecoveryRuntimeInputs inputs, IHistoricalRecoveryEvidence evidence = null)
         {
             if (inputs == null || !inputs.ConsumedValuesStillBound(RoomContentOccupancy) ||
@@ -169,6 +181,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
           LastOfflineSummaryExplicitNull = lastOfflineSummaryExplicitNull;
           CorridorContent = corridorContent; BranchKnowledge = branchKnowledge;
           FloorKnowledge = floorKnowledge; }
+        internal FineSavePublicationBinding FinePublication { get; set; }
         public bool IsValid => Bytes != null;
         public byte[] GetBytes() => Bytes == null ? null : (byte[])Bytes.Clone();
         public string Reason { get; }
@@ -249,6 +262,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (context.RecoveryInputs == null || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) ||
                  (schemaVersion switch
                  {
+                     CanonicalSaveSchemaVersions.FineGeometryIntroduction => context.IsFineNative &&
+                         result.TimeProvenance?.RecoveryContextSha256 == context.FineRecoveryDigest,
                      CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction => context.RecoveryInputs.Progression != null &&
                          context.RecoveryContext?.Matches(result.TimeProvenance) == true,
                      CanonicalSaveSchemaVersions.TrapApparatusIntroduction =>
@@ -278,8 +293,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return Failure();
             if (!PhaseSixFloorKnowledge.Validate(result.FloorKnowledge, result.State,
                     DungeonBuilder.M0.Gameplay.RunSimulation.PhaseSixRunConfigValidation.MaximumSupportedActiveFloors)) return Failure();
+            bool fine = schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction;
+            FineSavePublicationBinding publication = null;
+            if (fine && !FineNativeBootstrap.TryValidate(bytes, context, result, out publication)) return Failure();
+
+            // Registration 24 owns the fine envelope. Its inherited empty
+            // structural shell uses the unchanged authored-route layout contract.
             CompatibilitySelectionResult<CanonicalLayoutContractSelection> selected =
-                context.Compatibility.SelectContract(CanonicalSaveSchemaVersions.SpatialRegistration(schemaVersion));
+                context.Compatibility.SelectContract(fine ? CanonicalSaveSchemaVersions.AuthoredRouteIntroduction :
+                    CanonicalSaveSchemaVersions.SpatialRegistration(schemaVersion));
             return selected.Success && selected.Value.CanonicalLayoutContractVersion ==
                 result.LayoutContractVersion.Value
                 ? new DetachedCompleteSaveValidationResult(result.GetBytes(), null,
@@ -290,7 +312,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     result.BranchKnowledge, result.FloorKnowledge) { Investment = result.Investment,
                         RoomContentOccupancy = context.RoomContentOccupancy, LivingDungeon = result.LivingDungeon, MonsterContinuity = result.MonsterContinuity,
                         TimeProvenance = result.TimeProvenance, BlueprintResearchWire = result.BlueprintResearchWire,
-                        TrapApparatus = result.TrapApparatus, CompletedResearch = result.CompletedResearch }
+                        TrapApparatus = result.TrapApparatus, CompletedResearch = result.CompletedResearch, FinePublication = publication }
                 : Failure();
         }
 
