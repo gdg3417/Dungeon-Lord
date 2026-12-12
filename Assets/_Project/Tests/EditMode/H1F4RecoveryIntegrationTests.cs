@@ -2421,9 +2421,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
 
-        [TestCase(MvpDungeonPlacementIds.GoblinOptionId)]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId)]
-        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option)
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false)]
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true)]
+        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option, bool automatic)
         {
             var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
             var initial = fixture.State.Floors.Single();
@@ -2447,7 +2449,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var session = h.Service.OpenDetachedFineForeground(manifest, new[] {
                 new FineDetachedForeground.Address(defender.AssignmentId, defenderLocal, CardinalOrientation.Zero),
                 new FineDetachedForeground.Address(loot.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero)
-            }, admitImmediately: false, automaticMovement: false);
+            }, admitImmediately: false, automaticMovement: automatic);
             int sequence = session.NextSequence;
             long ordinal = session.OpportunityOrdinal;
             Advance(due - 1);
@@ -2463,6 +2465,28 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(body.Health, Is.EqualTo(start.Health));
             var stats = h.Inputs.Progression.Combat.Resolve(option, start.Level, requireEnabled: true);
             Assert.That(start.Health, Is.LessThanOrEqualTo(stats.MaxHealth));
+            if (automatic)
+            {
+                Assert.That(session.ObservedDefenders, Is.Empty, "An unopened room gives no knowledge of its exact defender.");
+                var forward = System.Diagnostics.Stopwatch.StartNew();
+                Advance(due + 120000);
+                forward.Stop();
+                Assert.That(session.CompletedCombatActions, Is.Positive);
+                TestContext.WriteLine($"terminal={session.CompletedRun?.Reason}, withdrawal={session.RetreatProgress}, " +
+                    $"steps queried={session.NavigationWork}, forward-ms={forward.Elapsed.TotalMilliseconds:F2}, " +
+                    string.Join(" ", session.Roster.Select(actor =>
+                        $"{actor.Id}@{actor.Anchor.X},{actor.Anchor.Y}:{session.Geometry.Region(actor.Anchor)}")));
+                Assert.That(session.CompletedRun, Is.Not.Null);
+                var receipt = session.CompletedRun;
+                Assert.That(receipt.Mana.AdventurerSpillMana + receipt.Mana.MonsterSpillMana, Is.Positive);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                Assert.That(session.VerifyReference(11, out int cuts, out int observations, out int projected, reverseParties: true), Is.True);
+                watch.Stop();
+                Assert.That(observations, Is.EqualTo(3), "No endogenous movement commands belong in reference replay");
+                TestContext.WriteLine($"live cuts={cuts}, projection subset bytes={projected}, replay-ms={watch.Elapsed.TotalMilliseconds:F2}");
+                CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+                return;
+            }
 
             var actor = session.Roster.Where(b => b.Adventurer).OrderByDescending(b => b.Anchor.Y)
                 .ThenBy(b => b.Id, StringComparer.Ordinal).First();
@@ -2765,6 +2789,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var secondDue = session.TransferDueFor(second);
                 Assert.That(secondDue.CompareTo(departure.At), Is.GreaterThan(0));
                 Observe(Ceiling(secondDue));
+                AssertOccupationNeedsMaintenance(second, secondDue);
                 Drain(1);
                 Assert.That(session.FloorFor(second), Is.EqualTo(floor2.FloorInstanceId));
                 Assert.That(session.TerminalFor(first), Is.SameAs(departure));
@@ -2788,10 +2813,26 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 TestContext.WriteLine($"reconstruction thread allocation={allocation}, mono-used-before={monoUsedBefore}, " +
                     $"mono-used-after={UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong()}, process-peak={process.PeakWorkingSet64}");
             }
-            Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
+            Assert.That(session.VerifyReference(11, out _, out _, out _, reverseParties: true), Is.True);
             TestContext.WriteLine($"fine landing: due={due.Milliseconds}.{due.SubMillisecond:D3} ms cuts={cuts} inputs={retained} projection-bytes={bytes} replay-ms={timer.Elapsed.TotalMilliseconds:F2}");
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
             CollectionAssert.AreEqual(root, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+            void AssertOccupationNeedsMaintenance(int run, FineOuterTime at)
+            {
+                const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                var token = session.Begin();
+                var transaction = typeof(FineDetachedForeground).GetField("current", fields).GetValue(session);
+                var working = transaction.GetType().GetField("Working", fields).GetValue(transaction);
+                var parties = (System.Collections.IDictionary)working.GetType().GetField("Expeditions", fields).GetValue(working);
+                var blocked = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+                    typeof(FineDetachedForeground).GetMethod("Land", fields).Invoke(session,
+                        new[] { working, parties[run], (object)new FineForegroundClock.Cut(at, FineForegroundPhase.Occupation, run) }));
+                Assert.That(blocked.InnerException?.Message, Is.EqualTo("fine.foreground.maintenance_required"));
+                session.Abandon(token);
+                Assert.That(session.FloorFor(run), Is.EqualTo(floor1.FloorInstanceId));
+            }
 
             long Ceiling(FineOuterTime at) => at.Milliseconds + (at.SubMillisecond == 0 ? 0 : 1);
 

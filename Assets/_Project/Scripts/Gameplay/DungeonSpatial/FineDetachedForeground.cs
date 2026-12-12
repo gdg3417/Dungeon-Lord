@@ -171,7 +171,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long NavigationWork;
             internal bool RetreatRequired, CombatStalled;
             internal decimal AdventurerSpill, MonsterSpill;
-            internal string LandedCondition;
+            internal string LandedCondition, ActionEvidence = string.Empty;
+            internal FineReturnProgress? RetreatProgress;
+            internal HashSet<FineCell> KnownCorpses = new HashSet<FineCell>();
             internal long ActionCount;
             internal ActualAdmittedRoster Roster;
             internal ActiveFloorRunSnapshot Snapshot;
@@ -191,6 +193,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 copy.Combat = Combat?.ForkCanonical(copy.Motion);
                 copy.Withdrawal = Withdrawal?.ForkCanonical(copy.Motion);
                 copy.Known = new HashSet<FineCell>(Known);
+                copy.KnownCorpses = new HashSet<FineCell>(KnownCorpses);
                 copy.KnownOpenings = new HashSet<(FineCell A, FineCell B)>(KnownOpenings);
                 copy.KnownDefenders = new HashSet<string>(KnownDefenders, StringComparer.Ordinal);
                 copy.Explored = new HashSet<(string Actor, FineCell Anchor)>(Explored);
@@ -205,6 +208,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 FloorOrdinal == other.FloorOrdinal && RetiredAt.Equals(other.RetiredAt) &&
                 TransferDue.Equals(other.TransferDue) && LandedAt.Equals(other.LandedAt) &&
                 MaintenanceAt.Equals(other.MaintenanceAt) && LandedCondition == other.LandedCondition &&
+                ActionEvidence == other.ActionEvidence && RetreatProgress == other.RetreatProgress &&
+                KnownCorpses.SetEquals(other.KnownCorpses) &&
                 RetreatRequired == other.RetreatRequired && CombatStalled == other.CombatStalled &&
                 AdventurerSpill == other.AdventurerSpill && MonsterSpill == other.MonsterSpill && ActionCount == other.ActionCount &&
                 DecisionDue.Equals(other.DecisionDue) && NavigationWork == other.NavigationWork && Known.SetEquals(other.Known) &&
@@ -310,6 +315,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly int[] timing;
         private readonly SpatialSerializedInputLimits serializationLimits;
         private State confirmed;
+        private bool reversePartyEnumeration;
         private Transaction current;
 
         private Expedition Primary => confirmed.Expeditions[sequence];
@@ -335,6 +341,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int TerminalCount => confirmed.TerminalCount;
         internal long CompletedCombatActions => Primary.ActionCount;
         internal long NavigationWork => Primary.NavigationWork;
+        internal FineReturnProgress? RetreatProgress => Primary.RetreatProgress;
+        internal System.Collections.Generic.IReadOnlyCollection<string> ObservedDefenders => Primary.KnownDefenders.ToArray();
         internal MonsterContinuityRecord DefenderCondition(string id) => confirmed.Continuity.Records.Single(row => row.AssignmentId == id).Copy();
         internal int CarriedLoot => Primary.Rewards.Sum(reward => reward.TotalGeneratedWorldValue);
         internal int ClearedRooms => confirmed.Runtime.runHistory.LatestOutcome?.ClearedRoomCount ?? 0;
@@ -829,12 +837,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         // Replay only externally authenticated commands and observations. Effect
         // receipts are outputs and never accepted as replay inputs.
-        internal bool VerifyReference(int grant, out int cuts, out int retainedInputs, out int projectionBytes)
+        internal bool VerifyReference(int grant, out int cuts, out int retainedInputs, out int projectionBytes, bool reverseParties = false)
         {
             if (grant <= 0) throw new ArgumentOutOfRangeException(nameof(grant));
             if (!RootCurrent()) throw new InvalidOperationException(Invalid);
             var replay = Open(owner, time, validationContext, manifest, placements, admitImmediately, automaticMovement);
             if (admitImmediately && replay.AdmissionIdentity != AdmissionIdentity) throw new InvalidOperationException(Invalid);
+            replay.reversePartyEnumeration = reverseParties;
             int consumed = 0;
             foreach (var input in transcript)
             {
@@ -960,7 +969,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var clock = state.Clock;
             var next = clock.NextTick(state.TickOrdinal, tickWidth);
-            foreach (var party in state.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
+            IEnumerable<Expedition> parties = state.Expeditions.Values;
+            if (reversePartyEnumeration) parties = parties.Reverse();
+            foreach (var party in parties.Where(p => !p.RetiredAt.IsInitialized))
             {
                 next = clock.SelectExpeditionMotion(party.AdmittedAt, party.Sequence, party.Motion, next);
                 if (party.DecisionDue.IsInitialized)
@@ -1118,13 +1129,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         FineRetreatPolicy.Resolve(FineRetreatPolicy.ProtectedId, 1), attachToCommittedMotion: true);
                     foreach (var opening in expedition.KnownOpenings.OrderBy(pair => pair.A).ThenBy(pair => pair.B))
                         expedition.Withdrawal.ObserveKnownConnection(opening.A, opening.B);
-                    foreach (var cell in expedition.Known.Where(expedition.Motion.HasCorpse).OrderBy(point => point))
+                    foreach (var cell in expedition.KnownCorpses.Where(expedition.Motion.HasCorpse).OrderBy(point => point))
                         expedition.Withdrawal.ObserveKnownCorpse(cell);
                     expedition.Withdrawal.Begin();
                 }
                 if (expedition.Collections.Count == 0)
                 {
                     var result = expedition.Withdrawal.Continue(checked(floor.MaximumPoseStates * survivors.Length));
+                    expedition.RetreatProgress = result;
                     expedition.Withdrawal.CloseLocalSearch();
                     if (result == FineReturnProgress.Computing || result == FineReturnProgress.StorageExhausted)
                         expedition.CombatStalled = true;
@@ -1239,6 +1251,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
             }
             expedition.Known.UnionWith(visible);
+            expedition.KnownCorpses.UnionWith(visible.Where(expedition.Motion.HasCorpse));
             foreach (var point in visible)
             foreach (var direction in Cardinal)
             {
@@ -1261,7 +1274,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // closed face or a solid authored node cannot reveal a defender.
             var obstructions = visit.Solid;
             var visible = visit.Defenders.Where(defender => bodies.TryGetValue(run + "/" + defender.Assignment, out var seen) &&
-                party.Any(actor => visit.Geometry.ContainsStationBody(defender.Station, actor.Mask.At(actor.Anchor)) &&
+                party.Any(actor => actor.Mask.At(actor.Anchor).Any(cell => visit.Geometry.Region(cell) == defender.Station) &&
                     FineDelivery.TrySelectPair(visit.Geometry, vision, actor.Mask.At(actor.Anchor), seen.Mask.At(seen.Anchor),
                         NoBodyOcclusion, out _, obstructions))).ToArray();
             expedition.KnownDefenders.UnionWith(visible.Select(defender => run + "/" + defender.Assignment));
@@ -1303,6 +1316,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var hit in expedition.Combat.ActAt(due))
             {
                 expedition.ActionCount = checked(expedition.ActionCount + 1);
+                expedition.ActionEvidence = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+                {
+                    writer.Write(expedition.ActionEvidence);
+                    writer.Write(hit.At);
+                    writer.Write(hit.Source);
+                    writer.Write(hit.Target);
+                    writer.Write(hit.From.X);
+                    writer.Write(hit.From.Y);
+                    writer.Write(hit.To.X);
+                    writer.Write(hit.To.Y);
+                    writer.Write(hit.Before);
+                    writer.Write(hit.After);
+                    writer.Write(hit.Action.Action);
+                    writer.Write(hit.Action.Subtype);
+                    writer.Write(hit.Action.Category);
+                    writer.Write(hit.Action.Level);
+                    writer.Write(hit.Action.Power);
+                    writer.Write(hit.Action.Defense);
+                    writer.Write(hit.Action.Damage);
+                    writer.Write(hit.Action.SubtypeReduction);
+                    writer.Write(hit.Action.AppliedReduction);
+                }));
                 bool monsterStrike = defenders.TryGetValue(hit.Source, out var defender);
                 if (monsterStrike) expedition.MonsterSpill += rules.Spill(hit.Action, true);
                 else
@@ -1481,6 +1516,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Combat = null;
             expedition.Withdrawal = null;
             expedition.Known.Clear();
+            expedition.KnownCorpses.Clear();
             expedition.KnownOpenings.Clear();
             expedition.KnownDefenders.Clear();
             expedition.Explored.Clear();
@@ -1542,6 +1578,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.FloorOrdinal = destination;
             party.LandedAt = cut.At;
             party.Known.Clear();
+            party.KnownCorpses.Clear();
             party.KnownOpenings.Clear();
             party.KnownDefenders.Clear();
             party.Explored.Clear();
