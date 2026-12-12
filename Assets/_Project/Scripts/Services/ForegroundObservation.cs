@@ -47,7 +47,8 @@ namespace DungeonBuilder.M0
             ClosedThrough == (current?.livingDungeon?.Scheduler?.ClosedThrough ?? -1);
         internal bool Authorizes(DetachedCanonicalSaveSession session, SaveData current, long requestedThrough) =>
             requestedThrough == CapturedThrough && Matches(session, current);
-        internal bool IsCurrentFor(TimeService time) => owner == null ||
-            ReferenceEquals(owner, time) && contextRevision == time.ForegroundContextRevision;
+        internal bool IsCurrentFor(TimeService time) => owner == null || IsIssuedBy(time);
+        internal bool IsIssuedBy(TimeService time) =>
+            owner != null && ReferenceEquals(owner, time) && contextRevision == time.ForegroundContextRevision;
     }
 }

@@ -229,6 +229,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     internal static class DungeonDraftFormat
     {
         internal static byte[] Encode(DungeonDraftJournal journal) => journal == null ? null :
+            journal.FormatVersion == FineSuccessorRegistry.DraftJournal ? Bytes(FineDraftJournalRecord.From(journal)) :
             journal.FormatVersion == 2 ? Bytes(new DungeonDraftV2Journal { FormatVersion = 2,
                 DraftId = journal.DraftId, BaselineFingerprint = journal.BaselineFingerprint,
                 PrefixSequence = journal.PrefixSequence, Commands = journal.Commands.Select(DungeonDraftV2Command.From).ToArray() })
@@ -253,6 +254,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static DungeonDraftJournal Parse(byte[] bytes)
         {
             var version = JsonUtility.FromJson<DungeonDraftJournal>(new UTF8Encoding(false, true).GetString(bytes));
+            if (version?.FormatVersion == FineSuccessorRegistry.DraftJournal)
+                return Exact<FineDraftJournalRecord>(bytes).Expand();
             if (version?.FormatVersion == 2)
             {
                 var old = Exact<DungeonDraftV2Journal>(bytes);

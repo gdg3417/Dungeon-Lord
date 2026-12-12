@@ -1,0 +1,345 @@
+{
+    "Schema": "dungeon_spatial_fine_geometry",
+    "Version": 3,
+    "SourceSha256": "ebd800d5ce9a3450c72434857f493bd311916c8cc26694c28e974fea20da61b3",
+    "Status": "feasibility_fixture",
+    "Rows": [
+        {
+            "Id": "adventurer.class.cleric",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.mage",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.ranger",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.rogue",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "adventurer.class.warrior",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "placement.option.loot_node.basic",
+            "Kind": "Loot",
+            "ProfileId": "",
+            "Values": [
+                1,
+                2,
+                2,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "Id": "placement.option.loot_node.glittering_hoard",
+            "Kind": "Loot",
+            "ProfileId": "",
+            "Values": [
+                2,
+                3,
+                2,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "Id": "placement.option.loot_node.hidden_cache",
+            "Kind": "Loot",
+            "ProfileId": "",
+            "Values": [
+                1,
+                2,
+                2,
+                1,
+                0,
+                1
+            ]
+        },
+        {
+            "Id": "adventurer.class.cleric",
+            "Kind": "Manifested",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "adventurer.class.mage",
+            "Kind": "Manifested",
+            "ProfileId": "ordinary",
+            "Values": [
+                60,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "adventurer.class.rogue",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "adventurer.class.warrior",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                12,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Monster",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                2,
+                1,
+                0,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Monster",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                2,
+                1,
+                0,
+                0
+            ]
+        },
+        {
+            "Id": "adventurer.class.ranger",
+            "Kind": "Projectile",
+            "ProfileId": "ordinary",
+            "Values": [
+                60,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "retreat.protected",
+            "Kind": "RetreatPolicy",
+            "ProfileId": "",
+            "Values": [
+                1
+            ]
+        },
+        {
+            "Id": "spatial.room.basic",
+            "Kind": "Room",
+            "ProfileId": "",
+            "Values": [
+                4,
+                2,
+                2
+            ]
+        },
+        {
+            "Id": "spatial.room.large_chamber",
+            "Kind": "Room",
+            "ProfileId": "",
+            "Values": [
+                8,
+                4,
+                4
+            ]
+        },
+        {
+            "Id": "spatial.room.rectangle",
+            "Kind": "Room",
+            "ProfileId": "",
+            "Values": [
+                6,
+                1,
+                2
+            ]
+        },
+        {
+            "Id": "spatial.fine.timing",
+            "Kind": "Timing",
+            "ProfileId": "",
+            "Values": [
+                1000000,
+                1414214,
+                1000,
+                2000,
+                125,
+                105,
+                1000
+            ]
+        },
+        {
+            "Id": "placement.option.trap.chilling_sigil",
+            "Kind": "Trap",
+            "ProfileId": "",
+            "Values": [
+                1,
+                1,
+                1,
+                0,
+                1,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.trap.snare",
+            "Kind": "Trap",
+            "ProfileId": "",
+            "Values": [
+                1,
+                2,
+                2,
+                0,
+                1,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.trap.spike",
+            "Kind": "Trap",
+            "ProfileId": "",
+            "Values": [
+                1,
+                2,
+                2,
+                0,
+                1,
+                0
+            ]
+        },
+        {
+            "Id": "placement.option.trap.chilling_sigil",
+            "Kind": "Trigger",
+            "ProfileId": "",
+            "Values": [
+                1,
+                1
+            ]
+        },
+        {
+            "Id": "placement.option.trap.snare",
+            "Kind": "Trigger",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2
+            ]
+        },
+        {
+            "Id": "placement.option.trap.spike",
+            "Kind": "Trigger",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2
+            ]
+        }
+    ]
+}

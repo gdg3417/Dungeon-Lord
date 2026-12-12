@@ -11,7 +11,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         // A completed floor supplies only effects its survivors reached. A floor that was
         // snapshotted but never entered has no transition evidence and cannot be learned.
         public static SharedFloorKnowledgeAuthority Propose(ActiveFloorRunSnapshot snapshot,
-            RunOutcomeRecord outcome)
+            RunOutcomeRecord outcome, ISet<string> authorizedFloors = null)
         {
             if (snapshot == null || outcome == null) throw new ArgumentNullException();
             var current = PhaseSixFloorKnowledge.Canonicalize(snapshot.FloorKnowledge);
@@ -23,6 +23,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var records = current.Records.ToList();
             foreach (RunnableFloorSnapshot floor in snapshot.Floors)
             {
+                if (authorizedFloors != null && !authorizedFloors.Contains(floor.FloorInstanceId)) continue;
                 bool completed = (outcome.FloorTransitions ?? Array.Empty<FloorTransitionEvidence>())
                     .Any(value => value.CurrentFloorInstanceId == floor.FloorInstanceId);
                 if (!completed && snapshot.Floors.Count == 1 && outcome.Success &&

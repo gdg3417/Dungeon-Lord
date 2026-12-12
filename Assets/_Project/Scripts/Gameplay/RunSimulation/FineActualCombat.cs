@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+
+namespace DungeonBuilder.M0.Gameplay.RunSimulation
+{
+    internal enum FineCombatStatus { Active, DefendersDefeated, PartyWiped, ProtectedRetreat, WorkExhausted }
+
+    /// <summary>Actual-level encounter at fine motion decision cuts. The floor executor advances the only clock.</summary>
+    internal sealed class FineActualCombat
+    {
+        internal readonly struct Binding
+        {
+            internal readonly string Id, Profile;
+            internal readonly int Level, Height;
+            internal readonly long Order;
+            internal readonly FineAttackProfile Attack;
+
+            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack)
+            {
+                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack;
+            }
+        }
+
+        internal readonly struct Hit
+        {
+            internal readonly long At;
+            internal readonly string Source, Target;
+            internal readonly FineCell From, To;
+            internal readonly int Before, After;
+            internal readonly TypedAttack Action;
+
+            internal Hit(long at, string source, string target, (FineCell Source, FineCell Target) pair,
+                int before, int after, TypedAttack action)
+            {
+                At = at; Source = source; Target = target; From = pair.Source; To = pair.Target;
+                Before = before; After = after; Action = action;
+            }
+        }
+
+        private sealed class Participant
+        {
+            internal Binding Binding;
+            internal ActualCombatStats Stats;
+            internal bool Defender;
+            internal IReadOnlyList<string> TargetClasses;
+        }
+
+        private readonly FineFloorGeometry floor;
+        private FineMotion motion;
+        private FineWithdrawal retreat;
+        private readonly ActualLevelCombatRules rules;
+        private readonly string room;
+        private readonly int roundTime, maximumRounds, corpsePercent;
+        private readonly Participant[] order;
+        private readonly Dictionary<string, Participant> participants;
+        private readonly Dictionary<FineCell, int> obstacles;
+        private HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
+        private int rounds, ineffective;
+        private int? opportunityIndex;
+        private bool roundProgress;
+        private FineCombatStatus? roundTerminal;
+        internal FineCombatStatus Status { get; private set; } = FineCombatStatus.Active;
+        internal long? NextRoundAt { get; private set; }
+        internal int CompletedRounds => rounds;
+        internal long? NextDeadline
+        {
+            get
+            {
+                long? motionDue = motion.NextDeadline;
+                if (!NextRoundAt.HasValue) return motionDue;
+                return motionDue.HasValue ? Math.Min(NextRoundAt.Value, motionDue.Value) : NextRoundAt;
+            }
+        }
+
+        internal FineActualCombat(FineFloorGeometry floor, FineMotion motion, FineWithdrawal retreat,
+            ActualLevelCombatRules rules, CombatC0QualificationConfig config, string room, IEnumerable<Binding> bindings,
+            int roundMicroseconds, int corpseIncomingPercent, IReadOnlyDictionary<FineCell, int> obstacles = null, bool allowBystanders = false)
+        {
+            if (string.IsNullOrWhiteSpace(room) || roundMicroseconds <= 0 || corpseIncomingPercent < 100 ||
+                rules.WithdrawalRounds > config.MaximumRounds)
+                throw new ArgumentException("fine.combat.invalid_configuration");
+            this.floor = floor;
+            this.motion = motion;
+            this.retreat = retreat;
+            this.rules = rules;
+            this.room = room;
+            roundTime = roundMicroseconds;
+            maximumRounds = config.MaximumRounds;
+            corpsePercent = corpseIncomingPercent;
+            this.obstacles = obstacles == null ? new Dictionary<FineCell, int>() :
+                obstacles.ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (this.obstacles.Any(pair => pair.Value <= 0 || !floor.Contains(pair.Key)))
+                throw new ArgumentException("fine.combat.invalid_obstacle");
+
+            var roster = motion.InspectCommitted().ToDictionary(actor => actor.Id, StringComparer.Ordinal);
+            participants = new Dictionary<string, Participant>(StringComparer.Ordinal);
+            foreach (var spec in bindings)
+            {
+                if (string.IsNullOrEmpty(spec.Id) || !roster.TryGetValue(spec.Id, out var actor) ||
+                    spec.Order < 0 || spec.Height <= 0 || spec.Attack.ReachQuarterFeet <= 0 ||
+                    spec.Attack.SourceHeightQuarterFeet > spec.Height ||
+                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer)
+                    throw new ArgumentException("fine.combat.invalid_binding");
+                var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true);
+                var profile = (actor.Adventurer ? config.Classes : config.Monsters).Single(item => item.Id == spec.Profile);
+                if (actor.Health > stats.MaxHealth)
+                    throw new ArgumentException("fine.combat.invalid_health");
+                participants.Add(spec.Id, new Participant {
+                    Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = profile.TargetClassOrder
+                });
+            }
+            if ((!allowBystanders && participants.Count != roster.Count) || participants.Count > config.MaximumParticipants)
+                throw new ArgumentException("fine.combat.invalid_roster");
+            order = participants.Values.OrderByDescending(item => item.Stats.Initiative).ThenBy(item => item.Defender)
+                .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal).ToArray();
+        }
+
+        internal string Room => room;
+
+        internal FineActualCombat ForkCanonical(FineMotion replacement)
+        {
+            var candidate = (FineActualCombat)MemberwiseClone();
+            candidate.motion = replacement;
+            candidate.retreat = null;
+            candidate.observed = new HashSet<string>(observed, StringComparer.Ordinal);
+            return candidate;
+        }
+
+        internal Hit[] ActAt(long due, Func<string, string, bool> knownTarget = null)
+        {
+            OpenDueRound(due);
+            return ResolveDueRound(knownTarget);
+        }
+
+        internal byte[] CanonicalProjection() => RunCheckpointCodec.Bytes(writer =>
+        {
+            writer.Write(room);
+            writer.Write((int)Status);
+            writer.Write(rounds);
+            writer.Write(ineffective);
+            writer.Write(NextRoundAt ?? -1);
+            writer.Write(observed.Count);
+            foreach (string id in observed.OrderBy(value => value, StringComparer.Ordinal)) writer.Write(id);
+        });
+
+        // Validated by the encounter's legitimate observation producer. Physical
+        // existence and station membership alone do not make a defender known.
+        internal void ObserveDefender(string id)
+        {
+            if (!participants.TryGetValue(id, out var participant) || !participant.Defender ||
+                !motion.InspectCommitted().Any(actor => actor.Id == id && actor.Station == room))
+                throw new ArgumentException("fine.combat.invalid_observation");
+            observed.Add(id);
+        }
+
+        internal bool Begin()
+        {
+            if (NextRoundAt.HasValue || Status != FineCombatStatus.Active)
+                throw new InvalidOperationException("fine.combat.already_started");
+            var bodies = Bodies();
+            if (!order.Any(source => order.Any(target => Eligible(source, target, bodies, out _)))) return false;
+            NextRoundAt = checked(motion.Now + roundTime);
+            return true;
+        }
+
+        // Consume one complete logical cut. Equal-time motion/contact commits
+        // establish the actual roster before any action in the due round.
+        internal bool AdvanceNext(long horizon, out FineMotion.Arrival[] arrivals, out Hit[] hits)
+        {
+            if (horizon < motion.Now) throw new ArgumentOutOfRangeException(nameof(horizon));
+            arrivals = Array.Empty<FineMotion.Arrival>();
+            hits = Array.Empty<Hit>();
+            long? due = NextDeadline;
+            if (!due.HasValue || due.Value > horizon) return false;
+            if (motion.NextDeadline == due) arrivals = retreat.Advance();
+            else motion.ReachDecisionTime(due.Value);
+            if (NextRoundAt == due) hits = ResolveDueRound();
+            return true;
+        }
+
+        internal int? NextOpportunityIndex => opportunityIndex;
+
+        internal void OpenDueRound(long due)
+        {
+            if (opportunityIndex.HasValue || NextRoundAt != due || motion.Now > due ||
+                motion.NextDeadline <= due)
+                throw new InvalidOperationException("fine.combat.invalid_round_cut");
+            if (motion.Now < due) motion.ReachDecisionTime(due);
+            opportunityIndex = 0;
+            roundProgress = false;
+            roundTerminal = TerminalStatus();
+        }
+
+        internal Hit? ApplyNextOpportunity(int expectedRound, int expectedIndex, Func<string, string, bool> knownTarget = null)
+        {
+            if (expectedRound != rounds || opportunityIndex != expectedIndex || NextRoundAt != motion.Now ||
+                !HasOpportunity || motion.NextDeadline <= motion.Now)
+                throw new InvalidOperationException("fine.combat.invalid_round_opportunity");
+
+            var source = order[expectedIndex];
+            opportunityIndex++;
+            if (motion.Held(source.Binding.Id)) return null;
+            var bodies = Bodies();
+            foreach (var target in order.Where(item => item.Defender != source.Defender)
+                .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
+                .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
+            {
+                if (!source.Defender && knownTarget != null && !knownTarget(source.Binding.Id, target.Binding.Id)) continue;
+                if (!Eligible(source, target, bodies, out var pair)) continue;
+                string id = target.Binding.Id;
+                int before = motion.Health(id);
+                var victim = bodies[id];
+                bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
+                var action = rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats, before,
+                    penalized ? corpsePercent : 100);
+                motion.ApplyDamage(id, action.Damage);
+                int after = motion.Health(id);
+                roundProgress |= target.Defender && after < before;
+                roundTerminal = TerminalStatus();
+                return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action);
+            }
+            return null;
+        }
+
+        internal bool HasOpportunity => opportunityIndex.HasValue && opportunityIndex.Value < order.Length &&
+            !roundTerminal.HasValue;
+
+        internal void CloseDueRound()
+        {
+            if (!opportunityIndex.HasValue || HasOpportunity || NextRoundAt != motion.Now || motion.NextDeadline <= motion.Now)
+                throw new InvalidOperationException("fine.combat.incomplete_round");
+            int nextRound = checked(rounds + 1);
+            int nextIneffective = roundProgress ? 0 : checked(ineffective + 1);
+            var result = roundTerminal;
+            if (!result.HasValue && nextIneffective == rules.WithdrawalRounds)
+                result = FineCombatStatus.ProtectedRetreat;
+            if (!result.HasValue && nextRound == maximumRounds)
+                result = FineCombatStatus.WorkExhausted;
+            long? nextDue = result.HasValue ? (long?)null : checked(motion.Now + roundTime);
+
+            rounds = nextRound;
+            ineffective = nextIneffective;
+            if (result.HasValue) Status = result.Value;
+            if (Status == FineCombatStatus.ProtectedRetreat) retreat?.Begin();
+            NextRoundAt = nextDue;
+            opportunityIndex = null;
+        }
+
+        private Hit[] ResolveDueRound(Func<string, string, bool> knownTarget = null)
+        {
+            if (!opportunityIndex.HasValue) OpenDueRound(motion.Now);
+            var hits = new List<Hit>();
+            while (HasOpportunity)
+            {
+                var hit = ApplyNextOpportunity(rounds, opportunityIndex.Value, knownTarget);
+                if (hit.HasValue) hits.Add(hit.Value);
+            }
+            CloseDueRound();
+            return hits.ToArray();
+        }
+
+        private FineCombatStatus? TerminalStatus()
+        {
+            if (!order.Any(item => !item.Defender && motion.Health(item.Binding.Id) > 0))
+                return FineCombatStatus.PartyWiped;
+            if (!observed.Any(id => motion.Health(id) > 0))
+                return FineCombatStatus.DefendersDefeated;
+            return null;
+        }
+
+        private Dictionary<string, FineMotion.ActorDefinition> Bodies() =>
+            motion.InspectCommitted().ToDictionary(actor => actor.Id, StringComparer.Ordinal);
+
+        private bool Eligible(Participant source, Participant target,
+            Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) pair)
+        {
+            pair = default;
+            if (source.Defender == target.Defender || !observed.Contains((source.Defender ? source : target).Binding.Id) ||
+                !bodies.TryGetValue(source.Binding.Id, out var from) || !bodies.TryGetValue(target.Binding.Id, out var to) ||
+                !floor.ContainsStationBody(room, from.Mask.At(from.Anchor)) ||
+                !floor.ContainsStationBody(room, to.Mask.At(to.Anchor)) ||
+                source.Binding.Attack.TargetHeightQuarterFeet > target.Binding.Height)
+                return false;
+            var attack = source.Binding.Attack;
+            var others = new Dictionary<FineCell, int>();
+            foreach (var actor in bodies.Values)
+            {
+                if (actor.Id == from.Id || actor.Id == to.Id || !participants.TryGetValue(actor.Id, out var blocker)) continue;
+                foreach (var cell in actor.Mask.At(actor.Anchor)) others.Add(cell, blocker.Binding.Height);
+            }
+            return FineDelivery.TrySelectPair(floor, attack, from.Mask.At(from.Anchor), to.Mask.At(to.Anchor),
+                others, out pair, obstacles);
+        }
+
+        private static int ClassRank(IReadOnlyList<string> classes, string id)
+        {
+            if (classes == null) return 0;
+            for (int index = 0; index < classes.Count; index++)
+                if (classes[index] == id) return index;
+            return classes.Count;
+        }
+    }
+}

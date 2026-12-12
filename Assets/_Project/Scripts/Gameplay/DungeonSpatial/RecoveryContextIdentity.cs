@@ -18,6 +18,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string QualifiedTrapRulesCrLf = "c4697e8636b75ece8440ae2fdccfa00a6c27b95f73734f6182126bbd73d63df2";
         private readonly byte[][] inputs;
         private readonly string alternateHistoricalTrapDigest;
+        private readonly bool hasRevivalRestoration;
         internal string Digest { get; }
         internal string LegacyDigest { get; }
         internal string ActiveManaDigest { get; }
@@ -57,8 +58,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var investmentInputs = inputs.Append(activeMana).Append(trapRestoration).Append(progression).Append(actualCombat);
             PriorMonsterInvestmentDigest = progression == null ? TrapApparatusDigest :
                 DigestInputs(MonsterInvestmentDomain, investmentInputs.ToArray());
+            hasRevivalRestoration = revivalRestoration != null;
             Digest = revivalRestoration == null ? PriorMonsterInvestmentDigest :
                 DigestInputs(RevivalRestorationDomain, investmentInputs.Append(revivalRestoration).ToArray());
+        }
+
+        internal string FineSuccessorDigest(byte[] fineManifest)
+        {
+            if (!hasRevivalRestoration || fineManifest == null ||
+                SpatialContractSha256.Compute(fineManifest) != FineSuccessorRegistry.ManifestSha256)
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            // The v7 digest commits to the exact common consumed configuration.
+            // Fixed-order framed components add the native rules and export.
+            var executor = RunSimulation.RunCheckpointCodec.Bytes(writer =>
+            {
+                writer.Write(FineSuccessorRegistry.Scheduler);
+                writer.Write(FineSuccessorRegistry.Executable);
+                writer.Write(FineRetreatPolicy.ProtectedId);
+                writer.Write(1);
+                writer.Write(FineSuccessorRegistry.SpatialRegistration);
+                writer.Write(FineSuccessorRegistry.Admission);
+                writer.Write(FineSuccessorRegistry.ForegroundReference);
+                writer.Write(FineSuccessorRegistry.EnvelopeVersion);
+            });
+            return DigestInputs(FineSuccessorRegistry.RecoveryContextDomain,
+                new[] { Encoding.ASCII.GetBytes(Digest), executor, fineManifest });
         }
 
         private static string DigestInputs(string domain, byte[][] components)

@@ -41,13 +41,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 inputs.Compatibility, production, LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
                 limits, acquisition, inputs.Occupancy, inputs.Monsters, inputs, creation, candidatePrepared);
 
+        internal static NativeCanonicalSaveResult CreateFinePrecise(string activePath,
+            ISpatialMigrationFileSystem fileSystem, SaveData initial, ProductionSpatialContentSnapshot production,
+            SaveSpatialMigrationLimitsProfile limits, ContentAcquisitionEconomySnapshot acquisition,
+            RecoveryRuntimeInputs inputs, UnixTimePoint creation, byte[] fineManifest)
+            => inputs == null || fineManifest == null ? Failure(RecoveryEpisode.ContextMismatch) :
+                CreateCore(activePath, fileSystem, initial, inputs.Compatibility, production,
+                    LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), limits, acquisition,
+                    inputs.Occupancy, inputs.Monsters, inputs, creation, null, fineManifest);
+
         private static NativeCanonicalSaveResult CreateCore(string activePath,
             ISpatialMigrationFileSystem fileSystem, SaveData recognizedState,
             SpatialLayoutCompatibilitySnapshot compatibility, ProductionSpatialContentSnapshot production,
             byte[] legacyConfiguration, SaveSpatialMigrationLimitsProfile limits,
             ContentAcquisitionEconomySnapshot acquisition, RoomContentSpatialOccupancySnapshot roomContentOccupancy,
             MonsterRecoveryRules monsterRecovery, RecoveryRuntimeInputs recoveryInputs, UnixTimePoint creation,
-            Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared)
+            Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared, byte[] fineManifest = null)
         {
             if (fileSystem == null || recognizedState == null || compatibility == null || production == null ||
                 legacyConfiguration == null || limits == null || fileSystem.Exists(activePath))
@@ -55,8 +64,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (roomContentOccupancy == null)
                 return Failure(RoomContentSpatialOccupancyAuthority.InvalidReason);
             if (acquisition == null) return Failure(ContentAcquisitionEconomySnapshot.InvalidReason);
-            int schema = recoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
-                CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
+            bool fine = fineManifest != null;
+            int schema = fine ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
+                recoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
+                    CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
             bool precise = CanonicalSaveSchemaVersions.HasPreciseTime(schema);
             if (precise && (recoveryInputs == null || creation == null || creation.Seconds <= 0) ||
                 !precise && recoveryInputs != null) return Failure(RecoveryEpisode.Invalid);
@@ -78,7 +89,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (recognizedState.structureRuntime == null) recognizedState.structureRuntime = new StructureRuntimeState();
                 recognizedState.structureRuntime.ManaReserve = acquisition.StartingMana;
                 CompatibilitySelectionResult<CanonicalLayoutContractSelection> selected =
-                    compatibility.SelectContract(CanonicalSaveSchemaVersions.SpatialRegistration(schema));
+                    compatibility.SelectContract(fine ? CanonicalSaveSchemaVersions.AuthoredRouteIntroduction :
+                        CanonicalSaveSchemaVersions.SpatialRegistration(schema));
                 if (!selected.Success) return Failure(selected.Code);
                 var state = new DetachedCanonicalSpatialSaveState
                 {
@@ -151,13 +163,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
                 TrapApparatusState.Initialize(state, PhaseFiveSaveContracts.EmptyCorridor()).Write(writer);
                 writer.Token(","); writer.String(TimeProvenance.Owner); writer.Token(":");
-                if (precise) new TimeProvenance(creation, recoveryInputs.Identity.Digest, null).Write(writer);
+                if (precise) new TimeProvenance(creation, fine ? recoveryInputs.Identity.FineSuccessorDigest(fineManifest) :
+                    recoveryInputs.Identity.Digest, null).Write(writer);
                 else TimeProvenance.WriteLegacy(writer);
                 writer.Token("}}");
                 byte[] bytes = writer.Finish();
                 var context = new DetachedCurrentTargetValidationContext(compatibility, production,
                     legacyConfiguration, limits.Canonical, roomContentOccupancy, monsterRecovery: monsterRecovery);
                 if (precise) context.BindRecoveryInputs(recoveryInputs);
+                if (fine)
+                {
+                    context.BindFineNative(fineManifest);
+                    bytes = FineNativeBootstrap.Initial(bytes, context);
+                    return DetachedCanonicalWriteAuthority.PublishFineBootstrapCreation(activePath, fileSystem, bytes, context, limits);
+                }
                 DetachedCompleteSaveValidationResult validation =
                     DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
                 DetachedCanonicalSaveSessionResult opened = validation.IsValid && validation.CurrentTargetValidated

@@ -36,7 +36,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal SaveData Current;
             internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
                 bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false, bool traps = false,
-                Fixture preparedFixture = null, long startingWall = 100, bool monsterology = false, byte[] revival = null)
+                Fixture preparedFixture = null, long startingWall = 100, bool monsterology = false, byte[] revival = null, byte[][] boundInputs = null)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = preparedFixture ?? Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -54,7 +54,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         "\"schemaVersion\":20,").Replace(",\"trapApparatus\":[]", string.Empty);
                     F.FileSystem.Seed(F.ActivePath, Encoding.UTF8.GetBytes(prior));
                 }
-                Inputs = activeMana || traps ? WithActiveMana(F, traps, monsterology, revival) : projectCatalog ? CatalogBundle(F) :
+                Inputs = activeMana || traps ? WithActiveMana(F, traps, monsterology, revival, boundInputs: boundInputs) : projectCatalog ? CatalogBundle(F) :
                     offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
                 Wall.Seconds = startingWall;
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
@@ -78,8 +78,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             { var result = Step(seconds); Assert.That(result.IsSuccess, Is.True, result.Reason); }
         }
         private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture, bool traps = false, bool monsterology = false,
-            byte[] revival = null, byte[] trapRules = null) =>
-            new RecoveryRuntimeInputs(Inputs(), fixture.Production,
+            byte[] revival = null, byte[] trapRules = null, byte[][] boundInputs = null) =>
+            new RecoveryRuntimeInputs(boundInputs ?? Inputs(), fixture.Production,
                 ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
                     "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits,
                 fixture.Profile.Canonical,
@@ -1948,6 +1948,2080 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reopened, Is.Not.Null, reason);
             Assert.That(reopened.structureRuntime.ManaReserve, Is.EqualTo(h.Current.structureRuntime.ManaReserve));
             CollectionAssert.AreEqual(before, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+        }
+
+        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false, true, false)]
+        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false, true, true)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, false, true, false)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, true, false)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, false, false)]
+        public void FineDetachedForegroundAuthenticatesReachedApparatusAndPromotesOneExactTimestamp(string option, int width, bool corridor, bool funded, bool sibling)
+        {
+            var fixture = AuthoredFineTrapFixture(option, corridor);
+            if (sibling) PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.TrapCategoryId,
+                MvpDungeonPlacementIds.ChillingSigilOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var entranceNode = floor.Layout.Nodes.Single(n => n.Kind == FloorRouteNodeKind.Entrance);
+            var incoming = floor.Layout.Edges.Single(e => e.SourceNodeId == entranceNode.NodeId);
+            string assignment;
+            if (corridor)
+            {
+                var result = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.PlaceCorridor(
+                    MvpDungeonPlacementIds.TrapCategoryId, option, floor.FloorInstanceId, incoming.EdgeId,
+                    incoming.AuthoredGeometry.Passage.Single()));
+                Assert.That(result.IsSuccess, Is.True, result.Reason);
+                assignment = h.Current.corridorContent.Assignments.Single().AssignmentId;
+            }
+            else assignment = floor.RoomContents.Assignments.Single(a => a.OptionId == option).AssignmentId;
+            string siblingAssignment = sibling ? floor.RoomContents.Assignments.Single(a =>
+                a.OptionId == MvpDungeonPlacementIds.ChillingSigilOptionId).AssignmentId : null;
+            if (!funded)
+            {
+                var depleted = h.Service.SetQaMana(h.Current, false);
+                Assert.That(depleted.IsSuccess, Is.True, depleted.Reason);
+            }
+            var original = h.Service.CanonicalSession.GetCurrentBytes();
+            var room = floor.Layout.Rooms.Single();
+            var shape = fixture.Production.Catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var probe = Open(new FineCell(0, 0));
+            var geometry = probe.Geometry;
+            var initial = probe.Roster;
+            int zoneWidth = corridor ? 5 : shape.Width * 5;
+            int zoneHeight = corridor ? 5 : shape.Height * 5;
+            var physical = new FineFloorProjection(floor, fixture.Production.Catalog,
+                new SpatialValidationWorkloadLimits(fixture.Profile.Canonical.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+            var localCandidates = (from x in Enumerable.Range(0, zoneWidth - width + (sibling ? 0 : 1))
+                from y in Enumerable.Range(0, zoneHeight - width + 1)
+                select new FineCell(x, y)).ToArray();
+            var zones = localCandidates.ToDictionary(origin => origin, origin => new HashSet<FineCell>(
+                from x in Enumerable.Range(0, width) from y in Enumerable.Range(0, width)
+                select corridor ? physical.ToPassageCell(incoming.EdgeId, 0, origin.Offset(x, y)) :
+                    FineProjection.ToFloor(origin.Offset(x, y), zoneWidth, zoneHeight, room.Anchor, room.Orientation)));
+            FineCell SiblingAt(FineCell origin) => FineProjection.ToFloor(origin.Offset(width, 0),
+                zoneWidth, zoneHeight, room.Anchor, room.Orientation);
+            var path = FindReachedPath(out var athlete, out var placement);
+            Assert.That(path.Length, Is.LessThan(36), "Reach the owned first room before the next economy tick");
+            var session = Open(placement);
+            var other = Open(placement);
+            Assert.That(session.AdmissionIdentity, Is.EqualTo(other.AdmissionIdentity));
+            Assert.That(Open(localCandidates.First(p => !p.Equals(placement))).AdmissionIdentity,
+                Is.Not.EqualTo(session.AdmissionIdentity));
+            if (corridor)
+                Assert.Throws<ArgumentException>(() => h.Service.OpenDetachedFineForeground(manifest,
+                    new[] { new FineDetachedForeground.Address(assignment, placement, CardinalOrientation.Zero, 1) }, automaticMovement: false));
+            else Assert.Throws<ArgumentOutOfRangeException>(() => Open(new FineCell(-1, 0)));
+            var wrong = (byte[])manifest.Clone();
+            wrong[0] ^= 1;
+            Assert.Throws<ArgumentException>(() => h.Service.OpenDetachedFineForeground(wrong, Array.Empty<FineDetachedForeground.Address>(), automaticMovement: false));
+
+            long horizon = 0;
+            foreach (var step in path)
+            {
+                session.StartStep(athlete.Id, step.Dx, step.Dy);
+                long due = session.NextLocalDeadline.Value;
+                Observe((due + 999) / 1000);
+                Drain();
+            }
+            Assert.That(session.Reached, Is.Not.Null);
+            Assert.That(session.Reached.Actor, Is.EqualTo(athlete.Id));
+            Assert.That(session.Reached.Due - session.Reached.ReachedAt, Is.EqualTo(1000000));
+            Assert.That(session.Reached.Due % 1000, Is.Not.Zero);
+            var reached = session.Reached;
+            var absolute = new FineOuterTime(0, 0).AddMicroseconds(reached.Due);
+            var hp = session.Roster.Single(a => a.Id == athlete.Id).Health;
+            var basis = session.PaymentBasis(assignment);
+            Assert.That(basis, Is.GreaterThan(0));
+            Observe(absolute.Milliseconds);
+            Drain();
+            Assert.That(session.Ready(assignment), Is.True);
+            Assert.That(session.Effects, Is.Empty);
+
+            Observe(absolute.Milliseconds + 1);
+            var paid = session.Begin();
+            Assert.Throws<InvalidOperationException>(() => session.Promote(new object()));
+            var foreign = other.Begin();
+            Assert.Throws<InvalidOperationException>(() => other.Promote(paid));
+            other.Abandon(foreign);
+            Assert.That(session.Advance(paid, 1), Is.EqualTo(!sibling));
+            Assert.That(session.ProcessedThrough, Is.EqualTo(new FineOuterTime(absolute.Milliseconds, 0)));
+            Assert.That(session.Ready(assignment), Is.True);
+            Assert.That(session.Effects, Is.Empty);
+            Assert.That(session.Roster.Single(a => a.Id == athlete.Id).Health, Is.EqualTo(hp));
+            session.Abandon(paid);
+            Assert.Throws<InvalidOperationException>(() => session.Promote(paid));
+
+            var forged = session.Begin();
+            while (!session.Advance(forged, 1)) { }
+            // Inject an otherwise legal injury which this trap did not authorize.
+            var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            object transaction = typeof(FineDetachedForeground).GetField("current", flags).GetValue(session);
+            object working = transaction.GetType().GetField("Working", flags).GetValue(transaction);
+            var expeditions = (System.Collections.IDictionary)working.GetType().GetField("Expeditions", flags).GetValue(working);
+            var expedition = expeditions.Values.Cast<object>().Single();
+            var motion = (FineMotion)expedition.GetType().GetField("Motion", flags).GetValue(expedition);
+            var unrelated = motion.InspectCommitted().First(a => a.Id != athlete.Id);
+            motion.ApplyDamage(unrelated.Id, 1);
+            Assert.That(Assert.Throws<InvalidOperationException>(() => session.Promote(forged)).Message,
+                Is.EqualTo("fine.foreground.invalid_delta"));
+            Assert.That(session.Ready(assignment), Is.True);
+            Assert.That(session.Effects, Is.Empty);
+
+            var valid = session.Begin();
+            while (!session.Advance(valid, 1)) { }
+            session.Promote(valid);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(absolute));
+            Assert.That(session.ClosedThrough, Is.EqualTo(absolute.Milliseconds));
+            var effect = session.Effects.Single(e => e.Contact.Trigger.AssignmentId == assignment);
+            if (sibling)
+            {
+                Assert.That(session.Effects.Select(e => e.Contact.Trigger.AssignmentId), Is.EqualTo(new[] { assignment, siblingAssignment }));
+                var afterSpike = session.Effects.Last();
+                Assert.That(afterSpike.At, Is.EqualTo(effect.At));
+                Assert.That(afterSpike.Contact.Actor, Is.EqualTo(effect.Contact.Actor));
+                Assert.That(afterSpike.HealthBefore, Is.EqualTo(effect.HealthAfter));
+                Assert.That(afterSpike.Reason, Is.EqualTo(FineTrapResolution.Activated));
+                Assert.That(afterSpike.AppliedDamage, Is.Zero);
+                Assert.That(session.Ready(siblingAssignment), Is.False);
+            }
+            Assert.That(effect.Reason, Is.EqualTo(FineTrapResolution.Activated));
+            Assert.That(effect.HealthBefore, Is.EqualTo(hp));
+            Assert.That(effect.AppliedDamage, Is.EqualTo(Math.Min(hp, effect.Damage)));
+            Assert.That(session.Ready(assignment), Is.False);
+            Assert.That(session.PaymentBasis(assignment), Is.EqualTo(basis));
+            Assert.That(session.CorpseAt(reached.CommittedPose), Is.EqualTo(effect.HealthAfter == 0));
+            if (width == 1) { Assert.That(effect.AppliedDamage, Is.Zero); Assert.That(effect.HeatPressure, Is.LessThan(0)); }
+            else Assert.That(effect.AppliedDamage, Is.GreaterThan(0));
+            Assert.Throws<InvalidOperationException>(() => session.Promote(valid));
+
+            long originalTicks = session.TotalTicks;
+            double originalMana = session.Wallet;
+            Drain();
+            Observe(10000);
+            var tick = session.Begin();
+            Assert.That(session.Advance(tick, 1), Is.True);
+            Assert.That(session.TotalTicks, Is.EqualTo(originalTicks));
+            Assert.That(session.Wallet, Is.EqualTo(originalMana));
+            var tickTx = typeof(FineDetachedForeground).GetField("current", flags).GetValue(session);
+            object tickWorking = tickTx.GetType().GetField("Working", flags).GetValue(tickTx);
+            var tickRuntime = (SaveData)tickWorking.GetType().GetField("Runtime", flags).GetValue(tickWorking);
+            tickRuntime.structureRuntime.ManaReserve += 1;
+            Assert.That(Assert.Throws<InvalidOperationException>(() => session.Promote(tick)).Message,
+                Is.EqualTo("fine.foreground.invalid_delta"));
+            Assert.That(session.Wallet, Is.EqualTo(originalMana));
+            var honestTick = session.Begin();
+            Assert.That(session.Advance(honestTick, 1), Is.True);
+            session.Promote(honestTick);
+            Assert.That(session.TotalTicks, Is.EqualTo(originalTicks + 1));
+            var passive = new CanonicalPassiveManaService(h.Inputs.Passive, h.Inputs.Economy, new FormulaEngine(),
+                fixture.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
+            var rate = passive.ResolveRate(h.Current, h.Inputs.Configuration);
+            Assert.That(rate.RuleResolved, Is.True);
+            double credited = Math.Min(passive.ManaCapacity, originalMana + rate.ManaPerHour / 3600 * passive.TickSeconds);
+            Assert.That(session.Wallet, Is.EqualTo(credited).Within(0.000000001));
+            Assert.That(session.ClosedThrough, Is.EqualTo(10000));
+            Assert.That(h.Current.totalTicks, Is.EqualTo(originalTicks));
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            long priorAlloc = GC.GetAllocatedBytesForCurrentThread();
+            Assert.That(session.VerifyReference(1, out int cuts, out int retainedInputs, out int bytes), Is.True);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - priorAlloc;
+            timer.Stop();
+            Assert.That(session.VerifyReference(7, out int widerCuts, out int widerInputs, out int widerBytes), Is.True);
+            Assert.That((widerCuts, widerInputs, widerBytes), Is.EqualTo((cuts, retainedInputs, bytes)));
+            TestContext.WriteLine($"reference replay: cuts={cuts} inputs={retainedInputs} projection-bytes={bytes} us={timer.Elapsed.TotalMilliseconds * 1000:F0} managed-thread-bytes={allocated}");
+            CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
+            CollectionAssert.AreEqual(original, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+            Assert.That(h.Current.trapApparatus.IsReady(assignment), Is.True);
+            TestContext.WriteLine($"{option} steps={path.Length} reached-us={reached.ReachedAt} due-us={reached.Due} HP={effect.HealthBefore}->{effect.HealthAfter} nominal={effect.Damage} paid-basis={basis} horizon={horizon}");
+
+            if (corridor) VerifyVacancyAndRecovery();
+            var previousRoot = session.Begin();
+            var currentWallet = h.Service.SetQaMana(h.Current, !funded);
+            Assert.That(currentWallet.IsSuccess, Is.True, currentWallet.Reason);
+            Assert.That(h.Service.CanonicalSession.GetCurrentBytes(), Is.Not.EqualTo(original));
+            Assert.Throws<InvalidOperationException>(() => session.Advance(previousRoot, 1));
+            Assert.That(session.Ready(assignment), Is.EqualTo(corridor));
+
+            void VerifyVacancyAndRecovery()
+            {
+                var placedActors = new HashSet<string>(StringComparer.Ordinal);
+                int privatePauses = 0;
+                while (placedActors.Count < session.Roster.Length)
+                {
+                    var bodies = session.Roster;
+                    var member = bodies.Where(a => !placedActors.Contains(a.Id))
+                        .OrderByDescending(a => a.Anchor.Y).ThenBy(a => a.Id, StringComparer.Ordinal).First();
+                    var blocked = new HashSet<FineCell>(bodies.Where(a => a.Id != member.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                    var frontier = new Queue<FineCell>();
+                    var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
+                    frontier.Enqueue(member.Anchor);
+                    while (frontier.Count > 0)
+                    {
+                        var from = frontier.Dequeue();
+                        for (int dx = -1; dx <= 1; dx++)
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            if (dx == 0 && dy == 0 || !geometry.CanStep(member.Mask, from, dx, dy)) continue;
+                            var to = from.Offset(dx, dy);
+                            if (parents.ContainsKey(to) ||
+                                FineTranslation.ExposedCells(member.Mask, from, dx, dy).Overlaps(blocked)) continue;
+                            parents.Add(to, from);
+                            frontier.Enqueue(to);
+                        }
+                    }
+                    var goal = parents.Keys.Where(a => member.Mask.At(a).All(cell =>
+                        geometry.Region(cell) == session.CompletionRegion)).OrderByDescending(a => a.Y).ThenByDescending(a => a.X).First();
+                    var walk = new List<FineCell> { goal };
+                    while (!walk.Last().Equals(member.Anchor)) walk.Add(parents[walk.Last()]);
+                    walk.Reverse();
+                    for (int i = 1; i < walk.Count; i++)
+                    {
+                        session.StartStep(member.Id, walk[i].X - walk[i - 1].X, walk[i].Y - walk[i - 1].Y);
+                        long due = session.NextLocalDeadline.Value;
+                        Observe((due + 999) / 1000);
+                        DrainDeparture();
+                        while (session.NextLocalDeadline.HasValue && session.Occupied)
+                        {
+                            Observe((session.NextLocalDeadline.Value + 999) / 1000);
+                            DrainDeparture();
+                        }
+                        if (!session.Occupied) break;
+                        Assert.That(session.TerminalCount, Is.Zero);
+                        Assert.That(session.Ready(assignment), Is.False, "Occupied floors cannot restore independently");
+                    }
+                    placedActors.Add(member.Id);
+                    if (!session.Occupied) break;
+                }
+                Assert.That(session.Occupied, Is.False);
+                Assert.That(privatePauses, Is.GreaterThanOrEqualTo(2));
+                Assert.That(session.RetiredAt.IsInitialized, Is.True);
+                Assert.That(session.Roster.All(a => a.Mask.At(a.Anchor).All(p => geometry.Region(p) == session.CompletionRegion)), Is.True);
+                Assert.That(session.TerminalCount, Is.EqualTo(1));
+                Assert.That(session.ClearedRooms, Is.EqualTo(1));
+                var terminal = session.CompletedRun;
+                Assert.That(terminal.At, Is.EqualTo(session.RetiredAt));
+                Assert.That(terminal.Reason, Is.EqualTo("run.reason.success"));
+                Assert.That(terminal.Success, Is.True);
+                Assert.That(terminal.Roster.Select(member => (member.Id, member.Health)),
+                    Is.EquivalentTo(session.Roster.Select(actor => (actor.Id, actor.Health))));
+                Assert.That(terminal.Mana.Credited, Is.Zero);
+                Assert.That(session.RestorationSpent, Is.EqualTo(funded ? 4 : 0));
+                Assert.That(session.Ready(assignment), Is.EqualTo(funded));
+                Assert.That(session.PaymentBasis(assignment), Is.EqualTo(basis));
+                Assert.That(session.VerifyReference(1, out var retiredCuts, out _, out var retiredBytes), Is.True);
+                Assert.That(session.VerifyReference(7, out var wideRetiredCuts, out _, out var wideRetiredBytes), Is.True);
+                Assert.That((retiredCuts, retiredBytes), Is.EqualTo((wideRetiredCuts, wideRetiredBytes)));
+                TestContext.WriteLine($"terminal: at={session.RetiredAt.Milliseconds}.{session.RetiredAt.SubMillisecond:D3} ms restoration={session.RestorationSpent} cuts={retiredCuts} bytes={retiredBytes}");
+                long nextTick = (horizon / 10000 + 1) * 10000;
+                if (!funded) nextTick += 300000;
+                Observe(nextTick);
+                Drain();
+                Assert.That(session.Ready(assignment), Is.True);
+                Assert.That(session.TerminalCount, Is.EqualTo(1));
+                Assert.That(session.CompletedRun, Is.SameAs(terminal));
+                Assert.That(session.RestorationSpent, Is.EqualTo(4));
+                Assert.Throws<InvalidOperationException>(() => session.StartStep(athlete.Id, 1, 0));
+                CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
+                CollectionAssert.AreEqual(original, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+                void DrainDeparture()
+                {
+                    while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                    {
+                        var token = session.Begin();
+                        while (!session.Advance(token, 1))
+                        {
+                            privatePauses++;
+                            Assert.That(session.Occupied, Is.True);
+                            Assert.That(session.TerminalCount, Is.Zero);
+                            Assert.That(session.CompletedRun, Is.Null);
+                            Assert.That(session.Ready(assignment), Is.False);
+                            Assert.That(session.RestorationSpent, Is.Zero);
+                        }
+                        session.Promote(token);
+                    }
+                }
+            }
+
+            FineDetachedForeground Open(FineCell local)
+            {
+                var addresses = new List<FineDetachedForeground.Address> {
+                    new FineDetachedForeground.Address(assignment, local, CardinalOrientation.Zero, corridor ? 0 : (int?)null)
+                };
+                if (sibling) addresses.Add(new FineDetachedForeground.Address(siblingAssignment, local.Offset(width, 0),
+                    CardinalOrientation.Zero));
+                return h.Service.OpenDetachedFineForeground(manifest, addresses, automaticMovement: false);
+            }
+
+            void Observe(long next)
+            {
+                horizon = next;
+                h.Wall.Seconds = 100 + next / 1000;
+                h.Wall.Fraction = (int)((next % 1000) * 10000 + 1);
+                session.Observe();
+                Assert.That(session.AcceptedThrough.Milliseconds, Is.EqualTo(next));
+            }
+
+            void Drain()
+            {
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    var token = session.Begin();
+                    while (!session.Advance(token, 1)) { }
+                    session.Promote(token);
+                }
+            }
+
+            (int Dx, int Dy)[] FindReachedPath(out FineMotion.ActorDefinition actor, out FineCell location)
+            {
+                foreach (var member in initial.OrderByDescending(a => a.Anchor.X + a.Anchor.Y))
+                {
+                    var blocked = new HashSet<FineCell>(initial.Where(a => a.Id != member.Id)
+                        .SelectMany(a => a.Mask.At(a.Anchor)));
+                    var queue = new Queue<FineCell>();
+                    var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
+                    queue.Enqueue(member.Anchor);
+                    while (queue.Count > 0)
+                    {
+                        var from = queue.Dequeue();
+                        for (int dx = -1; dx <= 1; dx++)
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            if ((dx == 0 && dy == 0) || !geometry.CanStep(member.Mask, from, dx, dy)) continue;
+                            var exposure = FineTranslation.ExposedCells(member.Mask, from, dx, dy);
+                            if (exposure.Overlaps(blocked)) continue;
+                            var to = from.Offset(dx, dy);
+                            var path = new List<FineCell> { to, from };
+                            while (!path.Last().Equals(member.Anchor)) path.Add(parents[path.Last()]);
+                            path.Reverse();
+                            if (dx != 0 && dy != 0)
+                            {
+                                var prior = new HashSet<FineCell>(member.Mask.At(from));
+                                for (int i = 1; i < path.Count - 1; i++)
+                                    prior.UnionWith(FineTranslation.ExposedCells(member.Mask, path[i - 1],
+                                        path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y));
+                                var found = zones.FirstOrDefault(zone => zone.Value.Overlaps(exposure) && !zone.Value.Overlaps(prior) &&
+                                    (!sibling || exposure.Contains(SiblingAt(zone.Key)) && !prior.Contains(SiblingAt(zone.Key))));
+                                if (found.Value != null)
+                                {
+                                    actor = member;
+                                    location = found.Key;
+                                    return path.Skip(1).Select((p, i) => (p.X - path[i].X, p.Y - path[i].Y)).ToArray();
+                                }
+                            }
+                            if (parents.ContainsKey(to)) continue;
+                            parents.Add(to, from);
+                            queue.Enqueue(to);
+                        }
+                    }
+                }
+                throw new InvalidOperationException("No lawful diagonal trap exposure in the authored route");
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FineDetachedForegroundCollectsReusableNodeAtActualArrivalWithoutTraps(bool withLoot)
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+            var layout = fixture.State.Floors.Single();
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                layout.RoomContents.Assignments.Single().AssignmentId, layout.FloorInstanceId)));
+            if (withLoot)
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId,
+                    MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var source = h.Service.CanonicalSession.GetCurrentBytes();
+            var local = new FineCell(5, 5);
+            var anchors = floor.RoomContents.Assignments.Select(assignment =>
+                new FineDetachedForeground.Address(assignment.AssignmentId, local, CardinalOrientation.Zero));
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, anchors, automaticMovement: false);
+            if (!withLoot)
+            {
+                Assert.That(session.Roster, Is.Not.Empty);
+                Assert.That(session.CarriedLoot, Is.Zero);
+                Assert.That(session.VerifyReference(1, out _, out _, out _), Is.True);
+                return;
+            }
+
+            var room = floor.Layout.Rooms.Single();
+            var shape = h.F.Production.Catalog.Rooms.Single(x => x.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+            var node = new HashSet<FineCell>(from x in Enumerable.Range(0, 2) from y in Enumerable.Range(0, 2)
+                select FineProjection.ToFloor(local.Offset(x, y), shape.Width * FineProjection.Scale,
+                    shape.Height * FineProjection.Scale, room.Anchor, room.Orientation));
+            Assert.That(node.All(cell => !session.Geometry.Walkable(cell)), Is.True);
+            var actor = session.Roster.OrderByDescending(body => body.Anchor.Y).ThenBy(body => body.Id, StringComparer.Ordinal).First();
+            var occupied = new HashSet<FineCell>(session.Roster.Where(body => body.Id != actor.Id)
+                .SelectMany(body => body.Mask.At(body.Anchor)));
+            var moves = new[] { new FineCell(0, 1), new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, -1) };
+            var reached = new Dictionary<FineCell, FineCell> { { actor.Anchor, actor.Anchor } };
+            var frontier = new Queue<FineCell>();
+            frontier.Enqueue(actor.Anchor);
+            FineCell? target = null;
+            while (frontier.Count != 0 && !target.HasValue)
+            {
+                var here = frontier.Dequeue();
+                if (FinePlacement.HasCardinalAccess(session.Geometry, actor.Mask.At(here), node))
+                {
+                    target = here;
+                    break;
+                }
+                foreach (var step in moves)
+                {
+                    var next = here.Offset(step.X, step.Y);
+                    if (reached.ContainsKey(next) || !session.Geometry.CanStep(actor.Mask, here, step.X, step.Y) ||
+                        FineTranslation.ExposedCells(actor.Mask, here, step.X, step.Y).Overlaps(occupied)) continue;
+                    reached.Add(next, here);
+                    frontier.Enqueue(next);
+                }
+            }
+            Assert.That(target.HasValue, Is.True);
+            var path = new List<FineCell>();
+            for (var at = target.Value; !at.Equals(actor.Anchor); at = reached[at]) path.Add(at);
+            path.Add(actor.Anchor);
+            path.Reverse();
+            for (int i = 1; i < path.Count; i++) Step(path[i - 1], path[i]);
+            Assert.That(session.CarriedLoot, Is.Zero, "Physical arrival starts a timed attempt");
+            Assert.Throws<InvalidOperationException>(() => session.StartStep(actor.Id, 0, -1));
+            AdvanceToDeadline();
+            int value = session.CarriedLoot;
+            Assert.That(value, Is.Positive);
+            Step(path.Last(), path[path.Count - 2]);
+            Step(path[path.Count - 2], path.Last());
+            Assert.That(session.NextLocalDeadline, Is.Null);
+            Assert.That(session.CarriedLoot, Is.EqualTo(value));
+            Assert.That(session.VerifyReference(3, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(source, h.Service.CanonicalSession.GetCurrentBytes());
+            CollectionAssert.AreEqual(source, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+            void Step(FineCell from, FineCell to)
+            {
+                session.StartStep(actor.Id, to.X - from.X, to.Y - from.Y);
+                AdvanceToDeadline();
+            }
+
+            void AdvanceToDeadline()
+            {
+                long at = (session.NextLocalDeadline.Value + 999) / 1000;
+                h.Wall.Seconds = 100 + at / 1000;
+                h.Wall.Fraction = (int)((at % 1000) * 10000 + 1);
+                session.Observe();
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    object token = session.Begin();
+                    while (!session.Advance(token, 1)) { }
+                    session.Promote(token);
+                }
+            }
+        }
+
+
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 1, false)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 5, false)]
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1, true)]
+        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option, bool automatic, int level, bool retreat)
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, retreat);
+            var initial = fixture.State.Floors.Single();
+            if (!retreat)
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                    initial.RoomContents.Assignments.Single().AssignmentId, initial.FloorInstanceId)));
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, option);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            if (level > 1)
+            {
+                h.Service.ConfigureStructuralRemovalPolicy(h.F.RemovalPolicy);
+                var advance = MonsterologyAdvance(h.Current, level);
+                var quote = h.Service.PreviewImmediateMonsterAdvancement(h.Current, advance);
+                Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+                var applied = h.Service.AdvanceMonsterImmediately(h.Current, advance, quote.MonsterProgressionCost,
+                    quote.RequiredReserveAfter, () => new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+                Assert.That(applied.IsSuccess, Is.True, applied.Reason);
+            }
+            var issued = h.Service.AdvanceForeground(h.Current,
+                h.Time.CaptureForegroundObservation(h.Service.CanonicalSession), h.Inputs.Bootstrap.tickSeconds,
+                (_, __) => Assert.Fail("The initial opportunity is issued before the first tick."));
+            Assert.That(issued.IsSuccess, Is.True, issued.Reason);
+            long due = h.Current.livingDungeon.Scheduler.NextOpportunityTime.Value;
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var defender = floor.RoomContents.Assignments.Single(assignment => assignment.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+            var loot = floor.RoomContents.Assignments.Single(assignment => assignment.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId);
+            var defenderLocal = new FineCell(5, 5);
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var session = h.Service.OpenDetachedFineForeground(manifest, new[] {
+                new FineDetachedForeground.Address(defender.AssignmentId, defenderLocal, CardinalOrientation.Zero),
+                new FineDetachedForeground.Address(loot.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero)
+            }, admitImmediately: false, automaticMovement: automatic);
+            int sequence = session.NextSequence;
+            long ordinal = session.OpportunityOrdinal;
+            Advance(due - 1);
+            Assert.That(session.NextSequence, Is.EqualTo(sequence));
+            Assert.That(session.FloorFor(sequence), Is.Null);
+            Advance(due);
+            Assert.That(session.NextSequence, Is.EqualTo(sequence + 1));
+            Assert.That(session.OpportunityOrdinal, Is.EqualTo(ordinal + 1));
+            Assert.That(session.OriginFor(sequence), Is.EqualTo(new FineOuterTime(due, 0)));
+            Assert.That(session.FloorFor(sequence), Is.EqualTo(floor.FloorInstanceId));
+            var body = session.Roster.Single(actor => !actor.Adventurer);
+            var start = session.DefenderCondition(defender.AssignmentId);
+            Assert.That(start.Level, Is.EqualTo(level));
+            Assert.That(body.Health, Is.EqualTo(start.Health));
+            var stats = h.Inputs.Progression.Combat.Resolve(option, start.Level, requireEnabled: true);
+            Assert.That(start.Health, Is.LessThanOrEqualTo(stats.MaxHealth));
+            if (automatic)
+            {
+                Assert.That(session.ObservedDefenders, Is.Empty, "An unopened room gives no knowledge of its exact defender.");
+                var forward = System.Diagnostics.Stopwatch.StartNew();
+                Advance(due + 120000);
+                forward.Stop();
+                Assert.That(session.CompletedCombatActions, Is.Positive);
+                Assert.That(session.FirstRangedSpacing, Is.GreaterThan(2), "Starter ranged or manifested attacks use their authored reach.");
+                TestContext.WriteLine($"first ranged or manifested squared spacing={session.FirstRangedSpacing}");
+                TestContext.WriteLine($"terminal={session.CompletedRun?.Reason}, withdrawal={session.RetreatProgress}, " +
+                    $"steps queried={session.NavigationWork}, forward-ms={forward.Elapsed.TotalMilliseconds:F2}, " +
+                    string.Join(" ", session.Roster.Select(actor =>
+                        $"{actor.Id}@{actor.Anchor.X},{actor.Anchor.Y}:{session.Geometry.Region(actor.Anchor)}")));
+                Assert.That(session.CompletedRun, Is.Not.Null);
+                var receipt = session.CompletedRun;
+                Assert.That(receipt.Mana.AdventurerSpillMana + receipt.Mana.MonsterSpillMana, Is.Positive);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                Assert.That(session.VerifyReference(11, out int cuts, out int observations, out int projected, reverseParties: true), Is.True);
+                watch.Stop();
+                Assert.That(observations, Is.EqualTo(1), "Consecutive authenticated horizons retain only the latest endpoint");
+                TestContext.WriteLine($"live cuts={cuts}, projection subset bytes={projected}, replay-ms={watch.Elapsed.TotalMilliseconds:F2}");
+                CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+                return;
+            }
+
+            var actor = session.Roster.Where(b => b.Adventurer).OrderByDescending(b => b.Anchor.Y)
+                .ThenBy(b => b.Id, StringComparer.Ordinal).First();
+            var occupied = new HashSet<FineCell>(session.Roster.Where(b => b.Id != actor.Id).SelectMany(b => b.Mask.At(b.Anchor)));
+            var defenderCells = new HashSet<FineCell>(body.Mask.At(body.Anchor));
+            var queue = new Queue<FineCell>();
+            var prev = new Dictionary<FineCell, FineCell> { { actor.Anchor, actor.Anchor } };
+            queue.Enqueue(actor.Anchor);
+            FineCell? target = null;
+            var steps = new[] { new FineCell(0, 1), new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, -1) };
+            while (queue.Count != 0 && !target.HasValue)
+            {
+                var here = queue.Dequeue();
+                if (actor.Mask.At(here).All(cell => session.Geometry.Region(cell) == body.Station) &&
+                    FinePlacement.HasCardinalAccess(session.Geometry, actor.Mask.At(here), defenderCells))
+                {
+                    target = here;
+                    break;
+                }
+                foreach (var move in steps)
+                {
+                    var next = here.Offset(move.X, move.Y);
+                    if (prev.ContainsKey(next) || !session.Geometry.CanStep(actor.Mask, here, move.X, move.Y) ||
+                        FineTranslation.ExposedCells(actor.Mask, here, move.X, move.Y).Overlaps(occupied)) continue;
+                    prev.Add(next, here);
+                    queue.Enqueue(next);
+                }
+            }
+            Assert.That(target.HasValue, Is.True);
+            var path = new List<FineCell>();
+            for (var at = target.Value; !at.Equals(actor.Anchor); at = prev[at]) path.Add(at);
+            path.Add(actor.Anchor);
+            path.Reverse();
+            for (int index = 1; index < path.Count; index++)
+            {
+                session.StartStep(actor.Id, path[index].X - path[index - 1].X, path[index].Y - path[index - 1].Y);
+                Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+                if (retreat && session.NextCombatDeadline.HasValue)
+                {
+                    // The private fixture can stop supplying ordinary moves. It
+                    // cannot order a retreat or grant a terminal receipt.
+                    for (int j = index; j > Math.Max(0, index - 2); j--)
+                    {
+                        session.StartStep(actor.Id, path[j - 1].X - path[j].X, path[j - 1].Y - path[j].Y);
+                        Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+                    }
+                    Advance(due + 120000, sliceRetreat: true);
+                    Assert.That(session.CompletedRun, Is.Not.Null, $"No terminal receipt. Retreat state: {session.RetreatProgress}");
+                    Assert.That(session.CompletedRun.Reason, Is.EqualTo(RunSimulationService.IneffectiveCombatReasonKey));
+                    Assert.That(session.CompletedRun.Success, Is.False);
+                    Assert.That(session.CompletedRun.Rooms.Any(room => room.Cleared), Is.False);
+                    Assert.That(session.FloorKnowledge.Records, Is.Empty);
+                    Assert.That(session.RetreatProgress, Is.EqualTo(FineReturnProgress.ArrivedAtEntrance));
+                    Assert.That(session.Roster.All(member => !member.Adventurer || member.Mask.At(member.Anchor)
+                        .All(cell => session.Geometry.Region(cell) == session.Geometry.EntranceRegion)), Is.True);
+                    Assert.That(session.DefenderCondition(defender.AssignmentId).Health, Is.EqualTo(start.Health));
+                    Assert.That(session.VerifyReference(9, out _, out _, out _), Is.True);
+                    CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+                    return;
+                }
+                if (session.CompletedCombatActions != 0) break;
+            }
+            Assert.That(retreat, Is.False, "The fixture never established the combat that would trigger retreat.");
+            if (session.CompletedCombatActions == 0)
+                Advance(due + (session.NextLocalDeadline.Value + 999) / 1000);
+            Assert.That(session.CompletedCombatActions, Is.Positive);
+            var live = session.DefenderCondition(defender.AssignmentId);
+            Assert.That(session.Roster.Where(b => b.Id == body.Id).Select(b => b.Health).DefaultIfEmpty(0).Single(),
+                Is.EqualTo(live.Health));
+            Assert.That(session.VerifyReference(1, out _, out _, out _), Is.True);
+            Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Advance(long at, bool sliceRetreat = false)
+            {
+                h.Wall.Seconds = 100 + at / 1000;
+                h.Wall.Fraction = (int)((at % 1000) * 10000 + 1);
+                session.Observe();
+                bool interrupted = false, storageExhausted = false;
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    object token = session.Begin();
+                    var before = session.ProcessedThrough;
+                    if (sliceRetreat && !storageExhausted)
+                    {
+                        try
+                        {
+                            while (!session.Advance(token, 64, 1, retreatStateCapacity: 1))
+                                Assert.That(session.ProcessedThrough, Is.EqualTo(before));
+                            session.Promote(token);
+                            continue;
+                        }
+                        catch (InvalidOperationException error) when (error.Message == "fine.foreground.retreat_storage_exhausted")
+                        {
+                            storageExhausted = true;
+                            Assert.That(session.ProcessedThrough, Is.EqualTo(before));
+                            Assert.Throws<InvalidOperationException>(() => session.Promote(token));
+                        }
+                    }
+                    while (!session.Advance(token, sliceRetreat ? 64 : 1, sliceRetreat ? 1 : 256))
+                    {
+                        if (!sliceRetreat || interrupted) continue;
+                        Assert.That(session.ProcessedThrough, Is.EqualTo(before));
+                        var error = Assert.Throws<InvalidOperationException>(() => session.Promote(token));
+                        Assert.That(error.Message, Is.EqualTo("fine.foreground.incomplete_boundary"));
+                        session.Abandon(token);
+                        interrupted = true;
+                        token = session.Begin();
+                    }
+                    session.Promote(token);
+                }
+                if (sliceRetreat)
+                {
+                    Assert.That(interrupted, Is.True, "The retreat must exercise a genuine computation pause.");
+                    Assert.That(storageExhausted, Is.True, "A one-state grant must report technical exhaustion explicitly.");
+                }
+            }
+        }
+
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FineDetachedForegroundReconstructsAutonomousStarterExpedition(bool withLoot)
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+            var initial = fixture.State.Floors.Single();
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                initial.RoomContents.Assignments.Single().AssignmentId, initial.FloorInstanceId)));
+            if (withLoot)
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId,
+                    MvpDungeonPlacementIds.HiddenCacheOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var addresses = floor.RoomContents.Assignments.Select(assignment =>
+                new FineDetachedForeground.Address(assignment.AssignmentId, new FineCell(5, 5), CardinalOrientation.Zero));
+            byte[] captured = h.Service.CanonicalSession.GetCurrentBytes();
+            var session = h.Service.OpenDetachedFineForeground(
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), addresses);
+            Assert.Throws<InvalidOperationException>(() => session.StartStep(session.Roster[0].Id, 0, 1));
+            h.Wall.Seconds = 220;
+            session.Observe();
+            int cuts = 0;
+            while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+            {
+                Assert.That(++cuts, Is.LessThan(1100));
+                var token = session.Begin();
+                while (!session.Advance(token, 3)) { }
+                session.Promote(token);
+            }
+            Assert.That(session.NavigationWork, Is.Positive);
+            Assert.That(session.CommunicationEvents, Is.Positive);
+            TestContext.WriteLine($"autonomous processed={session.ProcessedThrough.Milliseconds}, cuts={cuts}, next={session.NextLocalDeadline}, " +
+                string.Join(" ", session.Roster.Select(body =>
+                    $"{body.Id}@{body.Anchor.X},{body.Anchor.Y}:{session.Geometry.Region(body.Anchor)}")));
+            Assert.That(session.CompletedRun, Is.Not.Null, "The authenticated local planner must advance its own expedition to terminal.");
+            Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.success"));
+            Assert.That(session.CompletedRun.Success, Is.True);
+            CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
+            var learned = session.FloorKnowledge.Records.Single();
+            Assert.That(learned.LastConfirmedRunId, Is.EqualTo(session.CompletedRun.RunId));
+            if (withLoot)
+            {
+                Assert.That(session.CompletedRun.GeneratedLoot, Is.Positive);
+                Assert.That(session.CompletedRun.ExtractedLoot, Is.Positive);
+            }
+            Assert.That(session.VerifyReference(1, out int replayCuts, out int inputs, out int projection), Is.True);
+            Assert.That(inputs, Is.EqualTo(1), "Only the external clock observation is replay input");
+            Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
+            TestContext.WriteLine($"endogenous cuts={replayCuts} evidence={projection} navigation queries={session.NavigationWork}");
+            CollectionAssert.AreEqual(captured, h.Service.CanonicalSession.GetCurrentBytes());
+        }
+
+
+        [Test]
+        public void FineDetachedForegroundHiddenStationDoesNotChangeUninformedMotion()
+        {
+            CollectionAssert.AreEqual(WalkBeforeDiscovery(new FineCell(4, 5)), WalkBeforeDiscovery(new FineCell(8, 8)));
+
+            (string Actor, FineCell Cell, int Health)[] WalkBeforeDiscovery(FineCell station)
+            {
+                var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+                var initial = fixture.State.Floors.Single();
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                    initial.RoomContents.Assignments.Single().AssignmentId, initial.FloorInstanceId)));
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+                var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+                h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+                var item = h.Current.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments.Single();
+                var session = h.Service.OpenDetachedFineForeground(
+                    File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"),
+                    new[] { new FineDetachedForeground.Address(item.AssignmentId, station, CardinalOrientation.Zero) });
+                h.Wall.Fraction = 6000001;
+                session.Observe();
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    var token = session.Begin();
+                    while (!session.Advance(token, 1)) { }
+                    session.Promote(token);
+                }
+                Assert.That(session.CompletedCombatActions, Is.Zero);
+                Assert.That(session.ObservedDefenders, Is.Empty);
+                Assert.That(session.NavigationWork, Is.Positive);
+                return session.Roster.Where(body => body.Adventurer).Select(body => (body.Id, body.Anchor, body.Health)).ToArray();
+            }
+        }
+
+        [Test]
+        public void FineReferenceReconstructionPinsTheFractionalConfirmedCutWithWorkOwed()
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, true);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, Array.Empty<FineDetachedForeground.Address>(),
+                automaticMovement: false);
+
+            var party = session.Roster;
+            var directions = new[] { (0, 1), (1, 0), (0, -1), (-1, 0) };
+            var diagonals = new[] { (1, 1), (-1, 1), (1, -1), (-1, -1) };
+            (string Id, int dx, int dy) step = default;
+            foreach (var actor in party)
+            {
+                var blocked = new HashSet<FineCell>(party.Where(other => other.Id != actor.Id)
+                    .SelectMany(other => other.Mask.At(other.Anchor)));
+                bool Fits(FineCell origin, (int x, int y) move) =>
+                    session.Geometry.CanStep(actor.Mask, origin, move.x, move.y) &&
+                    !FineTranslation.ExposedCells(actor.Mask, origin, move.x, move.y).Overlaps(blocked);
+                var previous = new Dictionary<FineCell, FineCell> { [actor.Anchor] = actor.Anchor };
+                var frontier = new Queue<FineCell>();
+                frontier.Enqueue(actor.Anchor);
+                while (frontier.Count > 0 && step.Id == null)
+                {
+                    var anchor = frontier.Dequeue();
+                    foreach (var diagonal in diagonals.Where(move => Fits(anchor, move)).Take(1))
+                    {
+                        step = (actor.Id, diagonal.Item1, diagonal.Item2);
+                        var path = new List<FineCell> { anchor };
+                        while (!path.Last().Equals(actor.Anchor)) path.Add(previous[path.Last()]);
+                        path.Reverse();
+                        for (int index = 1; index < path.Count; index++)
+                        {
+                            session.StartStep(actor.Id, path[index].X - path[index - 1].X, path[index].Y - path[index - 1].Y);
+                            var cardinal = session.OriginFor(session.NextSequence - 1).AddMicroseconds(session.NextLocalDeadline.Value);
+                            Observe(cardinal.Milliseconds + (cardinal.SubMillisecond == 0 ? 0 : 1));
+                            while (!session.AcceptedThrough.Equals(session.ProcessedThrough))
+                            {
+                                var positioning = session.Begin();
+                                while (!session.Advance(positioning, 3)) { }
+                                session.Promote(positioning);
+                            }
+                        }
+                    }
+                    foreach (var move in directions)
+                    {
+                        var next = anchor.Offset(move.Item1, move.Item2);
+                        if (previous.ContainsKey(next) || !Fits(anchor, move)) continue;
+                        previous.Add(next, anchor);
+                        frontier.Enqueue(next);
+                    }
+                }
+                if (step.Id != null) break;
+            }
+            Assert.That(step.Id, Is.Not.Null, "The authored entrance must give a party member a legal diagonal from a reachable pose.");
+            session.StartStep(step.Id, step.dx, step.dy);
+            var due = session.OriginFor(session.NextSequence - 1).AddMicroseconds(session.NextLocalDeadline.Value);
+            Assert.That(due.SubMillisecond, Is.Positive);
+            string floor = session.OccupiedFloor;
+            var before = session.ObserveConfirmedFloor(floor);
+            var moving = before.Actors.Single(actor => actor.Body.Id == step.Id);
+            Assert.That(moving.Transit.HasValue, Is.True);
+            Assert.That(moving.Transit.Value.StartedAt, Is.EqualTo(before.ProcessedAt));
+            Assert.That(moving.Transit.Value.DueAt, Is.EqualTo(due));
+            var destination = moving.Body.Anchor.Offset(step.dx, step.dy);
+            Assert.That(moving.Transit.Value.Destination, Is.EqualTo(destination));
+
+            Observe(due.Milliseconds + 500);
+            var token = session.Begin();
+            while (!session.Advance(token, 1)) { }
+            var unpromoted = session.ObserveConfirmedFloor(floor);
+            Assert.That(unpromoted.ProcessedAt, Is.EqualTo(before.ProcessedAt));
+            CollectionAssert.AreEqual(before.Actors.Select(actor => (actor.Body.Id, actor.Body.Anchor, actor.Transit?.DueAt)),
+                unpromoted.Actors.Select(actor => (actor.Body.Id, actor.Body.Anchor, actor.Transit?.DueAt)));
+            session.Promote(token);
+            var reached = session.ObserveConfirmedFloor(floor).Actors.Single(actor => actor.Body.Id == step.Id);
+            Assert.That(reached.Body.Anchor, Is.EqualTo(destination));
+            Assert.That(reached.Transit, Is.Null);
+            Assert.That(before.Actors.Single(actor => actor.Body.Id == step.Id).Transit.HasValue, Is.True);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(due));
+            Assert.That(session.AcceptedThrough.CompareTo(due), Is.Positive);
+
+            token = session.Begin();
+            Assert.That(session.Advance(token, 1), Is.True, "The remaining interval is privately closed.");
+            var reconstruction = session.BeginReferenceReconstruction();
+            Assert.That(reconstruction.Continue(1, 1), Is.False);
+            Assert.That(reconstruction.MatchesConfirmed, Is.False);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(due));
+            session.Abandon(token);
+            token = session.Begin();
+            Assert.That(session.Advance(token, 3), Is.True);
+            session.Promote(token);
+            Assert.That(session.ProcessedThrough, Is.EqualTo(session.AcceptedThrough));
+
+            int slices = 1;
+            while (!reconstruction.Continue(1, 1)) Assert.That(++slices, Is.LessThan(100));
+            Assert.That(reconstruction.MatchesConfirmed, Is.True, "The cursor compares against the pinned cut, not the advanced source.");
+            Assert.That(reconstruction.RetainedInputs, Is.GreaterThanOrEqualTo(2));
+            Assert.That(session.VerifyReference(7, out int closedCuts, out _, out _), Is.True);
+            Assert.That(closedCuts, Is.EqualTo(reconstruction.Cuts + 1));
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Observe(long milliseconds)
+            {
+                h.Wall.Seconds = 100 + milliseconds / 1000;
+                h.Wall.Fraction = (int)(milliseconds % 1000 * 10000 + 1);
+                session.Observe();
+            }
+        }
+
+        [Test]
+        public void FineDetachedForegroundReconstructsTwoEndogenousExpeditionsAcrossVacancy()
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => PhaseSixA4Tests.ForceDescent(config, true));
+            var fixture = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, inputs, productionTrapRules: true);
+            foreach (var floor in fixture.State.Floors.ToArray())
+            foreach (var assignment in floor.RoomContents.Assignments.ToArray())
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, floor.FloorInstanceId)));
+            fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, fixture);
+            PhaseSixA4Tests.AddContent(fixture, 1, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor1 = h.Current.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorIndex == 0);
+            var floor2 = h.Current.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorIndex == 1);
+            var defender = floor2.RoomContents.Assignments.Single();
+            var source = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, new[] {
+                new FineDetachedForeground.Address(floor1.RoomContents.Assignments.Single().AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero),
+                new FineDetachedForeground.Address(defender.AssignmentId, new FineCell(5, 5), CardinalOrientation.Zero)
+            });
+            int first = session.NextSequence - 1;
+            long secondAt = 0;
+            int cuts = 0;
+            bool interruptedKnowledge = false;
+            const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+            var privateTransaction = typeof(FineDetachedForeground).GetField("current", fields);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (session.FloorFor(first) == floor1.FloorInstanceId && secondAt < 90000)
+            {
+                secondAt += 1000;
+                Advance(secondAt);
+            }
+            Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId), $"First departure at {secondAt}");
+            int second = session.AdmitManual();
+            Assert.That(second, Is.EqualTo(first + 1));
+            Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
+            Assert.That(session.OriginFor(second), Is.EqualTo(new FineOuterTime(secondAt, 0)));
+            Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
+
+            GC.Collect();
+            long heapBefore = GC.GetTotalMemory(false);
+            session.MeasureWork();
+            Advance(secondAt + 150000);
+            watch.Stop();
+            long heapAfter = GC.GetTotalMemory(false);
+            foreach (var entry in session.MeasuredWork())
+                TestContext.WriteLine($"transaction {entry.Kind}: calls={entry.Calls}, inclusive-ms={entry.Milliseconds:F2}");
+            TestContext.WriteLine($"managed occupied heap before={heapBefore}, after={heapAfter}; net sample, not allocations or peak");
+            var elapsed = watch.ElapsedMilliseconds;
+            Assert.That(interruptedKnowledge, Is.True);
+            var firstReceipt = session.TerminalFor(first);
+            var secondReceipt = session.TerminalFor(second);
+            TestContext.WriteLine($"two-floor cuts={cuts}, forward-ms={elapsed}, first={firstReceipt?.Reason ?? session.FloorFor(first)}, " +
+                $"second={secondReceipt?.Reason ?? session.FloorFor(second)}, readiness={session.DefenderCondition(defender.AssignmentId).Health}");
+            if (firstReceipt == null || secondReceipt == null)
+                foreach (var run in new[] { first, second })
+                    TestContext.WriteLine($"run={run}, retreat={session.RetreatFor(run)}, next={session.LocalDeadlineFor(run)}: " +
+                        string.Join(" ", session.RosterFor(run).Select(body => $"{body.Id}@{body.Anchor.X},{body.Anchor.Y}:{session.GeometryFor(run).Region(body.Anchor)}")));
+            Assert.That(firstReceipt, Is.Not.Null, "The floor two incumbent must physically settle.");
+            Assert.That(secondReceipt, Is.Not.Null, "The follower must resume through the genuine vacancy.");
+            Assert.That(secondReceipt.At.CompareTo(firstReceipt.At), Is.Positive);
+            Assert.That(firstReceipt.Reason, Is.EqualTo("run.reason.failed_threshold"));
+            Assert.That(firstReceipt.Rooms.Any(room => room.Floor == 0 && !room.Cleared), Is.True);
+            Assert.That(firstReceipt.Rooms.Count(room => room.Floor == 1 && room.Cleared), Is.EqualTo(2));
+            Assert.That(firstReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
+            Assert.That(secondReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
+            var learned = session.FloorKnowledge.Records.Single(r => r.FloorInstanceId == floor2.FloorInstanceId);
+            Assert.That(learned.LastConfirmedRunId, Is.EqualTo(firstReceipt.RunId),
+                "The second expedition's stale capture must not erase or reconfirm the first report.");
+            Assert.That(firstReceipt.Mana.AdventurerSpillMana + firstReceipt.Mana.MonsterSpillMana, Is.Positive);
+            Assert.That(secondReceipt.Mana.AdventurerSpillMana + secondReceipt.Mana.MonsterSpillMana, Is.Positive,
+                "The authenticated destination condition must include the defender restored before incoming occupation.");
+            watch.Restart();
+            Assert.That(session.VerifyReference(7, out int replayCuts, out int observations, out int bytes, reverseParties: true), Is.True);
+            watch.Stop();
+            Assert.That(observations, Is.EqualTo(3), "Only clock, deliberate admission and clock were supplied externally");
+            TestContext.WriteLine($"two-floor replay-ms={watch.ElapsedMilliseconds}, replay-cuts={replayCuts}, projection-subset-bytes={bytes}");
+            CollectionAssert.AreEqual(source, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Advance(long through)
+            {
+                h.Wall.Seconds = 100 + through / 1000;
+                h.Wall.Fraction = (int)((through % 1000) * 10000 + 1);
+                session.Observe();
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    cuts++;
+                    var token = session.Begin();
+                    while (!session.Advance(token, 3)) { }
+                    if (!interruptedKnowledge)
+                    {
+                        var tx = privateTransaction.GetValue(session);
+                        var working = tx.GetType().GetField("Working", fields).GetValue(tx);
+                        var runtime = (SaveData)working.GetType().GetField("Runtime", fields).GetValue(working);
+                        if (runtime.sharedFloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId))
+                        {
+                            Assert.That(session.FloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId), Is.False);
+                            Assert.That(session.TerminalFor(first), Is.Null);
+                            session.Abandon(token);
+                            Assert.That(session.FloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId), Is.False);
+                            interruptedKnowledge = true;
+                            token = session.Begin();
+                            while (!session.Advance(token, 3)) { }
+                        }
+                    }
+                    session.Promote(token);
+                }
+            }
+        }
+
+
+        [Test]
+        public void FineDetachedForegroundReportsAnActuallyTraversedOptionalBranch()
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, true);
+            var floor = fixture.State.Floors.Single();
+            var room = floor.Layout.Nodes.Single(node => node.Kind == FloorRouteNodeKind.Room);
+            fixture.Runtime.completedResearch.ProjectIds = fixture.Runtime.completedResearch.ProjectIds
+                .Append(BasicBranchingResearchAuthority.ResearchId).Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            var branch = OptionalBranchStructuralEditService.PreviewConstruction(fixture.State,
+                new OptionalBranchConstructionRequest { FloorInstanceId = floor.FloorInstanceId, OriginNodeId = room.NodeId,
+                    OriginConnectionPointId = "east", CorridorLength = 3 }, fixture.Runtime.completedResearch,
+                fixture.BranchingResearch, fixture.Production, fixture.Configuration, fixture.Profile.Canonical);
+            Assert.That(branch.IsValid, Is.True, string.Join(", ", branch.ReasonCodes));
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.ConstructBranch(branch)));
+            floor = fixture.State.Floors.Single();
+            var optional = floor.Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional);
+            var passage = optional.CorridorTiles.OrderBy(cell => cell.X).ToArray();
+            var draft = TransactionalDungeonDraft.Create(fixture.State, TransactionalRoomConstructionTests.Context(fixture),
+                new PhaseSevenA4TransactionalEditorTests.Store());
+            Assert.That(draft.AcceptRenovation(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.ConnectBranch,
+                FloorInstanceId = floor.FloorInstanceId, SourceNodeId = optional.SourceNodeId, TargetId = optional.EdgeId,
+                Connections = new[] { new AuthoredRouteGeometry { SourcePointId = "east", DestinationPointId = "", Passage = passage } } }),
+                Is.True, draft.Reason);
+            TransactionalRoomConstructionTests.Flush(draft);
+            fixture.Accept(fixture.Authority.CommitDungeonDraft(fixture.ActivePath, fixture.FileSystem, fixture.Session, fixture.Runtime, draft));
+
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, Array.Empty<FineDetachedForeground.Address>(), automaticMovement: false);
+            int run = session.NextSequence - 1;
+            var lead = session.Roster.OrderByDescending(body => body.Anchor.Y).ThenBy(body => body.Id, StringComparer.Ordinal).First();
+            Walk(lead.Id, cell => session.Geometry.OptionalAt(cell) == (optional.OptionalBranchId, passage.Length));
+            Assert.That(session.CompletedRun, Is.Null);
+            foreach (var actor in session.Roster.OrderByDescending(body => body.Anchor.Y).ThenBy(body => body.Id, StringComparer.Ordinal))
+                Walk(actor.Id, cell => session.Geometry.Region(cell) == session.CompletionFor(run));
+            Assert.That(session.CompletedRun.Success, Is.True);
+            CollectionAssert.AreEqual(new[] { (optional.OptionalBranchId, true, true) }, session.CompletedRun.Branches);
+            Assert.That(session.BranchKnowledge.Records.Single().LastConfirmedRunId, Is.EqualTo(session.CompletedRun.RunId));
+            Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Walk(string id, Func<FineCell, bool> contains)
+            {
+                var actor = session.Roster.Single(member => member.Id == id);
+                var blocked = new HashSet<FineCell>(session.Roster.Where(member => member.Id != id)
+                    .SelectMany(member => member.Mask.At(member.Anchor)));
+                var parents = new Dictionary<FineCell, FineCell> { [actor.Anchor] = actor.Anchor };
+                var queue = new Queue<FineCell>();
+                queue.Enqueue(actor.Anchor);
+                while (queue.Count != 0)
+                {
+                    var from = queue.Dequeue();
+                    foreach (var step in new[] { new FineCell(0, 1), new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, -1) })
+                    {
+                        var next = from.Offset(step.X, step.Y);
+                        if (parents.ContainsKey(next) || !session.Geometry.CanStep(actor.Mask, from, step.X, step.Y) ||
+                            FineTranslation.ExposedCells(actor.Mask, from, step.X, step.Y).Overlaps(blocked)) continue;
+                        parents.Add(next, from);
+                        queue.Enqueue(next);
+                    }
+                }
+                var path = new List<FineCell> { parents.Keys.Where(anchor => actor.Mask.At(anchor).All(contains))
+                    .OrderByDescending(anchor => anchor.Y).ThenByDescending(anchor => anchor.X).First() };
+                while (!path.Last().Equals(actor.Anchor)) path.Add(parents[path.Last()]);
+                path.Reverse();
+                for (int i = 1; i < path.Count && session.CompletedRun == null; i++)
+                {
+                    session.StartStep(id, path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y);
+                    var due = session.OriginFor(run).AddMicroseconds(session.NextLocalDeadline.Value);
+                    long through = due.Milliseconds + (due.SubMillisecond == 0 ? 0 : 1);
+                    h.Wall.Seconds = 100 + through / 1000;
+                    h.Wall.Fraction = (int)(through % 1000 * 10000 + 1);
+                    session.Observe();
+                    while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                    {
+                        var token = session.Begin();
+                        while (!session.Advance(token, 3)) { }
+                        session.Promote(token);
+                    }
+                }
+            }
+        }
+
+
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FineDetachedForegroundDeliberateExitDistinguishesBypassedThreats(bool bypassTrap)
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => PhaseSixA4Tests.ForceDescent(config, false));
+            var fixture = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, inputs, productionTrapRules: true);
+            foreach (var source in fixture.State.Floors.ToArray())
+            foreach (var item in source.RoomContents.Assignments.ToArray())
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(item.AssignmentId, source.FloorInstanceId)));
+            fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, fixture);
+            var floor = fixture.State.Floors.Single(f => f.FloorIndex == 0);
+            var trap = floor.RoomContents.Assignments.Single();
+            if (!bypassTrap)
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(trap.AssignmentId, floor.FloorInstanceId)));
+
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var addresses = bypassTrap ? new[] { new FineDetachedForeground.Address(
+                trap.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero) } : Array.Empty<FineDetachedForeground.Address>();
+            var session = h.Service.OpenDetachedFineForeground(manifest, addresses);
+            int run = session.NextSequence - 1;
+            h.Wall.Seconds = 160;
+            h.Wall.Fraction = 1;
+            session.Observe();
+            while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+            {
+                var transaction = session.Begin();
+                while (!session.Advance(transaction, 3)) { }
+                session.Promote(transaction);
+            }
+
+            Assert.That(session.CompletedRun, Is.Not.Null);
+            Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.floor_exit"));
+            Assert.That(session.CompletedRun.Success, Is.False);
+            CollectionAssert.AreEqual(new[] { (0, 0, !bypassTrap) }, session.CompletedRun.Rooms);
+            Assert.That(session.CompletedRun.Transitions.Single().Descend, Is.False);
+            Assert.That(session.FloorFor(run), Is.Null);
+            Assert.That(session.FloorKnowledge.Records.Select(record => record.FloorInstanceId),
+                Is.EqualTo(bypassTrap ? Array.Empty<string>() : new[] { floor.FloorInstanceId }));
+            if (bypassTrap) Assert.That(session.Ready(trap.AssignmentId), Is.True);
+            Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+        }
+
+
+
+        [Test]
+        public void FineDetachedForegroundWipeDoesNotEarnRouteOrKnowledgeCredit()
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) =>
+            {
+                // A controlled lethal fixture exercises the canonical apparatus,
+                // injury, settlement and replay path without changing live tuning.
+                config.PhaseFiveB.MinPartySize = config.PhaseFiveB.MaxPartySize = 3;
+                config.PhaseFiveB.TrapMitigationCoefficient = 0;
+                foreach (var profile in config.PhaseFiveB.DamageProfiles.Where(p =>
+                    p.OptionId == MvpDungeonPlacementIds.SpikeTrapOptionId || p.OptionId == MvpDungeonPlacementIds.SnareTrapOptionId))
+                    profile.MinimumDamage = profile.MaximumDamage = 100;
+            });
+            var workload = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: workload,
+                recoveryInputBytes: inputs, productionTrapRules: true);
+            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
+                MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+            fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.SpikeTrapOptionId, true, fixture);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId);
+            PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SnareTrapOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
+            var edge = floor.Layout.Edges.Single(e => e.SourceNodeId == floor.Layout.Nodes
+                .Single(n => n.Kind == FloorRouteNodeKind.Entrance).NodeId);
+            var applied = h.Service.ExecuteCanonicalMutation(h.Current, DetachedCanonicalMutationRequest.PlaceCorridor(
+                MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId, floor.FloorInstanceId,
+                edge.EdgeId, edge.AuthoredGeometry.Passage.Single()));
+            Assert.That(applied.IsSuccess, Is.True, applied.Reason);
+            var corridor = h.Current.corridorContent.Assignments.Single();
+            var room = floor.Layout.Rooms.Single();
+            var shape = fixture.Production.Catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+            var projection = new FineFloorProjection(floor, fixture.Production.Catalog,
+                new SpatialValidationWorkloadLimits(fixture.Profile.Canonical.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+            var placements = floor.RoomContents.Assignments.OrderBy(a => a.Sequence)
+                .Select((a, index) => new FineDetachedForeground.Address(a.AssignmentId, new FineCell(1 + index * 5, 5),
+                    CardinalOrientation.Zero)).Append(new FineDetachedForeground.Address(corridor.AssignmentId,
+                        new FineCell(0, 0), CardinalOrientation.Zero, 0)).ToArray();
+            var triggers = placements.ToDictionary(address => address.Assignment, address => new HashSet<FineCell>(
+                from x in Enumerable.Range(0, 2) from y in Enumerable.Range(0, 2)
+                let local = address.RoomLocal.Offset(x, y)
+                select address.Segment.HasValue ? projection.ToPassageCell(edge.EdgeId, 0, local) :
+                    FineProjection.ToFloor(local, shape.Width * 5, shape.Height * 5, room.Anchor, room.Orientation)));
+            var root = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, placements, automaticMovement: false);
+            Assert.That(session.Roster.Length, Is.EqualTo(3));
+
+            foreach (var address in placements)
+            {
+                bool moved = false;
+                foreach (var actor in session.Roster.OrderByDescending(body => body.Anchor.Y))
+                {
+                    var blocked = new HashSet<FineCell>(session.Roster.Where(member => member.Id != actor.Id)
+                        .SelectMany(member => member.Mask.At(member.Anchor)));
+                    blocked.UnionWith(triggers.Where(entry => entry.Key != address.Assignment && session.Ready(entry.Key))
+                        .SelectMany(entry => entry.Value));
+                    var queue = new Queue<FineCell>();
+                    var route = new Dictionary<FineCell, FineCell> { [actor.Anchor] = actor.Anchor };
+                    queue.Enqueue(actor.Anchor);
+                    while (queue.Count != 0 && !moved)
+                    {
+                        var from = queue.Dequeue();
+                        foreach (var step in new[] { new FineCell(0, 1), new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, -1) })
+                        {
+                            var to = from.Offset(step.X, step.Y);
+                            if (route.ContainsKey(to) || !session.Geometry.CanStep(actor.Mask, from, step.X, step.Y)) continue;
+                            var sweep = FineTranslation.ExposedCells(actor.Mask, from, step.X, step.Y);
+                            if (sweep.Overlaps(blocked)) continue;
+                            route.Add(to, from);
+                            if (!sweep.Overlaps(triggers[address.Assignment]))
+                            {
+                                queue.Enqueue(to);
+                                continue;
+                            }
+                            var path = new List<FineCell> { to };
+                            while (!path.Last().Equals(actor.Anchor)) path.Add(route[path.Last()]);
+                            path.Reverse();
+                            for (int i = 1; i < path.Count; i++)
+                            {
+                                session.StartStep(actor.Id, path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y);
+                                while (session.CompletedRun == null && session.NextLocalDeadline is long deadline)
+                                {
+                                    var at = session.OriginFor(session.NextSequence - 1).AddMicroseconds(deadline);
+                                    long through = at.Milliseconds + (at.SubMillisecond == 0 ? 0 : 1);
+                                    h.Wall.Seconds = 100 + through / 1000;
+                                    h.Wall.Fraction = (int)(through % 1000 * 10000 + 1);
+                                    session.Observe();
+                                    while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                                    {
+                                        var tx = session.Begin();
+                                        while (!session.Advance(tx, 2)) { }
+                                        session.Promote(tx);
+                                    }
+                                }
+                            }
+                            Assert.That(session.Roster.Any(body => body.Id == actor.Id), Is.False);
+                            moved = true;
+                            break;
+                        }
+                    }
+                    if (moved) break;
+                }
+                Assert.That(moved, Is.True, $"No lawful distinct reached contact for {address.Assignment}");
+            }
+
+            var receipt = session.CompletedRun;
+            Assert.That(receipt.Reason, Is.EqualTo(RunSimulationService.PartyWipedReasonKey));
+            Assert.That(receipt.Success, Is.False);
+            Assert.That(receipt.Roster.All(actor => actor.Health == 0), Is.True);
+            Assert.That(receipt.Rooms.All(roomOutcome => !roomOutcome.Cleared), Is.True);
+            Assert.That(receipt.Transitions, Is.Empty);
+            Assert.That(session.FloorKnowledge.Records, Is.Empty);
+            Assert.That(session.BranchKnowledge.Records, Is.Empty);
+            Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+        }
+
+
+
+        [Test]
+        public void FineNativeReferenceNeedsIndependentAcceptedInputEvidenceAfterH1Cleanup()
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, true);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var canonical = h.Service.CanonicalSession;
+            var rootBytes = canonical.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var execution = h.Service.OpenDetachedFineForeground(manifest, Array.Empty<FineDetachedForeground.Address>(),
+                admitImmediately: false);
+            var processed = execution.ProcessedThrough;
+            long closed = execution.ClosedThrough.Value;
+            string root = SpatialContractSha256.Compute(rootBytes);
+            var limits = h.F.Profile.Canonical.Serialized;
+
+            // Two actual observations over one verified root, with no further
+            // gameplay cut processed. A cold reader cannot derive which was
+            // accepted merely from that root and the unchanged processed cut.
+            h.Wall.Seconds = 100;
+            h.Wall.Fraction = 10_001;
+            var shorter = h.Time.CaptureForegroundObservation(canonical);
+            h.Wall.Fraction = 20_001;
+            var longer = h.Time.CaptureForegroundObservation(canonical);
+            Assert.That(longer.CapturedThrough, Is.EqualTo(shorter.CapturedThrough + 1));
+
+            // These are diagnostic framing bytes, never native save candidates.
+            byte[] Frame(ForegroundObservation value)
+            {
+                var inputs = new[] { FineForegroundReference.RecordedInput.Observe(processed,
+                    value.PredecessorSha256, value.CapturedThrough, value.WallEndpoint) };
+                var projectionIdentity = SpatialContractSha256.Compute(RunCheckpointCodec.Bytes(writer =>
+                {
+                    writer.Write(root);
+                    writer.Write(value.CapturedThrough);
+                    writer.Write(processed.Milliseconds);
+                    writer.Write(processed.SubMillisecond);
+                }));
+                return FineForegroundReference.Create(root, h.Inputs.Identity.Digest, projectionIdentity,
+                    value.CapturedThrough, processed, closed, inputs, limits).Encode(limits);
+            }
+
+            byte[] intended = Frame(shorter), alternative = Frame(longer);
+            string path = Path.Combine(Path.GetDirectoryName(h.F.ActivePath), "fine-reference-authority-probe");
+            h.F.FileSystem.Seed(path, rootBytes);
+            string verdict = ExactCompleteSaveAtomicPersistence.Persist(path, h.F.FileSystem, rootBytes, intended,
+                limits.MaximumCollectionRecords, bytes => bytes.SequenceEqual(intended));
+            Assert.That(verdict, Is.Null);
+            Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(path, h.F.FileSystem,
+                limits.MaximumCollectionRecords), Is.Empty);
+            Assert.That(FineForegroundReference.TryDecode(h.F.FileSystem.ReadAllBytes(path), limits, out var committed), Is.True);
+            Assert.That(FineForegroundReference.TryDecode(alternative, limits, out var other), Is.True);
+            Assert.That(committed.RootIdentity, Is.EqualTo(other.RootIdentity));
+            Assert.That(committed.ProcessedThrough, Is.EqualTo(other.ProcessedThrough));
+            Assert.That(committed.ClosedThrough, Is.EqualTo(other.ClosedThrough));
+            Assert.That(committed.AcceptedThrough, Is.LessThan(other.AcceptedThrough));
+            Assert.That(committed.ConfirmedIdentity, Is.Not.EqualTo(other.ConfirmedIdentity));
+            CollectionAssert.AreEqual(rootBytes, canonical.GetCurrentBytes());
+            TestContext.WriteLine($"Root={root}, P={processed.Milliseconds}.{processed.SubMillisecond:D3}, C={closed}, " +
+                $"published A={committed.AcceptedThrough}, alternate A={other.AcceptedThrough}; H1 rollback evidence after success=0");
+        }
+
+
+
+        [Test]
+        public void H1FineNativeBootstrapPublishesAndColdReopensAcceptedInputWithoutCredit()
+        {
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            string path = Path.Combine(Path.GetDirectoryName(fixture.ActivePath), "native-fine-bootstrap.json");
+            var files = fixture.FileSystem;
+            var start = new UnixTimePoint(100, 0);
+            string unresolved = Path.Combine(Path.GetDirectoryName(path), "native-fine-bootstrap.gd66-interrupted.journal.json");
+            byte[] unresolvedBytes = Encoding.UTF8.GetBytes("interrupted migration journal");
+            files.Seed(unresolved, unresolvedBytes);
+            var refused = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
+            Assert.That(refused.IsSuccess, Is.False);
+            Assert.That(files.Exists(path), Is.False);
+            Assert.That(files.Exists(path + ".fine-input.receipt"), Is.False);
+            CollectionAssert.AreEqual(unresolvedBytes, files.ReadAllBytes(unresolved));
+            files.RemoveSeededEvidence(unresolved);
+            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            byte[] genesis = created.Session.GetCurrentBytes();
+            Assert.That(JsonUtility.FromJson<SaveRoot>(Encoding.UTF8.GetString(genesis)).schemaVersion, Is.EqualTo(24));
+
+            var wall = new Clock();
+            var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+            var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
+                fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
+            context.BindRecoveryInputs(inputs);
+            context.BindFineNative(manifest, time);
+            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
+            CollectionAssert.AreEqual(genesis, reopened.Session.GetCurrentBytes());
+
+            time.AttachSave(reopened.RuntimeProjection);
+            time.BeginForeground(1000, 0);
+            wall.Fraction = 10001;
+            var shorter = time.CaptureForegroundObservation(reopened.Session);
+            wall.Fraction = 20001;
+            var longer = time.CaptureForegroundObservation(reopened.Session);
+            Assert.That(shorter.CapturedThrough, Is.EqualTo(1));
+            Assert.That(longer.CapturedThrough, Is.EqualTo(2));
+
+            string receiptPath = path + ".fine-input.receipt";
+            byte[] staleReceipt = files.ReadAllBytes(receiptPath);
+            var alternative = FineNativeBootstrap.Accept(genesis, reopened.Validation.FinePublication,
+                longer, fixture.Profile.Canonical.Serialized);
+            Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(alternative, context).CurrentTargetValidated, Is.True);
+            var fabricated = ForegroundObservation.ForDeterministicServiceTest(genesis, 2, -1, -1,
+                longer.WallEndpoint, ForegroundObservationContext.EligibleForeground);
+            Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopened.Session,
+                context, fixture.Profile, fabricated).IsSuccess, Is.False);
+            CollectionAssert.AreEqual(genesis, files.ReadAllBytes(path));
+
+            var separate = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+            separate.AttachSave(reopened.RuntimeProjection);
+            separate.BeginForeground(1000, 0);
+            wall.Fraction = 30001;
+            var foreign = separate.CaptureForegroundObservation(reopened.Session);
+            Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopened.Session,
+                context, fixture.Profile, foreign).IsSuccess, Is.False);
+            var interruptions = new ReceiptCrashSnapshots(files);
+            var published = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, interruptions, reopened.Session,
+                context, fixture.Profile, shorter);
+            Assert.That(published.IsSuccess, Is.True, published.Reason);
+            byte[] exact = published.Session.GetCurrentBytes(), receipt = files.ReadAllBytes(receiptPath);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+                Assert.That(cold.IsSuccess, Is.True, cold.Reason);
+                CollectionAssert.AreEqual(exact, cold.Session.GetCurrentBytes());
+                CollectionAssert.AreEqual(receipt, files.ReadAllBytes(receiptPath));
+                var proof = cold.Validation.FinePublication;
+                Assert.That(proof.Reference.AcceptedThrough, Is.EqualTo(1));
+                Assert.That(proof.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(0, 0)));
+                Assert.That(proof.AccountedWall, Is.EqualTo(shorter.WallEndpoint));
+                Assert.That(cold.RuntimeProjection.totalTicks, Is.EqualTo(reopened.RuntimeProjection.totalTicks));
+                Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve,
+                    Is.EqualTo(reopened.RuntimeProjection.structureRuntime.ManaReserve));
+            }
+
+            Assert.That(interruptions.Snapshots.Count, Is.GreaterThan(10));
+            foreach (var snapshot in interruptions.Snapshots)
+            {
+                var interruptedFiles = new Faults.DeterministicFileSystem();
+                foreach (var entry in snapshot.Files) interruptedFiles.Seed(entry.Key, entry.Value);
+                var recovered = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptedFiles, context, fixture.Profile);
+                Assert.That(recovered.IsSuccess, Is.True, snapshot.Cut + ": " + recovered.Reason);
+                CollectionAssert.AreEqual(snapshot.Files[path], recovered.Session.GetCurrentBytes(), snapshot.Cut);
+                Assert.That(recovered.RuntimeProjection.totalTicks, Is.EqualTo(reopened.RuntimeProjection.totalTicks));
+            }
+
+            Refuse(alternative, receipt);
+            Refuse(exact, staleReceipt);
+            Refuse(exact, null);
+            files.Seed(path, exact);
+            files.Seed(receiptPath, receipt);
+            var old = files.ReadAllBytes(fixture.ActivePath);
+            Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(fixture.ActivePath, files, context, fixture.Profile).Reason,
+                Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
+            CollectionAssert.AreEqual(old, files.ReadAllBytes(fixture.ActivePath));
+
+            void Refuse(byte[] save, byte[] evidence)
+            {
+                files.Seed(path, save);
+                if (evidence == null) files.RemoveSeededEvidence(receiptPath);
+                else files.Seed(receiptPath, evidence);
+                Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile).IsSuccess, Is.False);
+                CollectionAssert.AreEqual(save, files.ReadAllBytes(path));
+                if (evidence != null) CollectionAssert.AreEqual(evidence, files.ReadAllBytes(receiptPath));
+            }
+        }
+
+
+        [Test]
+        public void H1FineNativeBootstrapWindowsRetainsExactSaveAndReceipt()
+        {
+            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+            string directory = Path.Combine(Application.persistentDataPath, "fine-native-windows-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
+            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
+            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+            var files = preflight.FileSystem;
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var wall = new Clock();
+            var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+            var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
+                fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
+            context.BindRecoveryInputs(inputs);
+            context.BindFineNative(manifest, time);
+            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            byte[] genesis = files.ReadAllBytes(path), genesisReceipt = files.ReadAllBytes(path + ".fine-input.receipt");
+            var predecessor = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(predecessor.IsSuccess, Is.True, predecessor.Reason);
+            time.AttachSave(predecessor.RuntimeProjection);
+            time.BeginForeground(1000, 0);
+            wall.Fraction = 10001;
+            var observation = time.CaptureForegroundObservation(predecessor.Session);
+
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, predecessor.Session,
+                    context, fixture.Profile, observation).IsSuccess, Is.False);
+            CollectionAssert.AreEqual(genesis, files.ReadAllBytes(path));
+            CollectionAssert.AreEqual(genesisReceipt, files.ReadAllBytes(path + ".fine-input.receipt"));
+
+            var updated = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, predecessor.Session,
+                context, fixture.Profile, observation);
+            Assert.That(updated.IsSuccess, Is.True, updated.Reason);
+            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
+            CollectionAssert.AreEqual(updated.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
+            Assert.That(reopened.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
+            Assert.That(reopened.Validation.FinePublication.Reference.ClosedThrough, Is.Zero);
+            Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(path, files,
+                fixture.Profile.Canonical.Serialized.MaximumCollectionRecords), Is.Empty);
+            Assert.That(Directory.GetFiles(directory).Length, Is.EqualTo(2));
+            TestContext.WriteLine($"retained native fixture {path}; save={SpatialContractSha256.Compute(files.ReadAllBytes(path))}; " +
+                $"receipt={SpatialContractSha256.Compute(files.ReadAllBytes(path + ".fine-input.receipt"))}");
+        }
+
+
+        [Test]
+        public void H1FineInputReceiptDistinguishesAlternativeAcceptedHorizon()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            byte[] selected = test.Frame(1, 2), alternative = test.Frame(2, 2);
+            Assert.That(test.Publish(test.Initial, selected), Is.Null);
+            Assert.That(test.Recover(out var cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
+            CollectionAssert.AreEqual(selected, cold);
+            Assert.That(test.Files.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }));
+
+            var receipt = test.Files.ReadAllBytes(test.ReceiptPath);
+            test.Files.Seed(test.Path, alternative);
+            Assert.That(test.Validate(alternative), Is.Not.Null, "Separate wire-valid candidate.");
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(alternative, test.Files.ReadAllBytes(test.Path));
+            CollectionAssert.AreEqual(receipt, test.Files.ReadAllBytes(test.ReceiptPath));
+
+            test.Files.Seed(test.Path, selected);
+            test.Files.RemoveSeededEvidence(test.ReceiptPath);
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(selected, test.Files.ReadAllBytes(test.Path));
+
+            test.Files.Seed(test.ReceiptPath, receipt);
+            Assert.That(test.Publish(test.Initial, alternative), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+            Assert.That(test.Publish(selected, selected), Is.Null, "An exact retry spends no publication sequence.");
+            CollectionAssert.AreEqual(receipt, test.Files.ReadAllBytes(test.ReceiptPath));
+        }
+
+        [Test]
+        public void H1FineInputReceiptColdRecoveryAtEachDurableUpdateBoundary()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            byte[] selected = test.Frame(1, 2);
+            var observed = new ReceiptCrashSnapshots(test.Files);
+            Assert.That(test.Publish(test.Initial, selected, observed), Is.Null);
+
+            Assert.That(observed.Snapshots.Count, Is.GreaterThan(10));
+            bool sawPrior = false, sawSuccessor = false;
+            foreach (var snapshot in observed.Snapshots)
+            {
+                var cold = new Faults.DeterministicFileSystem();
+                foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
+                Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
+                    snapshot.Cut);
+                // Active-save replacement, rather than receipt promotion,
+                // determines whether the shorter observation is accepted.
+                CollectionAssert.AreEqual(snapshot.Files[test.Path], active, snapshot.Cut);
+                sawPrior |= active.SequenceEqual(test.Initial);
+                sawSuccessor |= active.SequenceEqual(selected);
+                Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
+                Assert.That(test.Recover(out var again, cold),
+                    Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed), snapshot.Cut);
+                CollectionAssert.AreEqual(active, again, snapshot.Cut);
+            }
+            Assert.That(sawPrior && sawSuccessor, Is.True);
+        }
+
+        [Test]
+        public void H1FineInputReceiptSeparatesCleanCreationFromUnprovedPreparation()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Missing));
+            var observed = new ReceiptCrashSnapshots(test.Files);
+            Assert.That(test.PublishFirst(observed), Is.Null);
+
+            foreach (var snapshot in observed.Snapshots)
+            {
+                var cold = new Faults.DeterministicFileSystem();
+                foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
+                bool stagedOnly = !snapshot.Files.ContainsKey(test.Path) &&
+                    !snapshot.Files.ContainsKey(test.Path + ".fine-input.pending");
+                if (stagedOnly)
+                {
+                    Assert.That(test.Recover(out _, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired),
+                        snapshot.Cut);
+                    Assert.That(cold.Paths, Is.EquivalentTo(snapshot.Files.Keys), snapshot.Cut);
+                    continue;
+                }
+                Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
+                    snapshot.Cut);
+                CollectionAssert.AreEqual(test.Initial, active);
+                Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
+            }
+        }
+
+        [Test]
+        public void H1FineInputReceiptContradictoryPendingAndTornPreparationPreserveProvenState()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            string prep = test.Path + ".fine-input.prepare";
+            string pending = test.Path + ".fine-input.pending";
+            test.Files.EnablePartialWriteFailure(6, path => path == prep);
+            Assert.That(test.Publish(test.Initial, test.Frame(1, 2)), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+            Assert.That(test.Files.Exists(prep), Is.True);
+            Assert.That(test.Recover(out var active), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
+            CollectionAssert.AreEqual(test.Initial, active);
+            Assert.That(test.Files.Exists(prep), Is.False);
+
+            var existing = test.Files.ReadAllBytes(test.ReceiptPath);
+            test.Files.Seed(pending, existing); // A valid receipt with the wrong predecessor and sequence.
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(existing, test.Files.ReadAllBytes(pending));
+            CollectionAssert.AreEqual(existing, test.Files.ReadAllBytes(test.ReceiptPath));
+            CollectionAssert.AreEqual(test.Initial, test.Files.ReadAllBytes(test.Path));
+        }
+
+        [Test]
+        public void H1FineInputReceiptRetainsUnrelatedCanonicalRecoveryEvidence()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            string extra = test.Path + ".canonical-write-1111111111111111-2222222222222222.rollback";
+            test.Files.Seed(extra, test.Initial);
+            var before = test.Files.Paths.ToDictionary(path => path, test.Files.ReadAllBytes);
+            Assert.That(test.Recover(out var active), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            Assert.That(active, Is.Null);
+            Assert.That(test.Files.Paths, Is.EquivalentTo(before.Keys));
+            foreach (var file in before) CollectionAssert.AreEqual(file.Value, test.Files.ReadAllBytes(file.Key));
+        }
+
+        private sealed class ReceiptCrashSnapshots : ISpatialMigrationFileSystem
+        {
+            private readonly Faults.DeterministicFileSystem files;
+            internal readonly List<(string Cut, Dictionary<string, byte[]> Files)> Snapshots = new();
+
+            internal ReceiptCrashSnapshots(Faults.DeterministicFileSystem files) => this.files = files;
+
+            public bool Exists(string path) => files.Exists(path);
+            public byte[] ReadAllBytes(string path) => files.ReadAllBytes(path);
+            public bool IsPathContainedWithoutRedirection(string directory, string path) =>
+                files.IsPathContainedWithoutRedirection(directory, path);
+            public IReadOnlyList<string> EnumerateFiles(string directory, string pattern, int max) => files.EnumerateFiles(directory, pattern, max);
+            public void WriteAllBytesDurable(string path, byte[] bytes)
+            { files.WriteAllBytesDurable(path, bytes); Record("durable write", path); }
+            public void ReplaceSameDirectoryAtomic(string staging, string active)
+            { files.ReplaceSameDirectoryAtomic(staging, active); Record("atomic replacement", active); }
+            public void MoveSameDirectoryAtomic(string staging, string destination)
+            { files.MoveSameDirectoryAtomic(staging, destination); Record("no-clobber move", destination); }
+            public void FlushDirectory(string directory)
+            { files.FlushDirectory(directory); Record("directory flush", directory); }
+            public void DeleteFile(string path)
+            { files.DeleteFile(path); Record("evidence retirement", path); }
+
+            private void Record(string operation, string path) =>
+                Snapshots.Add((operation + " " + System.IO.Path.GetFileName(path), files.Paths.ToDictionary(
+                    name => name, name => files.ReadAllBytes(name))));
+        }
+
+        private sealed class FineReceiptFixture
+        {
+            private static readonly string Root = new string('a', 64), Context = new string('b', 64), SaveId = new string('c', 32);
+            internal readonly Faults.DeterministicFileSystem Files = new();
+            internal readonly string Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(), "fine-input-receipt-probe", "save.json"));
+            internal string ReceiptPath => Path + ".fine-input.receipt";
+            private static readonly SpatialSerializedInputLimits Limits = new(4096, 512, 16, 1024, 4);
+            private static readonly FineOuterTime Start = new(0, 0);
+            internal byte[] Initial => Frame(0, 1);
+
+            // Focused publication fixtures pass reference bytes through the wire
+            // validator. They do not open a native save or prove cold replay.
+            internal byte[] Frame(long horizon, int sequence)
+            {
+                var wall = new UnixTimePoint(100, (int)horizon * 10000);
+                var inputs = horizon == 0 ? Array.Empty<FineForegroundReference.RecordedInput>() : new[] {
+                    FineForegroundReference.RecordedInput.Observe(Start, Root, horizon, wall)
+                };
+                string state = SpatialContractSha256.Compute(RunCheckpointCodec.Bytes(w => { w.Write(horizon); w.Write(sequence); }));
+                return RunCheckpointCodec.Bytes(w =>
+                {
+                    w.Write(sequence);
+                    w.Write(FineForegroundReference.Create(Root, Context, state, horizon, Start, 0, inputs, Limits).Encode(Limits));
+                });
+            }
+
+            internal FineSavePublicationBinding Validate(byte[] data)
+            {
+                if (data.Length < 4 || !FineForegroundReference.TryDecode(data.Skip(4).ToArray(), Limits, out var reference)) return null;
+                using var reader = new BinaryReader(new MemoryStream(data, writable: false));
+                return new FineSavePublicationBinding(SaveId, reader.ReadInt32(), reference,
+                    new UnixTimePoint(100, (int)reference.AcceptedThrough * 10000));
+            }
+
+            internal string PublishFirst(ISpatialMigrationFileSystem files = null) => Publish(null, Initial, files);
+            internal string Publish(byte[] prior, byte[] next, ISpatialMigrationFileSystem files = null) =>
+                ExactCompleteSaveAtomicPersistence.PersistFine(Path, files ?? Files, prior, next, Limits, Validate);
+            internal ExactCompleteSaveAtomicPersistence.FineOpenState Recover(out byte[] active, ISpatialMigrationFileSystem files = null) =>
+                ExactCompleteSaveAtomicPersistence.RecoverFine(Path, files ?? Files, Limits, Validate, out active);
+        }
+
+
+        private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
+        {
+            var fixture = supplied ?? MonsterologyStarterRoom();
+            fixture.Accept(PhaseSixA4Tests.Writer(fixture).SaveQaMana(fixture.ActivePath, fixture.FileSystem,
+                fixture.Session, fixture.Runtime, true));
+            var starter = fixture.State.Floors.Single(f => f.FloorIndex == 0);
+            var draft = TransactionalDungeonDraft.Create(fixture.State, TransactionalRoomConstructionTests.Context(fixture),
+                new PhaseSevenA4TransactionalEditorTests.Store());
+            Renovate(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset });
+            Move(starter.FixedStructures.Single(f => f.Kind == FixedSpatialStructureKind.Entrance).FixedStructureInstanceId, 4, 3);
+            Move(starter.Layout.Rooms.Single().RoomInstanceId, 4, corridor ? 6 : 5);
+            Move(starter.FixedStructures.Single(f => f.Kind == FixedSpatialStructureKind.CompletionTerminal).FixedStructureInstanceId, 5, corridor ? 10 : 9);
+            Link(FloorRouteNodeKind.Entrance, FloorRouteNodeKind.Room, "route", "south", corridor ? new[] { new TileCoordinate(5, 5) } : Array.Empty<TileCoordinate>());
+            Link(FloorRouteNodeKind.Room, FloorRouteNodeKind.Completion, "north", "route");
+            fixture.Accept(fixture.Authority.CommitDungeonDraft(fixture.ActivePath, fixture.FileSystem,
+                fixture.Session, fixture.Runtime, draft));
+            if (!corridor) PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.TrapCategoryId, option);
+            return fixture;
+
+            void Move(string id, int x, int y) => Renovate(new StructuralRouteRenovation {
+                Kind = StructuralRouteRenovationKind.MoveStructure, TargetId = id, Anchor = new TileCoordinate(x, y)
+            });
+            void Link(FloorRouteNodeKind source, FloorRouteNodeKind destination, string from, string to, TileCoordinate[] passage = null) =>
+                Renovate(new StructuralRouteRenovation {
+                    Kind = StructuralRouteRenovationKind.Connect,
+                    SourceNodeId = starter.Layout.Nodes.Single(n => n.Kind == source).NodeId,
+                    DestinationNodeId = starter.Layout.Nodes.Single(n => n.Kind == destination).NodeId,
+                    Connections = new[] { new AuthoredRouteGeometry { SourcePointId = from, DestinationPointId = to, Passage = passage ?? Array.Empty<TileCoordinate>() } }
+                });
+            void Renovate(StructuralRouteRenovation command)
+            {
+                command.FloorInstanceId = starter.FloorInstanceId;
+                Assert.That(draft.AcceptRenovation(command), Is.True, draft.Reason);
+                TransactionalRoomConstructionTests.Flush(draft);
+            }
+        }
+
+        [Test]
+        public void FineDetachedForegroundLandsAllSurvivorsBeforeReleasingSource()
+        {
+            VerifyFineDetachedLanding(false);
+        }
+
+        [Test]
+        public void FineDetachedForegroundAdmitsAndSettlesTwoRealExpeditions()
+        {
+            VerifyFineDetachedLanding(true);
+        }
+
+        [Test]
+        public void FineDetachedForegroundRetainsAuthenticTrapEvidenceAcrossLanding() =>
+            VerifyFineDetachedLanding(true, reachBothFloors: true);
+
+        private void VerifyFineDetachedLanding(bool admitSecond, bool reachBothFloors = false)
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => PhaseSixA4Tests.ForceDescent(config, true));
+            var prepared = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, inputs, productionTrapRules: true);
+            foreach (var floor in prepared.State.Floors.ToArray())
+            foreach (var assignment in floor.RoomContents.Assignments.ToArray())
+                prepared.Accept(prepared.Execute(DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, floor.FloorInstanceId)));
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, prepared);
+            if (admitSecond)
+            {
+                PhaseSixA4Tests.AddContent(fixture, 1, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.ChillingSigilOptionId);
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            }
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            long opportunityDue = -1;
+            if (admitSecond)
+            {
+                var issued = h.Service.AdvanceForeground(h.Current,
+                    h.Time.CaptureForegroundObservation(h.Service.CanonicalSession), h.Inputs.Bootstrap.tickSeconds,
+                    (_, __) => Assert.Fail("The initial opportunity is issued before the first tick."));
+                Assert.That(issued.IsSuccess, Is.True, issued.Reason);
+                opportunityDue = h.Current.livingDungeon.Scheduler.NextOpportunityTime.Value;
+                h.Service.ConfigureStructuralRemovalPolicy(h.F.RemovalPolicy);
+                var entryFloor = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 0);
+                foreach (var assignment in entryFloor.RoomContents.Assignments
+                    .Where(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId).ToArray())
+                {
+                    var change = h.Service.ExecuteCanonicalMutation(h.Current,
+                        DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, entryFloor.FloorInstanceId));
+                    Assert.That(change.IsSuccess, Is.True, change.Reason);
+                }
+                Assert.That(h.Current.livingDungeon.Scheduler.NextOpportunityTime, Is.EqualTo(opportunityDue));
+            }
+            var floor1 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 0);
+            var floor2 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 1);
+            var trap = floor1.RoomContents.Assignments.Single();
+            var sourceLocal = reachBothFloors ? new FineCell(5, 5) : new FineCell(0, 0);
+            var addresses = new List<FineDetachedForeground.Address> {
+                new FineDetachedForeground.Address(trap.AssignmentId, sourceLocal, CardinalOrientation.Zero)
+            };
+            var destinationTrap = floor2.RoomContents.Assignments.SingleOrDefault();
+            var destinationLocal = new FineCell(5, 5);
+            if (destinationTrap != null)
+                addresses.Add(new FineDetachedForeground.Address(destinationTrap.AssignmentId, destinationLocal, CardinalOrientation.Zero));
+            byte[] root = h.Service.CanonicalSession.GetCurrentBytes();
+            var session = h.Service.OpenDetachedFineForeground(
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), addresses, automaticMovement: false);
+            Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
+            int first = session.NextSequence - 1;
+            Assert.Throws<InvalidOperationException>(() => session.AdmitManual());
+            Assert.That(session.NextSequence, Is.EqualTo(first + 1));
+            var geometry = session.Geometry;
+            long elapsed = 0;
+            if (reachBothFloors)
+            {
+                var room = floor1.Layout.Rooms.Single();
+                var size = h.F.Production.Catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                var sourceTrigger = FineProjection.ToFloor(sourceLocal, size.Width * 5, size.Height * 5, room.Anchor, room.Orientation);
+                var leader = session.Roster.OrderByDescending(actor => actor.Anchor.Y)
+                    .ThenBy(actor => actor.Id, StringComparer.Ordinal).First();
+                WalkActor(first, leader, anchor => leader.Mask.At(anchor).Contains(sourceTrigger));
+                Assert.That(session.Ready(trap.AssignmentId), Is.False);
+            }
+            WalkToTerminal(first, floor1.FloorInstanceId);
+            var due = session.TransferDue;
+            Assert.That(due.IsInitialized, Is.True);
+            var source = session.Roster;
+            Assert.That(source.SelectMany(a => a.Mask.At(a.Anchor)).All(cell => geometry.Region(cell) == session.CompletionRegion), Is.True);
+            long before = due.SubMillisecond == 0 ? due.Milliseconds - 1 : due.Milliseconds;
+            Observe(before);
+            Drain(1);
+            Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
+            Assert.That(session.LandedAt.IsInitialized, Is.False);
+            Assert.Throws<InvalidOperationException>(() => session.StartStep(source[0].Id, 0, 1));
+
+            Observe(due.AddMicroseconds(due.SubMillisecond == 0 ? 0 : 1000 - due.SubMillisecond).Milliseconds);
+            int pauses = Drain(1);
+            Assert.That(pauses, Is.EqualTo(2), "Pause after destination maintenance and after landing before source maintenance");
+            Assert.That(session.OccupiedFloor, Is.EqualTo(floor2.FloorInstanceId));
+            Assert.That(session.LandedAt, Is.EqualTo(due));
+            Assert.That(session.TerminalCount, Is.Zero);
+            var landed = session.Roster;
+            Assert.That(landed.Select(a => (a.Id, a.Health)), Is.EqualTo(source.Select(a => (a.Id, a.Health))));
+            Assert.That(landed.All(a => a.Visit.EndsWith(floor2.FloorInstanceId, StringComparison.Ordinal)), Is.True);
+            var cells = landed.SelectMany(a => a.Mask.At(a.Anchor)).ToArray();
+            Assert.That(cells.Distinct().Count(), Is.EqualTo(cells.Length));
+            Assert.That(cells.All(cell => session.Geometry.Region(cell) == session.Geometry.EntranceRegion), Is.True);
+            if (admitSecond)
+            {
+                long ordinal = session.OpportunityOrdinal;
+                Observe(opportunityDue - 1);
+                Drain(1);
+                Assert.That(session.OpportunityOrdinal, Is.EqualTo(ordinal));
+                Observe(opportunityDue);
+                Drain(1);
+                Assert.That(session.OpportunityOrdinal, Is.EqualTo(ordinal + 1));
+                Assert.That(session.LastOpportunity, Is.EqualTo(opportunityDue));
+                Assert.That(session.NextSequence, Is.EqualTo(first + 1), "The authored trap-only route has no lawful demand");
+                int second = session.AdmitManual();
+                Assert.That(second, Is.EqualTo(first + 1));
+                Assert.That(session.OriginFor(second), Is.EqualTo(session.ProcessedThrough));
+                Assert.That(session.OriginFor(second), Is.Not.EqualTo(session.OriginFor(first)));
+                Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
+                Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
+                Assert.Throws<InvalidOperationException>(() => session.AdmitManual());
+                Assert.That(session.NextSequence, Is.EqualTo(first + 2));
+
+                var firstStep = StartIndependentStep(first);
+                var secondStep = StartIndependentStep(second);
+                var firstDeadline = session.OriginFor(first).AddMicroseconds(session.LocalDeadlineFor(first).Value);
+                var secondDeadline = session.OriginFor(second).AddMicroseconds(session.LocalDeadlineFor(second).Value);
+                Assert.That(firstDeadline, Is.EqualTo(secondDeadline));
+                Observe(Ceiling(firstDeadline));
+                Assert.That(Drain(1), Is.GreaterThanOrEqualTo(1));
+                Assert.That(session.RosterFor(first).Single(a => a.Id == firstStep.Actor).Anchor, Is.EqualTo(firstStep.End));
+                Assert.That(session.RosterFor(second).Single(a => a.Id == secondStep.Actor).Anchor, Is.EqualTo(secondStep.End));
+
+                WalkToTerminal(second, floor1.FloorInstanceId);
+                Assert.That(session.WaitingForVacancy(second), Is.True);
+                Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
+                Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
+
+                var trapRoom = floor2.Layout.Rooms.Single(room => room.RoomInstanceId == destinationTrap.RoomInstanceId);
+                var roomSize = h.F.Production.Catalog.Rooms.Single(room => room.RoomDefinitionId == trapRoom.RoomDefinitionId).GrossFootprint;
+                var trigger = FineProjection.ToFloor(destinationLocal, roomSize.Width * FineProjection.Scale,
+                    roomSize.Height * FineProjection.Scale, trapRoom.Anchor, trapRoom.Orientation);
+                Assert.That(session.Ready(destinationTrap.AssignmentId), Is.True);
+                var leading = session.RosterFor(first).OrderByDescending(actor => actor.Anchor.Y)
+                    .ThenBy(actor => actor.Id, StringComparer.Ordinal).First();
+                WalkActor(first, leading, anchor => leading.Mask.At(anchor).Contains(trigger));
+                Assert.That(session.Ready(destinationTrap.AssignmentId), Is.False);
+                Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
+                Assert.That(session.WaitingForVacancy(second), Is.True);
+                double originalPayment = session.PaymentBasis(destinationTrap.AssignmentId);
+                double spentBefore = session.RestorationSpent;
+                Assert.That(h.Inputs.TrapRestoration.TryRule(destinationTrap.OptionId, out var restorationRule), Is.True);
+
+                WalkToTerminal(first, floor2.FloorInstanceId);
+                Assert.That(session.Ready(destinationTrap.AssignmentId), Is.True);
+                Assert.That(session.RestorationSpent - spentBefore, Is.EqualTo(restorationRule.Cost));
+                Assert.That(session.PaymentBasis(destinationTrap.AssignmentId), Is.EqualTo(originalPayment));
+                var departure = session.TerminalFor(first);
+                Assert.That(departure, Is.Not.Null);
+                if (reachBothFloors)
+                    CollectionAssert.AreEqual(new[] { trap.AssignmentId, destinationTrap.AssignmentId }, departure.ActivatedTrapAssignments);
+                Assert.That(session.FloorFor(first), Is.Null);
+                Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
+                Assert.That(session.WaitingForVacancy(second), Is.False);
+                var secondDue = session.TransferDueFor(second);
+                Assert.That(secondDue.CompareTo(departure.At), Is.GreaterThan(0));
+                Observe(Ceiling(secondDue));
+                AssertOccupationNeedsMaintenance(second, secondDue);
+                Drain(1);
+                Assert.That(session.FloorFor(second), Is.EqualTo(floor2.FloorInstanceId));
+                Assert.That(session.TerminalFor(first), Is.SameAs(departure));
+                Assert.That(session.RestorationSpent - spentBefore, Is.EqualTo(restorationRule.Cost),
+                    "Repeated maintenance at authenticated landing cannot debit the same readiness right twice.");
+
+                WalkToTerminal(second, floor2.FloorInstanceId);
+                Assert.That(session.TerminalCount, Is.EqualTo(2));
+                Assert.That(session.TerminalFor(second).RunId, Is.Not.EqualTo(departure.RunId));
+                Assert.That(session.NextSequence, Is.EqualTo(first + 2));
+            }
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+            long monoUsedBefore = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+            Assert.That(session.VerifyReference(1, out int cuts, out int retained, out int bytes), Is.True);
+            long replayAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+            timer.Stop();
+            using (var process = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                string allocation = replayAllocated > 0 ? replayAllocated.ToString() : "counter unavailable";
+                TestContext.WriteLine($"reconstruction thread allocation={allocation}, mono-used-before={monoUsedBefore}, " +
+                    $"mono-used-after={UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong()}, process-peak={process.PeakWorkingSet64}");
+            }
+            Assert.That(session.VerifyReference(11, out _, out _, out _, reverseParties: true), Is.True);
+            TestContext.WriteLine($"fine landing: due={due.Milliseconds}.{due.SubMillisecond:D3} ms cuts={cuts} inputs={retained} projection-bytes={bytes} replay-ms={timer.Elapsed.TotalMilliseconds:F2}");
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+            CollectionAssert.AreEqual(root, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+            void AssertOccupationNeedsMaintenance(int run, FineOuterTime at)
+            {
+                const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+                var token = session.Begin();
+                var transaction = typeof(FineDetachedForeground).GetField("current", fields).GetValue(session);
+                var working = transaction.GetType().GetField("Working", fields).GetValue(transaction);
+                var parties = (System.Collections.IDictionary)working.GetType().GetField("Expeditions", fields).GetValue(working);
+                var blocked = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+                    typeof(FineDetachedForeground).GetMethod("Land", fields).Invoke(session,
+                        new[] { working, parties[run], (object)new FineForegroundClock.Cut(at, FineForegroundPhase.Occupation, run) }));
+                Assert.That(blocked.InnerException?.Message, Is.EqualTo("fine.foreground.maintenance_required"));
+                session.Abandon(token);
+                Assert.That(session.FloorFor(run), Is.EqualTo(floor1.FloorInstanceId));
+            }
+
+            long Ceiling(FineOuterTime at) => at.Milliseconds + (at.SubMillisecond == 0 ? 0 : 1);
+
+            (string Actor, FineCell End) StartIndependentStep(int run)
+            {
+                var layout = session.GeometryFor(run);
+                var actors = session.RosterFor(run);
+                foreach (var actor in actors)
+                {
+                    var blocked = new HashSet<FineCell>(actors.Where(a => a.Id != actor.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                    foreach (var delta in new[] { new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, 1), new FineCell(0, -1) })
+                    {
+                        if (!layout.CanStep(actor.Mask, actor.Anchor, delta.X, delta.Y) ||
+                            FineTranslation.ExposedCells(actor.Mask, actor.Anchor, delta.X, delta.Y).Overlaps(blocked)) continue;
+                        session.StartStep(run, actor.Id, delta.X, delta.Y);
+                        return (actor.Id, actor.Anchor.Offset(delta.X, delta.Y));
+                    }
+                }
+                throw new AssertionException("Expected an independent lawful cardinal move inside the entrance");
+            }
+
+            void WalkToTerminal(int run, string startingFloor)
+            {
+                var layout = session.GeometryFor(run);
+                var placed = new HashSet<string>(StringComparer.Ordinal);
+                while (placed.Count < session.RosterFor(run).Length && !session.TransferDueFor(run).IsInitialized &&
+                    !session.WaitingForVacancy(run) && session.FloorFor(run) == startingFloor)
+                {
+                    var bodies = session.RosterFor(run);
+                    var member = bodies.Where(a => !placed.Contains(a.Id)).OrderByDescending(a => a.Anchor.Y)
+                        .ThenBy(a => a.Id, StringComparer.Ordinal).First();
+                    WalkActor(run, member, anchor =>
+                        member.Mask.At(anchor).All(cell => layout.Region(cell) == session.CompletionFor(run)));
+                    placed.Add(member.Id);
+                }
+            }
+
+            void WalkActor(int run, FineMotion.ActorDefinition member, Func<FineCell, bool> isGoal)
+            {
+                var startingFloor = session.FloorFor(run);
+                var layout = session.GeometryFor(run);
+                var blocked = new HashSet<FineCell>(session.RosterFor(run).Where(a => a.Id != member.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                var frontier = new Queue<FineCell>();
+                var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
+                frontier.Enqueue(member.Anchor);
+                while (frontier.Count > 0)
+                {
+                    var from = frontier.Dequeue();
+                    for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        if (dx == 0 && dy == 0 || !layout.CanStep(member.Mask, from, dx, dy)) continue;
+                        var to = from.Offset(dx, dy);
+                        if (parents.ContainsKey(to) || FineTranslation.ExposedCells(member.Mask, from, dx, dy).Overlaps(blocked)) continue;
+                        parents.Add(to, from);
+                        frontier.Enqueue(to);
+                    }
+                }
+                var goal = parents.Keys.Where(isGoal).OrderByDescending(a => a.Y).ThenByDescending(a => a.X).First();
+                var path = new List<FineCell> { goal };
+                while (!path.Last().Equals(member.Anchor)) path.Add(parents[path.Last()]);
+                path.Reverse();
+                for (int i = 1; i < path.Count; i++)
+                {
+                    session.StartStep(run, member.Id, path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y);
+                    while (session.LocalDeadlineFor(run) is long deadline)
+                    {
+                        Observe(Ceiling(session.OriginFor(run).AddMicroseconds(deadline)));
+                        Drain(1);
+                    }
+                    if (session.TransferDueFor(run).IsInitialized || session.WaitingForVacancy(run) ||
+                        session.FloorFor(run) != startingFloor) break;
+                }
+            }
+
+            void Observe(long through)
+            {
+                Assert.That(through, Is.GreaterThanOrEqualTo(elapsed));
+                elapsed = through;
+                h.Wall.Seconds = 100 + through / 1000;
+                h.Wall.Fraction = (int)((through % 1000) * 10000 + 1);
+                session.Observe();
+            }
+
+            int Drain(int grant)
+            {
+                int paused = 0;
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    var token = session.Begin();
+                    string occupied = session.OccupiedFloor;
+                    int completed = session.TerminalCount;
+                    int allocator = session.NextSequence;
+                    string follower = session.FloorFor(allocator - 1);
+                    while (!session.Advance(token, grant))
+                    {
+                        paused++;
+                        Assert.That(session.OccupiedFloor, Is.EqualTo(occupied));
+                        Assert.That(session.TerminalCount, Is.EqualTo(completed));
+                        Assert.That(session.NextSequence, Is.EqualTo(allocator));
+                        Assert.That(session.FloorFor(allocator - 1), Is.EqualTo(follower));
+                    }
+                    session.Promote(token);
+                }
+                return paused;
+            }
+        }
+
+        [Test]
+        public void FineDetachedForegroundEarnsPaidResearchOnlyOnCompleteTick()
+        {
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var committed = h.Service.CommitPhaseFiveBRun(h.Current,
+                new RunSimulationService(h.Inputs.Configuration, h.Inputs.Loot), RunPostureResolver.BalancedId);
+            Assert.That(committed.IsSuccess, Is.True, committed.Reason);
+            Assert.That(h.Current.runHistory.LatestOutcome.CombatExecutable, Is.EqualTo(ActualLevelCombatRules.Executable));
+            using var scope = new RootScope(h);
+            scope.Pulse(107);
+            var payment = scope.Root.StartConfiguredPaidResearch();
+            Assert.That(payment.Succeeded, Is.True, payment.FeedbackLocalizationKey);
+            Assert.That(payment.WouldChargeCosts, Is.True);
+            var paid = h.Current.researchProgress;
+            Assert.That(paid.ProgressUnits, Is.Zero);
+            Assert.That(paid.StartClosedThrough, Is.EqualTo(7000));
+            Assert.That(paid.RuleSourceIdUsed, Does.Contain(".v2."));
+            var original = h.Service.CanonicalSession.GetCurrentBytes();
+            var item = h.Current.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments.Single();
+            var session = h.Service.OpenDetachedFineForeground(
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"),
+                new[] { new FineDetachedForeground.Address(item.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero) }, automaticMovement: false);
+            h.Wall.Seconds = 110;
+            h.Wall.Fraction = 1;
+            session.Observe();
+            var token = session.Begin();
+            Assert.That(session.Advance(token, 1), Is.True);
+            Assert.That(session.PaidResearchUnits, Is.Zero);
+            session.Abandon(token);
+            token = session.Begin();
+            Assert.That(session.Advance(token, 1), Is.True);
+            session.Promote(token);
+            Assert.That(session.ClosedThrough, Is.EqualTo(10000));
+            Assert.That(session.PaidResearchUnits, Is.EqualTo(3000));
+            Assert.That(h.Current.researchProgress.ProgressUnits, Is.Zero);
+            Assert.That(session.VerifyReference(1, out _, out _, out _), Is.True);
+            CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
+            CollectionAssert.AreEqual(original, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 
         [Test]

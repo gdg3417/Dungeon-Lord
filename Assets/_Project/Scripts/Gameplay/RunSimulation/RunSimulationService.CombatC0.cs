@@ -8,6 +8,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 {
     public sealed partial class RunSimulationService
     {
+        internal FineActualCombat OpenFineCombat(FineFloorGeometry floor, FineMotion motion, FineWithdrawal withdrawal,
+            ActualLevelCombatRules rules, string room, IEnumerable<FineActualCombat.Binding> bindings,
+            int roundMicroseconds, int corpseIncomingPercent, IReadOnlyDictionary<FineCell, int> obstacles = null)
+        {
+            var combat = _config.CombatC0?.Capture() ?? throw new InvalidOperationException("fine.combat.rules_unavailable");
+            return new FineActualCombat(floor, motion, withdrawal, rules, combat, room, bindings,
+                roundMicroseconds, corpseIncomingPercent, obstacles);
+        }
+
         private IEnumerable<RunStep> ResolveCombatRoom(MvpOrderedRouteRoom room, RunParty party,
             List<RunEncounterEvent> traps, List<RunSpatialEvent> evidence, RunPostureConfig posture,
             double mana, SpatialRoomResolution result, RunExecution execution)

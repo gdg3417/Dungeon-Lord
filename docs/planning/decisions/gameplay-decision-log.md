@@ -21,6 +21,15 @@ The owner ratified the final W1–9 registers, W10 v1.0 and Lore Reconciliation 
 | [World lore amendment](workshops-1-10-world-lore-amendment.md) | W10 L1–L5 and the verbatim L3g amendment control approved successor lore interpretation. The canonical world manuscript is external. Owner application remains pending. Approved lore carries no extra runtime system. |
 | [AI development authority](../../../Docs/process/AI_Model_Selection_Policy.md#authority-and-role-boundaries) | W10 G1.01/G4.01–06 replace v2.2's universal Codex-only scope and automatic permanent-review triggers while preserving the active Codex defaults and normal focused future maintenance. |
 
+## PR #285 owner decision on native accepted-input provenance
+
+Approve a bounded independent H1 publication receipt under the local fault model. Preserve System Spec 25, authentic clock credit, exact causal reconstruction and one canonical writer. Device-held keys, backend verification and comprehensive adversarial tamper resistance remain deferred. See the [native registry and acceptance boundary](phase-8-fine-native-registry.md#owner-amendment-to-the-phase-8-native-accepted-input-integrity-boundary).
+
+
+## PR #285 owner amendment to DL-GAME-030 and DL-GAME-042
+
+The fine-geometry successor covers all five enabled ordinary adventurer classes, Goblin, Skeleton, their supported actual levels, current traps and reusable loot nodes. Shield Brace, Precision Shot, Shaman Support, Rallying Order and Dread Presence enter implementation and activation in the subsequent playable combat and progression expansion. Their approved designs, authored identities, disabled production profiles, MVP roadmap placement and future acceptance requirements remain in force. The successor retains separate ability reach, delivery, action selection, effects and cooldown boundaries for that expansion. This amendment approves no new tuning manifest.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
@@ -240,6 +249,16 @@ For ineffective-combat withdrawal, living adventurers retrace the previously wal
 The fallback completes the triggering round and preserves actual positions and condition. Defenders hold position during withdrawal and permit passage on previously walked traversable tiles. Resolve already-reached pending traps at the initiating tile through event-time authorization. Prior trap decisions stand. Preserve earned carried loot and earlier floor evidence. An interrupted room earns no clear and the interrupted floor earns no completion knowledge.
 
 Same-room pursuit was optional. The fixed-anchor encounter resolves as a single staged interaction and has no pursuit timing or bounded re-engagement rules. Pursuit is deferred until post-MVP. Pursuit outside a monster’s stationed room is excluded from MVP.
+
+#### 2026-12-11 owner amendment to DL-GAME-042 for fine geometry
+
+**Scope and precedence.** The owner approved the Protected Retreat MVP policy for isolated fine-geometry execution in PR #285. For that successor it supersedes the reverse-only and advance-feasibility clauses of the December 2 amendment above, Workshop 3 S3.07a–i and S4.09, and the Stage A spatial contract. Historical coarse executables, captures, policies and source-specific verdicts retain their original meaning. The amendment neither activates fine geometry in production nor qualifies the original failed search campaigns.
+
+- Complete the triggering round and retain committed positions, condition, effects, carried loot and reached obligations. Make the occupied floor's Entrance Hall the party objective. Use actual individual movement along the fastest known lawful route by estimated travel time, including a known authenticated shortcut before first traversal. Preserve known optional egress and exclude new optional exploration, hidden connections and new loot objectives.
+- Disable new monster attacks and pursuit. Living monsters cooperate where the retreat path is obstructed. They may move proactively within their stationed rooms, with full-body sweep clearance, exclusive occupancy and positive movement time. Local coordination, waiting and legitimate replanning are lawful. Global minimum defender travel, preflight checks, complete inverse witnesses, ordinary movement vetoes and a complete return guarantee before movement are superseded.
+- Resolve reached contacts and applicable traps with their existing authorization, clocks, actual effects and casualties. Keep corpse terrain, all-survivor entrance regrouping, wipe precedence, floor occupancy, atomic transfer and exact-once settlement. Missing knowledge, physical blockage, unresolved local coordination and technical exhaustion retain authentic state. None confers arrival or settlement.
+- Admit the versioned authored policy `retreat.protected` version `1` with the execution rules and keep that selection pinned for deterministic reconstruction. Unsupported identities or versions fail explicitly. Contested retreat, player settings and successor persistence remain outside this scope.
+
 
 ### DL-GAME-043 Combat and recruitment qualification and source precedence
 

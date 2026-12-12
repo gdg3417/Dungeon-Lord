@@ -514,6 +514,76 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 session.PrepareLiveReplacement(snapshot, owned.State, owned.Investment), false, recover: true);
         }
 
+        internal static NativeCanonicalSaveResult AcceptFineBootstrapObservation(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            ForegroundObservation observation)
+        {
+            var prior = session?.GetCurrentBytes();
+            if (context?.IsFineNative != true || prior == null || observation?.IsIssuedBy(context.FineObservationOwner) != true ||
+                observation.Context != ForegroundObservationContext.EligibleForeground)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+            var validated = session.ValidateForegroundPredecessor(context, out var owned);
+            if (owned == null || validated.FinePublication == null ||
+                !CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _) ||
+                !observation.Matches(session, runtime))
+                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+            var candidate = FineNativeBootstrap.Accept(prior, validated.FinePublication, observation, limits.Canonical.Serialized);
+            return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
+                PublishFineBootstrap(path, files, prior, candidate, context, limits);
+        }
+
+        internal static NativeCanonicalSaveResult PublishFineBootstrapCreation(string path, ISpatialMigrationFileSystem files,
+            byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
+            PublishFineBootstrap(path, files, null, candidate, context, limits);
+
+        private static NativeCanonicalSaveResult PublishFineBootstrap(string path, ISpatialMigrationFileSystem files,
+            byte[] original, byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            if (context?.IsFineNative != true)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
+            string reason = ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate,
+                limits.Canonical.Serialized, bytes => DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication);
+            return reason == null ? OpenFineBootstrap(path, files, context, limits) :
+                new NativeCanonicalSaveResult(reason, null, null, null);
+        }
+
+        internal static NativeCanonicalSaveResult OpenFineBootstrap(string path, ISpatialMigrationFileSystem files,
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            if (context?.IsFineNative != true)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
+            try
+            {
+                if (string.IsNullOrEmpty(path) || System.IO.Path.GetFullPath(path) != path ||
+                    !files.IsPathContainedWithoutRedirection(System.IO.Path.GetDirectoryName(path), path))
+                    return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+                if (files.Exists(path))
+                {
+                    var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
+                    if (ContractJson.TryParse(files.ReadAllBytes(path), limits.Canonical.Serialized, issues, out var root) &&
+                        root.Kind == ContractJsonKind.Object && root.Fields.Count >= 3 &&
+                        root.Fields[0].Key == "schema" && root.Fields[0].Value.Text == "save_root" &&
+                        root.Fields[1].Key == "schemaVersion" && root.Fields[2].Key == "primary" &&
+                        root.Fields[2].Value.Kind == ContractJsonKind.Object &&
+                        ContractJson.Int(root.Fields[1].Value, out int schema) && schema >= 1 &&
+                        schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction)
+                        return new NativeCanonicalSaveResult(RecoveryEpisode.ObsoleteDevelopmentSave, null, null, null);
+                }
+                var state = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
+                    bytes => DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication, out var active);
+                if (state == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
+                {
+                    var reopened = DetachedCanonicalSaveSession.OpenForegroundReadback(active, context, limits);
+                    var validation = reopened.ForegroundValidation;
+                    if (reopened.IsSuccess && validation?.FinePublication != null &&
+                        CanonicalMvpRouteProjection.TryPublishValidated(validation, context.Production, out var runtime, out _))
+                        return new NativeCanonicalSaveResult(null, reopened.Session, validation, runtime);
+                }
+            }
+            catch { }
+            return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+        }
+
         private DetachedCanonicalWriteResult PrepareAndPersist(string activePath,
             ISpatialMigrationFileSystem fileSystem, DetachedCanonicalSaveSession session,
             DetachedCanonicalSaveSessionResult prepared, bool roomEffect, bool ordinarySpend = false, bool recover = false,

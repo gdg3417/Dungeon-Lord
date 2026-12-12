@@ -1,0 +1,108 @@
+using System;
+using System.Linq;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    // An acknowledged intent is evidence of an edit, not authority to mutate
+    // placement or economics. Canonical Save Changes must revalidate it.
+    [Serializable]
+    internal sealed class FineDraftReposition
+    {
+        public string FloorInstanceId, AssignmentId;
+        public FineDraftLocation Source, Destination;
+
+        internal bool HasExactPayload => !string.IsNullOrWhiteSpace(FloorInstanceId) &&
+            !string.IsNullOrWhiteSpace(AssignmentId) && Source?.HasExactPayload == true &&
+            Destination?.HasExactPayload == true;
+
+        internal FineDraftReposition Copy() => new FineDraftReposition
+        {
+            FloorInstanceId = FloorInstanceId, AssignmentId = AssignmentId,
+            Source = Source?.Copy(), Destination = Destination?.Copy()
+        };
+    }
+
+    [Serializable]
+    internal sealed class FineDraftLocation
+    {
+        public string RoomInstanceId, EdgeId, EdgeLineage;
+        public int Segment, X, Y, QuarterTurns;
+
+        internal bool HasExactPayload => X >= 0 && Y >= 0 && QuarterTurns >= 0 && QuarterTurns < 4 &&
+            (!string.IsNullOrWhiteSpace(RoomInstanceId)
+                ? string.IsNullOrEmpty(EdgeId) && string.IsNullOrEmpty(EdgeLineage) && Segment == -1
+                : string.IsNullOrEmpty(RoomInstanceId) && !string.IsNullOrWhiteSpace(EdgeId) &&
+                    EdgeLineage?.Length == 64 && EdgeLineage.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f') &&
+                    Segment >= 0 && X < FineProjection.Scale && Y < FineProjection.Scale);
+
+        internal FineDraftLocation Copy() => (FineDraftLocation)MemberwiseClone();
+    }
+
+    [Serializable]
+    internal sealed class FineDraftCommandRecord
+    {
+        public long Sequence;
+        public FineDraftReposition Reposition;
+
+        internal static FineDraftCommandRecord From(DungeonDraftCommand value)
+        {
+            if (value.Kind != DungeonDraftCommandKind.FineReposition || !value.HasExactPayload)
+                throw new ArgumentException();
+            return new FineDraftCommandRecord { Sequence = value.Sequence, Reposition = value.FineReposition };
+        }
+
+        internal DungeonDraftCommand Expand() => new DungeonDraftCommand
+        {
+            Sequence = Sequence, Kind = DungeonDraftCommandKind.FineReposition, FineReposition = Reposition
+        };
+    }
+
+    [Serializable]
+    internal sealed class FineDraftJournalRecord
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineDraftCommandRecord[] Commands;
+
+        internal static FineDraftJournalRecord From(DungeonDraftJournal value) => new FineDraftJournalRecord
+        {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId,
+            BaselineFingerprint = value.BaselineFingerprint, RuleIdentity = value.RuleIdentity,
+            PrefixSequence = value.PrefixSequence, Commands = value.Commands.Select(FineDraftCommandRecord.From).ToArray()
+        };
+
+        internal DungeonDraftJournal Expand() => new DungeonDraftJournal
+        {
+            FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint,
+            RuleIdentity = RuleIdentity, PrefixSequence = PrefixSequence,
+            Commands = Commands?.Select(command => command?.Expand()).ToArray()
+        };
+    }
+
+    [Serializable]
+    internal sealed class FineDraftCandidateRecord
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineDraftCommandRecord[] Commands;
+
+        internal static FineDraftCandidateRecord From(DungeonDraftCandidate value) => new FineDraftCandidateRecord
+        {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, Commands = value.Commands.Select(FineDraftCommandRecord.From).ToArray()
+        };
+
+        internal DungeonDraftCandidate Expand() => new DungeonDraftCandidate
+        {
+            Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence,
+            PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion,
+            RuleIdentity = RuleIdentity, Commands = Commands?.Select(command => command?.Expand()).ToArray()
+        };
+    }
+}
