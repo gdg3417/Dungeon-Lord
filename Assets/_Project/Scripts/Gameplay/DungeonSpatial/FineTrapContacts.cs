@@ -182,7 +182,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var contact = new FineReachedTrap(pair.Key, actor, visit, pose, pair.Value.OrderBy(cell => cell).ToArray(),
                     pair.Value.Any(endpoint.Contains), now, checked(now + interval));
-                if (canAuthorize != null && spent.Contains(pair.Key.AssignmentId))
+                if (canAuthorize != null ? spent.Contains(pair.Key.AssignmentId) :
+                    visitActivations.Contains((visit, pair.Key.AssignmentId)))
                     outcomes.Add(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
                 else if (!pending.Add(contact))
                     throw new InvalidOperationException("fine.trap.duplicate_reached_contact");

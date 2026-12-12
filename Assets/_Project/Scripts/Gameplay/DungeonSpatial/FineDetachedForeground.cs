@@ -183,9 +183,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             inputs = context.RecoveryInputs;
             var rules = inputs.Progression.Combat;
             var config = inputs.Configuration;
+            // A validated closed, empty root proves initial vacancy. Reuse the
+            // canonical restoration order before pinning incoming occupation.
+            var admissionRuntime = CopyRuntime(runtime);
+            var continuity = owned.MonsterContinuity.Copy();
+            double available = admissionRuntime.structureRuntime.ManaReserve;
+            var maintenance = MonsterContinuity.RestoreVacant(continuity, owned.State, inputs.Monsters,
+                available, new HashSet<string>(StringComparer.Ordinal), inputs.TrapRestoration, owned.TrapApparatus,
+                owned.CorridorContent);
+            admissionRuntime.structureRuntime.ManaReserve = maintenance.Wallet;
             snapshot = ActiveFloorRunSnapshot.Create(owned, context.Production, config, context.Limits,
-                inputs.Loot, null, runtime, RunPostureResolver.BalancedId,
-                inputs.TrapPermission(owned.CompletedResearch), owned.MonsterContinuity);
+                inputs.Loot, null, admissionRuntime, RunPostureResolver.BalancedId,
+                inputs.TrapPermission(owned.CompletedResearch), continuity);
             snapshot.BindActiveMana(rules.Identity);
             sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
             if (sequence == int.MaxValue) throw new InvalidOperationException(Unsupported);
@@ -280,8 +289,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!clock.TryClose(clock.SelectExpeditionMotion(admittedAt, sequence, motion, null), false))
                 throw new InvalidOperationException(Invalid);
             confirmed = new State {
-                Clock = clock, Motion = motion, Apparatus = owned.TrapApparatus,
-                Runtime = CopyRuntime(runtime), TickOrdinal = start / tickWidth, Continuity = owned.MonsterContinuity.Copy()
+                Clock = clock, Motion = motion, Apparatus = maintenance.Traps,
+                Runtime = admissionRuntime, TickOrdinal = start / tickWidth, Continuity = continuity,
+                RestorationSpent = maintenance.TrapRestoration
             };
             AdmissionIdentity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
             {
@@ -292,6 +302,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(1);
                 writer.Write(start);
                 writer.Write(admission.Capture(sequence, snapshot, inputs.TwoFloor.Timing));
+                writer.Write(ApparatusBytes(maintenance.Traps));
                 foreach (var deployment in deployments) writer.Write(deployment.Trigger.PlacementBinding);
             }));
 

@@ -1950,10 +1950,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(before, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 
-        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false)]
-        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, false)]
-        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true)]
-        public void FineDetachedForegroundAuthenticatesReachedApparatusAndPromotesOneExactTimestamp(string option, int width, bool corridor)
+        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false, true)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, false, true)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, true)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, false)]
+        public void FineDetachedForegroundAuthenticatesReachedApparatusAndPromotesOneExactTimestamp(string option, int width, bool corridor, bool funded)
         {
             var fixture = AuthoredFineTrapFixture(option, corridor);
             var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
@@ -1971,6 +1972,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 assignment = h.Current.corridorContent.Assignments.Single().AssignmentId;
             }
             else assignment = floor.RoomContents.Assignments.Single().AssignmentId;
+            if (!funded)
+            {
+                var depleted = h.Service.SetQaMana(h.Current, false);
+                Assert.That(depleted.IsSuccess, Is.True, depleted.Reason);
+            }
             var original = h.Service.CanonicalSession.GetCurrentBytes();
             var room = floor.Layout.Rooms.Single();
             var shape = fixture.Production.Catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
@@ -2113,7 +2119,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             if (corridor) VerifyVacancyAndRecovery();
             var previousRoot = session.Begin();
-            var currentWallet = h.Service.SetQaMana(h.Current, false);
+            var currentWallet = h.Service.SetQaMana(h.Current, !funded);
             Assert.That(currentWallet.IsSuccess, Is.True, currentWallet.Reason);
             Assert.That(h.Service.CanonicalSession.GetCurrentBytes(), Is.Not.EqualTo(original));
             Assert.Throws<InvalidOperationException>(() => session.Advance(previousRoot, 1));
@@ -2175,16 +2181,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(session.Roster.All(a => a.Mask.At(a.Anchor).All(p => geometry.Region(p) == session.CompletionRegion)), Is.True);
                 Assert.That(session.TerminalCount, Is.EqualTo(1));
                 Assert.That(session.ClearedRooms, Is.Zero);
-                Assert.That(session.RestorationSpent, Is.EqualTo(4));
-                Assert.That(session.Ready(assignment), Is.True);
+                Assert.That(session.RestorationSpent, Is.EqualTo(funded ? 4 : 0));
+                Assert.That(session.Ready(assignment), Is.EqualTo(funded));
                 Assert.That(session.PaymentBasis(assignment), Is.EqualTo(basis));
                 Assert.That(session.VerifyReference(1, out var retiredCuts, out _, out var retiredBytes), Is.True);
                 Assert.That(session.VerifyReference(7, out var wideRetiredCuts, out _, out var wideRetiredBytes), Is.True);
                 Assert.That((retiredCuts, retiredBytes), Is.EqualTo((wideRetiredCuts, wideRetiredBytes)));
                 TestContext.WriteLine($"terminal: at={session.RetiredAt.Milliseconds}.{session.RetiredAt.SubMillisecond:D3} ms restoration={session.RestorationSpent} cuts={retiredCuts} bytes={retiredBytes}");
-                int nextTick = (int)((horizon / 10000 + 1) * 10000);
+                long nextTick = (horizon / 10000 + 1) * 10000;
+                if (!funded) nextTick += 300000;
                 Observe(nextTick);
                 Drain();
+                Assert.That(session.Ready(assignment), Is.True);
                 Assert.That(session.TerminalCount, Is.EqualTo(1));
                 Assert.That(session.RestorationSpent, Is.EqualTo(4));
                 Assert.Throws<InvalidOperationException>(() => session.StartStep(athlete.Id, 1, 0));
