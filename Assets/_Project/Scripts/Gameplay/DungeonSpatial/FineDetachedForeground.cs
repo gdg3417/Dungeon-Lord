@@ -84,12 +84,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        private readonly struct Input
+        {
+            internal readonly ForegroundObservation Observation;
+            internal readonly string Actor;
+            internal readonly int Dx, Dy;
+
+            internal Input(ForegroundObservation observation) : this() { Observation = observation; }
+            internal Input(string actor, int dx, int dy) : this() { Actor = actor; Dx = dx; Dy = dy; }
+        }
+
         private readonly DetachedCanonicalSaveSession root;
         private readonly SaveService owner;
         private readonly TimeService time;
         private readonly DetachedCanonicalSaveSession.ForegroundPredecessor lineage;
         private readonly DetachedCompleteSaveValidationResult owned;
         private readonly SaveData rootRuntime;
+        private readonly DetachedCurrentTargetValidationContext validationContext;
+        private readonly byte[] manifest;
+        private readonly Address[] placements;
+        private readonly List<Input> transcript = new List<Input>();
         private readonly Deployment[] deployments;
         private readonly FineOuterTime admittedAt;
         private readonly long nextOuterWork;
@@ -131,12 +145,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (manifest == null || SpatialContractSha256.Compute(manifest) != ManifestSha256)
                 throw new ArgumentException("fine.foreground.unbound_content");
             var rows = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(manifest)).Rows;
-            return new FineDetachedForeground(owner, time, root, lineage, owned, context, runtime, rows, placement);
+            return new FineDetachedForeground(owner, time, root, lineage, owned, context, runtime, rows, manifest, placement);
         }
 
         private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,
             DetachedCanonicalSaveSession.ForegroundPredecessor lineage, DetachedCompleteSaveValidationResult owned,
-            DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, IEnumerable<Address> placement)
+            DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, byte[] manifest, IEnumerable<Address> placement)
         {
             this.root = root;
             this.owner = owner;
@@ -144,6 +158,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.lineage = lineage;
             this.owned = owned;
             rootRuntime = runtime;
+            validationContext = context;
+            this.manifest = (byte[])manifest.Clone();
+            placements = placement.OrderBy(a => a.Assignment, StringComparer.Ordinal).ToArray();
             serializationLimits = context.Limits.Serialized;
             inputs = context.RecoveryInputs;
             var rules = inputs.Progression.Combat;
@@ -166,7 +183,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var catalog = context.Production.Catalog;
             Geometry = new FineFloorProjection(floor, catalog,
                 new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>()).Geometry;
-            var addresses = placement.OrderBy(a => a.Assignment, StringComparer.Ordinal).ToArray();
+            var addresses = placements;
             var captured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
                 .Where(t => t.FloorId == floor.FloorInstanceId).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
             if (captured.Length == 0 || !addresses.Select(a => a.Assignment).SequenceEqual(captured.Select(t => t.AssignmentId)))
@@ -175,7 +192,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var timing = rows.Single(r => r.Kind == "Timing").Values;
             var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
             var floorTag = snapshot.Floors[0].KnowledgeFingerprint;
-            deployments = captured.Select((trap, index) => Compile(trap, addresses[index], index)).ToArray();
+            var byAssignment = placements.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
+            var order = floor.RoomContents.Assignments.ToDictionary(a => a.AssignmentId, a => a.Sequence, StringComparer.Ordinal);
+            deployments = captured.OrderBy(t => order[t.AssignmentId]).ThenBy(t => t.AssignmentId, StringComparer.Ordinal)
+                .Select((trap, index) => Compile(trap, byAssignment[trap.AssignmentId], index)).ToArray();
 
             foreach (var pair in fixtures)
             {
@@ -293,26 +313,77 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal void Observe()
         {
             RequireIdle();
-            var observation = time.CaptureForegroundObservation(root);
+            ReserveTranscriptInput();
+            AcceptObservation(time.CaptureForegroundObservation(root));
+        }
+
+        private void AcceptObservation(ForegroundObservation observation)
+        {
             if (observation.Context != ForegroundObservationContext.EligibleForeground ||
                 !observation.IsCurrentFor(time) || !observation.Matches(root, rootRuntime))
                 throw new InvalidOperationException(Invalid);
             if (observation.CapturedThrough >= nextOuterWork) throw new InvalidOperationException(Unsupported);
+            if (observation.CapturedThrough == confirmed.Clock.AcceptedThrough.Milliseconds) return;
             var next = confirmed.Fork();
             next.Clock.Accept(observation.CapturedThrough);
+            transcript.Add(new Input(observation));
             confirmed = next;
         }
 
         internal void StartStep(string actor, int dx, int dy)
         {
             RequireIdle();
+            ReserveTranscriptInput();
             if (!confirmed.Clock.ProcessedThrough.Equals(confirmed.Clock.AcceptedThrough))
                 throw new InvalidOperationException("fine.foreground.owed_prefix");
             var next = confirmed.Fork();
             next.Motion.ReachDecisionTime(next.Clock.ProcessedThrough.ElapsedSince(admittedAt));
             if (next.Motion.Start(new[] { new FineMotion.Request(actor, dx, dy) }).Length != 1)
                 throw new InvalidOperationException("fine.foreground.motion_refused");
+            transcript.Add(new Input(actor, dx, dy));
             confirmed = next;
+        }
+
+        // Replay only externally authenticated commands and observations. Effect
+        // receipts are outputs and never accepted as replay inputs.
+        internal bool VerifyReference(int grant, out int cuts, out int retainedInputs, out int projectionBytes)
+        {
+            if (grant <= 0) throw new ArgumentOutOfRangeException(nameof(grant));
+            if (!RootCurrent()) throw new InvalidOperationException(Invalid);
+            var replay = Open(owner, time, validationContext, manifest, placements);
+            if (replay.AdmissionIdentity != AdmissionIdentity) throw new InvalidOperationException(Invalid);
+            int consumed = 0;
+            foreach (var input in transcript)
+            {
+                replay.DrainUntil(replay.confirmed.Clock.AcceptedThrough, grant, ref consumed);
+                if (input.Observation != null) replay.AcceptObservation(input.Observation);
+                else replay.StartStep(input.Actor, input.Dx, input.Dy);
+            }
+            replay.DrainUntil(confirmed.Clock.ProcessedThrough, grant, ref consumed);
+            cuts = consumed;
+            retainedInputs = transcript.Count;
+            projectionBytes = confirmed.Motion.CanonicalProjection().Length +
+                ApparatusBytes(confirmed.Apparatus).Length + Encoding.UTF8.GetByteCount(JsonUtility.ToJson(confirmed.Runtime));
+            return Matches(confirmed, replay.confirmed);
+        }
+
+        private void DrainUntil(FineOuterTime end, int grant, ref int consumed)
+        {
+            while (confirmed.Clock.ProcessedThrough.CompareTo(end) < 0)
+            {
+                var token = Begin();
+                while (!Advance(token, grant)) { }
+                Promote(token);
+                consumed = checked(consumed + 1);
+            }
+            if (!confirmed.Clock.ProcessedThrough.Equals(end))
+                throw new InvalidOperationException(Invalid);
+        }
+
+        private void ReserveTranscriptInput()
+        {
+            if (transcript.Count >= serializationLimits.MaximumCollectionRecords)
+                throw new InvalidOperationException("fine.foreground.work_exhausted");
         }
 
         private bool RootCurrent() => ReferenceEquals(owner.CanonicalSession, root) &&

@@ -2109,10 +2109,27 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.Wallet, Is.EqualTo(credited).Within(0.000000001));
             Assert.That(session.ClosedThrough, Is.EqualTo(10000));
             Assert.That(h.Current.totalTicks, Is.EqualTo(originalTicks));
+
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            long priorAlloc = GC.GetAllocatedBytesForCurrentThread();
+            Assert.That(session.VerifyReference(1, out int cuts, out int retainedInputs, out int bytes), Is.True);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - priorAlloc;
+            timer.Stop();
+            Assert.That(session.VerifyReference(7, out int widerCuts, out int widerInputs, out int widerBytes), Is.True);
+            Assert.That((widerCuts, widerInputs, widerBytes), Is.EqualTo((cuts, retainedInputs, bytes)));
+            TestContext.WriteLine($"reference replay: cuts={cuts} inputs={retainedInputs} projection-bytes={bytes} us={timer.Elapsed.TotalMilliseconds * 1000:F0} managed-thread-bytes={allocated}");
             CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
             CollectionAssert.AreEqual(original, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
             Assert.That(h.Current.trapApparatus.IsReady(trap.AssignmentId), Is.True);
             TestContext.WriteLine($"{option} steps={path.Length} reached-us={reached.ReachedAt} due-us={reached.Due} HP={effect.HealthBefore}->{effect.HealthAfter} nominal={effect.Damage} paid-basis={basis} horizon={horizon}");
+
+            var previousRoot = session.Begin();
+            var currentWallet = h.Service.SetQaMana(h.Current, false);
+            Assert.That(currentWallet.IsSuccess, Is.True, currentWallet.Reason);
+            Assert.That(h.Service.CanonicalSession.GetCurrentBytes(), Is.Not.EqualTo(original));
+            Assert.Throws<InvalidOperationException>(() => session.Advance(previousRoot, 1));
+            Assert.That(session.Ready(trap.AssignmentId), Is.False);
+            Assert.That(session.TotalTicks, Is.EqualTo(originalTicks + 1));
 
             FineDetachedForeground Open(FineCell local) => h.Service.OpenDetachedFineForeground(manifest,
                 new[] { new FineDetachedForeground.Address(trap.AssignmentId, local, CardinalOrientation.Zero) });
