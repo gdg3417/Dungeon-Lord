@@ -2421,11 +2421,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
 
-        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false)]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false)]
-        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true)]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true)]
-        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option, bool automatic)
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false, 1)]
+        [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true, 1)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 1)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, true, 5)]
+        public void FineDetachedForegroundConsumesPositiveOpportunityAndFightsStarterDefender(string option, bool automatic, int level)
         {
             var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
             var initial = fixture.State.Floors.Single();
@@ -2435,6 +2436,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
             var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            if (level > 1)
+            {
+                h.Service.ConfigureStructuralRemovalPolicy(h.F.RemovalPolicy);
+                var advance = MonsterologyAdvance(h.Current, level);
+                var quote = h.Service.PreviewImmediateMonsterAdvancement(h.Current, advance);
+                Assert.That(quote.IsAffordable, Is.True, quote.Reason);
+                var applied = h.Service.AdvanceMonsterImmediately(h.Current, advance, quote.MonsterProgressionCost,
+                    quote.RequiredReserveAfter, () => new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+                Assert.That(applied.IsSuccess, Is.True, applied.Reason);
+            }
             var issued = h.Service.AdvanceForeground(h.Current,
                 h.Time.CaptureForegroundObservation(h.Service.CanonicalSession), h.Inputs.Bootstrap.tickSeconds,
                 (_, __) => Assert.Fail("The initial opportunity is issued before the first tick."));
@@ -2462,6 +2473,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.FloorFor(sequence), Is.EqualTo(floor.FloorInstanceId));
             var body = session.Roster.Single(actor => !actor.Adventurer);
             var start = session.DefenderCondition(defender.AssignmentId);
+            Assert.That(start.Level, Is.EqualTo(level));
             Assert.That(body.Health, Is.EqualTo(start.Health));
             var stats = h.Inputs.Progression.Combat.Resolve(option, start.Level, requireEnabled: true);
             Assert.That(start.Health, Is.LessThanOrEqualTo(stats.MaxHealth));
@@ -2482,7 +2494,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 Assert.That(session.VerifyReference(11, out int cuts, out int observations, out int projected, reverseParties: true), Is.True);
                 watch.Stop();
-                Assert.That(observations, Is.EqualTo(3), "No endogenous movement commands belong in reference replay");
+                Assert.That(observations, Is.EqualTo(1), "Consecutive authenticated horizons retain only the latest endpoint");
                 TestContext.WriteLine($"live cuts={cuts}, projection subset bytes={projected}, replay-ms={watch.Elapsed.TotalMilliseconds:F2}");
                 CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
                 return;
@@ -2599,6 +2611,39 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(captured, h.Service.CanonicalSession.GetCurrentBytes());
         }
 
+
+        [Test]
+        public void FineDetachedForegroundHiddenStationDoesNotChangeUninformedMotion()
+        {
+            CollectionAssert.AreEqual(WalkBeforeDiscovery(new FineCell(4, 5)), WalkBeforeDiscovery(new FineCell(8, 8)));
+
+            (string Actor, FineCell Cell, int Health)[] WalkBeforeDiscovery(FineCell station)
+            {
+                var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false);
+                var initial = fixture.State.Floors.Single();
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(
+                    initial.RoomContents.Assignments.Single().AssignmentId, initial.FloorInstanceId)));
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+                var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
+                h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+                var item = h.Current.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments.Single();
+                var session = h.Service.OpenDetachedFineForeground(
+                    File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"),
+                    new[] { new FineDetachedForeground.Address(item.AssignmentId, station, CardinalOrientation.Zero) });
+                h.Wall.Fraction = 6000001;
+                session.Observe();
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    var token = session.Begin();
+                    while (!session.Advance(token, 1)) { }
+                    session.Promote(token);
+                }
+                Assert.That(session.CompletedCombatActions, Is.Zero);
+                Assert.That(session.ObservedDefenders, Is.Empty);
+                Assert.That(session.NavigationWork, Is.Positive);
+                return session.Roster.Where(body => body.Adventurer).Select(body => (body.Id, body.Anchor, body.Health)).ToArray();
+            }
+        }
 
         private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {

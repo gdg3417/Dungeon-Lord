@@ -778,7 +778,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal void Observe()
         {
             RequireIdle();
-            ReserveTranscriptInput();
             AcceptObservation(time.CaptureForegroundObservation(root));
         }
 
@@ -788,9 +787,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !observation.IsCurrentFor(time) || !observation.Matches(root, rootRuntime))
                 throw new InvalidOperationException(Invalid);
             if (observation.CapturedThrough == confirmed.Clock.AcceptedThrough.Milliseconds) return;
+            // Consecutive observed endpoints contain no outside command. The
+            // newest authenticated endpoint regenerates the same exact cuts.
+            bool replace = transcript.Count != 0 && transcript[transcript.Count - 1].Observation != null;
+            if (!replace) ReserveTranscriptInput();
             var next = confirmed.Fork();
             next.Clock.Accept(observation.CapturedThrough);
-            transcript.Add(new Input(observation));
+            if (replace) transcript[transcript.Count - 1] = new Input(observation);
+            else transcript.Add(new Input(observation));
             confirmed = next;
         }
 
