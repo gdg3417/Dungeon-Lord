@@ -36,7 +36,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal SaveData Current;
             internal Harness(bool paidResearch = false, bool native = false, bool starterRoute = false,
                 bool offlineResearch = false, bool projectCatalog = false, bool activeMana = false, bool traps = false,
-                Fixture preparedFixture = null, long startingWall = 100, bool monsterology = false, byte[] revival = null)
+                Fixture preparedFixture = null, long startingWall = 100, bool monsterology = false, byte[] revival = null, byte[][] boundInputs = null)
             {
                 var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
                 F = preparedFixture ?? Fixture.Create("\"researchPending\":null,\"researchProgress\":null", workloadProfile: profile);
@@ -54,7 +54,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         "\"schemaVersion\":20,").Replace(",\"trapApparatus\":[]", string.Empty);
                     F.FileSystem.Seed(F.ActivePath, Encoding.UTF8.GetBytes(prior));
                 }
-                Inputs = activeMana || traps ? WithActiveMana(F, traps, monsterology, revival) : projectCatalog ? CatalogBundle(F) :
+                Inputs = activeMana || traps ? WithActiveMana(F, traps, monsterology, revival, boundInputs: boundInputs) : projectCatalog ? CatalogBundle(F) :
                     offlineResearch ? OfflinePaidBundle(F) : paidResearch ? PaidBundle(F) : Bundle(F);
                 Wall.Seconds = startingWall;
                 Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds, Inputs.Bootstrap.timeRules.detectClockSkewSeconds,
@@ -78,8 +78,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             { var result = Step(seconds); Assert.That(result.IsSuccess, Is.True, result.Reason); }
         }
         private static RecoveryRuntimeInputs WithActiveMana(Fixture fixture, bool traps = false, bool monsterology = false,
-            byte[] revival = null, byte[] trapRules = null) =>
-            new RecoveryRuntimeInputs(Inputs(), fixture.Production,
+            byte[] revival = null, byte[] trapRules = null, byte[][] boundInputs = null) =>
+            new RecoveryRuntimeInputs(boundInputs ?? Inputs(), fixture.Production,
                 ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<UnityEngine.TextAsset>(
                     "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits,
                 fixture.Profile.Canonical,
@@ -2293,12 +2293,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        private static Fixture AuthoredFineTrapFixture(string option, bool corridor)
+        private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {
-            var fixture = MonsterologyStarterRoom();
+            var fixture = supplied ?? MonsterologyStarterRoom();
             fixture.Accept(PhaseSixA4Tests.Writer(fixture).SaveQaMana(fixture.ActivePath, fixture.FileSystem,
                 fixture.Session, fixture.Runtime, true));
-            var starter = fixture.State.Floors.Single();
+            var starter = fixture.State.Floors.Single(f => f.FloorIndex == 0);
             var draft = TransactionalDungeonDraft.Create(fixture.State, TransactionalRoomConstructionTests.Context(fixture),
                 new PhaseSevenA4TransactionalEditorTests.Store());
             Renovate(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset });
@@ -2327,6 +2327,128 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 command.FloorInstanceId = starter.FloorInstanceId;
                 Assert.That(draft.AcceptRenovation(command), Is.True, draft.Reason);
                 TransactionalRoomConstructionTests.Flush(draft);
+            }
+        }
+
+        [Test]
+        public void FineDetachedForegroundLandsAllSurvivorsBeforeReleasingSource()
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => PhaseSixA4Tests.ForceDescent(config, true));
+            var prepared = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, inputs, productionTrapRules: true);
+            foreach (var floor in prepared.State.Floors.ToArray())
+            foreach (var assignment in floor.RoomContents.Assignments.ToArray())
+                prepared.Accept(prepared.Execute(DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, floor.FloorInstanceId)));
+            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, prepared);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor1 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 0);
+            var floor2 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 1);
+            var trap = floor1.RoomContents.Assignments.Single();
+            byte[] root = h.Service.CanonicalSession.GetCurrentBytes();
+            var session = h.Service.OpenDetachedFineForeground(
+                File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"),
+                new[] { new FineDetachedForeground.Address(trap.AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero) });
+            Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
+            var geometry = session.Geometry;
+            var placed = new HashSet<string>(StringComparer.Ordinal);
+            long elapsed = 0;
+            while (placed.Count < session.Roster.Length && !session.TransferDue.IsInitialized)
+            {
+                var bodies = session.Roster;
+                var member = bodies.Where(a => !placed.Contains(a.Id)).OrderByDescending(a => a.Anchor.Y)
+                    .ThenBy(a => a.Id, StringComparer.Ordinal).First();
+                var blocked = new HashSet<FineCell>(bodies.Where(a => a.Id != member.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                var frontier = new Queue<FineCell>();
+                var parents = new Dictionary<FineCell, FineCell> { [member.Anchor] = member.Anchor };
+                frontier.Enqueue(member.Anchor);
+                while (frontier.Count > 0)
+                {
+                    var from = frontier.Dequeue();
+                    for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        if (dx == 0 && dy == 0 || !geometry.CanStep(member.Mask, from, dx, dy)) continue;
+                        var to = from.Offset(dx, dy);
+                        if (parents.ContainsKey(to) ||
+                            FineTranslation.ExposedCells(member.Mask, from, dx, dy).Overlaps(blocked)) continue;
+                        parents.Add(to, from);
+                        frontier.Enqueue(to);
+                    }
+                }
+                var goal = parents.Keys.Where(a => member.Mask.At(a).All(cell => geometry.Region(cell) == session.CompletionRegion))
+                    .OrderByDescending(a => a.Y).ThenByDescending(a => a.X).First();
+                var path = new List<FineCell> { goal };
+                while (!path.Last().Equals(member.Anchor)) path.Add(parents[path.Last()]);
+                path.Reverse();
+                for (int i = 1; i < path.Count; i++)
+                {
+                    session.StartStep(member.Id, path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y);
+                    while (session.NextLocalDeadline.HasValue)
+                    {
+                        Observe((session.NextLocalDeadline.Value + 999) / 1000);
+                        Drain(1);
+                    }
+                    Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
+                    if (session.TransferDue.IsInitialized) break;
+                }
+                placed.Add(member.Id);
+            }
+            var due = session.TransferDue;
+            Assert.That(due.IsInitialized, Is.True);
+            var source = session.Roster;
+            Assert.That(source.SelectMany(a => a.Mask.At(a.Anchor)).All(cell => geometry.Region(cell) == session.CompletionRegion), Is.True);
+            long before = due.SubMillisecond == 0 ? due.Milliseconds - 1 : due.Milliseconds;
+            Observe(before);
+            Drain(1);
+            Assert.That(session.OccupiedFloor, Is.EqualTo(floor1.FloorInstanceId));
+            Assert.That(session.LandedAt.IsInitialized, Is.False);
+            Assert.Throws<InvalidOperationException>(() => session.StartStep(source[0].Id, 0, 1));
+
+            Observe(due.AddMicroseconds(due.SubMillisecond == 0 ? 0 : 1000 - due.SubMillisecond).Milliseconds);
+            int pauses = Drain(1);
+            Assert.That(pauses, Is.GreaterThanOrEqualTo(1));
+            Assert.That(session.OccupiedFloor, Is.EqualTo(floor2.FloorInstanceId));
+            Assert.That(session.LandedAt, Is.EqualTo(due));
+            Assert.That(session.TerminalCount, Is.Zero);
+            var landed = session.Roster;
+            Assert.That(landed.Select(a => (a.Id, a.Health)), Is.EqualTo(source.Select(a => (a.Id, a.Health))));
+            Assert.That(landed.All(a => a.Visit.EndsWith(floor2.FloorInstanceId, StringComparison.Ordinal)), Is.True);
+            var cells = landed.SelectMany(a => a.Mask.At(a.Anchor)).ToArray();
+            Assert.That(cells.Distinct().Count(), Is.EqualTo(cells.Length));
+            Assert.That(cells.All(cell => session.Geometry.Region(cell) == session.Geometry.EntranceRegion), Is.True);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            Assert.That(session.VerifyReference(1, out int cuts, out int retained, out int bytes), Is.True);
+            timer.Stop();
+            Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
+            TestContext.WriteLine($"fine landing: due={due.Milliseconds}.{due.SubMillisecond:D3} ms cuts={cuts} inputs={retained} projection-bytes={bytes} replay-ms={timer.Elapsed.TotalMilliseconds:F2}");
+            CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
+            CollectionAssert.AreEqual(root, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
+
+            void Observe(long through)
+            {
+                Assert.That(through, Is.GreaterThanOrEqualTo(elapsed));
+                elapsed = through;
+                h.Wall.Seconds = 100 + through / 1000;
+                h.Wall.Fraction = (int)((through % 1000) * 10000 + 1);
+                session.Observe();
+            }
+
+            int Drain(int grant)
+            {
+                int paused = 0;
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    var token = session.Begin();
+                    string occupied = session.OccupiedFloor;
+                    while (!session.Advance(token, grant))
+                    {
+                        paused++;
+                        Assert.That(session.OccupiedFloor, Is.EqualTo(occupied));
+                        Assert.That(session.TerminalCount, Is.Zero);
+                    }
+                    session.Promote(token);
+                }
+                return paused;
             }
         }
 

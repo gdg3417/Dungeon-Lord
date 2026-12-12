@@ -10,13 +10,14 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // Nonpublishable foreground execution. The first supported composition is
-    // manual admission, validated room and corridor traps, and eligible foreground ticks.
+    // one manually admitted party, validated traps, and eligible foreground ticks.
+    // A second active floor can be reached by that party under the ordinary descent policy.
     internal sealed class FineDetachedForeground
     {
         private const string Invalid = "fine.foreground.unproven";
         private const string Unsupported = "fine.foreground.unsupported_slice";
         private const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
-        private const string Executable = "fine.foreground.room_traps.v1";
+        private const string Executable = "fine.foreground.traps.v1";
 
         internal readonly struct Address
         {
@@ -87,6 +88,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Mana.WalletAfter == other.Mana.WalletAfter;
         }
 
+        private sealed class Visit
+        {
+            internal string Floor, Completion;
+            internal FineFloorGeometry Geometry;
+            internal FineCell[] Entrance;
+            internal Deployment[] Deployments;
+
+            internal Dictionary<string, FineCell> Pack(IEnumerable<FineMotion.ActorDefinition> actors)
+            {
+                var used = new HashSet<FineCell>();
+                var result = new Dictionary<string, FineCell>(StringComparer.Ordinal);
+                foreach (var actor in actors)
+                {
+                    var anchor = Entrance.Where(cell => Geometry.Fits(actor.Mask, cell) && actor.Mask.At(cell)
+                        .All(point => Geometry.Region(point) == Geometry.EntranceRegion && !used.Contains(point)))
+                        .Select(cell => (FineCell?)cell).FirstOrDefault();
+                    if (!anchor.HasValue) return null;
+                    used.UnionWith(actor.Mask.At(anchor.Value));
+                    result.Add(actor.Id, anchor.Value);
+                }
+                return result;
+            }
+        }
+
         private sealed class State
         {
             internal FineForegroundClock Clock;
@@ -94,7 +119,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal TrapApparatusState Apparatus;
             internal SaveData Runtime;
             internal long TickOrdinal;
-            internal FineOuterTime RetiredAt, PendingMaintenance;
+            internal FineOuterTime RetiredAt, PendingMaintenance, TransferDue;
+            internal int FloorOrdinal, MaintenanceGeneration;
+            internal bool LandingBlocked;
+            internal FineOuterTime LandedAt, LastMaintenanceAt;
+            internal int LastMaintenanceFloorOrdinal = -1;
             internal MonsterContinuityState Continuity;
             internal double RestorationSpent;
             internal TerminalReceipt CompletedRun;
@@ -103,6 +132,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Clock = Clock.Fork(), Motion = Motion.ForkCanonical(), Apparatus = Apparatus,
                 Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal,
                 RetiredAt = RetiredAt, PendingMaintenance = PendingMaintenance, Continuity = Continuity.Copy(),
+                TransferDue = TransferDue, FloorOrdinal = FloorOrdinal, MaintenanceGeneration = MaintenanceGeneration,
+                LandingBlocked = LandingBlocked, LandedAt = LandedAt, LastMaintenanceAt = LastMaintenanceAt,
+                LastMaintenanceFloorOrdinal = LastMaintenanceFloorOrdinal,
                 RestorationSpent = RestorationSpent, CompletedRun = CompletedRun
             };
         }
@@ -149,16 +181,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly CanonicalPassiveManaService passive;
         private readonly ActiveFloorRunSnapshot snapshot;
         private readonly ActualAdmittedRoster admittedRoster;
-        private readonly string completionRegion;
+        private readonly Visit[] visits;
+        private readonly long trapInterval;
+        private readonly TransientDepthObjective depthObjective;
         private readonly RunSimulationService engine;
         private readonly int sequence;
         private readonly SpatialSerializedInputLimits serializationLimits;
         private State confirmed;
         private Transaction current;
 
-        internal FineFloorGeometry Geometry { get; }
+        internal FineFloorGeometry Geometry => visits[confirmed.FloorOrdinal].Geometry;
         internal string AdmissionIdentity { get; }
-        internal string CompletionRegion => completionRegion;
+        internal string CompletionRegion => visits[confirmed.FloorOrdinal].Completion;
+        internal string OccupiedFloor => Occupied ? visits[confirmed.FloorOrdinal].Floor : null;
+        internal FineOuterTime TransferDue => confirmed.TransferDue;
+        internal FineOuterTime LandedAt => confirmed.LandedAt;
+        internal bool LandingBlocked => confirmed.LandingBlocked;
         internal FineOuterTime RetiredAt => confirmed.RetiredAt;
         internal bool Occupied => !confirmed.RetiredAt.IsInitialized;
         internal int TerminalCount => confirmed.Runtime.runHistory.RecentOutcomes.Count(o => o.RunId == RunSimulationService.RunId(sequence));
@@ -232,52 +270,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
             admission.Validate(snapshot);
 
-            var floor = owned.State.Floors.Single(f => f.FloorInstanceId == snapshot.Floors[0].FloorInstanceId);
-            if (snapshot.Floors.Count != 1 || floor.RoomContents.Assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId) ||
-                owned.CorridorContent.Assignments.Any(a => a.FloorInstanceId == floor.FloorInstanceId &&
+            var catalog = context.Production.Catalog;
+            var active = snapshot.Floors.Select(f => owned.State.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
+            if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId)) ||
+                owned.CorridorContent.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) &&
                     a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId))
                 throw new InvalidOperationException(Unsupported);
-            var catalog = context.Production.Catalog;
-            var projection = new FineFloorProjection(floor, catalog,
-                new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
-            Geometry = projection.Geometry;
-            var terminal = floor.FixedStructures.Single(f => f.Kind == FixedSpatialStructureKind.CompletionTerminal);
-            completionRegion = "fixed:" + terminal.FixedStructureInstanceId;
-            var addresses = placements;
-            var captured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
-                .Where(t => t.FloorId == floor.FloorInstanceId).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
-            if (captured.Length == 0 || !addresses.Select(a => a.Assignment).SequenceEqual(captured.Select(t => t.AssignmentId)))
+            var allCaptured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
+                .Where(t => active.Any(f => f.FloorInstanceId == t.FloorId)).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
+            if (allCaptured.Length == 0 || !placements.Select(a => a.Assignment).SequenceEqual(allCaptured.Select(t => t.AssignmentId)))
                 throw new ArgumentException("fine.foreground.incomplete_placement");
             engine = new RunSimulationService(config, inputs.Loot);
+            depthObjective = TransientDepthObjective.Select(config.PhaseSix, runId);
             var timing = rows.Single(r => r.Kind == "Timing").Values;
-            var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
-            var passages = new Dictionary<string, List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>>(StringComparer.Ordinal);
-            var floorTag = snapshot.Floors[0].KnowledgeFingerprint;
-            var byAssignment = placements.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
-            var order = floor.RoomContents.Assignments.Select(a => (a.AssignmentId, a.Sequence))
-                .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId)
-                    .Select(a => (a.AssignmentId, a.Sequence)))
-                .ToDictionary(a => a.AssignmentId, a => a.Sequence, StringComparer.Ordinal);
-            deployments = captured.OrderBy(t => order[t.AssignmentId]).ThenBy(t => t.AssignmentId, StringComparer.Ordinal)
-                .Select((trap, index) => Compile(trap, byAssignment[trap.AssignmentId], index)).ToArray();
-
-            foreach (var pair in fixtures)
-            {
-                var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == pair.Key);
-                var budget = rows.Single(r => r.Id == room.RoomDefinitionId && r.Kind == "Room").Values;
-                var budgetByCategory = new Dictionary<FineCategory, int> {
-                    { FineCategory.Monster, budget[0] }, { FineCategory.Trap, budget[1] }, { FineCategory.Loot, budget[2] }
-                };
-                var eligible = new HashSet<FineCell>(pair.Value.SelectMany(f => f.Mask).Where(Geometry.Walkable));
-                if (FinePlacement.ValidateRoom(pair.Value, budgetByCategory, eligible) != null)
-                    throw new ArgumentException("fine.foreground.invalid_placement");
-            }
-
-            var permission = inputs.TrapPermission(owned.CompletedResearch);
-            foreach (var pair in passages)
-                if (!permission.HasValue || !projection.ValidateCorridorFixtures(pair.Key, permission.Value, pair.Value))
-                    throw new ArgumentException("fine.foreground.invalid_passage_placement");
-
+            trapInterval = checked(timing[6] * 1000L);
+            visits = snapshot.Floors.Select((f, index) => CompileFloor(f, active[index])).ToArray();
+            deployments = visits.SelectMany(v => v.Deployments).ToArray();
             long start = Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             admittedAt = new FineOuterTime(start, 0);
             tickWidth = checked((long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
@@ -291,28 +299,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (checked(roster.Members.Count * deployments.Length) > maximumEvents)
                 throw new InvalidOperationException("fine.foreground.work_exhausted");
             var party = roster.CreateParty(config.PhaseFiveB, runId, rules);
-            var occupied = new HashSet<FineCell>();
-            var entry = floor.FixedStructures.Single(s => s.Kind == FixedSpatialStructureKind.Entrance);
-            var footprint = catalog.FixedStructures.Single(s => s.StructureDefinitionId == entry.FixedStructureDefinitionId).GrossFootprint;
-            var entranceCells = Rectangle(footprint.Width * FineProjection.Scale, footprint.Height * FineProjection.Scale)
-                .Select(cell => FineProjection.ToFloor(cell, footprint.Width * FineProjection.Scale,
-                    footprint.Height * FineProjection.Scale, entry.Anchor, entry.Orientation)).OrderBy(cell => cell).ToArray();
-            var actors = new List<FineMotion.ActorDefinition>();
-            foreach (var member in party.Members)
+            var visit = visits[0];
+            var admitted = party.Members.Select(member =>
             {
                 var body = rows.Single(r => r.Id == member.ClassId && r.Kind == "Actor").Values;
-                var mask = new FineMask(Rectangle(body[0], body[1]));
-                var candidates = entranceCells.Where(cell => Geometry.Fits(mask, cell) && mask.At(cell)
-                    .All(p => Geometry.Region(p) == Geometry.EntranceRegion && !occupied.Contains(p))).ToArray();
-                if (candidates.Length == 0) throw new InvalidOperationException("fine.foreground.entrance_pack");
-                var anchor = candidates[0];
-                occupied.UnionWith(mask.At(anchor));
-                actors.Add(new FineMotion.ActorDefinition(roster.Members[member.MemberOrdinal].Id, anchor, mask, body[2],
-                    member.CurrentHealth, member.TrapExpertise, member.FormationPriority, runId + "/" + floor.FloorInstanceId));
-            }
-            var motion = new FineMotion(Geometry, actors, timing[0], timing[1], timing[4],
-                new FineTrapContacts(deployments.Select(t => t.Trigger), checked(timing[6] * 1000L),
-                    config.PhaseFiveB.TrapMitigationCoefficient, null));
+                return new FineMotion.ActorDefinition(roster.Members[member.MemberOrdinal].Id, default,
+                    new FineMask(Rectangle(body[0], body[1])), body[2], member.CurrentHealth, member.TrapExpertise,
+                    member.FormationPriority, runId + "/" + visit.Floor);
+            }).ToArray();
+            var anchors = visit.Pack(admitted) ?? throw new InvalidOperationException("fine.foreground.entrance_pack");
+            var actors = admitted.Select(actor => new FineMotion.ActorDefinition(actor.Id, anchors[actor.Id], actor.Mask,
+                actor.DryFeetPerSecond, actor.Health, actor.TrapExpertise, actor.RolePriority, actor.Visit));
+            var motion = new FineMotion(visit.Geometry, actors, timing[0], timing[1], timing[4], NewContacts(visit));
             var clock = new FineForegroundClock();
             clock.Accept(start);
             if (!clock.TryClose(clock.SelectExpeditionMotion(admittedAt, sequence, motion, null), false))
@@ -335,70 +333,117 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (var deployment in deployments) writer.Write(deployment.Trigger.PlacementBinding);
             }));
 
-            Deployment Compile(CapturedTrap trap, Address address, int index)
+            Visit CompileFloor(RunnableFloorSnapshot admittedFloor, SavedSpatialFloor floor)
             {
-                if (trap.InRoom == address.Segment.HasValue)
-                    throw new ArgumentException("fine.foreground.invalid_address_kind");
-                var shape = rows.Single(r => r.Kind == "Trap" && r.Id == trap.OptionId).Values;
-                var triggerShape = rows.Single(r => r.Kind == "Trigger" && r.Id == trap.OptionId).Values;
-                FineCell[] Offsets(int width, int height) => Rectangle(width, height)
-                    .Select(cell => FineProjection.Rotate(cell, width, height, address.Orientation)).ToArray();
-                var mask = Offsets(shape[1], shape[2]);
-                var triggerMask = Offsets(triggerShape[0], triggerShape[1]);
-                string routeIdentity = "";
-                FineCell[] fixture, trigger;
-                if (trap.InRoom)
+                var projection = new FineFloorProjection(floor, catalog,
+                    new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                var geometry = projection.Geometry;
+                var terminal = floor.FixedStructures.Single(f => f.Kind == FixedSpatialStructureKind.CompletionTerminal);
+                string completionRegion = "fixed:" + terminal.FixedStructureInstanceId;
+                var captured = allCaptured.Where(t => t.FloorId == floor.FloorInstanceId);
+                var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
+                var passages = new Dictionary<string, List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>>(StringComparer.Ordinal);
+                var floorTag = admittedFloor.KnowledgeFingerprint;
+                var byAssignment = placements.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
+                var order = floor.RoomContents.Assignments.Select(a => (a.AssignmentId, a.Sequence))
+                    .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId)
+                        .Select(a => (a.AssignmentId, a.Sequence)))
+                    .ToDictionary(a => a.AssignmentId, a => a.Sequence, StringComparer.Ordinal);
+                var floorDeployments = captured.OrderBy(t => order[t.AssignmentId]).ThenBy(t => t.AssignmentId, StringComparer.Ordinal)
+                    .Select((trap, index) => Compile(trap, byAssignment[trap.AssignmentId], index)).ToArray();
+
+                foreach (var pair in fixtures)
                 {
-                    var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == trap.ContainerId);
-                    var roomShape = catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
-                    FineCell Project(FineCell cell) => FineProjection.ToFloor(address.RoomLocal.Offset(cell.X, cell.Y),
-                        checked(roomShape.Width * FineProjection.Scale), checked(roomShape.Height * FineProjection.Scale),
-                        room.Anchor, room.Orientation);
-                    fixture = mask.Select(Project).ToArray();
-                    trigger = triggerMask.Select(Project).ToArray();
-                    if (!Geometry.ContainsStationBody("room:" + room.RoomInstanceId, fixture) ||
-                        !Geometry.ContainsStationBody("room:" + room.RoomInstanceId, trigger))
+                    var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == pair.Key);
+                    var budget = rows.Single(r => r.Id == room.RoomDefinitionId && r.Kind == "Room").Values;
+                    var budgetByCategory = new Dictionary<FineCategory, int> {
+                        { FineCategory.Monster, budget[0] }, { FineCategory.Trap, budget[1] }, { FineCategory.Loot, budget[2] }
+                    };
+                    var eligible = new HashSet<FineCell>(pair.Value.SelectMany(f => f.Mask).Where(geometry.Walkable));
+                    if (FinePlacement.ValidateRoom(pair.Value, budgetByCategory, eligible) != null)
                         throw new ArgumentException("fine.foreground.invalid_placement");
-                    if (!fixtures.TryGetValue(room.RoomInstanceId, out var roomFixtures))
-                        fixtures.Add(room.RoomInstanceId, roomFixtures = new List<(FineCategory, int, FineCell[])>());
-                    roomFixtures.Add((FineCategory.Trap, shape[0], fixture));
                 }
-                else
+
+                var permission = inputs.TrapPermission(owned.CompletedResearch);
+                foreach (var pair in passages)
+                    if (!permission.HasValue || !projection.ValidateCorridorFixtures(pair.Key, permission.Value, pair.Value))
+                        throw new ArgumentException("fine.foreground.invalid_passage_placement");
+
+                var entry = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.Entrance);
+                var footprint = catalog.FixedStructures.Single(value =>
+                    value.StructureDefinitionId == entry.FixedStructureDefinitionId).GrossFootprint;
+                int width = checked(footprint.Width * FineProjection.Scale);
+                int height = checked(footprint.Height * FineProjection.Scale);
+                var entrance = Rectangle(width, height).Select(cell =>
+                    FineProjection.ToFloor(cell, width, height, entry.Anchor, entry.Orientation)).OrderBy(cell => cell).ToArray();
+                return new Visit { Floor = floor.FloorInstanceId, Geometry = geometry, Entrance = entrance,
+                    Completion = completionRegion, Deployments = floorDeployments };
+
+                Deployment Compile(CapturedTrap trap, Address address, int index)
                 {
-                    int segment = address.Segment.Value;
-                    var anchor = projection.AtPassage(trap.ContainerId, segment, address.RoomLocal);
-                    if (!projection.SegmentTile(anchor).Equals(trap.Tile))
-                        throw new ArgumentException("fine.foreground.incorrect_passage_segment");
-                    routeIdentity = anchor.Lineage;
-                    FineCell Project(FineCell cell) => projection.ToPassageCell(trap.ContainerId, segment,
-                        address.RoomLocal.Offset(cell.X, cell.Y));
-                    fixture = mask.Select(Project).ToArray();
-                    trigger = triggerMask.Select(Project).ToArray();
-                    if (!passages.TryGetValue(trap.ContainerId, out var passageFixtures))
-                        passages.Add(trap.ContainerId, passageFixtures = new List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>());
-                    passageFixtures.Add((anchor, FineCategory.Trap, new FineMask(mask)));
+                    if (trap.InRoom == address.Segment.HasValue)
+                        throw new ArgumentException("fine.foreground.invalid_address_kind");
+                    var shape = rows.Single(r => r.Kind == "Trap" && r.Id == trap.OptionId).Values;
+                    var triggerShape = rows.Single(r => r.Kind == "Trigger" && r.Id == trap.OptionId).Values;
+                    FineCell[] Offsets(int width, int height) => Rectangle(width, height)
+                        .Select(cell => FineProjection.Rotate(cell, width, height, address.Orientation)).ToArray();
+                    var mask = Offsets(shape[1], shape[2]);
+                    var triggerMask = Offsets(triggerShape[0], triggerShape[1]);
+                    string routeIdentity = "";
+                    FineCell[] fixture, trigger;
+                    if (trap.InRoom)
+                    {
+                        var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == trap.ContainerId);
+                        var roomShape = catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                        FineCell Project(FineCell cell) => FineProjection.ToFloor(address.RoomLocal.Offset(cell.X, cell.Y),
+                            checked(roomShape.Width * FineProjection.Scale), checked(roomShape.Height * FineProjection.Scale),
+                            room.Anchor, room.Orientation);
+                        fixture = mask.Select(Project).ToArray();
+                        trigger = triggerMask.Select(Project).ToArray();
+                        if (!geometry.ContainsStationBody("room:" + room.RoomInstanceId, fixture) ||
+                            !geometry.ContainsStationBody("room:" + room.RoomInstanceId, trigger))
+                            throw new ArgumentException("fine.foreground.invalid_placement");
+                        if (!fixtures.TryGetValue(room.RoomInstanceId, out var roomFixtures))
+                            fixtures.Add(room.RoomInstanceId, roomFixtures = new List<(FineCategory, int, FineCell[])>());
+                        roomFixtures.Add((FineCategory.Trap, shape[0], fixture));
+                    }
+                    else
+                    {
+                        int segment = address.Segment.Value;
+                        var anchor = projection.AtPassage(trap.ContainerId, segment, address.RoomLocal);
+                        if (!projection.SegmentTile(anchor).Equals(trap.Tile))
+                            throw new ArgumentException("fine.foreground.incorrect_passage_segment");
+                        routeIdentity = anchor.Lineage;
+                        FineCell Project(FineCell cell) => projection.ToPassageCell(trap.ContainerId, segment,
+                            address.RoomLocal.Offset(cell.X, cell.Y));
+                        fixture = mask.Select(Project).ToArray();
+                        trigger = triggerMask.Select(Project).ToArray();
+                        if (!passages.TryGetValue(trap.ContainerId, out var passageFixtures))
+                            passages.Add(trap.ContainerId, passageFixtures = new List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>());
+                        passageFixtures.Add((anchor, FineCategory.Trap, new FineMask(mask)));
+                    }
+                    if (!geometry.FitsCells(new HashSet<FineCell>(fixture)) || trigger.Except(fixture).Any())
+                        throw new ArgumentException("fine.foreground.invalid_placement");
+                    string identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+                    {
+                        writer.Write(Executable);
+                        writer.Write(ManifestSha256);
+                        writer.Write(trap.Identity);
+                        writer.Write(floorTag);
+                        writer.Write(routeIdentity);
+                        writer.Write(address.Segment ?? -1);
+                        writer.Write(address.RoomLocal.X);
+                        writer.Write(address.RoomLocal.Y);
+                        writer.Write((int)address.Orientation);
+                        foreach (var cell in trigger.OrderBy(cell => cell)) { writer.Write(cell.X); writer.Write(cell.Y); }
+                    }));
+                    var damage = config.PhaseFiveB.DamageProfiles.Single(d => d.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
+                        d.OptionId == trap.OptionId);
+                    var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {
+                        new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId, trap.OptionId, 0) }, config);
+                    return new Deployment(trap, new FineTrapTrigger(trap.AssignmentId, identity, index, trigger,
+                        damage.MinimumDamage, damage.MaximumDamage, engine.FineTrapSeverity(snapshot, trap.OptionId), effects.HeatPressure));
                 }
-                if (!Geometry.FitsCells(new HashSet<FineCell>(fixture)) || trigger.Except(fixture).Any())
-                    throw new ArgumentException("fine.foreground.invalid_placement");
-                string identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
-                {
-                    writer.Write(Executable);
-                    writer.Write(ManifestSha256);
-                    writer.Write(trap.Identity);
-                    writer.Write(floorTag);
-                    writer.Write(routeIdentity);
-                    writer.Write(address.Segment ?? -1);
-                    writer.Write(address.RoomLocal.X);
-                    writer.Write(address.RoomLocal.Y);
-                    writer.Write((int)address.Orientation);
-                    foreach (var cell in trigger.OrderBy(cell => cell)) { writer.Write(cell.X); writer.Write(cell.Y); }
-                }));
-                var damage = config.PhaseFiveB.DamageProfiles.Single(d => d.CategoryId == MvpDungeonPlacementIds.TrapCategoryId &&
-                    d.OptionId == trap.OptionId);
-                var effects = MvpPlacementEffectsResolver.ResolvePlacements(new[] {
-                    new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId, trap.OptionId, 0) }, config);
-                return new Deployment(trap, new FineTrapTrigger(trap.AssignmentId, identity, index, trigger,
-                    damage.MinimumDamage, damage.MaximumDamage, engine.FineTrapSeverity(snapshot, trap.OptionId), effects.HeatPressure));
             }
         }
 
@@ -430,6 +475,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             RequireIdle();
             ReserveTranscriptInput();
             if (confirmed.RetiredAt.IsInitialized) throw new InvalidOperationException("fine.foreground.retired");
+            if (confirmed.TransferDue.IsInitialized || confirmed.LandingBlocked)
+                throw new InvalidOperationException("fine.foreground.transfer_waiting");
             if (!confirmed.Clock.ProcessedThrough.Equals(confirmed.Clock.AcceptedThrough))
                 throw new InvalidOperationException("fine.foreground.owed_prefix");
             var next = confirmed.Fork();
@@ -574,22 +621,42 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 next = clock.SelectExpeditionMotion(admittedAt, sequence, state.Motion, next);
                 // The terminal is a causal sibling of the motion/contact that
                 // actually establishes the last surviving body or reports wipe.
-                if (clock.InProgress.IsInitialized && CanRetire(state.Motion))
+                if (state.TransferDue.IsInitialized)
+                    next = clock.Select(new FineForegroundClock.Cut(state.TransferDue, FineForegroundPhase.Occupation, sequence), next);
+                else if (!state.LandingBlocked && clock.InProgress.IsInitialized && CanResolveTerminal(state))
                     next = clock.Select(new FineForegroundClock.Cut(clock.InProgress, FineForegroundPhase.Terminal, sequence), next);
             }
             if (state.PendingMaintenance.IsInitialized)
-                next = clock.Select(new FineForegroundClock.Cut(state.PendingMaintenance, FineForegroundPhase.Maintenance, sequence), next);
+                next = clock.Select(new FineForegroundClock.Cut(state.PendingMaintenance, FineForegroundPhase.Maintenance, sequence,
+                    generation: state.MaintenanceGeneration), next);
             return next;
         }
 
-        private bool CanRetire(FineMotion motion) =>
-            !motion.NextDeadline.HasValue && motion.InspectCommitted().All(actor => actor.Adventurer &&
-                actor.Mask.At(actor.Anchor).All(cell => Geometry.Region(cell) == completionRegion));
+        private bool CanResolveTerminal(State state)
+        {
+            var visit = visits[state.FloorOrdinal];
+            return !state.Motion.NextDeadline.HasValue && state.Motion.InspectCommitted().All(actor => actor.Adventurer &&
+                actor.Mask.At(actor.Anchor).All(cell => visit.Geometry.Region(cell) == visit.Completion));
+        }
+
+        private FineTrapContacts NewContacts(Visit visit) => new FineTrapContacts(
+            visit.Deployments.Select(deployment => deployment.Trigger), trapInterval,
+            inputs.Configuration.PhaseFiveB.TrapMitigationCoefficient, null);
+
+        private RunParty CurrentParty(FineMotion motion)
+        {
+            var party = admittedRoster.CreateParty(inputs.Configuration.PhaseFiveB, RunSimulationService.RunId(sequence),
+                inputs.Progression.Combat);
+            foreach (var member in party.Members)
+                member.ApplyDamage(checked(member.CurrentHealth - motion.Health(admittedRoster.Members[member.MemberOrdinal].Id)));
+            return party;
+        }
 
         private void Apply(State state, FineForegroundClock.Cut cut)
         {
             if (cut.Phase == FineForegroundPhase.Tick) CreditTick(state, cut);
-            else if (cut.Phase == FineForegroundPhase.Terminal) Settle(state, cut);
+            else if (cut.Phase == FineForegroundPhase.Terminal) ResolveCompletion(state, cut);
+            else if (cut.Phase == FineForegroundPhase.Occupation) Land(state, cut);
             else if (cut.Phase == FineForegroundPhase.Maintenance) RestoreVacant(state, cut);
             else if (cut.Phase == FineForegroundPhase.Motion)
                 state.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(admittedAt));
@@ -613,7 +680,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
             expected.TickOrdinal == actual.TickOrdinal && expected.RetiredAt.Equals(actual.RetiredAt) &&
-            expected.PendingMaintenance.Equals(actual.PendingMaintenance) &&
+            expected.PendingMaintenance.Equals(actual.PendingMaintenance) && expected.MaintenanceGeneration == actual.MaintenanceGeneration &&
+            expected.TransferDue.Equals(actual.TransferDue) && expected.FloorOrdinal == actual.FloorOrdinal &&
+            expected.LandedAt.Equals(actual.LandedAt) && expected.LandingBlocked == actual.LandingBlocked &&
+            expected.LastMaintenanceAt.Equals(actual.LastMaintenanceAt) &&
+            expected.LastMaintenanceFloorOrdinal == actual.LastMaintenanceFloorOrdinal &&
             expected.RestorationSpent == actual.RestorationSpent &&
             (expected.CompletedRun == null ? actual.CompletedRun == null : expected.CompletedRun.SameAs(actual.CompletedRun)) &&
             ContinuityBytes(expected.Continuity).SequenceEqual(ContinuityBytes(actual.Continuity)) &&
@@ -648,19 +719,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.tick_refused");
             runtime.totalTicks = tick;
             state.TickOrdinal = cut.Ordinal;
-            if (state.RetiredAt.IsInitialized && runtime.structureRuntime.ManaReserve != before)
+            if ((state.RetiredAt.IsInitialized || visits.Length > 1) && runtime.structureRuntime.ManaReserve != before)
+            {
                 state.PendingMaintenance = cut.At;
+                state.MaintenanceGeneration = 0;
+            }
         }
 
-        private void Settle(State state, FineForegroundClock.Cut cut)
+        private void ResolveCompletion(State state, FineForegroundClock.Cut cut)
         {
-            if (state.RetiredAt.IsInitialized || !CanRetire(state.Motion) ||
+            if (state.RetiredAt.IsInitialized || !CanResolveTerminal(state) ||
                 state.Runtime.runHistory.RecentOutcomes.Any(o => o.RunId == RunSimulationService.RunId(sequence)))
                 throw new InvalidOperationException("fine.foreground.invalid_terminal");
+            var party = CurrentParty(state.Motion);
+            int next = state.FloorOrdinal + 1;
+            if (!party.IsWiped && next < visits.Length)
+            {
+                var decision = FloorTransitionDecision.Resolve(inputs.Configuration.PhaseSix, party,
+                    visits[state.FloorOrdinal].Floor, visits[next].Floor, 0,
+                    depthObjective.Pull(state.FloorOrdinal, true, visits.Length - 1),
+                    FloorTransitionPerceptionResolver.Resolve(snapshot, next, party));
+                if (decision.Descend)
+                {
+                    state.TransferDue = cut.At.AddMicroseconds(checked(inputs.TwoFloor.Timing.FloorTransferUnits * 1000));
+                    // Schedule the maintenance barrier only after inspecting the
+                    // live vacant floor at the crossing deadline.
+                    return;
+                }
+            }
             var rules = inputs.Progression.Combat;
-            var party = admittedRoster.CreateParty(inputs.Configuration.PhaseFiveB, RunSimulationService.RunId(sequence), rules);
-            foreach (var member in party.Members)
-                member.ApplyDamage(checked(member.CurrentHealth - state.Motion.Health(admittedRoster.Members[member.MemberOrdinal].Id)));
             var activated = state.Motion.TrapOutcomes.Where(outcome => outcome.Reason == FineTrapResolution.Activated)
                 .Select((outcome, index) => new MvpDungeonPlacementEntry(MvpDungeonPlacementIds.TrapCategoryId,
                     deployments.Single(d => ReferenceEquals(d.Trigger, outcome.Contact.Trigger)).Owner.OptionId, index));
@@ -673,22 +760,57 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             state.CompletedRun = new TerminalReceipt(cut.At, outcome, credit);
             state.RetiredAt = cut.At;
             state.PendingMaintenance = cut.At;
+            state.MaintenanceGeneration = 0;
             state.Motion.ReleaseFloorCorpses();
+        }
+
+        private void Land(State state, FineForegroundClock.Cut cut)
+        {
+            if (!cut.At.Equals(state.TransferDue) || state.RetiredAt.IsInitialized || !CanResolveTerminal(state))
+                throw new InvalidOperationException("fine.foreground.unproven_transfer");
+            var next = visits[state.FloorOrdinal + 1];
+            var pack = next.Pack(state.Motion.InspectQuiet());
+            if (pack == null)
+            {
+                state.LandingBlocked = true;
+                state.TransferDue = default;
+                return;
+            }
+            // The destination was vacant throughout this private cut. Run the
+            // incumbent maintenance reducer with source occupancy still pinned.
+            Restore(state, cut.At);
+            var landed = state.Motion.Land(next.Geometry, pack, RunSimulationService.RunId(sequence) + "/" + next.Floor,
+                cut.At.ElapsedSince(admittedAt), NewContacts(next));
+            state.Motion = landed;
+            state.FloorOrdinal++;
+            state.LandedAt = cut.At;
+            state.TransferDue = default;
+            state.PendingMaintenance = cut.At;
+            state.MaintenanceGeneration = 1;
         }
 
         private void RestoreVacant(State state, FineForegroundClock.Cut cut)
         {
-            if (!state.PendingMaintenance.Equals(cut.At) || !state.RetiredAt.IsInitialized)
+            if (!state.PendingMaintenance.Equals(cut.At) || !state.RetiredAt.IsInitialized && visits.Length < 2)
                 throw new InvalidOperationException("fine.foreground.vacancy_unproven");
-            // This admitted execution has one floor and one party. A terminal
-            // retirement at the selected cut is the sole possible release.
+            Restore(state, cut.At);
+            state.PendingMaintenance = default;
+            state.MaintenanceGeneration = 0;
+        }
+
+        private void Restore(State state, FineOuterTime at)
+        {
+            int occupiedOrdinal = state.RetiredAt.IsInitialized ? -1 : state.FloorOrdinal;
+            if (state.LastMaintenanceAt.Equals(at) && state.LastMaintenanceFloorOrdinal == occupiedOrdinal) return;
+            var occupied = new HashSet<string>(StringComparer.Ordinal);
+            if (!state.RetiredAt.IsInitialized) occupied.Add(visits[state.FloorOrdinal].Floor);
             var result = MonsterContinuity.RestoreVacant(state.Continuity, owned.State, inputs.Monsters,
-                state.Runtime.structureRuntime.ManaReserve, new HashSet<string>(StringComparer.Ordinal),
-                inputs.TrapRestoration, state.Apparatus, owned.CorridorContent);
+                state.Runtime.structureRuntime.ManaReserve, occupied, inputs.TrapRestoration, state.Apparatus, owned.CorridorContent);
             state.Runtime.structureRuntime.ManaReserve = result.Wallet;
             state.Apparatus = result.Traps;
             state.RestorationSpent += result.TrapRestoration;
-            state.PendingMaintenance = default;
+            state.LastMaintenanceAt = at;
+            state.LastMaintenanceFloorOrdinal = occupiedOrdinal;
         }
 
         private static SaveData CopyRuntime(SaveData source)

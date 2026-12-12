@@ -190,15 +190,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal FineMotion(FineFloorGeometry floor, IEnumerable<ActorDefinition> initial, int cardinalDistance,
-            int diagonalDistance, int corpsePercent, FineTrapContacts traps = null)
+            int diagonalDistance, int corpsePercent, FineTrapContacts traps = null, long initialElapsed = 0)
         {
-            if (cardinalDistance <= 0 || diagonalDistance <= cardinalDistance || corpsePercent <= 100)
+            if (cardinalDistance <= 0 || diagonalDistance <= cardinalDistance || corpsePercent <= 100 || initialElapsed < 0)
                 throw new ArgumentException("fine.motion.invalid_timing");
             this.floor = floor;
             this.cardinalDistance = cardinalDistance;
             this.diagonalDistance = diagonalDistance;
             this.corpsePercent = corpsePercent;
             this.traps = traps;
+            Now = initialElapsed;
             var occupied = new HashSet<FineCell>();
             foreach (var definition in initial)
             {
@@ -253,6 +254,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal FineMotion ForkCanonical() => new FineMotion(this);
+
+        // The foreground owner certifies destination occupancy before allowing a
+        // carry. The constructor validates every new pose and establishes initial
+        // contacts at the actual run-relative landing time.
+        internal FineMotion Land(FineFloorGeometry destination, IReadOnlyDictionary<string, FineCell> anchors,
+            string visit, long elapsed, FineTrapContacts contacts)
+        {
+            if (NextDeadline.HasValue || elapsed < Now || actors.Count == 0 || anchors.Count != actors.Count ||
+                actors.Any(pair => !pair.Value.Definition.Adventurer || !anchors.ContainsKey(pair.Key)))
+                throw new InvalidOperationException("fine.motion.unproven_landing");
+            var roster = actors.Select(pair =>
+            {
+                var actor = pair.Value;
+                var profile = actor.Definition;
+                var anchor = anchors[pair.Key];
+                if (!actor.Mask.At(anchor).All(cell => destination.Region(cell) == destination.EntranceRegion))
+                    throw new ArgumentException("fine.motion.unproven_landing");
+                return new ActorDefinition(pair.Key, anchor, actor.Mask, profile.DryFeetPerSecond, actor.Health,
+                    profile.TrapExpertise, profile.RolePriority, visit, orientation: actor.Orientation, turns: profile.Turns);
+            }).ToArray();
+            var result = new FineMotion(destination, roster, cardinalDistance, diagonalDistance, corpsePercent, contacts, elapsed);
+            foreach (var pair in result.actors) pair.Value.RoundingDebt = actors[pair.Key].RoundingDebt;
+            result.trapOutcomes.InsertRange(0, trapOutcomes);
+            result.CompletedTransitions = CompletedTransitions;
+            result.ReservationChecks = ReservationChecks;
+            result.RejectedRequests = RejectedRequests;
+            result.revision = checked(revision + 1);
+            return result;
+        }
 
         internal byte[] CanonicalProjection() => RunSimulation.RunCheckpointCodec.Bytes(writer =>
         {
