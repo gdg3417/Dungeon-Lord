@@ -59,6 +59,34 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        // Unity's run-history projection omits transient admitted roster and
+        // active-mana evidence. Keep their immutable causal receipt on the cut.
+        internal sealed class TerminalReceipt
+        {
+            internal readonly FineOuterTime At;
+            internal readonly string RunId;
+            internal readonly string Reason;
+            internal readonly RunActiveManaReport Mana;
+            internal readonly IReadOnlyList<(string Id, int Level, bool Elite, int MaxHealth, int Health)> Roster;
+
+            internal TerminalReceipt(FineOuterTime at, RunOutcomeRecord outcome, RunActiveManaReport mana)
+            {
+                At = at;
+                RunId = outcome.RunId;
+                Reason = outcome.ReasonKey;
+                Mana = mana;
+                Roster = Array.AsReadOnly(outcome.Party.Members.Select(member =>
+                    (CombatC0Kernel.MemberId(outcome.Party, member.MemberOrdinal), member.Level,
+                        member.IsElite, member.MaxHealth, member.CurrentHealth)).ToArray());
+            }
+
+            internal bool SameAs(TerminalReceipt other) => other != null && At.Equals(other.At) &&
+                RunId == other.RunId && Reason == other.Reason && Roster.SequenceEqual(other.Roster) &&
+                Mana.DeathMana == other.Mana.DeathMana && Mana.AdventurerSpillMana == other.Mana.AdventurerSpillMana &&
+                Mana.MonsterSpillMana == other.Mana.MonsterSpillMana && Mana.WalletBefore == other.Mana.WalletBefore &&
+                Mana.WalletAfter == other.Mana.WalletAfter;
+        }
+
         private sealed class State
         {
             internal FineForegroundClock Clock;
@@ -69,13 +97,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineOuterTime RetiredAt, PendingMaintenance;
             internal MonsterContinuityState Continuity;
             internal double RestorationSpent;
-            internal double CreditedTerminalMana;
+            internal TerminalReceipt CompletedRun;
 
             internal State Fork() => new State {
                 Clock = Clock.Fork(), Motion = Motion.ForkCanonical(), Apparatus = Apparatus,
                 Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal,
                 RetiredAt = RetiredAt, PendingMaintenance = PendingMaintenance, Continuity = Continuity.Copy(),
-                RestorationSpent = RestorationSpent, CreditedTerminalMana = CreditedTerminalMana
+                RestorationSpent = RestorationSpent, CompletedRun = CompletedRun
             };
         }
 
@@ -136,6 +164,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int TerminalCount => confirmed.Runtime.runHistory.RecentOutcomes.Count(o => o.RunId == RunSimulationService.RunId(sequence));
         internal int ClearedRooms => confirmed.Runtime.runHistory.LatestOutcome?.ClearedRoomCount ?? 0;
         internal double RestorationSpent => confirmed.RestorationSpent;
+        internal TerminalReceipt CompletedRun => confirmed.CompletedRun;
         internal double Wallet => confirmed.Runtime.structureRuntime.ManaReserve;
         internal long TotalTicks => confirmed.Runtime.totalTicks;
         internal double? PaidResearchUnits => confirmed.Runtime.researchProgress?.ProgressUnits;
@@ -585,7 +614,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
             expected.TickOrdinal == actual.TickOrdinal && expected.RetiredAt.Equals(actual.RetiredAt) &&
             expected.PendingMaintenance.Equals(actual.PendingMaintenance) &&
-            expected.RestorationSpent == actual.RestorationSpent && expected.CreditedTerminalMana == actual.CreditedTerminalMana &&
+            expected.RestorationSpent == actual.RestorationSpent &&
+            (expected.CompletedRun == null ? actual.CompletedRun == null : expected.CompletedRun.SameAs(actual.CompletedRun)) &&
             ContinuityBytes(expected.Continuity).SequenceEqual(ContinuityBytes(actual.Continuity)) &&
             JsonUtility.ToJson(expected.Runtime.sharedBranchKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedBranchKnowledge) &&
             JsonUtility.ToJson(expected.Runtime.sharedFloorKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedFloorKnowledge) &&
@@ -640,7 +670,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             LivingDungeonOutcomeConsequences.ApplyAuthorized(state.Runtime, owned, snapshot, outcome, inputs.Configuration,
                 validationContext.Production, validationContext.Limits);
             state.Runtime.runHistory.NextRunSequence = checked(sequence + 1);
-            state.CreditedTerminalMana = credit.Credited;
+            state.CompletedRun = new TerminalReceipt(cut.At, outcome, credit);
             state.RetiredAt = cut.At;
             state.PendingMaintenance = cut.At;
             state.Motion.ReleaseFloorCorpses();

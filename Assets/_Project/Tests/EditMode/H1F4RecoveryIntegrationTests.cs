@@ -2181,6 +2181,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(session.Roster.All(a => a.Mask.At(a.Anchor).All(p => geometry.Region(p) == session.CompletionRegion)), Is.True);
                 Assert.That(session.TerminalCount, Is.EqualTo(1));
                 Assert.That(session.ClearedRooms, Is.Zero);
+                var terminal = session.CompletedRun;
+                Assert.That(terminal.At, Is.EqualTo(session.RetiredAt));
+                Assert.That(terminal.Reason, Is.EqualTo("run.reason.floor_exit"));
+                Assert.That(terminal.Roster.Select(member => (member.Id, member.Health)),
+                    Is.EquivalentTo(session.Roster.Select(actor => (actor.Id, actor.Health))));
+                Assert.That(terminal.Mana.Credited, Is.Zero);
                 Assert.That(session.RestorationSpent, Is.EqualTo(funded ? 4 : 0));
                 Assert.That(session.Ready(assignment), Is.EqualTo(funded));
                 Assert.That(session.PaymentBasis(assignment), Is.EqualTo(basis));
@@ -2194,6 +2200,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Drain();
                 Assert.That(session.Ready(assignment), Is.True);
                 Assert.That(session.TerminalCount, Is.EqualTo(1));
+                Assert.That(session.CompletedRun, Is.SameAs(terminal));
                 Assert.That(session.RestorationSpent, Is.EqualTo(4));
                 Assert.Throws<InvalidOperationException>(() => session.StartStep(athlete.Id, 1, 0));
                 CollectionAssert.AreEqual(original, h.Service.CanonicalSession.GetCurrentBytes());
@@ -2209,6 +2216,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             privatePauses++;
                             Assert.That(session.Occupied, Is.True);
                             Assert.That(session.TerminalCount, Is.Zero);
+                            Assert.That(session.CompletedRun, Is.Null);
                             Assert.That(session.Ready(assignment), Is.False);
                             Assert.That(session.RestorationSpent, Is.Zero);
                         }
