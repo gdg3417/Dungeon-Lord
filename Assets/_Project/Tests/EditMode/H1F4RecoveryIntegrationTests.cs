@@ -1950,13 +1950,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(before, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
         }
 
-        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false, true)]
-        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, false, true)]
-        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, true)]
-        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, false)]
-        public void FineDetachedForegroundAuthenticatesReachedApparatusAndPromotesOneExactTimestamp(string option, int width, bool corridor, bool funded)
+        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false, true, false)]
+        [TestCase(MvpDungeonPlacementIds.SpikeTrapOptionId, 2, false, true, true)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, false, true, false)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, true, false)]
+        [TestCase(MvpDungeonPlacementIds.ChillingSigilOptionId, 1, true, false, false)]
+        public void FineDetachedForegroundAuthenticatesReachedApparatusAndPromotesOneExactTimestamp(string option, int width, bool corridor, bool funded, bool sibling)
         {
             var fixture = AuthoredFineTrapFixture(option, corridor);
+            if (sibling) PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.TrapCategoryId,
+                MvpDungeonPlacementIds.ChillingSigilOptionId);
             var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
             var floor = h.Current.validatedCanonicalSpatialState.Floors.Single();
@@ -1971,7 +1974,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(result.IsSuccess, Is.True, result.Reason);
                 assignment = h.Current.corridorContent.Assignments.Single().AssignmentId;
             }
-            else assignment = floor.RoomContents.Assignments.Single().AssignmentId;
+            else assignment = floor.RoomContents.Assignments.Single(a => a.OptionId == option).AssignmentId;
+            string siblingAssignment = sibling ? floor.RoomContents.Assignments.Single(a =>
+                a.OptionId == MvpDungeonPlacementIds.ChillingSigilOptionId).AssignmentId : null;
             if (!funded)
             {
                 var depleted = h.Service.SetQaMana(h.Current, false);
@@ -1988,13 +1993,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int zoneHeight = corridor ? 5 : shape.Height * 5;
             var physical = new FineFloorProjection(floor, fixture.Production.Catalog,
                 new SpatialValidationWorkloadLimits(fixture.Profile.Canonical.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
-            var localCandidates = (from x in Enumerable.Range(0, zoneWidth - width + 1)
+            var localCandidates = (from x in Enumerable.Range(0, zoneWidth - width + (sibling ? 0 : 1))
                 from y in Enumerable.Range(0, zoneHeight - width + 1)
                 select new FineCell(x, y)).ToArray();
             var zones = localCandidates.ToDictionary(origin => origin, origin => new HashSet<FineCell>(
                 from x in Enumerable.Range(0, width) from y in Enumerable.Range(0, width)
                 select corridor ? physical.ToPassageCell(incoming.EdgeId, 0, origin.Offset(x, y)) :
                     FineProjection.ToFloor(origin.Offset(x, y), zoneWidth, zoneHeight, room.Anchor, room.Orientation)));
+            FineCell SiblingAt(FineCell origin) => FineProjection.ToFloor(origin.Offset(width, 0),
+                zoneWidth, zoneHeight, room.Anchor, room.Orientation);
             var path = FindReachedPath(out var athlete, out var placement);
             Assert.That(path.Length, Is.LessThan(36), "Reach the owned first room before the next economy tick");
             var session = Open(placement);
@@ -2038,7 +2045,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var foreign = other.Begin();
             Assert.Throws<InvalidOperationException>(() => other.Promote(paid));
             other.Abandon(foreign);
-            Assert.That(session.Advance(paid, 1), Is.True);
+            Assert.That(session.Advance(paid, 1), Is.EqualTo(!sibling));
             Assert.That(session.ProcessedThrough, Is.EqualTo(new FineOuterTime(absolute.Milliseconds, 0)));
             Assert.That(session.Ready(assignment), Is.True);
             Assert.That(session.Effects, Is.Empty);
@@ -2047,7 +2054,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.Throws<InvalidOperationException>(() => session.Promote(paid));
 
             var forged = session.Begin();
-            Assert.That(session.Advance(forged, 1), Is.True);
+            while (!session.Advance(forged, 1)) { }
             // Inject an otherwise legal injury which this trap did not authorize.
             var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             object transaction = typeof(FineDetachedForeground).GetField("current", flags).GetValue(session);
@@ -2061,11 +2068,22 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.Effects, Is.Empty);
 
             var valid = session.Begin();
-            Assert.That(session.Advance(valid, 1), Is.True);
+            while (!session.Advance(valid, 1)) { }
             session.Promote(valid);
             Assert.That(session.ProcessedThrough, Is.EqualTo(absolute));
             Assert.That(session.ClosedThrough, Is.EqualTo(absolute.Milliseconds));
-            var effect = session.Effects.Single();
+            var effect = session.Effects.Single(e => e.Contact.Trigger.AssignmentId == assignment);
+            if (sibling)
+            {
+                Assert.That(session.Effects.Select(e => e.Contact.Trigger.AssignmentId), Is.EqualTo(new[] { assignment, siblingAssignment }));
+                var afterSpike = session.Effects.Last();
+                Assert.That(afterSpike.At, Is.EqualTo(effect.At));
+                Assert.That(afterSpike.Contact.Actor, Is.EqualTo(effect.Contact.Actor));
+                Assert.That(afterSpike.HealthBefore, Is.EqualTo(effect.HealthAfter));
+                Assert.That(afterSpike.Reason, Is.EqualTo(FineTrapResolution.Activated));
+                Assert.That(afterSpike.AppliedDamage, Is.Zero);
+                Assert.That(session.Ready(siblingAssignment), Is.False);
+            }
             Assert.That(effect.Reason, Is.EqualTo(FineTrapResolution.Activated));
             Assert.That(effect.HealthBefore, Is.EqualTo(hp));
             Assert.That(effect.AppliedDamage, Is.EqualTo(Math.Min(hp, effect.Damage)));
@@ -2225,8 +2243,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 }
             }
 
-            FineDetachedForeground Open(FineCell local) => h.Service.OpenDetachedFineForeground(manifest,
-                new[] { new FineDetachedForeground.Address(assignment, local, CardinalOrientation.Zero, corridor ? 0 : (int?)null) });
+            FineDetachedForeground Open(FineCell local)
+            {
+                var addresses = new List<FineDetachedForeground.Address> {
+                    new FineDetachedForeground.Address(assignment, local, CardinalOrientation.Zero, corridor ? 0 : (int?)null)
+                };
+                if (sibling) addresses.Add(new FineDetachedForeground.Address(siblingAssignment, local.Offset(width, 0),
+                    CardinalOrientation.Zero));
+                return h.Service.OpenDetachedFineForeground(manifest, addresses);
+            }
 
             void Observe(long next)
             {
@@ -2275,7 +2300,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                                 for (int i = 1; i < path.Count - 1; i++)
                                     prior.UnionWith(FineTranslation.ExposedCells(member.Mask, path[i - 1],
                                         path[i].X - path[i - 1].X, path[i].Y - path[i - 1].Y));
-                                var found = zones.FirstOrDefault(zone => zone.Value.Overlaps(exposure) && !zone.Value.Overlaps(prior));
+                                var found = zones.FirstOrDefault(zone => zone.Value.Overlaps(exposure) && !zone.Value.Overlaps(prior) &&
+                                    (!sibling || exposure.Contains(SiblingAt(zone.Key)) && !prior.Contains(SiblingAt(zone.Key))));
                                 if (found.Value != null)
                                 {
                                     actor = member;
