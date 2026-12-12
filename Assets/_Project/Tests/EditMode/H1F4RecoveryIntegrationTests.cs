@@ -2378,8 +2378,32 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (var assignment in floor.RoomContents.Assignments.ToArray())
                 prepared.Accept(prepared.Execute(DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, floor.FloorInstanceId)));
             var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, prepared);
+            if (admitSecond)
+            {
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+                PhaseSixA4Tests.AddContent(fixture, 0, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.HiddenCacheOptionId);
+            }
             var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
             h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            long opportunityDue = -1;
+            if (admitSecond)
+            {
+                var issued = h.Service.AdvanceForeground(h.Current,
+                    h.Time.CaptureForegroundObservation(h.Service.CanonicalSession), h.Inputs.Bootstrap.tickSeconds,
+                    (_, __) => Assert.Fail("The initial opportunity is issued before the first tick."));
+                Assert.That(issued.IsSuccess, Is.True, issued.Reason);
+                opportunityDue = h.Current.livingDungeon.Scheduler.NextOpportunityTime.Value;
+                h.Service.ConfigureStructuralRemovalPolicy(h.F.RemovalPolicy);
+                var entryFloor = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 0);
+                foreach (var assignment in entryFloor.RoomContents.Assignments
+                    .Where(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId).ToArray())
+                {
+                    var change = h.Service.ExecuteCanonicalMutation(h.Current,
+                        DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, entryFloor.FloorInstanceId));
+                    Assert.That(change.IsSuccess, Is.True, change.Reason);
+                }
+                Assert.That(h.Current.livingDungeon.Scheduler.NextOpportunityTime, Is.EqualTo(opportunityDue));
+            }
             var floor1 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 0);
             var floor2 = h.Current.validatedCanonicalSpatialState.Floors.Single(f => f.FloorIndex == 1);
             var trap = floor1.RoomContents.Assignments.Single();
@@ -2419,6 +2443,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(cells.All(cell => session.Geometry.Region(cell) == session.Geometry.EntranceRegion), Is.True);
             if (admitSecond)
             {
+                long ordinal = session.OpportunityOrdinal;
+                Observe(opportunityDue - 1);
+                Drain(1);
+                Assert.That(session.OpportunityOrdinal, Is.EqualTo(ordinal));
+                Observe(opportunityDue);
+                Drain(1);
+                Assert.That(session.OpportunityOrdinal, Is.EqualTo(ordinal + 1));
+                Assert.That(session.LastOpportunity, Is.EqualTo(opportunityDue));
+                Assert.That(session.NextSequence, Is.EqualTo(first + 1), "The authored trap-only route has no lawful demand");
                 int second = session.AdmitManual();
                 Assert.That(second, Is.EqualTo(first + 1));
                 Assert.That(session.OriginFor(second), Is.EqualTo(session.ProcessedThrough));
@@ -2427,6 +2460,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
                 Assert.Throws<InvalidOperationException>(() => session.AdmitManual());
                 Assert.That(session.NextSequence, Is.EqualTo(first + 2));
+
+                var firstStep = StartIndependentStep(first);
+                var secondStep = StartIndependentStep(second);
+                var firstDeadline = session.OriginFor(first).AddMicroseconds(session.LocalDeadlineFor(first).Value);
+                var secondDeadline = session.OriginFor(second).AddMicroseconds(session.LocalDeadlineFor(second).Value);
+                Assert.That(firstDeadline, Is.EqualTo(secondDeadline));
+                Observe(Ceiling(firstDeadline));
+                Assert.That(Drain(1), Is.GreaterThanOrEqualTo(1));
+                Assert.That(session.RosterFor(first).Single(a => a.Id == firstStep.Actor).Anchor, Is.EqualTo(firstStep.End));
+                Assert.That(session.RosterFor(second).Single(a => a.Id == secondStep.Actor).Anchor, Is.EqualTo(secondStep.End));
 
                 WalkToTerminal(second, floor1.FloorInstanceId);
                 Assert.That(session.WaitingForVacancy(second), Is.True);
@@ -2452,14 +2495,35 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(session.NextSequence, Is.EqualTo(first + 2));
             }
             var timer = System.Diagnostics.Stopwatch.StartNew();
+            long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
             Assert.That(session.VerifyReference(1, out int cuts, out int retained, out int bytes), Is.True);
+            long replayAllocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
             timer.Stop();
+            TestContext.WriteLine($"reconstruction current-thread allocated bytes={replayAllocated}");
             Assert.That(session.VerifyReference(11, out _, out _, out _), Is.True);
             TestContext.WriteLine($"fine landing: due={due.Milliseconds}.{due.SubMillisecond:D3} ms cuts={cuts} inputs={retained} projection-bytes={bytes} replay-ms={timer.Elapsed.TotalMilliseconds:F2}");
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
             CollectionAssert.AreEqual(root, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
 
             long Ceiling(FineOuterTime at) => at.Milliseconds + (at.SubMillisecond == 0 ? 0 : 1);
+
+            (string Actor, FineCell End) StartIndependentStep(int run)
+            {
+                var layout = session.GeometryFor(run);
+                var actors = session.RosterFor(run);
+                foreach (var actor in actors)
+                {
+                    var blocked = new HashSet<FineCell>(actors.Where(a => a.Id != actor.Id).SelectMany(a => a.Mask.At(a.Anchor)));
+                    foreach (var delta in new[] { new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, 1), new FineCell(0, -1) })
+                    {
+                        if (!layout.CanStep(actor.Mask, actor.Anchor, delta.X, delta.Y) ||
+                            FineTranslation.ExposedCells(actor.Mask, actor.Anchor, delta.X, delta.Y).Overlaps(blocked)) continue;
+                        session.StartStep(run, actor.Id, delta.X, delta.Y);
+                        return (actor.Id, actor.Anchor.Offset(delta.X, delta.Y));
+                    }
+                }
+                throw new AssertionException("Expected an independent lawful cardinal move inside the entrance");
+            }
 
             void WalkToTerminal(int run, string startingFloor)
             {

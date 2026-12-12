@@ -16,7 +16,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string Invalid = "fine.foreground.unproven";
         private const string Unsupported = "fine.foreground.unsupported_slice";
         private const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
-        private const string Executable = "fine.foreground.traps.v2";
+        private const string Executable = "fine.foreground.traps.v3";
 
         internal readonly struct Address
         {
@@ -145,7 +145,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineForegroundClock Clock;
             internal TrapApparatusState Apparatus;
             internal SaveData Runtime;
-            internal long TickOrdinal, FundingRevision;
+            internal long TickOrdinal, FundingRevision, OpportunityOrdinal;
+            internal long? NextOpportunity, LastOpportunity;
             internal SortedDictionary<int, Expedition> Expeditions = new SortedDictionary<int, Expedition>();
             internal long[] VacancyEpisodes;
             internal (long Episode, long Funding)[] Maintained;
@@ -156,7 +157,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal State Fork() => new State {
                 Clock = Clock.Fork(), Apparatus = Apparatus, Runtime = CopyRuntime(Runtime), TickOrdinal = TickOrdinal,
-                FundingRevision = FundingRevision, VacancyEpisodes = (long[])VacancyEpisodes.Clone(),
+                FundingRevision = FundingRevision, OpportunityOrdinal = OpportunityOrdinal,
+                NextOpportunity = NextOpportunity, LastOpportunity = LastOpportunity,
+                VacancyEpisodes = (long[])VacancyEpisodes.Clone(),
                 Maintained = ((long Episode, long Funding)[])Maintained.Clone(),
                 Expeditions = new SortedDictionary<int, Expedition>(Expeditions.ToDictionary(p => p.Key, p => p.Value.Fork())),
                 PendingMaintenance = PendingMaintenance, Continuity = Continuity.Copy(),
@@ -201,7 +204,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly Address[] placements;
         private readonly List<Input> transcript = new List<Input>();
         private readonly Deployment[] deployments;
-        private readonly long nextOuterWork;
+        private readonly string scheduleProfile;
         private readonly int maximumEvents;
         private readonly long tickWidth;
         private readonly RecoveryRuntimeInputs inputs;
@@ -233,6 +236,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool WaitingForVacancy(int run) => confirmed.Expeditions[run].WaitingForVacancy;
         internal FineOuterTime RetiredAt => Primary.RetiredAt;
         internal bool Occupied => OccupiedFloor != null;
+        internal long OpportunityOrdinal => confirmed.OpportunityOrdinal;
+        internal long? LastOpportunity => confirmed.LastOpportunity;
         internal int NextSequence => confirmed.Runtime.runHistory.NextRunSequence;
         internal int TerminalCount => confirmed.Expeditions.Values.Count(p => p.CompletedRun != null);
         internal int ClearedRooms => confirmed.Runtime.runHistory.LatestOutcome?.ClearedRoomCount ?? 0;
@@ -313,7 +318,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (tickWidth <= 0 || inputs.TwoFloor.UnitsPerSecond != 1000 ||
                 runtime.researchProgress != null && !ResearchTimingRules.IsPaidReference(runtime.researchProgress.RuleSourceIdUsed))
                 throw new InvalidOperationException(Unsupported);
-            nextOuterWork = owned.LivingDungeon.Scheduler?.NextOpportunityTime ?? long.MaxValue;
+            var scheduler = owned.LivingDungeon.Scheduler;
+            scheduleProfile = scheduler?.ProfileId;
             passive = new CanonicalPassiveManaService(inputs.Passive, inputs.Economy, new FormulaEngine(),
                 context.Limits.Spatial, inputs.Bootstrap.tickSeconds);
             maximumEvents = inputs.TwoFloor.MaximumBoundaryEvents;
@@ -322,6 +328,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = new State {
                 Clock = clock, Apparatus = owned.TrapApparatus, Runtime = admissionRuntime,
                 TickOrdinal = start / tickWidth, Continuity = continuity,
+                OpportunityOrdinal = scheduler?.NextOpportunityOrdinal ?? 0,
+                NextOpportunity = scheduler?.NextOpportunityTime, LastOpportunity = scheduler?.LastOpportunityTime,
                 VacancyEpisodes = new long[visits.Length],
                 Maintained = Enumerable.Repeat((-1L, -1L), visits.Length).ToArray()
             };
@@ -453,7 +461,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return snapshot;
         }
 
-        private Expedition Admit(State state, FineOuterTime origin)
+        private Expedition Admit(State state, FineOuterTime origin, long? opportunity = null)
         {
             if (OccupiedAt(state, 0) || state.Expeditions.Values.Count(p => !p.RetiredAt.IsInitialized) >= inputs.TwoFloor.Capacity)
                 throw new InvalidOperationException("fine.foreground.admission_occupied");
@@ -493,6 +501,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(1);
                 writer.Write(origin.Milliseconds);
                 writer.Write(origin.SubMillisecond);
+                writer.Write(opportunity.HasValue);
+                if (opportunity.HasValue) writer.Write(opportunity.Value);
                 writer.Write(admission.Capture(nextSequence, snapshot, inputs.TwoFloor.Timing));
                 writer.Write(ApparatusBytes(state.Apparatus));
                 foreach (var deployment in deployments) writer.Write(deployment.Trigger.PlacementBinding);
@@ -521,7 +531,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (observation.Context != ForegroundObservationContext.EligibleForeground ||
                 !observation.IsCurrentFor(time) || !observation.Matches(root, rootRuntime))
                 throw new InvalidOperationException(Invalid);
-            if (observation.CapturedThrough >= nextOuterWork) throw new InvalidOperationException(Unsupported);
             if (observation.CapturedThrough == confirmed.Clock.AcceptedThrough.Milliseconds) return;
             var next = confirmed.Fork();
             next.Clock.Accept(observation.CapturedThrough);
@@ -724,6 +733,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (state.PendingMaintenance.IsInitialized)
                 next = clock.Select(new FineForegroundClock.Cut(state.PendingMaintenance, FineForegroundPhase.Maintenance, 0,
                     generation: state.MaintenanceGeneration), next);
+            // An opportunity is behind all existing work at this time, even
+            // maintenance created in a later generation by a genuine landing.
+            if (state.NextOpportunity is long deadline)
+            {
+                var at = new FineOuterTime(deadline, 0);
+                if (!next.HasValue || at.CompareTo(next.Value.At) < 0)
+                {
+                    int generation = at.Equals(clock.InProgress) ? clock.LastApplied?.Generation ?? 0 : 0;
+                    next = clock.Select(new FineForegroundClock.Cut(at, FineForegroundPhase.Admission,
+                        state.OpportunityOrdinal, generation), next);
+                }
+            }
             return next;
         }
 
@@ -760,6 +781,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (cut.Phase == FineForegroundPhase.Tick) CreditTick(state, cut);
             else if (cut.Phase == FineForegroundPhase.Maintenance) RestoreVacant(state, cut);
+            else if (cut.Phase == FineForegroundPhase.Admission) ConsumeOpportunity(state, cut);
             else
             {
                 var party = state.Expeditions[checked((int)cut.Ordinal)];
@@ -788,6 +810,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
             expected.TickOrdinal == actual.TickOrdinal && expected.FundingRevision == actual.FundingRevision &&
+            expected.OpportunityOrdinal == actual.OpportunityOrdinal && expected.NextOpportunity == actual.NextOpportunity &&
+            expected.LastOpportunity == actual.LastOpportunity &&
             expected.PendingMaintenance.Equals(actual.PendingMaintenance) && expected.MaintenanceGeneration == actual.MaintenanceGeneration &&
             expected.VacancyEpisodes.SequenceEqual(actual.VacancyEpisodes) && expected.Maintained.SequenceEqual(actual.Maintained) &&
             expected.RestorationSpent == actual.RestorationSpent &&
@@ -799,6 +823,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             JsonUtility.ToJson(expected.Runtime) == JsonUtility.ToJson(actual.Runtime) &&
             SameSpatialView(expected.Runtime, actual.Runtime) &&
             ApparatusBytes(expected.Apparatus).SequenceEqual(ApparatusBytes(actual.Apparatus));
+
+        private void ConsumeOpportunity(State state, FineForegroundClock.Cut cut)
+        {
+            if (state.NextOpportunity != cut.At.Milliseconds || cut.At.SubMillisecond != 0 ||
+                state.OpportunityOrdinal != cut.Ordinal || !LivingDungeonForegroundConfig.IsProduction(scheduleProfile))
+                throw new InvalidOperationException("fine.foreground.unproven_opportunity");
+            var policy = inputs.TwoFloor;
+            long interval = DetachedCanonicalWriteAuthority.ForecastOpportunityInterval(
+                owned.State, state.Runtime, inputs.Configuration, validationContext.Production, policy);
+            bool draining = policy.TwoFloor && scheduleProfile == LivingDungeonForegroundConfig.ProfileId;
+            if (interval > 0 && !draining && !OccupiedAt(state, 0) &&
+                state.Expeditions.Values.Count(p => !p.RetiredAt.IsInitialized) < policy.Capacity &&
+                state.Runtime.runHistory.NextRunSequence < int.MaxValue)
+                Admit(state, cut.At, cut.Ordinal);
+            state.OpportunityOrdinal = checked(state.OpportunityOrdinal + 1);
+            state.LastOpportunity = cut.At.Milliseconds;
+            state.NextOpportunity = interval == 0 ? (long?)null : checked(cut.At.Milliseconds + interval);
+        }
 
         private static bool SameSpatialView(SaveData expected, SaveData actual) =>
             actual.validatedCanonicalSpatialState != null &&

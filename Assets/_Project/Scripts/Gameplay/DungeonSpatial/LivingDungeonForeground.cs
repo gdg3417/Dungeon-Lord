@@ -12,6 +12,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         private const string InvalidForeground = "living.foreground.invalid_state";
 
+        internal static long ForecastOpportunityInterval(DetachedCanonicalSpatialSaveState state, SaveData runtime,
+            RunSimulationConfig configuration, ProductionSpatialContentSnapshot production, LivingDungeonForegroundConfig policy)
+        {
+            var active = state.Floors.Where(f => f.ActivationState == FloorActivationState.Active).ToArray();
+            if (active.Length < 1 || active.Length > (policy.TwoFloor ? 2 : 1) || active[0].FloorIndex != 0 ||
+                !active[0].RoomContents.Assignments.Any(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)) return 0;
+            var effects = MvpPlacementEffectsResolver.ResolveConfiguredRouteForSave(runtime, configuration, production);
+            var tier = CurrentHeatTierResolver.Resolve(configuration, runtime.structureRuntime.Heat);
+            var arrival = AdventurerArrivalPressureResolver.Resolve(configuration, effects, tier, runtime.runHistory.LatestOutcome);
+            var intent = AdventurerRunIntentResolver.Resolve(configuration, effects, runtime.structureRuntime.Heat, tier, runtime.runHistory.LatestOutcome);
+            var traffic = AdventurerTrafficPressureResolver.Resolve(configuration, arrival, intent);
+            return arrival.RuleResolved && traffic.RuleResolved && arrival.PathComplete && arrival.LootSignal > 0 ? policy.Interval(traffic.TrafficBandId) : 0;
+        }
+
         // Only the detached executor can issue this capability, after its last
         // complete timestamp. Discarding or submitting it releases the payload.
         internal sealed class ForegroundSuccessor : IDisposable
@@ -366,15 +380,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
                 long DemandInterval()
                 {
-                    var active = owned.State.Floors.Where(f => f.ActivationState == FloorActivationState.Active).ToArray();
-                    if (active.Length < 1 || active.Length > (policy.TwoFloor ? 2 : 1) || active[0].FloorIndex != 0 ||
-                        !active[0].RoomContents.Assignments.Any(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)) return 0;
-                    var effects = MvpPlacementEffectsResolver.ResolveConfiguredRouteForSave(runtime, configuration, production);
-                    var tier = CurrentHeatTierResolver.Resolve(configuration, runtime.structureRuntime.Heat);
-                    var arrival = AdventurerArrivalPressureResolver.Resolve(configuration, effects, tier, runtime.runHistory.LatestOutcome);
-                    var intent = AdventurerRunIntentResolver.Resolve(configuration, effects, runtime.structureRuntime.Heat, tier, runtime.runHistory.LatestOutcome);
-                    var traffic = AdventurerTrafficPressureResolver.Resolve(configuration, arrival, intent);
-                    return arrival.RuleResolved && traffic.RuleResolved && arrival.PathComplete && arrival.LootSignal > 0 ? policy.Interval(traffic.TrafficBandId) : 0;
+                    return ForecastOpportunityInterval(owned.State, runtime, configuration, production, policy);
                 }
 
                 void Recover()
