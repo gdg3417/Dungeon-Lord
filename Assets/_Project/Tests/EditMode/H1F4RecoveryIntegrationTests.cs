@@ -2645,6 +2645,79 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
+        [Test]
+        public void FineDetachedForegroundReconstructsTwoEndogenousExpeditionsAcrossVacancy()
+        {
+            var inputs = PhaseFourTestSupport.AuthoredInputs((config, _) => PhaseSixA4Tests.ForceDescent(config, true));
+            var fixture = LivingDungeonTwoFloorTests.CreateAmendmentAOwnerFloorTwo(100, inputs, productionTrapRules: true);
+            foreach (var floor in fixture.State.Floors.ToArray())
+            foreach (var assignment in floor.RoomContents.Assignments.ToArray())
+                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Unassign(assignment.AssignmentId, floor.FloorInstanceId)));
+            fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, false, fixture);
+            PhaseSixA4Tests.AddContent(fixture, 1, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId);
+            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture, boundInputs: inputs);
+            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+            var floor1 = h.Current.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorIndex == 0);
+            var floor2 = h.Current.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorIndex == 1);
+            var defender = floor2.RoomContents.Assignments.Single();
+            var source = h.Service.CanonicalSession.GetCurrentBytes();
+            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var session = h.Service.OpenDetachedFineForeground(manifest, new[] {
+                new FineDetachedForeground.Address(floor1.RoomContents.Assignments.Single().AssignmentId, new FineCell(0, 0), CardinalOrientation.Zero),
+                new FineDetachedForeground.Address(defender.AssignmentId, new FineCell(5, 5), CardinalOrientation.Zero)
+            });
+            int first = session.NextSequence - 1;
+            long secondAt = 0;
+            int cuts = 0;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            while (session.FloorFor(first) == floor1.FloorInstanceId && secondAt < 90000)
+            {
+                secondAt += 1000;
+                Advance(secondAt);
+            }
+            Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId), $"First departure at {secondAt}");
+            int second = session.AdmitManual();
+            Assert.That(second, Is.EqualTo(first + 1));
+            Assert.That(session.FloorFor(second), Is.EqualTo(floor1.FloorInstanceId));
+            Assert.That(session.OriginFor(second), Is.EqualTo(new FineOuterTime(secondAt, 0)));
+            Assert.That(session.FloorFor(first), Is.EqualTo(floor2.FloorInstanceId));
+
+            Advance(secondAt + 150000);
+            watch.Stop();
+            var elapsed = watch.ElapsedMilliseconds;
+            var firstReceipt = session.TerminalFor(first);
+            var secondReceipt = session.TerminalFor(second);
+            TestContext.WriteLine($"two-floor cuts={cuts}, forward-ms={elapsed}, first={firstReceipt?.Reason ?? session.FloorFor(first)}, " +
+                $"second={secondReceipt?.Reason ?? session.FloorFor(second)}, readiness={session.DefenderCondition(defender.AssignmentId).Health}");
+            Assert.That(firstReceipt, Is.Not.Null, "The floor two incumbent must physically settle.");
+            Assert.That(secondReceipt, Is.Not.Null, "The follower must resume through the genuine vacancy.");
+            Assert.That(secondReceipt.At.CompareTo(firstReceipt.At), Is.Positive);
+            Assert.That(firstReceipt.Mana.AdventurerSpillMana + firstReceipt.Mana.MonsterSpillMana, Is.Positive);
+            Assert.That(secondReceipt.Mana.AdventurerSpillMana + secondReceipt.Mana.MonsterSpillMana, Is.Positive,
+                "The authenticated destination condition must include the defender restored before incoming occupation.");
+            watch.Restart();
+            Assert.That(session.VerifyReference(7, out int replayCuts, out int observations, out int bytes, reverseParties: true), Is.True);
+            watch.Stop();
+            Assert.That(observations, Is.EqualTo(3), "Only clock, deliberate admission and clock were supplied externally");
+            TestContext.WriteLine($"two-floor replay-ms={watch.ElapsedMilliseconds}, replay-cuts={replayCuts}, projection-subset-bytes={bytes}");
+            CollectionAssert.AreEqual(source, h.Service.CanonicalSession.GetCurrentBytes());
+
+            void Advance(long through)
+            {
+                h.Wall.Seconds = 100 + through / 1000;
+                h.Wall.Fraction = (int)((through % 1000) * 10000 + 1);
+                session.Observe();
+                while (!session.ProcessedThrough.Equals(session.AcceptedThrough))
+                {
+                    cuts++;
+                    var token = session.Begin();
+                    while (!session.Advance(token, 3)) { }
+                    session.Promote(token);
+                }
+            }
+        }
+
+
         private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {
             var fixture = supplied ?? MonsterologyStarterRoom();
