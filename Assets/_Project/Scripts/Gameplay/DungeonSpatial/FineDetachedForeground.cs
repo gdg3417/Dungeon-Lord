@@ -10,7 +10,7 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // Nonpublishable foreground execution. The first supported composition is
-    // manual admission, room traps and eligible foreground ticks.
+    // manual admission, validated room and corridor traps, and eligible foreground ticks.
     internal sealed class FineDetachedForeground
     {
         private const string Invalid = "fine.foreground.unproven";
@@ -23,12 +23,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly string Assignment;
             internal readonly FineCell RoomLocal;
             internal readonly CardinalOrientation Orientation;
+            internal readonly int? Segment;
 
-            internal Address(string assignment, FineCell roomLocal, CardinalOrientation orientation)
+            internal Address(string assignment, FineCell local, CardinalOrientation orientation, int? segment = null)
             {
                 Assignment = assignment;
-                RoomLocal = roomLocal;
+                RoomLocal = local;
                 Orientation = orientation;
+                Segment = segment;
             }
         }
 
@@ -178,11 +180,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             var floor = owned.State.Floors.Single(f => f.FloorInstanceId == snapshot.Floors[0].FloorInstanceId);
             if (snapshot.Floors.Count != 1 || floor.RoomContents.Assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId) ||
-                owned.CorridorContent.Assignments.Any(a => a.FloorInstanceId == floor.FloorInstanceId))
+                owned.CorridorContent.Assignments.Any(a => a.FloorInstanceId == floor.FloorInstanceId &&
+                    a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId))
                 throw new InvalidOperationException(Unsupported);
             var catalog = context.Production.Catalog;
-            Geometry = new FineFloorProjection(floor, catalog,
-                new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>()).Geometry;
+            var projection = new FineFloorProjection(floor, catalog,
+                new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+            Geometry = projection.Geometry;
             var addresses = placements;
             var captured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
                 .Where(t => t.FloorId == floor.FloorInstanceId).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
@@ -191,9 +195,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var engine = new RunSimulationService(config, inputs.Loot);
             var timing = rows.Single(r => r.Kind == "Timing").Values;
             var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
+            var passages = new Dictionary<string, List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>>(StringComparer.Ordinal);
             var floorTag = snapshot.Floors[0].KnowledgeFingerprint;
             var byAssignment = placements.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
-            var order = floor.RoomContents.Assignments.ToDictionary(a => a.AssignmentId, a => a.Sequence, StringComparer.Ordinal);
+            var order = floor.RoomContents.Assignments.Select(a => (a.AssignmentId, a.Sequence))
+                .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId)
+                    .Select(a => (a.AssignmentId, a.Sequence)))
+                .ToDictionary(a => a.AssignmentId, a => a.Sequence, StringComparer.Ordinal);
             deployments = captured.OrderBy(t => order[t.AssignmentId]).ThenBy(t => t.AssignmentId, StringComparer.Ordinal)
                 .Select((trap, index) => Compile(trap, byAssignment[trap.AssignmentId], index)).ToArray();
 
@@ -208,6 +216,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (FinePlacement.ValidateRoom(pair.Value, budgetByCategory, eligible) != null)
                     throw new ArgumentException("fine.foreground.invalid_placement");
             }
+
+            var permission = inputs.TrapPermission(owned.CompletedResearch);
+            foreach (var pair in passages)
+                if (!permission.HasValue || !projection.ValidateCorridorFixtures(pair.Key, permission.Value, pair.Value))
+                    throw new ArgumentException("fine.foreground.invalid_passage_placement");
 
             long start = Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             admittedAt = new FineOuterTime(start, 0);
@@ -266,33 +279,57 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             Deployment Compile(CapturedTrap trap, Address address, int index)
             {
-                if (!trap.InRoom) throw new InvalidOperationException(Unsupported);
-                var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == trap.ContainerId);
-                var roomShape = catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                if (trap.InRoom == address.Segment.HasValue)
+                    throw new ArgumentException("fine.foreground.invalid_address_kind");
                 var shape = rows.Single(r => r.Kind == "Trap" && r.Id == trap.OptionId).Values;
                 var triggerShape = rows.Single(r => r.Kind == "Trigger" && r.Id == trap.OptionId).Values;
-                FineCell[] Project(int width, int height) => Rectangle(width, height).Select(cell =>
+                FineCell[] Offsets(int width, int height) => Rectangle(width, height)
+                    .Select(cell => FineProjection.Rotate(cell, width, height, address.Orientation)).ToArray();
+                var mask = Offsets(shape[1], shape[2]);
+                var triggerMask = Offsets(triggerShape[0], triggerShape[1]);
+                string routeIdentity = "";
+                FineCell[] fixture, trigger;
+                if (trap.InRoom)
                 {
-                    var rotated = FineProjection.Rotate(cell, width, height, address.Orientation);
-                    return FineProjection.ToFloor(address.RoomLocal.Offset(rotated.X, rotated.Y),
+                    var room = floor.Layout.Rooms.Single(r => r.RoomInstanceId == trap.ContainerId);
+                    var roomShape = catalog.Rooms.Single(r => r.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                    FineCell Project(FineCell cell) => FineProjection.ToFloor(address.RoomLocal.Offset(cell.X, cell.Y),
                         checked(roomShape.Width * FineProjection.Scale), checked(roomShape.Height * FineProjection.Scale),
                         room.Anchor, room.Orientation);
-                }).ToArray();
-                var fixture = Project(shape[1], shape[2]);
-                var trigger = Project(triggerShape[0], triggerShape[1]);
-                if (!Geometry.ContainsStationBody("room:" + room.RoomInstanceId, fixture) ||
-                    !Geometry.ContainsStationBody("room:" + room.RoomInstanceId, trigger) ||
-                    !Geometry.FitsCells(new HashSet<FineCell>(fixture)) || trigger.Except(fixture).Any())
+                    fixture = mask.Select(Project).ToArray();
+                    trigger = triggerMask.Select(Project).ToArray();
+                    if (!Geometry.ContainsStationBody("room:" + room.RoomInstanceId, fixture) ||
+                        !Geometry.ContainsStationBody("room:" + room.RoomInstanceId, trigger))
+                        throw new ArgumentException("fine.foreground.invalid_placement");
+                    if (!fixtures.TryGetValue(room.RoomInstanceId, out var roomFixtures))
+                        fixtures.Add(room.RoomInstanceId, roomFixtures = new List<(FineCategory, int, FineCell[])>());
+                    roomFixtures.Add((FineCategory.Trap, shape[0], fixture));
+                }
+                else
+                {
+                    int segment = address.Segment.Value;
+                    var anchor = projection.AtPassage(trap.ContainerId, segment, address.RoomLocal);
+                    if (!projection.SegmentTile(anchor).Equals(trap.Tile))
+                        throw new ArgumentException("fine.foreground.incorrect_passage_segment");
+                    routeIdentity = anchor.Lineage;
+                    FineCell Project(FineCell cell) => projection.ToPassageCell(trap.ContainerId, segment,
+                        address.RoomLocal.Offset(cell.X, cell.Y));
+                    fixture = mask.Select(Project).ToArray();
+                    trigger = triggerMask.Select(Project).ToArray();
+                    if (!passages.TryGetValue(trap.ContainerId, out var passageFixtures))
+                        passages.Add(trap.ContainerId, passageFixtures = new List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>());
+                    passageFixtures.Add((anchor, FineCategory.Trap, new FineMask(mask)));
+                }
+                if (!Geometry.FitsCells(new HashSet<FineCell>(fixture)) || trigger.Except(fixture).Any())
                     throw new ArgumentException("fine.foreground.invalid_placement");
-                if (!fixtures.TryGetValue(room.RoomInstanceId, out var roomFixtures))
-                    fixtures.Add(room.RoomInstanceId, roomFixtures = new List<(FineCategory, int, FineCell[])>());
-                roomFixtures.Add((FineCategory.Trap, shape[0], fixture));
                 string identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
                 {
                     writer.Write(Executable);
                     writer.Write(ManifestSha256);
                     writer.Write(trap.Identity);
                     writer.Write(floorTag);
+                    writer.Write(routeIdentity);
+                    writer.Write(address.Segment ?? -1);
                     writer.Write(address.RoomLocal.X);
                     writer.Write(address.RoomLocal.Y);
                     writer.Write((int)address.Orientation);

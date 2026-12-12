@@ -103,6 +103,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return route.IsCap && address.Segment == route.Segments - 1;
         }
 
+        internal TileCoordinate SegmentTile(PassageAddress address) =>
+            Authenticate(address).Path[address.Segment + 1];
+
         internal FineCell Resolve(PassageAddress address)
         {
             var route = Authenticate(address);
