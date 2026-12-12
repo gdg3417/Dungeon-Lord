@@ -80,14 +80,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly ISpatialMigrationFileSystem files;
         private readonly SaveSpatialMigrationLimitsProfile limits;
         private readonly int maximumFiles;
+        private readonly string fineBaseline, fineRules;
+        private bool IsFine => fineBaseline != null;
         public bool OutcomeUnknown { get; private set; }
 
         public FileDungeonDraftStore(string path, ISpatialMigrationFileSystem files,
             SaveSpatialMigrationLimitsProfile limits)
+            : this(path, files, limits, null, null)
+        { }
+
+        internal FileDungeonDraftStore(string path, ISpatialMigrationFileSystem files,
+            SaveSpatialMigrationLimitsProfile limits, string fineBaseline, string fineRules)
         {
+            if ((fineBaseline != null || fineRules != null) && (!Hex(fineBaseline, 64) || !Hex(fineRules, 64)))
+                throw new ArgumentException(TransactionalDungeonDraft.RecoveryFailedReason);
             this.path = Path.GetFullPath(path); directory = Path.GetDirectoryName(this.path);
             prefix = Path.GetFileName(this.path) + ".draft-";
             this.files = files; this.limits = limits;
+            this.fineBaseline = fineBaseline; this.fineRules = fineRules;
             maximumFiles = checked((limits.Raw.MaximumArrayElements + 1) * 2);
         }
 
@@ -110,7 +120,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (OutcomeUnknown) return false; // Resolve an uncertain result through a new recovery session.
             try
             {
-                var intended = Parse<DungeonDraftJournal>(next);
+                var intended = IsFine ? DungeonDraftFormat.Parse(next) : Parse<DungeonDraftJournal>(next);
                 ValidateJournal(intended);
                 var evidence = ReadEvidence();
                 if (!SameNullable(expected, DungeonDraftFormat.Encode(evidence.Journal))) return false;
@@ -125,9 +135,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (intended.DraftId != previous.DraftId || intended.BaselineFingerprint != previous.BaselineFingerprint ||
                         !CompatibleVocabulary(previous.FormatVersion, previous.RuleIdentity, intended.FormatVersion, intended.RuleIdentity) ||
                         sequence != previous.PrefixSequence + 1 ||
-                        previous.Commands.Where((command, index) =>
-                            !Encode(DungeonDraftV10Command.From(command)).SequenceEqual(
-                                Encode(DungeonDraftV10Command.From(intended.Commands[index])))).Any())
+                        previous.Commands.Where((command, index) => !EncodeCommand(command).SequenceEqual(
+                            EncodeCommand(intended.Commands[index]))).Any())
                         return false;
                 }
                 string stem = Stem(intended.DraftId, sequence);
@@ -139,7 +148,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     PredecessorCommit = evidence.CommitHash ?? string.Empty,
                     JournalFormatVersion = intended.FormatVersion, RuleIdentity = intended.RuleIdentity,
                     Commands = sequence == 0 ? Array.Empty<DungeonDraftCommand>() : new[] { intended.Commands[(int)sequence - 1].Copy() } };
-                byte[] payload = intended.FormatVersion == 2
+                byte[] payload = IsFine ? Encode(FineDraftCandidateRecord.From(candidate)) : intended.FormatVersion == 2
                     ? Encode(new DungeonDraftV1Candidate { Version = 1, DraftId = candidate.DraftId,
                         Baseline = candidate.Baseline, Sequence = sequence, PredecessorCommit = candidate.PredecessorCommit,
                         Commands = candidate.Commands.Select(DungeonDraftV2Command.From).ToArray() })
@@ -189,6 +198,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             try
             {
+                if (IsFine && (expected == null || !SameNullable(expected, Read()))) return false;
                 // A null expected payload is the explicit Discard action offered after
                 // fail-closed recovery. It may remove bounded owned evidence, never canonical data.
                 var evidence = expected == null ? new Evidence() : ReadEvidence();
@@ -201,7 +211,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if (expected != null && evidence.Journal != null)
                 {
-                    var owned = Parse<DungeonDraftJournal>(expected);
+                    var owned = IsFine ? DungeonDraftFormat.Parse(expected) : Parse<DungeonDraftJournal>(expected);
                     if (owned.DraftId != evidence.Id || owned.BaselineFingerprint != evidence.Journal.BaselineFingerprint)
                         return false;
                 }
@@ -254,7 +264,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 byte[] commitBytes = ReadBounded(entry.Value, ref remaining);
                 var commit = ParseCommit(commitBytes);
                 if (commit.DraftId != result.Id || commit.Sequence != expected ||
-                    commit.PredecessorCommit != predecessor || !Hex(commit.CandidateHash, 64) || !Hex(commit.Baseline, 64))
+                    commit.PredecessorCommit != predecessor || !Hex(commit.CandidateHash, 64) || !Hex(commit.Baseline, 64) ||
+                    !MatchesVocabulary(commit.JournalFormatVersion, commit.Baseline, commit.RuleIdentity))
                     throw new IOException();
                 if (baseline != null && baseline != commit.Baseline) throw new IOException();
                 baseline = commit.Baseline;
@@ -319,18 +330,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!CompatibleVocabulary(2, null, journal.FormatVersion, journal.RuleIdentity) || !Hex(journal.DraftId, 32) ||
                 !Hex(journal.BaselineFingerprint, 64) || journal.Commands == null ||
+                !MatchesVocabulary(journal.FormatVersion, journal.BaselineFingerprint, journal.RuleIdentity) ||
                 journal.Commands.Length > limits.Raw.MaximumArrayElements || journal.PrefixSequence != journal.Commands.Length ||
                 journal.Commands.Where((command, index) => command == null || !command.HasExactPayload ||
                     command.Sequence != index + 1L || !Permits(journal.FormatVersion, command)).Any())
                 throw new IOException();
         }
 
-        private static bool CompatibleVocabulary(int previous, string previousRules, int next, string nextRules) =>
+        private bool MatchesVocabulary(int format, string baseline, string rules) => IsFine
+            ? format == FineSuccessorRegistry.DraftJournal && baseline == fineBaseline && rules == fineRules
+            : format != FineSuccessorRegistry.DraftJournal;
+
+        private byte[] EncodeCommand(DungeonDraftCommand command) => IsFine
+            ? Encode(FineDraftCommandRecord.From(command))
+            : Encode(DungeonDraftV10Command.From(command));
+
+        private bool CompatibleVocabulary(int previous, string previousRules, int next, string nextRules) =>
+            IsFine ? next == FineSuccessorRegistry.DraftJournal && nextRules == fineRules &&
+                (previous == 2 || previous == next && previousRules == nextRules) :
             next == 2 ? previous == 2 && string.IsNullOrEmpty(nextRules) :
             next >= 3 && next <= TransactionalDungeonDraft.CurrentFormatVersion && Hex(nextRules, 64) &&
                 (previous == 2 || previous >= 3 && previous <= next && previousRules == nextRules);
 
         private static bool Permits(int format, DungeonDraftCommand command) =>
+            format == FineSuccessorRegistry.DraftJournal ? command.Kind == DungeonDraftCommandKind.FineReposition :
+            command.FineReposition == null &&
             (format >= TransactionalDungeonDraft.CorridorTrapFormatVersion || command.CorridorTrap == null) &&
             (format >= TransactionalDungeonDraft.MonsterFormatVersion || command.Monster == null) &&
             (format >= TransactionalDungeonDraft.TrapDispositionFormatVersion ||
@@ -350,6 +374,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Probe the discriminator only; exact parsing of the selected historical DTO
             // rejects unknown/missing/reordered fields and binds original bytes to the commit.
             var probe = JsonUtility.FromJson<DungeonDraftCandidate>(new UTF8Encoding(false, true).GetString(bytes));
+            if (probe?.Version == FineSuccessorRegistry.DraftRecord)
+            {
+                var value = Parse<FineDraftCandidateRecord>(bytes);
+                if (!IsFine || value.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
+                return value.Expand();
+            }
             if (probe?.Version == RecordVersion)
             {
                 var value = Parse<DungeonDraftV9Candidate>(bytes);
@@ -403,6 +433,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private DungeonDraftCommitRecord ParseCommit(byte[] bytes)
         {
             var probe = JsonUtility.FromJson<DungeonDraftCommitRecord>(new UTF8Encoding(false, true).GetString(bytes));
+            if (probe?.Version == FineSuccessorRegistry.DraftRecord)
+            {
+                var value = Parse<DungeonDraftCommitRecord>(bytes);
+                if (!IsFine || value.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
+                return value;
+            }
             if (probe != null && probe.Version >= 2 && probe.Version <= RecordVersion)
             {
                 var value = Parse<DungeonDraftCommitRecord>(bytes);
