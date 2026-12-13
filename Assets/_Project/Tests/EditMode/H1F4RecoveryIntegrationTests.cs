@@ -3397,6 +3397,51 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 CollectionAssert.AreEqual(snapshot.Files[path], recovered.Session.GetCurrentBytes(), snapshot.Cut);
             }
 
+            // Two legal paths through an event-free interval reach the same
+            // primary. Only one was actually published at each predecessor.
+            time.AdoptFineForeground(processed);
+            wall.Fraction = 20001;
+            var second = time.CaptureForegroundObservation(processed.Session);
+            Assert.That(second.CapturedThrough, Is.EqualTo(2));
+            var secondPublished = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files,
+                processed.Session, context, fixture.Profile, second);
+            Assert.That(secondPublished.IsSuccess, Is.True, secondPublished.Reason);
+            var throughTwo = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files,
+                secondPublished.Session, context, fixture.Profile);
+            Assert.That(throughTwo.IsSuccess, Is.True, throughTwo.Reason);
+
+            var longerBinding = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(alternative, context).FinePublication;
+            Assert.That(longerBinding, Is.Not.Null);
+            var oneSpan = FineNativeBootstrap.Advance(alternative, longerBinding, context);
+            var oneSpanBinding = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(oneSpan, context).FinePublication;
+            var genuine = throughTwo.Validation.FinePublication;
+            Assert.That(oneSpanBinding, Is.Not.Null);
+            Assert.That(genuine.Reference.ProcessedThrough, Is.EqualTo(oneSpanBinding.Reference.ProcessedThrough));
+            Assert.That(genuine.Reference.AcceptedThrough, Is.EqualTo(oneSpanBinding.Reference.AcceptedThrough));
+            Assert.That(genuine.Reference.ClosedThrough, Is.EqualTo(oneSpanBinding.Reference.ClosedThrough));
+            Assert.That(genuine.Reference.ConfirmedIdentity, Is.EqualTo(oneSpanBinding.Reference.ConfirmedIdentity));
+            Assert.That(genuine.AccountedWall, Is.EqualTo(oneSpanBinding.AccountedWall));
+            Assert.That(genuine.Sequence, Is.EqualTo(5));
+            Assert.That(oneSpanBinding.Sequence, Is.EqualTo(3));
+            Assert.That(genuine.Reference.Inputs[1].Predecessor,
+                Is.EqualTo(SpatialContractSha256.Compute(processed.Session.GetCurrentBytes())));
+            Assert.That(oneSpanBinding.Reference.Inputs[0].Predecessor, Is.EqualTo(SpatialContractSha256.Compute(genesis)));
+
+            var limits = fixture.Profile.Canonical.Serialized;
+            var dropped = FineForegroundReference.Create(genuine.Reference.RootIdentity, genuine.Reference.RecoveryContext,
+                genuine.Reference.ConfirmedIdentity, 2, genuine.Reference.ProcessedThrough, genuine.Reference.ClosedThrough,
+                new[] { FineForegroundReference.RecordedInput.Observe(new FineOuterTime(0, 0),
+                    genuine.Reference.Inputs[1].Predecessor, 2, genuine.AccountedWall) }, limits);
+            byte[] current = throughTwo.Session.GetCurrentBytes(), currentReceipt = files.ReadAllBytes(receiptPath);
+            string wire = Encoding.UTF8.GetString(current).Replace(Convert.ToBase64String(genuine.Reference.Encode(limits)),
+                Convert.ToBase64String(dropped.Encode(limits)));
+            var missingPredecessor = new FineNativeBootstrap.ColdValidation(Encoding.UTF8.GetBytes(wire), context);
+            Assert.Throws<InvalidDataException>(() => missingPredecessor.Continue(1));
+            Refuse(oneSpan, currentReceipt);
+            files.Seed(path, current);
+            files.Seed(receiptPath, currentReceipt);
+            TestContext.WriteLine("Folding A=1 and A=2 yields the same A/P/C, wall and confirmed primary, but replaces publication 5 with 3 and changes the accepted predecessor.");
+
             void Refuse(byte[] save, byte[] evidence)
             {
                 files.Seed(path, save);
@@ -3529,8 +3574,34 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Positive);
             Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(baseline.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(Commit(valid).IsSuccess, Is.False, "The same draft cannot be spent twice.");
+            var wall = new Clock();
+            var clock = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+            var liveContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
+                inputs.Occupancy, monsterRecovery: inputs.Monsters);
+            liveContext.BindRecoveryInputs(inputs);
+            liveContext.BindFineNative(manifest, clock);
+            var built = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+            Assert.That(built.IsSuccess, Is.True, built.Reason);
+            clock.AdoptFineForeground(built);
+            int tick = inputs.Bootstrap.tickSeconds;
+            wall.Seconds = 100 + tick;
+            wall.Fraction = 1;
+            var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, built.Session,
+                liveContext, fixture.Profile, clock.CaptureForegroundObservation(built.Session));
+            Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
+            var advanced = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, accepted.Session, liveContext, fixture.Profile);
+            Assert.That(advanced.IsSuccess, Is.True, advanced.Reason);
+            Assert.That(advanced.RuntimeProjection.totalTicks, Is.EqualTo(built.RuntimeProjection.totalTicks + 1));
+            Assert.That(advanced.RuntimeProjection.structureRuntime.ManaReserve, Is.GreaterThan(built.RuntimeProjection.structureRuntime.ManaReserve));
+            Assert.That(advanced.Validation.State.Floors.Single().Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
+            var afterTick = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+            Assert.That(afterTick.IsSuccess, Is.True, afterTick.Reason);
+            CollectionAssert.AreEqual(advanced.Session.GetCurrentBytes(), afterTick.Session.GetCurrentBytes());
             TestContext.WriteLine($"native starter sequence={cold.Validation.FinePublication.Sequence}, " +
-                $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, path={path}");
+                $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, " +
+                $"tick publication={afterTick.Validation.FinePublication.Sequence}, path={path}");
 
             NativeCanonicalSaveResult Commit(byte[] bytes) => DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path,
                 files, baseline.Session, context, fixture.Profile, bytes);
