@@ -645,10 +645,43 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (context?.IsFineNative != true)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
+            DetachedCompleteSaveValidationResult predecessor = null, successor = null;
             string reason = ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate,
-                limits.Canonical.Serialized, bytes => DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication);
-            return reason == null ? OpenFineBootstrap(path, files, context, limits) :
+                limits.Canonical.Serialized, Validate);
+            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor) :
                 new NativeCanonicalSaveResult(reason, null, null, null);
+
+            FineSavePublicationBinding Validate(byte[] bytes)
+            {
+                if (!context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy)) return null;
+                // H1 checks the same exact bytes at several durable boundaries.
+                // Retain at most the two validations owned by this publication.
+                if (bytes.AsSpan().SequenceEqual(candidate))
+                    return (successor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(candidate, context)).FinePublication;
+                if (original != null && bytes.AsSpan().SequenceEqual(original))
+                    return (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
+                return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication;
+            }
+        }
+
+        private static NativeCanonicalSaveResult OpenVerifiedFinePublication(string path, ISpatialMigrationFileSystem files,
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] candidate,
+            DetachedCompleteSaveValidationResult validated)
+        {
+            if (validated?.FinePublication != null &&
+                context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy))
+            {
+                var durable = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
+                    bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active);
+                if (durable == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
+                {
+                    var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
+                    if (reopened.IsSuccess &&
+                        CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _))
+                        return new NativeCanonicalSaveResult(null, reopened.Session, validated, runtime);
+                }
+            }
+            return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
         }
 
         internal static NativeCanonicalSaveResult OpenFineBootstrap(string path, ISpatialMigrationFileSystem files,
@@ -715,21 +748,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     if (!reconstruction.Continue(work)) return false;
                     var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, reconstruction);
-                    if (validated.FinePublication != null)
-                    {
-                        var state = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                            bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active);
-                        if (state == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
-                        {
-                            var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
-                            if (reopened.IsSuccess &&
-                                CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _))
-                            {
-                                Result = new NativeCanonicalSaveResult(null, reopened.Session, validated, runtime);
-                                return true;
-                            }
-                        }
-                    }
+                    Result = OpenVerifiedFinePublication(path, files, context, limits, candidate, validated);
+                    return true;
                 }
                 catch { }
                 Fail(RecoveryRequiredReason);

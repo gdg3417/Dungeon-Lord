@@ -3802,6 +3802,85 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 TestContext.WriteLine($"native occupied admission={admitted.Sequence}, motion={movedBinding.Sequence}, " +
                     $"accepted={movedBinding.Reference.AcceptedThrough}, processed={after.ProcessedAt.Milliseconds}.{after.ProcessedAt.SubMillisecond:D3}, " +
                     $"bytes={movedParty.Session.GetCurrentBytes().Length}, path={path}");
+                var live = reopenedMotion;
+                restart.AdoptFineForeground(live);
+                bool reopenedPending = false;
+                int startingDefenderHealth = live.Validation.MonsterContinuity.Records.Single().Health;
+                var work = System.Diagnostics.Stopwatch.StartNew();
+                long allocationStart = ThreadAllocations();
+                int cuts = 0;
+                while (cuts < 48 && (live.Validation.TrapApparatus.IsReady(trap.AssignmentId) ||
+                    live.Validation.MonsterContinuity.Records.Single().Health == startingDefenderHealth))
+                {
+                    var prior = live.Validation.FinePublication.Reference;
+                    if (prior.ProcessedThrough.Equals(new FineOuterTime(prior.AcceptedThrough, 0)))
+                    {
+                        wall.Seconds += 15;
+                        live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, freshContext,
+                            fixture.Profile, restart.CaptureForegroundObservation(live.Session));
+                        Assert.That(live.IsSuccess, Is.True, live.Reason);
+                        restart.AdoptFineForeground(live);
+                    }
+                    live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, freshContext, fixture.Profile);
+                    Assert.That(live.IsSuccess, Is.True, live.Reason);
+                    restart.AdoptFineForeground(live);
+                    cuts++;
+                    var view = live.Validation.FinePublication.Execution.OccupiedFloors[floor];
+                    if (!reopenedPending && view.Actors.Any(x => x.Held))
+                    {
+                        live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                        Assert.That(live.IsSuccess, Is.True, live.Reason);
+                        restart.AdoptFineForeground(live);
+                        var coldContact = live.Validation.FinePublication.Execution.OccupiedFloors[floor];
+                        CollectionAssert.AreEqual(view.Actors.Where(x => x.Held).Select(x => x.Body.Id),
+                            coldContact.Actors.Where(x => x.Held).Select(x => x.Body.Id));
+                        reopenedPending = true;
+                    }
+                }
+                Assert.That(reopenedPending, Is.True, "The genuine reached contact must survive cold reopen.");
+                Assert.That(live.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.False);
+                var spent = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                Assert.That(spent.IsSuccess, Is.True, spent.Reason);
+                Assert.That(spent.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.False,
+                    "A spent apparatus may not recover its construction readiness during cold replay.");
+                Assert.That(spent.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
+                int injured = spent.Validation.MonsterContinuity.Records.Single().Health;
+                Assert.That(injured, Is.LessThan(startingDefenderHealth), "The actual combat injury must survive cold reconstruction.");
+                Assert.That(injured, Is.EqualTo(live.Validation.MonsterContinuity.Records.Single().Health));
+                var spentBinding = spent.Validation.FinePublication;
+                Assert.That(spentBinding.Execution.Identity, Is.EqualTo(live.Validation.FinePublication.Execution.Identity));
+                long allocationEnd = ThreadAllocations();
+                TestContext.WriteLine($"published pending contact, spent apparatus and defender HP {startingDefenderHealth}->{injured} through {spentBinding.Sequence}, " +
+                    $"{cuts} continuation cuts in {work.Elapsed.TotalMilliseconds:F2} ms, " +
+                    $"thread allocations={(allocationStart < 0 || allocationEnd < allocationStart ? "unavailable" : (allocationEnd - allocationStart).ToString())}");
+                RejectConstructionReadiness(spent, spentBinding);
+
+                long ThreadAllocations()
+                {
+                    try { return GC.GetAllocatedBytesForCurrentThread(); }
+                    catch (PlatformNotSupportedException) { return -1; }
+                    catch (NotImplementedException) { return -1; }
+                }
+
+                void RejectConstructionReadiness(NativeCanonicalSaveResult candidate, FineSavePublicationBinding binding)
+                {
+                    var limits = fixture.Profile.Canonical.Serialized;
+                    string text = System.Text.Encoding.UTF8.GetString(candidate.Session.GetCurrentBytes())
+                        .Replace("\"Ready\":false,\"Paid\":20", "\"Ready\":true,\"Paid\":20");
+                    Assert.That(text, Is.Not.EqualTo(System.Text.Encoding.UTF8.GetString(candidate.Session.GetCurrentBytes())));
+                    var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
+                    Assert.That(ContractJson.TryParse(System.Text.Encoding.UTF8.GetBytes(text), limits, issues, out var root), Is.True);
+                    var frame = new ContractJsonWriter(limits);
+                    DetachedCompleteSaveContract.WriteCanonicalNode(frame, root.Fields[2].Value);
+                    var reference = binding.Reference;
+                    var coherent = FineForegroundReference.Create(reference.RootIdentity, reference.RecoveryContext,
+                        SpatialContractSha256.Compute(frame.Finish()), reference.AcceptedThrough, reference.ProcessedThrough,
+                        reference.ClosedThrough, reference.Inputs, limits);
+                    text = text.Replace(Convert.ToBase64String(reference.Encode(limits)), Convert.ToBase64String(coherent.Encode(limits)));
+                    Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(System.Text.Encoding.UTF8.GetBytes(text),
+                        freshContext).IsValid, Is.False, "Cold regeneration must refuse stale readiness even with a matching primary commitment.");
+                    CollectionAssert.AreEqual(candidate.Session.GetCurrentBytes(), files.ReadAllBytes(path));
+                }
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)
                 {
