@@ -23,7 +23,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!FineAcceptedInputReceipt.IsHex(saveId, 32) || sequence < 1 || reference == null ||
                 wall == null || wall.Seconds <= 0 ||
-                reference.Inputs.Any(input => input.Kind == FineForegroundReference.InputKind.Observe &&
+                reference.Inputs.Any(input => input.IsObservation &&
                     input.WallEndpoint.CompareTo(wall) > 0))
                 throw new InvalidDataException(FineAcceptedInputReceipt.Invalid);
             SaveId = saveId;

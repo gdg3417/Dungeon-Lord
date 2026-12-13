@@ -11,11 +11,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // admit an expedition, accept time, restore state, or publish a save.
     internal sealed class FineForegroundReference
     {
-        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft, RoomContentDraft }
+        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft, RoomContentDraft, ObserveWithSchedule }
 
         internal readonly struct RecordedInput
         {
             internal InputKind Kind { get; }
+            internal bool IsObservation => Kind == InputKind.Observe || Kind == InputKind.ObserveWithSchedule;
             internal FineOuterTime At { get; }
             internal string Predecessor { get; }
             internal long AcceptedThrough { get; }
@@ -35,8 +36,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Draft = draft;
             }
 
-            internal static RecordedInput Observe(FineOuterTime at, string predecessor, long accepted, UnixTimePoint wall) =>
-                new RecordedInput(InputKind.Observe, at, predecessor, accepted, wall, 0);
+            internal static RecordedInput Observe(FineOuterTime at, string predecessor, long accepted, UnixTimePoint wall,
+                bool seedsSchedule = false) => new RecordedInput(seedsSchedule ? InputKind.ObserveWithSchedule : InputKind.Observe,
+                    at, predecessor, accepted, wall, 0);
 
             internal static RecordedInput Admit(FineOuterTime at, string predecessor, int sequence) =>
                 new RecordedInput(InputKind.ManualAdmission, at, predecessor, 0, null, sequence);
@@ -84,6 +86,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (ordered.Length > limits.MaximumCollectionRecords) throw new InvalidDataException(Invalid);
             long? nextInputAt = null;
             UnixTimePoint wall = null;
+            bool seededSchedule = false;
             foreach (var input in ordered)
             {
                 if (!input.At.IsInitialized || input.At.SubMillisecond != 0 ||
@@ -92,6 +95,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 switch (input.Kind)
                 {
                     case InputKind.Observe:
+                    case InputKind.ObserveWithSchedule:
+                        if (input.Kind == InputKind.ObserveWithSchedule)
+                        {
+                            if (seededSchedule) throw new InvalidDataException(Invalid);
+                            seededSchedule = true;
+                        }
                         if (input.AcceptedThrough <= input.At.Milliseconds || input.AcceptedThrough > accepted ||
                             input.WallEndpoint == null || input.WallEndpoint.Seconds <= 0 ||
                             wall != null && input.WallEndpoint.CompareTo(wall) < 0)
@@ -143,7 +152,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     writer.Write((byte)input.Kind);
                     writer.Write(input.At.Milliseconds);
                     writer.Write(input.Predecessor);
-                    if (input.Kind == InputKind.Observe)
+                    if (input.IsObservation)
                     {
                         writer.Write(input.AcceptedThrough);
                         writer.Write(input.WallEndpoint.Seconds);
@@ -185,9 +194,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     switch (kind)
                     {
                         case InputKind.Observe:
+                        case InputKind.ObserveWithSchedule:
                             long horizon = reader.ReadInt64();
                             inputs[index] = RecordedInput.Observe(at, predecessor, horizon,
-                                new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()));
+                                new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()), kind == InputKind.ObserveWithSchedule);
                             break;
                         case InputKind.ManualAdmission:
                             inputs[index] = RecordedInput.Admit(at, predecessor, reader.ReadInt32());

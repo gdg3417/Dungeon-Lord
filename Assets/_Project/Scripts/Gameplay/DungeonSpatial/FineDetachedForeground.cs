@@ -473,7 +473,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly Address[] placements;
         private List<Input> transcript = new List<Input>();
         private Deployment[] deployments;
-        private readonly string scheduleProfile;
+        private string scheduleProfile;
+        private bool nativeScheduleSeeded;
         private readonly int maximumEvents;
         private readonly long tickWidth;
         private readonly RecoveryRuntimeInputs inputs;
@@ -666,7 +667,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        internal bool HasNativeExpeditions => confirmed.Expeditions.Count != 0;
+        internal bool HasNativeLayout => visits.Length > 0;
+
+        internal void SeedNativeSchedule()
+        {
+            RequireIdle();
+            if (owner != null || nativeScheduleSeeded || !HasNativeLayout || !ProcessedThrough.Equals(AcceptedThrough))
+                throw new InvalidOperationException(Invalid);
+            long interval = NativeOpportunityInterval(confirmed.Runtime, validationContext);
+            if (interval <= 0) throw new InvalidOperationException("fine.foreground.unproven_opportunity");
+            var next = confirmed.Fork();
+            next.NextOpportunity = checked(ClosedThrough.Value + interval);
+            scheduleProfile = inputs.TwoFloor.Id;
+            nativeScheduleSeeded = true;
+            confirmed = next;
+        }
+
+        internal static long NativeOpportunityInterval(SaveData runtime, DetachedCurrentTargetValidationContext context)
+        {
+            var inputs = context.RecoveryInputs;
+            return DetachedCanonicalWriteAuthority.ForecastOpportunityInterval(runtime.validatedCanonicalSpatialState,
+                runtime, inputs.Configuration, context.Production, inputs.TwoFloor);
+        }
 
         internal sealed class NativeExecution
         {
@@ -688,7 +710,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal NativeExecution CaptureNativeExecution()
         {
-            if (!HasNativeExpeditions) return null;
+            if (confirmed.Expeditions.Count == 0 && !nativeScheduleSeeded) return null;
             RequireIdle();
             var state = confirmed;
             var occupied = new Dictionary<string, FloorObservation>(StringComparer.Ordinal);
@@ -710,6 +732,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             writer.Write(FineSuccessorRegistry.Scheduler);
             writer.Write(Executable);
+            if (nativeScheduleSeeded) { writer.Write(FineSuccessorRegistry.Scheduler); writer.Write(scheduleProfile); }
             WriteFineTime(writer, s.Clock.ProcessedThrough);
             writer.Write(s.Clock.ClosedThrough.Value);
             // A is independently bound in the reference and receipt. Accepting an
@@ -872,6 +895,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 next.ConditionRevisions[ordinal] = checked(next.ConditionRevisions[ordinal] + 1);
                 if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
                     next.FundingRevision = checked(next.FundingRevision + 1);
+                // A dormant opportunity stream can become eligible after a real content edit.
+                if (nativeScheduleSeeded && !next.NextOpportunity.HasValue)
+                {
+                    long interval = NativeOpportunityInterval(next.Runtime, validationContext);
+                    if (interval > 0) next.NextOpportunity = checked(ClosedThrough.Value + interval);
+                }
                 visits = updated;
                 deployments = captured;
             }

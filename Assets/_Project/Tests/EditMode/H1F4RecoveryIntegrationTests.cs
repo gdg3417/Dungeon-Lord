@@ -3748,6 +3748,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(command.At, Is.EqualTo(before.ProcessedAt));
                 Assert.That(command.Sequence, Is.EqualTo(before.Sequence));
 
+                var whileOccupied = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                    Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
+                        Source = At(6, 5, 1), Destination = At(6, 6) } }
+                };
+                var (occupiedDraft, occupiedBytes) = Acknowledge(admission, whileOccupied);
+                Assert.That(CommitContent(admission, occupiedBytes, null).IsSuccess, Is.False,
+                    "An admitted expedition still occupies the floor at a fully closed clock cut.");
+                CollectionAssert.AreEqual(admission.Session.GetCurrentBytes(), files.ReadAllBytes(path));
+                Assert.That(occupiedDraft.Delete(occupiedBytes), Is.True);
+
                 var restart = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
                     () => wall.Seconds - 100d + wall.Fraction / 10000000d);
                 var freshContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
@@ -3930,6 +3940,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var firstObservation = firstClock.CaptureForegroundObservation(before.Session);
             var accepted = Accept(before, firstObservation, firstContext);
             Assert.That(accepted.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
+            Assert.That(accepted.Validation.FinePublication.Reference.Inputs.Single().Kind, Is.EqualTo(FineForegroundReference.InputKind.Observe));
+            Assert.That(accepted.Validation.FinePublication.Execution, Is.Null, "The empty native dungeon cannot seed an opportunity.");
             Assert.That(accepted.Validation.FinePublication.Reference.ClosedThrough, Is.Zero);
             Assert.That(accepted.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
             byte[] atAcceptance = files.ReadAllBytes(path);

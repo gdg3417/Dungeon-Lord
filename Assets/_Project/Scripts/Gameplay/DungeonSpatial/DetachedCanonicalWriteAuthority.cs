@@ -528,7 +528,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
             try
             {
-                var candidate = FineNativeBootstrap.Accept(prior, validated.FinePublication, observation, limits.Canonical.Serialized);
+                var candidate = FineNativeBootstrap.AcceptObservation(prior, validated, observation, context);
                 return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
                     PublishFineBootstrap(path, files, prior, candidate, context, limits);
             }
