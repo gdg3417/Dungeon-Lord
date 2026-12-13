@@ -57,7 +57,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             FloorConstructionProfileSnapshot constructionProfiles,
             FloorConstructionResearchSnapshot constructionResearch,
             ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
-            CanonicalSpatialSerializationLimits limits)
+            CanonicalSpatialSerializationLimits limits, bool nativeRoomPlacement = false)
         {
             if (state?.Floors == null || constructionProfiles == null || production?.Catalog == null ||
                 configuration == null || !limits.IsValid)
@@ -120,7 +120,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 reasons.Add(FloorActivationEligibilityReasons.RequiredRouteMissingRoom);
 
             if (!DetachedCanonicalProductionSemanticValidation.Validate(
-                    state, production, configuration, limits.Spatial).IsValid)
+                    state, production, configuration, limits.Spatial, nativeRoomPlacement: nativeRoomPlacement).IsValid)
                 reasons.Add(FloorActivationEligibilityReasons.ProductionSemanticsInvalid);
 
             return reasons.Count == 0

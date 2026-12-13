@@ -333,7 +333,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !MatchesVocabulary(journal.FormatVersion, journal.BaselineFingerprint, journal.RuleIdentity) ||
                 journal.Commands.Length > limits.Raw.MaximumArrayElements || journal.PrefixSequence != journal.Commands.Length ||
                 journal.Commands.Length != 1 && journal.Commands.Any(command =>
-                    command?.Kind == DungeonDraftCommandKind.FineStarter || command?.Kind == DungeonDraftCommandKind.FineRoomContent) ||
+                    command?.Kind == DungeonDraftCommandKind.FineStarter || command?.Kind == DungeonDraftCommandKind.FineRoomContent ||
+                        command?.Kind == DungeonDraftCommandKind.FineFloorLayout) ||
                 journal.Commands.Where((command, index) => command == null || !command.HasExactPayload ||
                     command.Sequence != index + 1L || !Permits(journal.FormatVersion, command)).Any())
                 throw new IOException();
@@ -350,6 +351,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static byte[] EncodeFine(DungeonDraftCandidate candidate)
         {
             var command = candidate.Commands.Length == 1 ? candidate.Commands[0] : null;
+            if (command?.Kind == DungeonDraftCommandKind.FineFloorLayout) return Encode(FineFloorLayoutCandidate.From(candidate));
             if (command?.Kind == DungeonDraftCommandKind.FineStarter) return Encode(FineStarterDraftCandidate.From(candidate));
             if (command?.FineRoomContent is FineRoomCustodyIntent custody) return Encode(FineRoomCustodyCandidate.From(candidate, custody));
             if (command?.Kind == DungeonDraftCommandKind.FineRoomContent) return Encode(FineRoomContentCandidate.From(candidate));
@@ -365,8 +367,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static bool Permits(int format, DungeonDraftCommand command) =>
             format == FineSuccessorRegistry.DraftJournal ? command.Kind == DungeonDraftCommandKind.FineReposition ||
-                (command.Kind == DungeonDraftCommandKind.FineStarter || command.Kind == DungeonDraftCommandKind.FineRoomContent) && command.Sequence == 1 :
-            command.FineReposition == null && command.FineStarter == null && command.FineRoomContent == null &&
+                (command.Kind == DungeonDraftCommandKind.FineStarter || command.Kind == DungeonDraftCommandKind.FineRoomContent ||
+                    command.Kind == DungeonDraftCommandKind.FineFloorLayout) && command.Sequence == 1 :
+            command.FineReposition == null && command.FineStarter == null && command.FineRoomContent == null && command.FineFloorLayout == null &&
             (format >= TransactionalDungeonDraft.CorridorTrapFormatVersion || command.CorridorTrap == null) &&
             (format >= TransactionalDungeonDraft.MonsterFormatVersion || command.Monster == null) &&
             (format >= TransactionalDungeonDraft.TrapDispositionFormatVersion ||
@@ -388,6 +391,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var probe = JsonUtility.FromJson<DungeonDraftCandidate>(new UTF8Encoding(false, true).GetString(bytes));
             if (probe?.Version == FineSuccessorRegistry.DraftRecord)
             {
+                if (IsFine && DungeonDraftFormat.TryExact<FineFloorLayoutCandidate>(bytes, out var layout))
+                {
+                    if (layout.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
+                    return layout.Expand();
+                }
                 if (IsFine && DungeonDraftFormat.TryExact<FineStarterDraftCandidate>(bytes, out var starter))
                 {
                     if (starter.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();

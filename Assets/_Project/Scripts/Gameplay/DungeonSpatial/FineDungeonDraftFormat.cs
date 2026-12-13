@@ -156,6 +156,67 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineStarterIntent Copy() => JsonUtility.FromJson<FineStarterIntent>(JsonUtility.ToJson(this));
     }
 
+    [Serializable]
+    internal sealed class FineFloorLayoutIntent
+    {
+        public IndependentRoomPlacementRequest Room;
+        public string ExpectedRoomId;
+        public StructuralRouteRenovation[] Route;
+
+        internal bool HasExactPayload => Room != null && string.IsNullOrEmpty(Room.ExistingDraftRoomId) &&
+            !string.IsNullOrEmpty(Room.FloorInstanceId) && !string.IsNullOrEmpty(Room.RoomDefinitionId) &&
+            !string.IsNullOrEmpty(ExpectedRoomId) && Route?.Length > 0 &&
+            Route.All(action => action?.HasExactPayload == true && action.FloorInstanceId == Room.FloorInstanceId &&
+                (action.Kind == StructuralRouteRenovationKind.MoveStructure || action.Kind == StructuralRouteRenovationKind.Connect));
+
+        internal FineFloorLayoutIntent Copy() => JsonUtility.FromJson<FineFloorLayoutIntent>(JsonUtility.ToJson(this));
+
+        internal DungeonDraftCommand Command(long sequence) =>
+            new DungeonDraftCommand { Kind = DungeonDraftCommandKind.FineFloorLayout, FineFloorLayout = this, Sequence = sequence };
+    }
+
+    [Serializable]
+    internal sealed class FineFloorLayoutJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineFloorLayoutIntent FloorLayout;
+
+        internal static FineFloorLayoutJournal From(DungeonDraftJournal value) => new FineFloorLayoutJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence, FloorLayout = value.Commands.Single().FineFloorLayout
+        };
+
+        internal DungeonDraftJournal Expand() => new DungeonDraftJournal {
+            FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint,
+            RuleIdentity = RuleIdentity, PrefixSequence = PrefixSequence, Commands = new[] { FloorLayout.Command(PrefixSequence) }
+        };
+    }
+
+    [Serializable]
+    internal sealed class FineFloorLayoutCandidate
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineFloorLayoutIntent FloorLayout;
+
+        internal static FineFloorLayoutCandidate From(DungeonDraftCandidate value) => new FineFloorLayoutCandidate {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, FloorLayout = value.Commands.Single().FineFloorLayout
+        };
+
+        internal DungeonDraftCandidate Expand() => new DungeonDraftCandidate {
+            Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence, PredecessorCommit = PredecessorCommit,
+            JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity, Commands = new[] { FloorLayout.Command(Sequence) }
+        };
+    }
+
     // One atomic starter command. The existing reposition-only and empty
     // prefixes retain their exact journal 11 and record 10 encodings.
     [Serializable]

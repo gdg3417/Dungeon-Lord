@@ -11,7 +11,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // admit an expedition, accept time, restore state, or publish a save.
     internal sealed class FineForegroundReference
     {
-        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft, RoomContentDraft, ObserveWithSchedule, FloorShell }
+        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft, RoomContentDraft, ObserveWithSchedule, FloorShell, FloorLayoutDraft, FloorActivation }
 
         internal readonly struct RecordedInput
         {
@@ -45,6 +45,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal static RecordedInput BuildFloorShell(FineOuterTime at, string predecessor) =>
                 new RecordedInput(InputKind.FloorShell, at, predecessor, 0, null, 0);
+
+            internal static RecordedInput BuildFloorLayout(FineOuterTime at, string predecessor, string draft) =>
+                new RecordedInput(InputKind.FloorLayoutDraft, at, predecessor, 0, null, 0, draft);
+
+            internal static RecordedInput ActivateFloor(FineOuterTime at, string predecessor) =>
+                new RecordedInput(InputKind.FloorActivation, at, predecessor, 0, null, 0);
 
             internal static RecordedInput BuildStarter(FineOuterTime at, string predecessor, string draft) =>
                 new RecordedInput(InputKind.StarterDraft, at, predecessor, 0, null, 0, draft);
@@ -116,10 +122,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         nextInputAt = input.At.Milliseconds;
                         break;
                     case InputKind.FloorShell:
+                    case InputKind.FloorActivation:
                         nextInputAt = input.At.Milliseconds;
                         break;
                     case InputKind.StarterDraft:
                     case InputKind.RoomContentDraft:
+                    case InputKind.FloorLayoutDraft:
                         if (string.IsNullOrEmpty(input.Draft) || input.Draft.Length > limits.MaximumInputBytes)
                             throw new InvalidDataException(Invalid);
                         nextInputAt = input.At.Milliseconds;
@@ -164,7 +172,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         writer.Write(input.WallEndpoint.Seconds);
                         writer.Write(input.WallEndpoint.Fraction100ns);
                     }
-                    else if (input.Kind == InputKind.StarterDraft || input.Kind == InputKind.RoomContentDraft) writer.Write(input.Draft);
+                    else if (input.Kind == InputKind.StarterDraft || input.Kind == InputKind.RoomContentDraft ||
+                        input.Kind == InputKind.FloorLayoutDraft) writer.Write(input.Draft);
                     else if (input.Kind == InputKind.ManualAdmission) writer.Write(input.Sequence);
                 }
             });
@@ -210,6 +219,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             break;
                         case InputKind.FloorShell:
                             inputs[index] = RecordedInput.BuildFloorShell(at, predecessor);
+                            break;
+                        case InputKind.FloorLayoutDraft:
+                            inputs[index] = RecordedInput.BuildFloorLayout(at, predecessor, reader.ReadString());
+                            break;
+                        case InputKind.FloorActivation:
+                            inputs[index] = RecordedInput.ActivateFloor(at, predecessor);
                             break;
                         case InputKind.StarterDraft:
                             inputs[index] = RecordedInput.BuildStarter(at, predecessor, reader.ReadString());

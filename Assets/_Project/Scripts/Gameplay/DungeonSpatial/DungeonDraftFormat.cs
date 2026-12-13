@@ -256,6 +256,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var version = JsonUtility.FromJson<DungeonDraftJournal>(new UTF8Encoding(false, true).GetString(bytes));
             if (version?.FormatVersion == FineSuccessorRegistry.DraftJournal)
             {
+                if (TryExact<FineFloorLayoutJournal>(bytes, out var layout)) return layout.Expand();
                 if (TryExact<FineStarterDraftJournal>(bytes, out var starter)) return starter.Expand();
                 if (TryExact<FineRoomCustodyJournal>(bytes, out var custody)) return custody.Expand();
                 if (TryExact<FineRoomContentJournal>(bytes, out var content)) return content.Expand();
@@ -290,6 +291,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static byte[] EncodeFine(DungeonDraftJournal journal)
         {
             var command = journal.Commands.Length == 1 ? journal.Commands[0] : null;
+            if (command?.Kind == DungeonDraftCommandKind.FineFloorLayout) return Bytes(FineFloorLayoutJournal.From(journal));
             if (command?.Kind == DungeonDraftCommandKind.FineStarter) return Bytes(FineStarterDraftJournal.From(journal));
             if (command?.FineRoomContent is FineRoomCustodyIntent custody) return Bytes(FineRoomCustodyJournal.From(journal, custody));
             if (command?.Kind == DungeonDraftCommandKind.FineRoomContent) return Bytes(FineRoomContentJournal.From(journal));

@@ -4010,6 +4010,65 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(durable, cold.Session.GetCurrentBytes());
             TestContext.WriteLine($"paid native floor shell={shell.FloorInstanceId}, basis=450, publication={cold.Validation.FinePublication.Sequence}, path={path}");
 
+            var reopenedContext = Context(floors);
+            var layoutBase = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, reopenedContext, fixture.Profile);
+            Assert.That(layoutBase.IsSuccess, Is.True, layoutBase.Reason);
+            Assert.That(DetachedCanonicalWriteAuthority.ActivateFineFloorTwo(path, files, layoutBase.Session, reopenedContext, fixture.Profile).IsSuccess,
+                Is.False, "A paid shell still needs eligible authored geometry.");
+            CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
+            var layoutJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(durable),
+                RuleIdentity = reopenedContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
+            var layoutStore = DetachedCanonicalWriteAuthority.OpenFineFloorLayoutDraft(path, files, layoutBase.Session, reopenedContext, fixture.Profile);
+            var prefix = DungeonDraftFormat.Encode(layoutJournal);
+            Assert.That(layoutStore.Write(null, prefix), Is.True);
+            string second = shell.FloorInstanceId, newRoom = second + ".room.player.0000";
+            var layout = new FineFloorLayoutIntent {
+                Room = new IndependentRoomPlacementRequest { FloorInstanceId = second, RoomDefinitionId = "spatial.room.basic",
+                    Anchor = new TileCoordinate(4, 6), Orientation = CardinalOrientation.Zero },
+                ExpectedRoomId = newRoom,
+                Route = new[] {
+                    new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = second,
+                        TargetId = second + ".fixed.entrance", Anchor = new TileCoordinate(4, 3) },
+                    new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = second,
+                        TargetId = second + ".fixed.completion", Anchor = new TileCoordinate(5, 10) },
+                    SecondLink(second + ".node.entrance", newRoom + ".node", "route", "south", new TileCoordinate(5, 5)),
+                    SecondLink(newRoom + ".node", second + ".node.completion", "north", "route")
+                }
+            };
+            layoutJournal.PrefixSequence = 1;
+            layoutJournal.Commands = new[] { layout.Command(1) };
+            Assert.That(layoutJournal.Commands.Single().HasExactPayload, Is.True);
+            var ready = DungeonDraftFormat.Encode(layoutJournal);
+            Assert.That(layoutStore.Write(prefix, ready), Is.True);
+            CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
+            var placed = DetachedCanonicalWriteAuthority.CommitFineFloorLayoutDraft(path, files, layoutBase.Session, reopenedContext,
+                fixture.Profile, ready, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+            Assert.That(placed.IsSuccess, Is.True, placed.Reason);
+            var route = placed.Validation.State.Floors.Single(item => item.FloorIndex == 1);
+            Assert.That(route.ActivationState, Is.EqualTo(FloorActivationState.Inactive));
+            Assert.That(route.Layout.Rooms.Single().RoomInstanceId, Is.EqualTo(newRoom));
+            Assert.That(route.Layout.Edges.Length, Is.EqualTo(2));
+            Assert.That(route.Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
+            Assert.That(placed.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(purchased.RuntimeProjection.structureRuntime.ManaReserve));
+            var active = DetachedCanonicalWriteAuthority.ActivateFineFloorTwo(path, files, placed.Session, reopenedContext, fixture.Profile);
+            Assert.That(active.IsSuccess, Is.True, active.Reason);
+            Assert.That(active.Validation.State.Floors.All(item => item.ActivationState == FloorActivationState.Active), Is.True);
+            Assert.That(active.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(placed.RuntimeProjection.structureRuntime.ManaReserve));
+            var freshlyOpened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+            Assert.That(freshlyOpened.IsSuccess, Is.True, freshlyOpened.Reason);
+            CollectionAssert.AreEqual(active.Session.GetCurrentBytes(), freshlyOpened.Session.GetCurrentBytes());
+            Assert.That(freshlyOpened.Validation.FinePublication.Reference.Inputs.Last().Kind,
+                Is.EqualTo(FineForegroundReference.InputKind.FloorActivation));
+            TestContext.WriteLine($"native authored Floor 2 active, publication={freshlyOpened.Validation.FinePublication.Sequence}, path={path}");
+
+            StructuralRouteRenovation SecondLink(string source, string destination, string from, string to, params TileCoordinate[] passage) =>
+                new StructuralRouteRenovation {
+                    Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = second,
+                    SourceNodeId = source, DestinationNodeId = destination,
+                    Connections = new[] { new AuthoredRouteGeometry { SourcePointId = from, DestinationPointId = to, Passage = passage } }
+                };
+
             NativeCanonicalSaveResult Purchase(DetachedCanonicalSaveSession session, bool online) =>
                 DetachedCanonicalWriteAuthority.ConstructFineFloorShell(path, files, session, context, fixture.Profile,
                     new GateEvaluationInput(RestrictedActionType.Purchase, online, false));

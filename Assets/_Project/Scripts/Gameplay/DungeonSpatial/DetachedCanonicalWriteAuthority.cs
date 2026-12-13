@@ -562,6 +562,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch (OverflowException) { return new NativeCanonicalSaveResult(FloorConstructionService.InvalidContextReason, null, null, null); }
         }
 
+        internal static NativeCanonicalSaveResult ActivateFineFloorTwo(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            var lease = session?.NativeFineContinuation;
+            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
+                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+            try { return lease.ActivateFloorTwo(); }
+            catch (System.IO.InvalidDataException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
+            catch (InvalidOperationException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
+        }
+
         internal sealed class NativeCutLease
         {
             private readonly string path;
@@ -617,10 +628,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
             }
 
-            internal NativeCanonicalSaveResult CommitRoomDraft(byte[] acknowledged)
+            internal NativeCanonicalSaveResult ActivateFloorTwo()
+            {
+                var continuation = proof.ActivateFloorTwo(out var next);
+                return PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
+            }
+
+            internal NativeCanonicalSaveResult CommitContentOrLayout(byte[] acknowledged, bool layout)
             {
                 if (!IsCurrent) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-                var continuation = proof.CommitRoomDraft(acknowledged, out var next);
+                byte[] next;
+                var continuation = layout ? proof.PublishFloorLayout(acknowledged, out next) : proof.CommitRoomDraft(acknowledged, out next);
                 return next == null ? new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null) :
                     PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
             }
@@ -740,6 +758,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] expectedJournal, GateEvaluationInput? purchaseInput) => CommitFineDraft(path, files, session, context, limits,
                 expectedJournal, DungeonDraftCommandKind.FineRoomContent, purchaseInput);
 
+        internal static FileDungeonDraftStore OpenFineFloorLayoutDraft(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
+            new FileDungeonDraftStore(path + ".fine-floor-layout-draft", files, limits,
+                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
+
+        internal static NativeCanonicalSaveResult CommitFineFloorLayoutDraft(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            byte[] expectedJournal, GateEvaluationInput permission) => CommitFineDraft(path, files, session, context, limits,
+                expectedJournal, DungeonDraftCommandKind.FineFloorLayout, permission);
+
         private static NativeCanonicalSaveResult CommitFineDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
             byte[] expectedJournal, DungeonDraftCommandKind kind, GateEvaluationInput? purchaseInput)
@@ -759,7 +787,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 else if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
                     return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+                bool layout = kind == DungeonDraftCommandKind.FineFloorLayout;
                 var draft = starter ? OpenFineStarterDraft(path, files, session, context, limits) :
+                    layout ? OpenFineFloorLayoutDraft(path, files, session, context, limits) :
                     OpenFineRoomContentDraft(path, files, session, context, limits);
                 var acknowledged = draft.Read();
                 if (acknowledged == null || !acknowledged.AsSpan().SequenceEqual(expectedJournal))
@@ -767,7 +797,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var command = DungeonDraftFormat.Parse(acknowledged).Commands.SingleOrDefault();
                 if (command?.Kind != kind || !command.HasExactPayload)
                     return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
-                if (command.FineRoomContent?.Purchases.Length > 0)
+                if (layout || command.FineRoomContent?.Purchases.Length > 0)
                 {
                     if (!purchaseInput.HasValue || purchaseInput.Value.ActionType != RestrictedActionType.Purchase)
                         return new NativeCanonicalSaveResult("gate.error.offline_required", null, null, null);
@@ -782,7 +812,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (next == null) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
                     outcome = PublishFineBootstrap(path, files, prior, next, context, limits);
                 }
-                else outcome = lease.CommitRoomDraft(acknowledged);
+                else outcome = lease.CommitContentOrLayout(acknowledged, layout);
                 if (outcome.IsSuccess) draft.Delete(acknowledged);
                 return outcome;
             }

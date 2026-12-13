@@ -208,6 +208,37 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return new ColdValidation(next, this, continuation, cursor);
             }
 
+            internal ColdValidation PublishFloorLayout(byte[] journal, out byte[] next)
+            {
+                if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
+                    throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
+                var cursor = replay.ForkForCut();
+                string predecessor = SpatialContractSha256.Compute(candidate);
+                cursor.BuildFloorLayout(journal, predecessor);
+                return SealFloorCommand(cursor, FineForegroundReference.RecordedInput.BuildFloorLayout(reference.ProcessedThrough,
+                    predecessor, new UTF8Encoding(false, true).GetString(journal)), out next);
+            }
+
+            internal ColdValidation ActivateFloorTwo(out byte[] next)
+            {
+                if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
+                    throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
+                var cursor = replay.ForkForCut();
+                cursor.ActivateFloorTwo();
+                return SealFloorCommand(cursor, FineForegroundReference.RecordedInput.ActivateFloor(reference.ProcessedThrough,
+                    SpatialContractSha256.Compute(candidate)), out next);
+            }
+
+            private ColdValidation SealFloorCommand(ReplayCursor cursor, FineForegroundReference.RecordedInput input, out byte[] next)
+            {
+                var limits = context.Limits.Serialized;
+                var primary = cursor.Primary();
+                var continuation = Reference(cursor.Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
+                    Identity(primary, limits), reference.Inputs.Append(input), limits);
+                next = Encode(primary, origin, id, checked(sequence + 1), continuation, limits);
+                return new ColdValidation(next, this, continuation, cursor);
+            }
+
             internal RetainedCut PrepareCut()
             {
                 if (replay?.Complete != true || reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
@@ -468,6 +499,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             EditRoom(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
                         else if (input.Kind == FineForegroundReference.InputKind.FloorShell)
                             ConstructFloorShell();
+                        else if (input.Kind == FineForegroundReference.InputKind.FloorLayoutDraft)
+                            BuildFloorLayout(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
+                        else if (input.Kind == FineForegroundReference.InputKind.FloorActivation)
+                            ActivateFloorTwo();
                         else if (input.Kind == FineForegroundReference.InputKind.ManualAdmission)
                         {
                             if (Coordinator.AdmitManual(input.Predecessor) != input.Sequence)
@@ -591,6 +626,75 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
                 Coordinator.ApplyNativeFloorShell(preview.Candidate, mana);
                 Starter = new StarterEffect(serialized.Value, investment);
+            }
+
+            internal void BuildFloorLayout(byte[] bytes, string predecessorIdentity)
+            {
+                if (Starter == null || context.FineFloorRules == null) throw new InvalidDataException(Invalid);
+                var intent = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineFloorLayout).FineFloorLayout;
+                var runtime = Coordinator.CaptureNativeRuntime();
+                var baseline = runtime.validatedCanonicalSpatialState;
+                var shell = baseline.Floors.SingleOrDefault(item => item.FloorIndex == 1 && item.FloorInstanceId == intent.Room.FloorInstanceId);
+                if (shell == null || shell.ActivationState != FloorActivationState.Inactive ||
+                    shell.Layout.Rooms.Length != 0 || runtime.structureRuntime.PlacementLocked)
+                    throw new InvalidDataException(Invalid);
+                Coordinator.RequireNativeVacantEdit(shell.FloorInstanceId);
+
+                var draft = new DungeonDraftContext(context);
+                var room = StructuralEditService.PreviewIndependentPlacement(baseline, intent.Room, draft);
+                if (!room.IsValid) throw new InvalidDataException(room.ReasonCodes.FirstOrDefault() ?? Invalid);
+                if (room.TargetRoomInstanceId != intent.ExpectedRoomId)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                var candidate = room.DetachedCandidate;
+                foreach (var action in intent.Route)
+                {
+                    var edit = StructuralRouteRenovationService.Preview(draft, baseline, candidate,
+                        action, Array.Empty<string>(), Array.Empty<string>(), nativeLayout: true);
+                    if (!edit.IsValid) throw new InvalidDataException(edit.Reason);
+                    if (!string.IsNullOrEmpty(action.ExpectedConnectionId) && action.ExpectedConnectionId != edit.ConnectionId)
+                        throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                    candidate = edit.Candidate;
+                }
+                _ = new FineFloorProjection(candidate.Floors.Single(item => item.FloorIndex == 1), context.Production.Catalog,
+                    new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                var price = StructuralEconomyService.PreviewFinalContentDraft(baseline, candidate, Starter.Investment,
+                    Array.Empty<string>(), runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy, null,
+                    explicitRetirements: Array.Empty<string>());
+                price.RequiredReserveBefore = MonsterContinuity.RequiredReserve(baseline, context.MonsterRecovery, Coordinator.NativeContinuity);
+                price.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery, Coordinator.NativeContinuity);
+                StructuralEconomyService.RefreshBalance(price, runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy);
+                if (!price.IsAffordable) throw new InvalidDataException(price.Reason);
+                var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, context.Limits);
+                if (!serialized.IsValid) throw new InvalidDataException(Invalid);
+                Coordinator.ApplyNativeFloorLayout(shell.FloorInstanceId, candidate, price.ResultingMana);
+                Starter = new StarterEffect(serialized.Value, price.Investment);
+            }
+
+            internal void ActivateFloorTwo()
+            {
+                var floors = context.FineFloorRules;
+                if (Starter == null || floors == null) throw new InvalidDataException(Invalid);
+                var runtime = Coordinator.CaptureNativeRuntime();
+                var source = runtime.validatedCanonicalSpatialState;
+                var eligible = FloorActivationEligibilityAuthority.Resolve(source, runtime.completedResearch, floors.Profiles,
+                    floors.Research, context.Production, context.RecoveryInputs.Configuration, context.Limits, nativeRoomPlacement: true);
+                if (!eligible.IsEligible) throw new InvalidDataException(eligible.PrimaryBlocker);
+                Coordinator.RequireNativeVacantEdit(eligible.TargetFloorInstanceId);
+                if (!CanonicalSpatialSaveContracts.TryCanonicalize(source, context.Limits.Spatial, out var candidate))
+                    throw new InvalidDataException(Invalid);
+                DetachedCanonicalWriteAuthority.ApplyDetachedActivation(candidate, eligible.TargetFloorInstanceId, true);
+                var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, context.Limits);
+                if (!serialized.IsValid) throw new InvalidDataException(Invalid);
+
+                if (runtime.structureRuntime.ManaReserve < MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery, Coordinator.NativeContinuity))
+                    throw new InvalidDataException(MonsterRecoveryRules.Insufficient);
+                var shell = candidate.Floors.Single(item => item.FloorInstanceId == eligible.TargetFloorInstanceId);
+                _ = new FineFloorProjection(shell, context.Production.Catalog,
+                    new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                var addresses = Content?.Placements.Where(item => !item.InCustody)
+                    .Select(item => item.ToForegroundAddress()).ToArray() ?? Array.Empty<FineDetachedForeground.Address>();
+                Coordinator.ApplyNativeFloorActivation(shell.FloorInstanceId, candidate, addresses);
+                Starter = new StarterEffect(serialized.Value, Starter.Investment);
             }
 
             internal void BuildStarter(byte[] bytes, string predecessorIdentity)

@@ -683,14 +683,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var publication = owned?.FinePublication;
             if (publication == null || publication.Execution != null ||
-                owned.State.Floors.Count(floor => floor.ActivationState == FloorActivationState.Active) != 1 ||
+                owned.State.Floors.Length < 1 || owned.State.Floors.Length > 2 ||
                 !owned.LivingDungeon.IsDormant ||
                 !publication.Reference.ProcessedThrough.Equals(new FineOuterTime(publication.Reference.AcceptedThrough, 0)) ||
                 !CanonicalMvpRouteProjection.TryPublishValidated(owned, context.Production, out var runtime, out _))
                 throw new InvalidOperationException(Invalid);
             byte[] manifest = context.GetFineManifest();
             var rows = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(manifest)).Rows;
-            var placement = publication.RoomPlacements.Where(item => !item.InCustody)
+            var active = owned.State.Floors.Where(item => item.ActivationState == FloorActivationState.Active)
+                .Select(item => item.FloorInstanceId).ToHashSet(StringComparer.Ordinal);
+            var placement = publication.RoomPlacements.Where(item => !item.InCustody && active.Contains(item.FloorInstanceId))
                 .Select(item => item.ToForegroundAddress());
             return new FineDetachedForeground(null, null, null, null, owned, context, runtime, rows, manifest, placement,
                 admitImmediately: false, automaticMovement: true, nativeStart: publication.Reference.ClosedThrough);
@@ -909,6 +911,39 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
+        internal void ApplyNativeFloorLayout(string floor, DetachedCanonicalSpatialSaveState spatial, double mana)
+        {
+            int ordinal = RequireNativeVacantEdit(floor);
+            if (ordinal >= 0 || NativeFloorCount != 2 || spatial.Floors.Length != 2)
+                throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            ReplaceNativeSpatial(next, spatial, mana);
+            next.FundingRevision = checked(next.FundingRevision + 1);
+            confirmed = next;
+        }
+
+        internal void ApplyNativeFloorActivation(string floor, DetachedCanonicalSpatialSaveState spatial, Address[] addresses)
+        {
+            int ordinal = RequireNativeVacantEdit(floor);
+            if (ordinal >= 0 || NativeFloorCount != 2 || spatial.Floors.Length != 2)
+                throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            ReplaceNativeSpatial(next, spatial, next.Runtime.structureRuntime.ManaReserve);
+            if (HasNativeLayout)
+            {
+                var snapshot = Capture(next.Runtime, next.Continuity);
+                var revised = CompileVisits(snapshot, next.Runtime, addresses);
+                if (revised.Length != visits.Length + 1 || revised[revised.Length - 1].Floor != floor)
+                    throw new InvalidOperationException(Invalid);
+                visits = visits.Append(revised[revised.Length - 1]).ToArray();
+                deployments = visits.SelectMany(visit => visit.Deployments).ToArray();
+                next.VacancyEpisodes = next.VacancyEpisodes.Append(0L).ToArray();
+                next.ConditionRevisions = next.ConditionRevisions.Append(0L).ToArray();
+                next.Maintained = next.Maintained.Append((-1L, -1L, -1L)).ToArray();
+            }
+            confirmed = next;
+        }
+
         internal void ApplyNativeStarter(DetachedCanonicalSpatialSaveState spatial, double mana)
         {
             RequireIdle();
@@ -944,7 +979,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             next.Continuity = edit.Continuity;
             if (ordinal >= 0)
             {
-                var addresses = edit.Placements.Where(item => !item.InCustody)
+                var active = next.Runtime.spatialFloors.Where(item => item.ActivationState == FloorActivationState.Active)
+                    .Select(item => item.FloorInstanceId).ToHashSet(StringComparer.Ordinal);
+                var addresses = edit.Placements.Where(item => !item.InCustody && active.Contains(item.FloorInstanceId))
                     .Select(item => item.ToForegroundAddress()).ToArray();
                 var snapshot = Capture(next.Runtime, next.Continuity);
                 var revised = CompileVisits(snapshot, next.Runtime, addresses);
@@ -954,8 +991,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 updated[ordinal] = revised[ordinal];
                 var captured = updated.SelectMany(visit => visit.Deployments).ToArray();
                 next.ConditionRevisions[ordinal] = checked(next.ConditionRevisions[ordinal] + 1);
-                if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
-                    next.FundingRevision = checked(next.FundingRevision + 1);
+
                 // A dormant opportunity stream can become eligible after a real content edit.
                 if (nativeScheduleSeeded && !next.NextOpportunity.HasValue)
                 {
@@ -965,6 +1001,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 visits = updated;
                 deployments = captured;
             }
+            if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
+                next.FundingRevision = checked(next.FundingRevision + 1);
             confirmed = next;
         }
 

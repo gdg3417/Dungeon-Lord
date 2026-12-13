@@ -83,11 +83,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static StructuralRouteRenovationPreview Preview(DungeonDraftContext context,
             DetachedCanonicalSpatialSaveState baseline, DetachedCanonicalSpatialSaveState presented,
-            StructuralRouteRenovation intent, string[] disconnectedRooms, IEnumerable<string> otherFloors)
+            StructuralRouteRenovation intent, string[] disconnectedRooms, IEnumerable<string> otherFloors,
+            bool nativeLayout = false)
         {
             if (intent?.HasExactPayload != true ||
                 !CanonicalEditFloorTarget.TryResolve(presented, intent.FloorInstanceId, out var before) ||
-                before.ActivationState != FloorActivationState.Active)
+                (!nativeLayout && before.ActivationState != FloorActivationState.Active))
                 return Fail(StructuralEditService.InvalidContextReason);
 
             var candidate = context.Copy(presented);
@@ -147,7 +148,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (issues.Any(issue => issue.Reason == FloorLayoutValidationReason.FootprintOverlap))
                 return Fail(StructuralEditService.CorridorOverlapReason);
             var rebuildingFloors = new HashSet<string>(otherFloors, StringComparer.Ordinal) { intent.FloorInstanceId };
-            if (issues.Length != 0 || !context.Validate(candidate, disconnectedRooms, rebuildingFloors))
+            if (issues.Length != 0 || !context.Validate(candidate, disconnectedRooms, rebuildingFloors, nativeRoomPlacement: nativeLayout))
                 return Fail(StructuralEditService.LayoutInvalidReason);
 
             return new StructuralRouteRenovationPreview

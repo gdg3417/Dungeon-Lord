@@ -351,7 +351,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Anchor = request?.Anchor ?? default,
                 Orientation = request?.Orientation ?? default
             };
-            if (request == null || context?.Limits == null || context.Production == null || current?.Authority == null)
+            if (request == null || context == null || !context.SpatialLimits.IsValid || context.Production == null || current?.Authority == null)
                 return Fail(result, InvalidContextReason);
             if (string.IsNullOrWhiteSpace(request.FloorInstanceId) ||
                 !CanonicalEditFloorTarget.TryResolve(current, request.FloorInstanceId, out var source))
@@ -372,7 +372,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (floorDefinition?.AllowedRoomDefinitionIds.Contains(definition.RoomDefinitionId) != true)
                 return Fail(result, RoomNotAllowedReason);
             if (!definition.AllowedOrientations.Contains(request.Orientation)) return Fail(result, OrientationInvalidReason);
-            var limits = context.Limits.Canonical.Spatial;
+            var limits = context.SpatialLimits.Spatial;
             var workload = new SpatialValidationWorkloadLimits(limits.MaximumMaterializedTiles);
             if (!definition.TryResolveGrossTiles(request.Anchor, request.Orientation, workload, out var footprint))
                 return Fail(result, WorkloadReason);
