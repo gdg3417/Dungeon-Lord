@@ -165,6 +165,42 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
             }
 
+            internal ColdValidation AcceptObservation(ForegroundObservation observation, UnixTimePoint accountedWall, out byte[] next)
+            {
+                next = null;
+                if (!reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)) ||
+                    observation.CapturedThrough <= reference.AcceptedThrough || observation.WallEndpoint.CompareTo(accountedWall) < 0)
+                    return null;
+                var cursor = ForkConfirmed();
+                bool seed = !reference.Inputs.Any(input => input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule) &&
+                    FineDetachedForeground.NativeOpportunityInterval(cursor.Coordinator.CaptureNativeRuntime(), context) > 0;
+                if (seed && !cursor.Coordinator.HasNativeLayout)
+                    cursor.EnsureNativeLayout(DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, this));
+                cursor.AcceptObservation(observation.CapturedThrough, observation.WallEndpoint, seed);
+                return SealCommand(cursor, FineForegroundReference.RecordedInput.Observe(reference.ProcessedThrough,
+                    observation.PredecessorSha256, observation.CapturedThrough, observation.WallEndpoint, seed), out next);
+            }
+
+            internal ColdValidation AdmitManual(out byte[] next)
+            {
+                next = null;
+                if (!reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0))) return null;
+                var cursor = ForkConfirmed();
+                if (!cursor.Coordinator.HasNativeLayout)
+                    cursor.EnsureNativeLayout(DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, this));
+                string predecessor = SpatialContractSha256.Compute(candidate);
+                int run = cursor.Coordinator.AdmitManual(predecessor);
+                return SealCommand(cursor, FineForegroundReference.RecordedInput.Admit(reference.ProcessedThrough, predecessor, run), out next);
+            }
+
+            private ReplayCursor ForkConfirmed()
+            {
+                if (replay != null) return replay.ForkForCut();
+                var empty = new ReplayCursor(origin, context, id, sequence, reference);
+                if (!empty.Continue(1)) throw new InvalidDataException(Invalid);
+                return empty;
+            }
+
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent)
             {
                 if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
@@ -215,7 +251,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var cursor = replay.ForkForCut();
                 string predecessor = SpatialContractSha256.Compute(candidate);
                 cursor.BuildFloorLayout(journal, predecessor);
-                return SealFloorCommand(cursor, FineForegroundReference.RecordedInput.BuildFloorLayout(reference.ProcessedThrough,
+                return SealCommand(cursor, FineForegroundReference.RecordedInput.BuildFloorLayout(reference.ProcessedThrough,
                     predecessor, new UTF8Encoding(false, true).GetString(journal)), out next);
             }
 
@@ -225,11 +261,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 var cursor = replay.ForkForCut();
                 cursor.ActivateFloorTwo();
-                return SealFloorCommand(cursor, FineForegroundReference.RecordedInput.ActivateFloor(reference.ProcessedThrough,
+                return SealCommand(cursor, FineForegroundReference.RecordedInput.ActivateFloor(reference.ProcessedThrough,
                     SpatialContractSha256.Compute(candidate)), out next);
             }
 
-            private ColdValidation SealFloorCommand(ReplayCursor cursor, FineForegroundReference.RecordedInput input, out byte[] next)
+            private ColdValidation SealCommand(ReplayCursor cursor, FineForegroundReference.RecordedInput input, out byte[] next)
             {
                 var limits = context.Limits.Serialized;
                 var primary = cursor.Primary();
@@ -330,30 +366,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), reference, limits);
         }
 
-        internal static byte[] AcceptObservation(byte[] original, DetachedCompleteSaveValidationResult validated,
-            ForegroundObservation observation, DetachedCurrentTargetValidationContext context)
-        {
-            var prior = validated.FinePublication;
-            var limits = context.Limits.Serialized;
-            var candidate = Accept(original, prior, observation, limits);
-            if (candidate == null || prior.Reference.Inputs.Any(input => input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule) ||
-                !CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _) ||
-                FineDetachedForeground.NativeOpportunityInterval(runtime, context) <= 0) return candidate;
-
-            var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
-            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
-            while (!cursor.Continue(64)) { }
-            cursor.EnsureNativeLayout(validated);
-            cursor.Coordinator.SeedNativeSchedule();
-            cursor.Coordinator.ReplayNativeHorizon(observation.CapturedThrough);
-            var primary = cursor.Primary();
-            var entry = FineForegroundReference.RecordedInput.Observe(prior.Reference.ProcessedThrough,
-                observation.PredecessorSha256, observation.CapturedThrough, observation.WallEndpoint, seedsSchedule: true);
-            var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
-                Identity(primary, limits), prior.Reference.Inputs.Append(entry), limits);
-            return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
-        }
-
         internal static byte[] Advance(byte[] original, FineSavePublicationBinding prior,
             DetachedCurrentTargetValidationContext context)
         {
@@ -387,24 +399,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var inputs = prior.Reference.Inputs.Append(input);
             var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
                 Identity(primary, limits), inputs, limits);
-            return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
-        }
-
-        internal static byte[] AdmitManual(byte[] original, DetachedCompleteSaveValidationResult validated,
-            DetachedCurrentTargetValidationContext context)
-        {
-            var prior = validated.FinePublication;
-            if (!prior.Reference.ProcessedThrough.Equals(new FineOuterTime(prior.Reference.AcceptedThrough, 0))) return null;
-            var limits = context.Limits.Serialized;
-            var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
-            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
-            while (!cursor.Continue(64)) { }
-            string predecessor = SpatialContractSha256.Compute(original);
-            int sequence = cursor.AdmitManual(validated, predecessor);
-            var primary = cursor.Primary();
-            var input = FineForegroundReference.RecordedInput.Admit(prior.Reference.ProcessedThrough, predecessor, sequence);
-            var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
-                Identity(primary, limits), prior.Reference.Inputs.Append(input), limits);
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
         }
 
@@ -488,11 +482,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             admissionPrefix = null;
                         }
                         if (input.IsObservation && input.WallEndpoint.CompareTo(Wall) >= 0)
-                        {
-                            if (input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule) Coordinator.SeedNativeSchedule();
-                            Coordinator.ReplayNativeHorizon(input.AcceptedThrough);
-                            Wall = input.WallEndpoint;
-                        }
+                            AcceptObservation(input.AcceptedThrough, input.WallEndpoint,
+                                input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule);
                         else if (input.Kind == FineForegroundReference.InputKind.StarterDraft)
                             BuildStarter(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
                         else if (input.Kind == FineForegroundReference.InputKind.RoomContentDraft)
@@ -558,10 +549,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal ContractJsonNode Primary() => ConfirmedPrimary(origin, Coordinator, context.Limits, Starter, Content);
 
-            internal int AdmitManual(DetachedCompleteSaveValidationResult verified, string digest)
+            internal void AcceptObservation(long through, UnixTimePoint wall, bool seedSchedule)
             {
-                EnsureNativeLayout(verified);
-                return Coordinator.AdmitManual(digest);
+                if (seedSchedule) Coordinator.SeedNativeSchedule();
+                Coordinator.ReplayNativeHorizon(through);
+                Wall = wall;
             }
 
             internal void EnsureNativeLayout(DetachedCompleteSaveValidationResult verified)

@@ -3291,7 +3291,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
             context.BindFineNative(manifest, time);
-            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var interruptions = new ReceiptCrashSnapshots(files);
+            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptions, context, fixture.Profile);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
             CollectionAssert.AreEqual(genesis, reopened.Session.GetCurrentBytes());
 
@@ -3322,7 +3323,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var foreign = separate.CaptureForegroundObservation(reopened.Session);
             Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopened.Session,
                 context, fixture.Profile, foreign).IsSuccess, Is.False);
-            var interruptions = new ReceiptCrashSnapshots(files);
             var published = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, interruptions, reopened.Session,
                 context, fixture.Profile, shorter);
             Assert.That(published.IsSuccess, Is.True, published.Reason);
@@ -3404,12 +3404,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             // Two legal paths through an event-free interval reach the same
             // primary. Only one was actually published at each predecessor.
-            time.AdoptFineForeground(processed);
+            time.AdoptFineForeground(resumed.Result);
             wall.Fraction = 20001;
-            var second = time.CaptureForegroundObservation(processed.Session);
+            var second = time.CaptureForegroundObservation(resumed.Result.Session);
             Assert.That(second.CapturedThrough, Is.EqualTo(2));
             var secondPublished = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files,
-                processed.Session, context, fixture.Profile, second);
+                resumed.Result.Session, context, fixture.Profile, second);
             Assert.That(secondPublished.IsSuccess, Is.True, secondPublished.Reason);
             var throughTwo = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files,
                 secondPublished.Session, context, fixture.Profile);

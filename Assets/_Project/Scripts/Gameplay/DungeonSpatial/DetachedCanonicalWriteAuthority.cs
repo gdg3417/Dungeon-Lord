@@ -506,20 +506,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
             ForegroundObservation observation)
         {
-            var prior = session?.GetCurrentBytes();
-            if (context?.IsFineNative != true || prior == null || observation?.IsIssuedBy(context.FineObservationOwner) != true ||
-                observation.Context != ForegroundObservationContext.EligibleForeground)
+            var lease = session?.NativeFineContinuation;
+            if (context?.IsFineNative != true || observation?.IsIssuedBy(context.FineObservationOwner) != true ||
+                observation.Context != ForegroundObservationContext.EligibleForeground ||
+                lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent ||
+                !observation.MatchesFine(session, lease.Binding.Reference))
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            var validated = session.ValidateForegroundPredecessor(context, out var owned);
-            if (owned == null || validated.FinePublication == null ||
-                !observation.MatchesFine(session, validated.FinePublication.Reference))
-                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            try
-            {
-                var candidate = FineNativeBootstrap.AcceptObservation(prior, validated, observation, context);
-                return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
-                    PublishFineBootstrap(path, files, prior, candidate, context, limits);
-            }
+            try { return lease.AcceptObservation(observation); }
             catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
         }
 
@@ -530,16 +523,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (context?.IsFineNative != true || clock?.ForegroundPresentationActive != true ||
                 clock.FineClockFor(session) == null)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            try
-            {
-                var validated = session.ValidateForegroundPredecessor(context, out var owned);
-                if (owned == null || validated.FinePublication == null)
-                    return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-                var original = session.GetCurrentBytes();
-                var candidate = FineNativeBootstrap.AdmitManual(original, validated, context);
-                return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
-                    PublishFineBootstrap(path, files, original, candidate, context, limits);
-            }
+            var lease = session?.NativeFineContinuation;
+            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+            try { return lease.AdmitManual(); }
             catch (Exception error) when (error is System.IO.InvalidDataException || error is InvalidOperationException ||
                 error is ArgumentException || error is OverflowException)
             { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
@@ -621,6 +608,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) =>
                 IsCurrent ? proof.PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
+
+            internal NativeCanonicalSaveResult AcceptObservation(ForegroundObservation observation)
+            {
+                var continuation = proof.AcceptObservation(observation, Binding.AccountedWall, out var next);
+                return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
+                    PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
+            }
+
+            internal NativeCanonicalSaveResult AdmitManual()
+            {
+                var continuation = proof.AdmitManual(out var next);
+                return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
+                    PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
+            }
 
             internal NativeCanonicalSaveResult ConstructFloorShell()
             {
