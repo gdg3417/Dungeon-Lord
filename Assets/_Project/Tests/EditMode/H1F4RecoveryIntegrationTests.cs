@@ -3731,6 +3731,26 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(reinstalled.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.True);
                 Assert.That(reinstalled.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 Assert.That(reinstalled.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(moved.RuntimeProjection.structureRuntime.ManaReserve));
+                var loaded = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
+                var coordinated = FineDetachedForeground.PrepareNativeAdmission(loaded, liveContext);
+                int run = coordinated.AdmitManual();
+                var before = coordinated.ObserveConfirmedFloor(floor);
+                Assert.That(before.Sequence, Is.EqualTo(run));
+                Assert.That(before.Actors.Any(item => item.Transit.HasValue), Is.True, "The actual planner should reserve a first move.");
+                var due = coordinated.LocalDeadlineFor(run);
+                Assert.That(due, Is.Not.Null);
+                long horizon = checked(loaded.Validation.FinePublication.Reference.ClosedThrough + (due.Value + 999) / 1000);
+                coordinated.ReplayNativeHorizon(horizon);
+                object token = coordinated.Begin();
+                while (!coordinated.Advance(token, 16)) { }
+                coordinated.Promote(token);
+                Assert.That(coordinated.ProcessedThrough.CompareTo(before.ProcessedAt), Is.GreaterThan(0));
+                var after = coordinated.ObserveConfirmedFloor(floor);
+                Assert.That(after.Actors.Where(item => item.Body.Adventurer).Any(item =>
+                    !item.Body.Anchor.Equals(before.Actors.Single(old => old.Body.Id == item.Body.Id).Body.Anchor)), Is.True);
+                CollectionAssert.AreEqual(loaded.Session.GetCurrentBytes(), files.ReadAllBytes(path),
+                    "Preparing and exercising the native dependencies must leave occupied publication closed.");
                 TestContext.WriteLine($"native room content publication={reinstalled.Validation.FinePublication.Sequence}, paid=55, path={path}");
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)

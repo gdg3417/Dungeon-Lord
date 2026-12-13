@@ -405,9 +405,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var state = owned.State;
             var facade = new SaveData { validatedCanonicalSpatialState = state,
                 canonicalSpatialAuthority = state.Authority, spatialFloors = state.Floors };
+            bool nativeFine = owned.FinePublication != null;
             if (!CanonicalActiveFloorResolver.TryResolve(facade, limits.Spatial, out int count) || count == 0 ||
                 count > config.PhaseSix.MaximumActiveFloors || count - 1 > config.PhaseSix.MaximumTransitions ||
-                !DetachedCanonicalProductionSemanticValidation.Validate(state, production, config, limits.Spatial).IsValid)
+                !DetachedCanonicalProductionSemanticValidation.Validate(state, production, config, limits.Spatial,
+                    nativeRoomPlacement: nativeFine).IsValid)
                 throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
             string[] independentRules = { config.PhaseSix.ObjectiveRuleSourceId, config.PhaseSix.TransitionRuleSourceId,
                 config.PhaseFiveB.BranchDecision.RuleSourceId, config.PhaseFiveB.PartyRuleSourceId,
@@ -428,7 +430,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 {
                     room.Room.Spatial = IntraroomSnapshot.Capture(floor, room.NodeId, production.Catalog,
                         owned.RoomContentOccupancy, limits.Spatial);
-                    IntraroomTraversal.Plan(room.Room);
+                    if (!nativeFine) IntraroomTraversal.Plan(room.Room);
                 }
                 if (floor.FloorIndex > 0 && plan.RequiredRooms.Length == 0)
                     throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);

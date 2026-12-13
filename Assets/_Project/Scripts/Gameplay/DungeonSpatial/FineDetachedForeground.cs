@@ -605,6 +605,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Array.Empty<Address>(), admitImmediately: false, automaticMovement: true);
         }
 
+        // Prepare the ordinary coordinator from a validated native publication.
+        // This detached entry point grants neither a live clock nor authority to save occupied cuts.
+        internal static FineDetachedForeground PrepareNativeAdmission(NativeCanonicalSaveResult reopened,
+            DetachedCurrentTargetValidationContext context)
+        {
+            if (reopened?.IsSuccess != true || reopened.Validation?.FinePublication == null)
+                throw new InvalidOperationException(Invalid);
+            var session = reopened.Session;
+            var owned = session.ValidateForegroundPredecessor(context, out var predecessor);
+            var publication = owned?.FinePublication;
+            if (predecessor == null || publication == null || owned.State.Floors.Length != 1 ||
+                !owned.LivingDungeon.IsDormant ||
+                !publication.Reference.ProcessedThrough.Equals(new FineOuterTime(publication.Reference.AcceptedThrough, 0)) ||
+                !CanonicalMvpRouteProjection.TryPublishValidated(owned, context.Production, out var runtime, out _))
+                throw new InvalidOperationException(Invalid);
+            byte[] manifest = context.GetFineManifest();
+            var rows = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(manifest)).Rows;
+            var placement = publication.RoomPlacements.Where(item => !item.InCustody)
+                .Select(item => new Address(item.AssignmentId, item.Local, item.Orientation));
+            return new FineDetachedForeground(null, null, null, null, owned, context, runtime, rows, manifest, placement,
+                admitImmediately: false, automaticMovement: true, nativeStart: publication.Reference.ClosedThrough);
+        }
+
         internal void ReplayNativeHorizon(long through)
         {
             if (owner != null) throw new InvalidOperationException(Invalid);
@@ -655,7 +678,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,
             DetachedCanonicalSaveSession.ForegroundPredecessor lineage, DetachedCompleteSaveValidationResult owned,
-            DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, byte[] manifest, IEnumerable<Address> placement, bool admitImmediately, bool automaticMovement)
+            DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, byte[] manifest,
+            IEnumerable<Address> placement, bool admitImmediately, bool automaticMovement, long? nativeStart = null)
         {
             this.admitImmediately = admitImmediately;
             this.automaticMovement = automaticMovement;
@@ -677,7 +701,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var config = inputs.Configuration;
             var admissionRuntime = CopyRuntime(runtime);
             var continuity = owned.MonsterContinuity.Copy();
-            var snapshot = owner == null ? null : Capture(admissionRuntime, continuity);
+            var snapshot = owner == null && !nativeStart.HasValue ? null : Capture(admissionRuntime, continuity);
             sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
 
             var catalog = context.Production.Catalog;
@@ -702,7 +726,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             visits = snapshot == null ? Array.Empty<Visit>() :
                 snapshot.Floors.Select((f, index) => CompileFloor(f, active[index])).ToArray();
             deployments = visits.SelectMany(v => v.Deployments).ToArray();
-            long start = Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
+            long start = nativeStart ?? Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             tickWidth = checked((long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
             if (tickWidth <= 0 || inputs.TwoFloor.UnitsPerSecond != 1000 ||
                 runtime.researchProgress != null && !ResearchTimingRules.IsPaidReference(runtime.researchProgress.RuleSourceIdUsed))
