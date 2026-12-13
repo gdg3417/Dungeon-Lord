@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using UnityEngine;
 
 namespace DungeonBuilder.M0
@@ -62,6 +66,75 @@ namespace DungeonBuilder.M0
                 if (progress >= 1) foregroundMotion = false;
             }
         }
+        private readonly List<SpriteRenderer> fineBodyPool = new List<SpriteRenderer>();
+        private readonly List<SpriteRenderer> fineCorpsePool = new List<SpriteRenderer>();
+        private readonly Dictionary<string, SpriteRenderer> fineBodies = new Dictionary<string, SpriteRenderer>(StringComparer.Ordinal);
+        private readonly List<SpriteRenderer> suppressedFineDefenders = new List<SpriteRenderer>();
+        private FineDetachedForeground.FloorObservation fineView;
+        private int fineGeometry = -1;
+
+        internal bool TryFineActorBounds(string actor, out Bounds bounds)
+        {
+            bool found = fineBodies.TryGetValue(actor, out var spriteView);
+            bounds = found ? spriteView.bounds : default;
+            return found;
+        }
+
+        internal void PresentFineForeground(FineDetachedForeground.FloorObservation view)
+        {
+            if (ReferenceEquals(fineView, view) && fineGeometry == ReconstructionCount) return;
+            fineView = view;
+            fineGeometry = ReconstructionCount;
+            foreach (var defender in suppressedFineDefenders) defender.enabled = true;
+            suppressedFineDefenders.Clear();
+            fineBodies.Clear();
+            foreach (var body in fineBodyPool) body.gameObject.SetActive(false);
+            foreach (var corpse in fineCorpsePool) corpse.gameObject.SetActive(false);
+            if (view == null || floor == null || policy == null) return;
+
+            string prefix = RunSimulationService.RunId(view.Sequence) + "/";
+            var defenderViews = new Dictionary<string, SpriteRenderer>(StringComparer.Ordinal);
+            for (int i = 0; i < identities.Count; i++)
+                if (identities[i].CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)
+                    defenderViews.Add(prefix + identities[i].AssignmentId, pool[i]);
+
+            foreach (var actor in view.Actors)
+            {
+                var body = actor.Body;
+                defenderViews.TryGetValue(body.Id, out var placed);
+                if (placed != null)
+                {
+                    placed.enabled = false;
+                    suppressedFineDefenders.Add(placed);
+                }
+                if (body.Health <= 0) continue;
+                var rendered = ReplayView(fineBodyPool, fineBodies.Count, "ConfirmedFineActor", 6);
+                rendered.sprite = placed != null ? placed.sprite : anchorSprite;
+                rendered.color = body.Adventurer ? policy.ReplayPartyColor : Color.white;
+                var offsets = body.Mask.Offsets;
+                float left = offsets.Min(cell => cell.X), bottom = offsets.Min(cell => cell.Y);
+                float right = offsets.Max(cell => cell.X) + 1, top = offsets.Max(cell => cell.Y) + 1;
+                rendered.transform.localPosition = new Vector3((body.Anchor.X + (left + right) * .5f) / FineProjection.Scale,
+                    (body.Anchor.Y + (bottom + top) * .5f) / FineProjection.Scale);
+                var art = rendered.sprite.bounds.size;
+                rendered.transform.localScale = new Vector3((right - left) / (FineProjection.Scale * art.x),
+                    (top - bottom) / (FineProjection.Scale * art.y), 1);
+                rendered.gameObject.SetActive(true);
+                fineBodies.Add(body.Id, rendered);
+            }
+
+            for (int i = 0; i < view.CorpseCells.Count; i++)
+            {
+                var cell = view.CorpseCells[i];
+                var corpse = ReplayView(fineCorpsePool, i, "ConfirmedFineCorpseCell", 4);
+                corpse.sprite = sprite;
+                corpse.color = policy.ReplayCasualtyColor;
+                corpse.transform.localScale = new Vector3(1f / FineProjection.Scale, 1f / FineProjection.Scale, 1);
+                corpse.transform.localPosition = new Vector3((cell.X + .5f) / FineProjection.Scale, (cell.Y + .5f) / FineProjection.Scale);
+                corpse.gameObject.SetActive(true);
+            }
+        }
+
         private bool TryForegroundPosition(Gameplay.RunSimulation.RunStep step, out Vector2 position)
         {
             if (!DungeonRunReplay.TryProject(step.Position, step.PositionSpace, step.RoomId, floor, production.Catalog, out position)) return false;

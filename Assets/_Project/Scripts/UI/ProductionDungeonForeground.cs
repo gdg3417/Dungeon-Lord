@@ -1,3 +1,4 @@
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using UnityEngine;
 using UnityEngine.UIElements;
 using System.Linq;
@@ -109,7 +110,12 @@ namespace DungeonBuilder.M0
                 }
                 foregroundLabelSize = Vector2.zero;
             }
-            world?.PresentForeground(view, IsEditing || legacy || observingReplay || !root.ForegroundPresentationActive, root.ForegroundPresentationTime);
+            var canonical = root.SaveService.CanonicalSession;
+            bool fine = canonical?.NativeFineContinuation != null;
+            bool hide = IsEditing || legacy || observingReplay || !root.ForegroundPresentationActive;
+            world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
+            world?.PresentFineForeground(fine && !hide
+                ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null);
             PresentForegroundPartyLabel();
         }
 

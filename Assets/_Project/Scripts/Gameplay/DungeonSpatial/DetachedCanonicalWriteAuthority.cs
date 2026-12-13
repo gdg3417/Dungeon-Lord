@@ -637,6 +637,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        // The session owns immutable projections of its last published cut. Reading
+        // them is presentation only and does not require an H1 disk check per frame.
+        internal static FineDetachedForeground.FloorObservation InspectFineForeground(
+            DetachedCanonicalSaveSession session, string floor)
+        {
+            var execution = session?.NativeFineContinuation?.Binding.Execution;
+            return floor != null && execution != null && execution.OccupiedFloors.TryGetValue(floor, out var view)
+                ? view : null;
+        }
+
         internal static FineNativeBootstrap.ColdValidation.CompletedReplay OpenFineCompletedReplay(
             DetachedCanonicalSaveSession session, int run) => session?.NativeFineContinuation?.OpenReplay(session, run);
 
