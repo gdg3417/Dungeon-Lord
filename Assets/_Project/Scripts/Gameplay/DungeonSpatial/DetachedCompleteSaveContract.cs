@@ -41,6 +41,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal TimeService FineObservationOwner { get; private set; }
         internal Economy.ContentAcquisitionEconomySnapshot FineContentPricing { get; private set; }
         internal StructuralContentRemovalPolicySnapshot FineRemovalPolicy { get; private set; }
+        internal FineFloorConstructionRules FineFloorRules { get; private set; }
         internal bool IsFineNative => FineRecoveryDigest != null;
         internal int WritableSchema => IsFineNative ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
             RecoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
@@ -48,11 +49,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal void BindFineNative(byte[] manifest, TimeService observationOwner = null,
             Economy.ContentAcquisitionEconomySnapshot contentPricing = null,
-            StructuralContentRemovalPolicySnapshot removalPolicy = null)
+            StructuralContentRemovalPolicySnapshot removalPolicy = null, FineFloorConstructionRules floors = null)
         {
             if (IsFineNative || RecoveryContext == null || RecoveryInputs?.Monsters.HasRevivalRestoration != true)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
-            FineRecoveryDigest = RecoveryContext.FineSuccessorDigest(manifest);
+            FineFloorRules = floors;
+            FineRecoveryDigest = RecoveryContext.FineSuccessorDigest(manifest, floors);
             fineManifest = (byte[])manifest.Clone();
             FineObservationOwner = observationOwner;
             FineContentPricing = contentPricing;

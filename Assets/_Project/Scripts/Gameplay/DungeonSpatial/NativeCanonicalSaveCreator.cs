@@ -44,11 +44,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static NativeCanonicalSaveResult CreateFinePrecise(string activePath,
             ISpatialMigrationFileSystem fileSystem, SaveData initial, ProductionSpatialContentSnapshot production,
             SaveSpatialMigrationLimitsProfile limits, ContentAcquisitionEconomySnapshot acquisition,
-            RecoveryRuntimeInputs inputs, UnixTimePoint creation, byte[] fineManifest)
+            RecoveryRuntimeInputs inputs, UnixTimePoint creation, byte[] fineManifest, FineFloorConstructionRules floors = null)
             => inputs == null || fineManifest == null ? Failure(RecoveryEpisode.ContextMismatch) :
                 CreateCore(activePath, fileSystem, initial, inputs.Compatibility, production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), limits, acquisition,
-                    inputs.Occupancy, inputs.Monsters, inputs, creation, null, fineManifest);
+                    inputs.Occupancy, inputs.Monsters, inputs, creation, null, fineManifest, floors);
 
         private static NativeCanonicalSaveResult CreateCore(string activePath,
             ISpatialMigrationFileSystem fileSystem, SaveData recognizedState,
@@ -56,7 +56,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] legacyConfiguration, SaveSpatialMigrationLimitsProfile limits,
             ContentAcquisitionEconomySnapshot acquisition, RoomContentSpatialOccupancySnapshot roomContentOccupancy,
             MonsterRecoveryRules monsterRecovery, RecoveryRuntimeInputs recoveryInputs, UnixTimePoint creation,
-            Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared, byte[] fineManifest = null)
+            Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared, byte[] fineManifest = null,
+            FineFloorConstructionRules floors = null)
         {
             if (fileSystem == null || recognizedState == null || compatibility == null || production == null ||
                 legacyConfiguration == null || limits == null || fileSystem.Exists(activePath))
@@ -163,7 +164,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
                 TrapApparatusState.Initialize(state, PhaseFiveSaveContracts.EmptyCorridor()).Write(writer);
                 writer.Token(","); writer.String(TimeProvenance.Owner); writer.Token(":");
-                if (precise) new TimeProvenance(creation, fine ? recoveryInputs.Identity.FineSuccessorDigest(fineManifest) :
+                if (precise) new TimeProvenance(creation, fine ? recoveryInputs.Identity.FineSuccessorDigest(fineManifest, floors) :
                     recoveryInputs.Identity.Digest, null).Write(writer);
                 else TimeProvenance.WriteLegacy(writer);
                 writer.Token("}}");
@@ -173,7 +174,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (precise) context.BindRecoveryInputs(recoveryInputs);
                 if (fine)
                 {
-                    context.BindFineNative(fineManifest);
+                    context.BindFineNative(fineManifest, floors: floors);
                     bytes = FineNativeBootstrap.Initial(bytes, context);
                     return DetachedCanonicalWriteAuthority.PublishFineBootstrapCreation(activePath, fileSystem, bytes, context, limits);
                 }

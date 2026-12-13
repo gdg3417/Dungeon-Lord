@@ -286,6 +286,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public bool IsCommittable => IsValid && IsAffordable;
     }
 
+    internal sealed class FineFloorConstructionRules
+    {
+        internal FloorConstructionProfileSnapshot Profiles { get; }
+        internal FloorConstructionResearchSnapshot Research { get; }
+        internal string Identity { get; }
+
+        internal FineFloorConstructionRules(byte[] profiles, byte[] researchNodes, byte[] researchTables,
+            ProductionSpatialContentSnapshot production, CanonicalSpatialSerializationLimits limits)
+        {
+            var utf8 = new UTF8Encoding(false, true);
+            if (profiles == null || researchNodes == null || researchTables == null ||
+                !FloorConstructionProfileSnapshot.TryParse(profiles, production, limits, out var profile) ||
+                !FloorConstructionResearchAuthority.TryParse(utf8.GetString(researchNodes), utf8.GetString(researchTables), limits, out var research))
+                throw new ArgumentException(FloorConstructionService.ProfileInvalidReason);
+            Profiles = profile;
+            Research = research;
+            Identity = SpatialContractSha256.Compute(RunSimulation.RunCheckpointCodec.Bytes(writer =>
+            {
+                writer.Write("fine.floor.construction.v1");
+                writer.Write(SpatialContractSha256.Compute(profiles));
+                writer.Write(SpatialContractSha256.Compute(researchNodes));
+                writer.Write(SpatialContractSha256.Compute(researchTables));
+            }));
+        }
+    }
+
     public static class FloorConstructionService
     {
         internal static string FloorIdentity(int floorIndex) =>

@@ -63,7 +63,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 DigestInputs(RevivalRestorationDomain, investmentInputs.Append(revivalRestoration).ToArray());
         }
 
-        internal string FineSuccessorDigest(byte[] fineManifest)
+        internal string FineSuccessorDigest(byte[] fineManifest, FineFloorConstructionRules floors = null)
         {
             if (!hasRevivalRestoration || fineManifest == null ||
                 SpatialContractSha256.Compute(fineManifest) != FineSuccessorRegistry.ManifestSha256)
@@ -81,8 +81,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(FineSuccessorRegistry.ForegroundReference);
                 writer.Write(FineSuccessorRegistry.EnvelopeVersion);
             });
-            return DigestInputs(FineSuccessorRegistry.RecoveryContextDomain,
-                new[] { Encoding.ASCII.GetBytes(Digest), executor, fineManifest });
+            var components = new[] { Encoding.ASCII.GetBytes(Digest), executor, fineManifest };
+            if (floors != null) components = components.Append(Encoding.ASCII.GetBytes(floors.Identity)).ToArray();
+            return DigestInputs(FineSuccessorRegistry.RecoveryContextDomain, components);
         }
 
         private static string DigestInputs(string domain, byte[][] components)

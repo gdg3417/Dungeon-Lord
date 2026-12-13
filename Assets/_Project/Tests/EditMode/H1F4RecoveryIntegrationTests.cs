@@ -3370,8 +3370,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(receipt, files.ReadAllBytes(receiptPath));
 
             var processedCuts = new ReceiptCrashSnapshots(files);
+            Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
+                published.Session, context, fixture.Profile).IsSuccess, Is.False,
+                "A retained cut is scoped to its verified file authority.");
+            var traced = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, processedCuts, context, fixture.Profile);
+            Assert.That(traced.IsSuccess, Is.True, traced.Reason);
             var processed = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
-                published.Session, context, fixture.Profile);
+                traced.Session, context, fixture.Profile);
             Assert.That(processed.IsSuccess, Is.True, processed.Reason);
             Assert.That(processed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(1));
             while (!pausedOpen.Continue(1)) { }
@@ -3914,6 +3919,119 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(path, files, baselineSave.Session, liveContext,
                         fixture.Profile, contentBytes, permission);
             }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled)
+        {
+            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            const string research = "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/";
+            var floors = new FineFloorConstructionRules(
+                File.ReadAllBytes("Assets/_Project/Resources/floor_construction_profiles.json"),
+                File.ReadAllBytes(research + "research_nodes.json"), File.ReadAllBytes(research + "tables.json"),
+                fixture.Production, fixture.Profile.Canonical);
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            var balance = JsonUtility.FromJson<ContentAcquisitionEconomyConfiguration>(
+                File.ReadAllText("Assets/_Project/Resources/content_acquisition_economy.json"));
+            // This isolated fixture starts funded so the test exercises the actual paid purchase.
+            balance.StartingMana = 750;
+            Assert.That(ContentAcquisitionEconomySnapshot.TryCreate(balance, inputs.Economy, fixture.Profile.Canonical,
+                out var acquisition), Is.True);
+            var initial = new SaveData { completedResearch = new CompletedResearchState {
+                ProjectIds = entitled ? new[] { "ac_100" } : Array.Empty<string>()
+            }};
+            string directory = Path.Combine(Application.persistentDataPath, "fine-shell-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
+            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
+            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+            var files = preflight.FileSystem;
+            var started = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, initial, fixture.Production,
+                fixture.Profile, acquisition, inputs, new UnixTimePoint(100, 0), manifest, floors);
+            Assert.That(started.IsSuccess, Is.True, started.Reason);
+            var context = Context(floors);
+            var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
+            var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
+            var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(baseline.Session.GetCurrentBytes()),
+                RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
+            var empty = DungeonDraftFormat.Encode(journal);
+            Assert.That(draft.Write(null, empty), Is.True);
+            const string floor = "compat.floor.00";
+            var intent = new FineStarterIntent { Route = new[] {
+                new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = floor },
+                Move("fixed.entrance", 4, 3), Move("legacy-room.00", 4, 6), Move("fixed.completion", 5, 10),
+                Link("entrance", "legacy-room.00", "route", "south", new TileCoordinate(5, 5)),
+                Link("legacy-room.00", "completion", "north", "route")
+            } };
+            journal.PrefixSequence = 1;
+            journal.Commands = new[] { FineStarterDraftJournal.Command(intent, 1) };
+            var acknowledged = DungeonDraftFormat.Encode(journal);
+            Assert.That(draft.Write(empty, acknowledged), Is.True);
+            var built = DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path, files, baseline.Session, context, fixture.Profile, acknowledged);
+            Assert.That(built.IsSuccess, Is.True, built.Reason);
+            var original = files.ReadAllBytes(path);
+            var originalReceipt = files.ReadAllBytes(path + ".fine-input.receipt");
+            Assert.That(Purchase(built.Session, false).IsSuccess, Is.False);
+            CollectionAssert.AreEqual(original, files.ReadAllBytes(path));
+            var purchased = Purchase(built.Session, true);
+            if (!entitled)
+            {
+                Assert.That(purchased.Reason, Is.EqualTo(FloorConstructionResearchAuthority.ResearchRequiredReason));
+                CollectionAssert.AreEqual(original, files.ReadAllBytes(path));
+                CollectionAssert.AreEqual(originalReceipt, files.ReadAllBytes(path + ".fine-input.receipt"));
+                return;
+            }
+
+            Assert.That(purchased.IsSuccess, Is.True, purchased.Reason);
+            var shell = purchased.Validation.State.Floors.Single(item => item.FloorIndex == 1);
+            Assert.That(shell.FloorInstanceId, Is.EqualTo("canonical.floor.01"));
+            Assert.That(shell.ActivationState, Is.EqualTo(FloorActivationState.Inactive));
+            Assert.That(shell.Layout.Rooms, Is.Empty);
+            Assert.That(purchased.Validation.Investment.Single(item => item.StructureId == StructuralInvestment.ShellId(shell.FloorInstanceId))
+                .ConstructionMana, Is.EqualTo(450));
+            Assert.That(purchased.RuntimeProjection.structureRuntime.ManaReserve,
+                Is.EqualTo(built.RuntimeProjection.structureRuntime.ManaReserve - 450));
+            Assert.That(purchased.Validation.FinePublication.Reference.Inputs.Last().Kind,
+                Is.EqualTo(FineForegroundReference.InputKind.FloorShell));
+            Assert.That(Purchase(built.Session, true).IsSuccess, Is.False);
+            Assert.That(Purchase(purchased.Session, true).Reason, Is.EqualTo(FloorConstructionService.AlreadyConstructedReason));
+            var durable = files.ReadAllBytes(path);
+            var receipt = files.ReadAllBytes(path + ".fine-input.receipt");
+            Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(null), fixture.Profile).IsSuccess, Is.False);
+            CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
+            CollectionAssert.AreEqual(receipt, files.ReadAllBytes(path + ".fine-input.receipt"));
+            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+            Assert.That(cold.IsSuccess, Is.True, cold.Reason);
+            CollectionAssert.AreEqual(durable, cold.Session.GetCurrentBytes());
+            TestContext.WriteLine($"paid native floor shell={shell.FloorInstanceId}, basis=450, publication={cold.Validation.FinePublication.Sequence}, path={path}");
+
+            NativeCanonicalSaveResult Purchase(DetachedCanonicalSaveSession session, bool online) =>
+                DetachedCanonicalWriteAuthority.ConstructFineFloorShell(path, files, session, context, fixture.Profile,
+                    new GateEvaluationInput(RestrictedActionType.Purchase, online, false));
+            DetachedCurrentTargetValidationContext Context(FineFloorConstructionRules floorRules)
+            {
+                var target = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                    LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
+                    inputs.Occupancy, monsterRecovery: inputs.Monsters);
+                target.BindRecoveryInputs(inputs);
+                target.BindFineNative(manifest, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules);
+                return target;
+            }
+            StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {
+                Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor,
+                TargetId = floor + "." + id, Anchor = new TileCoordinate(x, y)
+            };
+            StructuralRouteRenovation Link(string source, string destination, string from, string to, params TileCoordinate[] passage) =>
+                new StructuralRouteRenovation {
+                    Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = floor,
+                    SourceNodeId = floor + ".node." + source, DestinationNodeId = floor + ".node." + destination,
+                    Connections = new[] { new AuthoredRouteGeometry { SourcePointId = from, DestinationPointId = to, Passage = passage } }
+                };
         }
 
         [Test]

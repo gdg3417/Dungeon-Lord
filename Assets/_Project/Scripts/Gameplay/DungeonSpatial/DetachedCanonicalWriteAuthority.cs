@@ -545,6 +545,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
         }
 
+        internal static NativeCanonicalSaveResult ConstructFineFloorShell(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            GateEvaluationInput permission)
+        {
+            if (permission.ActionType != RestrictedActionType.Purchase)
+                return new NativeCanonicalSaveResult("gate.error.offline_required", null, null, null);
+            var gate = new RestrictedActionGateService().Evaluate(permission);
+            if (!gate.Allowed) return new NativeCanonicalSaveResult(gate.MessageKey, null, null, null);
+            var lease = session?.NativeFineContinuation;
+            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
+                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+            try { return lease.ConstructFloorShell(); }
+            catch (System.IO.InvalidDataException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
+            catch (InvalidOperationException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
+            catch (OverflowException) { return new NativeCanonicalSaveResult(FloorConstructionService.InvalidContextReason, null, null, null); }
+        }
+
         internal sealed class NativeCutLease
         {
             private readonly string path;
@@ -593,6 +610,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) =>
                 IsCurrent ? proof.PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
+
+            internal NativeCanonicalSaveResult ConstructFloorShell()
+            {
+                var continuation = proof.ConstructFloorShell(out var next);
+                return PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
+            }
 
             internal NativeCanonicalSaveResult CommitRoomDraft(byte[] acknowledged)
             {

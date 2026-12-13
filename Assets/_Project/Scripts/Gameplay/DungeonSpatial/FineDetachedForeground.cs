@@ -682,7 +682,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCurrentTargetValidationContext context)
         {
             var publication = owned?.FinePublication;
-            if (publication == null || publication.Execution != null || owned.State.Floors.Length != 1 ||
+            if (publication == null || publication.Execution != null ||
+                owned.State.Floors.Count(floor => floor.ActivationState == FloorActivationState.Active) != 1 ||
                 !owned.LivingDungeon.IsDormant ||
                 !publication.Reference.ProcessedThrough.Equals(new FineOuterTime(publication.Reference.AcceptedThrough, 0)) ||
                 !CanonicalMvpRouteProjection.TryPublishValidated(owned, context.Production, out var runtime, out _))
@@ -891,6 +892,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (owner != null) throw new InvalidOperationException(Invalid);
             RequireIdle();
             return CopyRuntime(confirmed.Runtime);
+        }
+
+        internal int NativeFloorCount => confirmed.Runtime.spatialFloors.Length;
+
+        internal void ApplyNativeFloorShell(DetachedCanonicalSpatialSaveState spatial, double mana)
+        {
+            RequireIdle();
+            if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) ||
+                NativeFloorCount != 1 || spatial.Floors.Length != 2 ||
+                spatial.Floors[1].ActivationState != FloorActivationState.Inactive)
+                throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            ReplaceNativeSpatial(next, spatial, mana);
+            next.FundingRevision = checked(next.FundingRevision + 1);
+            confirmed = next;
         }
 
         internal void ApplyNativeStarter(DetachedCanonicalSpatialSaveState spatial, double mana)
