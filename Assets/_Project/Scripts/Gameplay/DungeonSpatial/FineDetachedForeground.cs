@@ -595,6 +595,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        internal SavedSpatialFloor CopyNativeReplayFloor(string floor)
+        {
+            RequireIdle();
+            return CanonicalSpatialSaveContracts.CopyFloor(
+                confirmed.Runtime.spatialFloors.Single(item => item.FloorInstanceId == floor));
+        }
+
         internal NativeReplayFrame CaptureNativeReplayFrame(int run)
         {
             if (owner != null) throw new InvalidOperationException(Invalid);

@@ -592,6 +592,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 ExactCompleteSaveAtomicPersistence.HasExactFinePredecessor(path, files, bytes, Receipt,
                     limits.Canonical.Serialized.MaximumCollectionRecords);
 
+            internal bool CanReplay(int run) => proof.CanReplay(run);
+
             internal FineNativeBootstrap.ColdValidation.CompletedReplay OpenReplay(DetachedCanonicalSaveSession actualSession, int run) =>
                 ReferenceEquals(actualSession, session) && IsCurrent ? proof.OpenCompletedReplay(run) : null;
 

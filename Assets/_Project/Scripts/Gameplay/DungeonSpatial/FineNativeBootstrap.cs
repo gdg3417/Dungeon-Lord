@@ -110,11 +110,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 id == binding.SaveId && sequence == binding.Sequence && candidate.AsSpan().SequenceEqual(bytes) &&
                 (replay == null || replay.Complete);
 
-            internal CompletedReplay OpenCompletedReplay(int sequence)
-            {
-                if (sequence <= 0 || replay?.Complete != true || replay.Coordinator.TerminalFor(sequence) == null) return null;
-                return CompletedReplay.From(this, sequence);
-            }
+            internal bool CanReplay(int sequence) => sequence > 0 && replay?.Complete == true &&
+                replay.Coordinator.TerminalFor(sequence) != null;
+
+            internal CompletedReplay OpenCompletedReplay(int sequence) =>
+                CanReplay(sequence) ? CompletedReplay.From(this, sequence) : null;
 
             // This reader consumes the already verified immutable prefix. It owns
             // no file handle, time source or writer, and retains no frame ledger.
@@ -126,6 +126,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 private readonly int run;
                 private FineOuterTime last;
                 internal bool Complete { get; private set; }
+                internal SavedSpatialFloor CapturedFloor { get; private set; }
 
                 internal static CompletedReplay From(ColdValidation source, int run) =>
                     new CompletedReplay(source.candidate, source.context, run);
@@ -151,6 +152,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             var frame = replay.Coordinator.CaptureNativeReplayFrame(run);
                             if (frame != null)
                             {
+                                if (CapturedFloor?.FloorInstanceId != frame.FloorId)
+                                    CapturedFloor = replay.Coordinator.CopyNativeReplayFloor(frame.FloorId);
                                 last = frame.At;
                                 Complete = frame.Terminal;
                                 return frame;

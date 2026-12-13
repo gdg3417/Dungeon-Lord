@@ -50,7 +50,7 @@ namespace DungeonBuilder.M0
         private void PresentForegroundActivity()
         {
             var view = root?.ForegroundActivity?.ForFloor(selectedFloor);
-            bool observingReplay = replay != null;
+            bool observingReplay = replay != null || fineReplay != null;
             bool compact = safe.ClassListContains("compact-hud");
             var latest = root?.Save?.runHistory?.LatestOutcome;
             if (IsAuthoringRoute != foregroundWasRouting || view != presentedForeground || IsEditing != foregroundWasEditing || observingReplay != foregroundWasReplay ||
@@ -114,8 +114,9 @@ namespace DungeonBuilder.M0
             bool fine = canonical?.NativeFineContinuation != null;
             bool hide = IsEditing || legacy || observingReplay || !root.ForegroundPresentationActive;
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
-            world?.PresentFineForeground(fine && !hide
-                ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null);
+            if (fineReplay == null)
+                world?.PresentFineForeground(fine && !hide
+                    ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null);
             PresentForegroundPartyLabel();
         }
 

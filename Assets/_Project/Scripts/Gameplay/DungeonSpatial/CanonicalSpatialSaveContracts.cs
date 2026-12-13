@@ -414,7 +414,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return true;
         }
 
-        private static SavedSpatialFloor CopyFloor(SavedSpatialFloor floor)
+        internal static SavedSpatialFloor CopyFloor(SavedSpatialFloor floor)
         {
             if (floor == null) return null;
             return new SavedSpatialFloor
