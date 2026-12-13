@@ -194,6 +194,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private long replayedSequence = 1;
             private byte[] predecessor;
             private bool needsHorizon = true;
+            private object pendingCut;
+            private bool cutFinished;
             private readonly DetachedCompleteSaveValidationResult genesis;
 
             internal FineDetachedForeground Coordinator { get; }
@@ -258,7 +260,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (relation < 0)
                         {
                             if (replayedSequence >= sequence) throw new InvalidDataException(Invalid);
-                            AdvanceCut(Coordinator);
+                            pendingCut ??= Coordinator.Begin();
+                            if (!cutFinished)
+                            {
+                                cutFinished = Coordinator.Advance(pendingCut, 1);
+                                continue;
+                            }
+                            if (!Coordinator.TryPromote(pendingCut, 1)) continue;
+                            pendingCut = null;
+                            cutFinished = false;
                             replayedSequence = checked(replayedSequence + 1);
                         }
                         else

@@ -418,7 +418,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             internal readonly object Token = new object();
             internal readonly State Prior, Working;
-            internal int Applied;
+            internal int Applied, Revalidated;
+            internal State Validation;
 
             internal Transaction(State prior)
             {
@@ -1332,6 +1333,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal void Promote(object token)
         {
+            while (!TryPromote(token, maximumEvents)) { }
+        }
+
+        internal bool TryPromote(object token, int grant)
+        {
+            if (grant <= 0) throw new ArgumentOutOfRangeException(nameof(grant));
             using var promotion = Measure(Work.Promotion);
             var tx = Require(token);
             if (tx.Working.Clock.InProgress.IsInitialized ||
@@ -1340,15 +1347,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.incomplete_boundary");
             // Only the typed reducers in Apply can construct Working. Re-execute the
             // exact cut to validate its complete permitted projection before adoption.
-            State expected;
-            using (Measure(Work.Cloning)) expected = tx.Prior.Fork();
-            var next = Frontier(expected);
-            if (next.HasValue) expected.Clock.Begin(next.Value);
-            for (int index = 0; index < tx.Applied; index++)
+            if (tx.Validation == null)
             {
-                while (!Apply(expected, next.Value)) { }
+                using (Measure(Work.Cloning)) tx.Validation = tx.Prior.Fork();
+                var first = Frontier(tx.Validation);
+                if (first.HasValue) tx.Validation.Clock.Begin(first.Value);
+            }
+            var expected = tx.Validation;
+            var next = Frontier(expected);
+            while (tx.Revalidated < tx.Applied && grant-- > 0)
+            {
+                if (!Apply(expected, next.Value)) return false;
+                tx.Revalidated++;
                 next = Frontier(expected);
             }
+            if (tx.Revalidated < tx.Applied) return false;
             bool aligned;
             using (Measure(Work.Validation)) aligned = expected.Clock.TryClose(next, false) && Matches(expected, tx.Working);
             if (!aligned)
@@ -1358,6 +1371,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             confirmed = expected;
             current = null;
+            return true;
         }
 
         private FineForegroundClock.Cut? Frontier(State state)
@@ -2023,6 +2037,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private bool Matches(State expected, State actual) =>
             expected.Clock.ProcessedThrough.Equals(actual.Clock.ProcessedThrough) &&
             expected.Clock.AcceptedThrough.Equals(actual.Clock.AcceptedThrough) &&
+            expected.Clock.ClosedThrough == actual.Clock.ClosedThrough &&
             expected.TickOrdinal == actual.TickOrdinal && expected.FundingRevision == actual.FundingRevision &&
             expected.OpportunityOrdinal == actual.OpportunityOrdinal && expected.NextOpportunity == actual.NextOpportunity &&
             expected.LastOpportunity == actual.LastOpportunity && expected.TerminalCount == actual.TerminalCount &&

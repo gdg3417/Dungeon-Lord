@@ -3743,8 +3743,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 long horizon = checked(loaded.Validation.FinePublication.Reference.ClosedThrough + (due.Value + 999) / 1000);
                 coordinated.ReplayNativeHorizon(horizon);
                 object token = coordinated.Begin();
-                while (!coordinated.Advance(token, 16)) { }
-                coordinated.Promote(token);
+                while (!coordinated.Advance(token, 1))
+                    Assert.That(coordinated.ProcessedThrough, Is.EqualTo(before.ProcessedAt));
+                while (!coordinated.TryPromote(token, 1))
+                    Assert.That(coordinated.ProcessedThrough, Is.EqualTo(before.ProcessedAt));
                 Assert.That(coordinated.ProcessedThrough.CompareTo(before.ProcessedAt), Is.GreaterThan(0));
                 var after = coordinated.ObserveConfirmedFloor(floor);
                 Assert.That(after.Actors.Where(item => item.Body.Adventurer).Any(item =>
