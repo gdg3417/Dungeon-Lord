@@ -21,7 +21,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal sealed class Placement
         {
-            internal readonly string AssignmentId, FloorInstanceId, RoomInstanceId;
+            internal readonly string AssignmentId, FloorInstanceId, RoomInstanceId, EdgeId, EdgeLineage;
+            internal readonly int? Segment;
             internal readonly FineCell Local;
             internal readonly CardinalOrientation Orientation;
             internal readonly double PaidMana;
@@ -29,7 +30,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal Placement(string assignmentId, string floorId, FineDraftLocation location, double paid)
             {
-                AssignmentId = assignmentId; FloorInstanceId = floorId; RoomInstanceId = location.RoomInstanceId;
+                AssignmentId = assignmentId; FloorInstanceId = floorId; RoomInstanceId = location.RoomInstanceId ?? string.Empty;
+                EdgeId = location.EdgeId ?? string.Empty; EdgeLineage = location.EdgeLineage ?? string.Empty;
+                Segment = EdgeId.Length == 0 ? (int?)null : location.Segment;
                 Local = new FineCell(location.X, location.Y);
                 Orientation = (CardinalOrientation)location.QuarterTurns;
                 PaidMana = paid;
@@ -39,28 +42,34 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 AssignmentId = previous.AssignmentId; FloorInstanceId = previous.FloorInstanceId;
                 RoomInstanceId = previous.RoomInstanceId; Local = previous.Local; Orientation = previous.Orientation;
+                EdgeId = previous.EdgeId; EdgeLineage = previous.EdgeLineage; Segment = previous.Segment;
                 PaidMana = previous.PaidMana; InCustody = true;
             }
 
             internal Placement ReturnToCustody() => new Placement(this);
 
-            internal bool Matches(FineDraftLocation location) => RoomInstanceId == location.RoomInstanceId &&
-                Local.X == location.X && Local.Y == location.Y && (int)Orientation == location.QuarterTurns;
+            internal bool Matches(FineDraftLocation location) => RoomInstanceId == (location.RoomInstanceId ?? string.Empty) &&
+                EdgeId == (location.EdgeId ?? string.Empty) && EdgeLineage == (location.EdgeLineage ?? string.Empty) &&
+                (Segment ?? -1) == location.Segment && Local.X == location.X && Local.Y == location.Y && (int)Orientation == location.QuarterTurns;
+
+            internal FineDetachedForeground.Address ToForegroundAddress() =>
+                new FineDetachedForeground.Address(AssignmentId, Local, Orientation, Segment);
         }
 
         internal sealed class Effect
         {
             internal readonly DetachedCanonicalSpatialSaveState Spatial;
             internal readonly StructuralInvestmentRecord[] Investment;
+            internal readonly CorridorContentAuthority Corridors;
             internal readonly TrapApparatusState Apparatus;
             internal readonly MonsterContinuityState Continuity;
             internal readonly Placement[] Placements;
             internal readonly double Mana;
 
             internal Effect(DetachedCanonicalSpatialSaveState spatial, StructuralEconomyPreview quote,
-                TrapApparatusState apparatus, MonsterContinuityState continuity, Placement[] placements)
+                CorridorContentAuthority corridors, TrapApparatusState apparatus, MonsterContinuityState continuity, Placement[] placements)
             {
-                Spatial = spatial; Investment = quote.Investment; Apparatus = apparatus;
+                Spatial = spatial; Investment = quote.Investment; Corridors = corridors; Apparatus = apparatus;
                 Continuity = continuity; Placements = placements; Mana = quote.ResultingMana;
             }
         }
@@ -76,6 +85,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !CanonicalSpatialSaveContracts.TryCanonicalize(before, context.Limits.Spatial, out var candidate))
                 throw new InvalidDataException(Invalid);
             var inputs = context.RecoveryInputs;
+            var workingCorridor = PhaseFiveSaveContracts.Canonicalize(corridors);
+            var permission = inputs.TrapPermission(runtime.completedResearch);
             var placements = priorPlacements.ToDictionary(item => item.AssignmentId, StringComparer.Ordinal);
             var custody = intent as FineRoomCustodyIntent;
             if (custody?.Returns.Length > 0 && RemovalIdentity(context.FineRemovalPolicy) != custody.RemovalIdentity)
@@ -85,7 +96,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (!placements.TryGetValue(returned, out var prior) || prior.InCustody || prior.FloorInstanceId != intent.FloorInstanceId)
                     throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
-                ApplyMutation(DetachedCanonicalMutationRequest.Unassign(returned, intent.FloorInstanceId));
+                if (prior.Segment.HasValue)
+                    Require(CorridorContentMutationService.Unassign(candidate, workingCorridor, returned, context.FineRemovalPolicy));
+                else ApplyMutation(DetachedCanonicalMutationRequest.Unassign(returned, intent.FloorInstanceId));
                 placements[returned] = prior.ReturnToCustody();
             }
 
@@ -94,9 +107,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!placements.TryGetValue(edit.AssignmentId, out var prior) || prior.InCustody || prior.FloorInstanceId != intent.FloorInstanceId ||
                     !prior.Matches(edit.Source) || prior.Matches(edit.Destination))
                     throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
-                var active = candidate.Floors.Single(floor => floor.FloorInstanceId == prior.FloorInstanceId)
-                    .RoomContents.Assignments.Single(assignment => assignment.AssignmentId == prior.AssignmentId);
-                active.RoomLocalPosition = DisplayTile(edit.Destination);
+                if (prior.Segment.HasValue)
+                {
+                    var stored = workingCorridor.Assignments.Single(item => item.AssignmentId == prior.AssignmentId);
+                    var destination = ResolveDestination(edit.Destination);
+                    workingCorridor.Assignments = workingCorridor.Assignments.Where(item => item.AssignmentId != stored.AssignmentId).ToArray();
+                    Require(CorridorContentMutationService.PlaceExisting(candidate, workingCorridor, stored, intent.FloorInstanceId,
+                        destination.Key, destination.Tile, context.Production, permission));
+                }
+                else
+                {
+                    var active = candidate.Floors.Single(floor => floor.FloorInstanceId == prior.FloorInstanceId)
+                        .RoomContents.Assignments.Single(assignment => assignment.AssignmentId == prior.AssignmentId);
+                    active.RoomLocalPosition = DisplayTile(edit.Destination);
+                }
                 placements[prior.AssignmentId] = new Placement(prior.AssignmentId, prior.FloorInstanceId, edit.Destination, prior.PaidMana);
             }
             foreach (var redeployed in custody?.Redeployments ?? Array.Empty<FineRoomRedeployment>())
@@ -104,7 +128,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!placements.TryGetValue(redeployed.AssignmentId, out var prior) || !prior.InCustody)
                     throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
                 var location = redeployed.Location;
-                ApplyMutation(DetachedCanonicalMutationRequest.Redeploy(redeployed.AssignmentId, location.RoomInstanceId,
+                if (location.Segment >= 0)
+                {
+                    var destination = ResolveDestination(location);
+                    Require(CorridorContentMutationService.Redeploy(candidate, workingCorridor, redeployed.AssignmentId,
+                        intent.FloorInstanceId, destination.Key, destination.Tile, context.Production, permission));
+                }
+                else ApplyMutation(DetachedCanonicalMutationRequest.Redeploy(redeployed.AssignmentId, location.RoomInstanceId,
                     intent.FloorInstanceId, DisplayTile(location)));
                 placements[prior.AssignmentId] = new Placement(prior.AssignmentId, intent.FloorInstanceId, location, prior.PaidMana);
             }
@@ -115,18 +145,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId &&
                     !inputs.Progression.Combat.IsEnabledMonster(purchase.OptionId))
                     throw new InvalidDataException(Invalid);
-                var request = DetachedCanonicalMutationRequest.Place(purchase.CategoryId, purchase.OptionId,
-                    purchase.Location.RoomInstanceId, intent.FloorInstanceId, DisplayTile(purchase.Location));
                 long sequence = floor.RoomContents.NextSequence;
-                ApplyMutation(request);
-                var assignment = candidate.Floors.Single(value => value.FloorInstanceId == floor.FloorInstanceId)
-                    .RoomContents.Assignments.Single(value => value.Sequence == sequence);
-                placements.Add(assignment.AssignmentId, new Placement(assignment.AssignmentId, intent.FloorInstanceId, purchase.Location, paid));
+                string assignmentId;
+                if (purchase.Location.Segment >= 0)
+                {
+                    var destination = ResolveDestination(purchase.Location);
+                    Require(CorridorContentMutationService.Acquire(candidate, workingCorridor, purchase.CategoryId, purchase.OptionId,
+                        intent.FloorInstanceId, destination.Key, destination.Tile, context.Production, permission));
+                    assignmentId = workingCorridor.Assignments.Single(item => item.FloorInstanceId == floor.FloorInstanceId &&
+                        item.Sequence == sequence).AssignmentId;
+                }
+                else
+                {
+                    ApplyMutation(DetachedCanonicalMutationRequest.Place(purchase.CategoryId, purchase.OptionId,
+                        purchase.Location.RoomInstanceId, intent.FloorInstanceId, DisplayTile(purchase.Location)));
+                    assignmentId = candidate.Floors.Single(value => value.FloorInstanceId == floor.FloorInstanceId)
+                        .RoomContents.Assignments.Single(value => value.Sequence == sequence).AssignmentId;
+                }
+                placements.Add(assignmentId, new Placement(assignmentId, intent.FloorInstanceId, purchase.Location, paid));
             }
-            Validate(candidate, placements, context);
+            workingCorridor = PhaseFiveSaveContracts.Canonicalize(workingCorridor);
+            if (!PhaseFiveSaveContracts.Validate(workingCorridor, knowledge, candidate, context.Production, inputs.Configuration,
+                context.Limits.Spatial, permission)) throw new InvalidDataException(Invalid);
+            Validate(candidate, workingCorridor, permission, placements, context);
             var quote = StructuralEconomyService.PreviewFinalContentDraft(before, candidate, investment,
                 Array.Empty<string>(), runtime.structureRuntime.ManaReserve, inputs.Economy, pricing,
-                existingCorridor: corridors, finalCorridor: corridors);
+                existingCorridor: corridors, finalCorridor: workingCorridor);
             if (!quote.IsAffordable) throw new InvalidDataException(quote.Reason);
             string reason = MonsterDraftEconomy.Apply(before, monsters, candidate, Array.Empty<MonsterDraftIntent>(),
                 inputs.Monsters, pricing, _ => false, out var continuity, out var progression, out var retirement);
@@ -135,13 +179,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             quote.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, inputs.Monsters, continuity);
             StructuralEconomyService.RefreshBalance(quote, runtime.structureRuntime.ManaReserve, inputs.Economy);
             if (!quote.IsAffordable) throw new InvalidDataException(quote.Reason);
-            return new Effect(candidate, quote, apparatus.Reconcile(candidate, corridors, quote.TrapPayments),
+            return new Effect(candidate, quote, workingCorridor, apparatus.Reconcile(candidate, workingCorridor, quote.TrapPayments),
                 continuity, placements.Values.OrderBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray());
+
+            (string Key, TileCoordinate Tile) ResolveDestination(FineDraftLocation placement)
+            {
+                var floor = candidate.Floors.Single(item => item.FloorInstanceId == intent.FloorInstanceId);
+                var edge = floor.Layout.Edges.SingleOrDefault(item => item.EdgeId == placement.EdgeId);
+                if (edge == null) throw new InvalidDataException(CorridorContentMutationService.InvalidTargetReason);
+                var projection = Project(floor, context);
+                var address = projection.AtPassage(placement.EdgeId, placement.Segment, new FineCell(placement.X, placement.Y));
+                if (address.Lineage != placement.EdgeLineage) throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                return (edge.Classification == RouteClassification.Optional ? edge.OptionalBranchId : edge.EdgeId,
+                    projection.SegmentTile(address));
+            }
+
+            void Require(string reason)
+            {
+                if (reason != null) throw new InvalidDataException(reason);
+            }
 
             void ApplyMutation(DetachedCanonicalMutationRequest request)
             {
                 var edited = DetachedCanonicalSpatialMutation.Prepare(candidate, request, context.Production,
-                    context.Compatibility, inputs.Configuration, context.Limits, context.FineRemovalPolicy, corridors, knowledge,
+                    context.Compatibility, inputs.Configuration, context.Limits, context.FineRemovalPolicy,
+                    PhaseFiveSaveContracts.Canonicalize(workingCorridor), knowledge,
                     runtime.completedResearch, null, context.RoomContentOccupancy, inputs.TrapPermission(runtime.completedResearch),
                     nativeRoomPlacement: true);
                 if (!edited.IsSuccess) throw new InvalidDataException(edited.Reason);
@@ -152,19 +214,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static TileCoordinate DisplayTile(FineDraftLocation location) =>
             FineProjection.StructuralTile(new FineCell(location.X, location.Y));
 
-        private static void Validate(DetachedCanonicalSpatialSaveState spatial, IReadOnlyDictionary<string, Placement> placements,
+        private static FineFloorProjection Project(SavedSpatialFloor floor, DetachedCurrentTargetValidationContext context) =>
+            new FineFloorProjection(floor, context.Production.Catalog,
+                new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+
+        private static void Validate(DetachedCanonicalSpatialSaveState spatial, CorridorContentAuthority corridors,
+            CorridorTrapPermission? permission, IReadOnlyDictionary<string, Placement> placements,
             DetachedCurrentTargetValidationContext context)
         {
             var manifest = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(context.GetFineManifest()));
             var catalog = context.Production.Catalog;
             var returned = spatial.LifecycleAndOwnership.ReturnedContents;
-            if (spatial.Floors.Sum(floor => floor.RoomContents.Assignments.Length) + returned.Length != placements.Count ||
+            if (spatial.Floors.Sum(floor => floor.RoomContents.Assignments.Length) + returned.Length + corridors.Assignments.Length != placements.Count ||
                 returned.Any(item => !placements.TryGetValue(item.AssignmentId, out var record) || !record.InCustody))
                 throw new InvalidDataException(Invalid);
             foreach (var floor in spatial.Floors)
             {
-                var workload = new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles);
-                var geometry = new FineFloorProjection(floor, catalog, workload, Array.Empty<FineCell>()).Geometry;
+                var projection = Project(floor, context);
+                var geometry = projection.Geometry;
                 var loot = new List<HashSet<FineCell>>();
                 foreach (var grouping in floor.RoomContents.Assignments.GroupBy(item => item.RoomInstanceId))
                 {
@@ -202,6 +269,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     }
                     var error = FinePlacement.ValidateRoom(fixtures, weights, eligible);
                     if (error != null) throw new InvalidDataException(error);
+                }
+                foreach (var edge in corridors.Assignments.Where(item => item.FloorInstanceId == floor.FloorInstanceId).GroupBy(item => item.EdgeId))
+                {
+                    var fixtures = new List<(FineFloorProjection.PassageAddress Address, FineCategory Category, FineMask Mask)>();
+                    foreach (var item in edge)
+                    {
+                        if (!placements.TryGetValue(item.AssignmentId, out var location) || location.InCustody ||
+                            location.FloorInstanceId != floor.FloorInstanceId || location.EdgeId != item.EdgeId || !location.Segment.HasValue)
+                            throw new InvalidDataException(Invalid);
+                        var address = projection.AtPassage(item.EdgeId, location.Segment.Value, location.Local);
+                        if (address.Lineage != location.EdgeLineage || !projection.SegmentTile(address).Equals(item.Tile))
+                            throw new InvalidDataException(Invalid);
+                        var category = item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId ? FineCategory.Trap : FineCategory.Loot;
+                        var shape = manifest.Rows.Single(row => row.Id == item.OptionId && row.Kind == category.ToString()).Values;
+                        var mask = new FineMask(Rectangle(shape[1], shape[2]).Select(cell =>
+                            FineProjection.Rotate(cell, shape[1], shape[2], location.Orientation)));
+                        fixtures.Add((address, category, mask));
+                    }
+                    if (!projection.ValidateCorridorFixtures(edge.Key, permission.GetValueOrDefault(), fixtures))
+                        throw new InvalidDataException(Invalid);
+                    foreach (var fixture in fixtures.Where(item => item.Category == FineCategory.Loot))
+                        loot.Add(new HashSet<FineCell>(fixture.Mask.At(fixture.Address.Offset).Select(cell =>
+                            projection.ToPassageCell(edge.Key, fixture.Address.Segment, cell))));
                 }
                 RequireLootAccess(floor, catalog, geometry, manifest, loot);
             }
@@ -247,6 +337,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Node(); writer.Token("{\"AssignmentId\":"); writer.String(item.AssignmentId);
                 writer.Token(",\"FloorInstanceId\":"); writer.String(item.FloorInstanceId);
                 writer.Token(",\"RoomInstanceId\":"); writer.String(item.RoomInstanceId);
+                if (item.Segment.HasValue)
+                {
+                    writer.Token(",\"EdgeId\":"); writer.String(item.EdgeId);
+                    writer.Token(",\"EdgeLineage\":"); writer.String(item.EdgeLineage);
+                    writer.Token(",\"Segment\":"); writer.Token(item.Segment.Value.ToString(CultureInfo.InvariantCulture));
+                }
                 writer.Token(",\"X\":"); writer.Token(item.Local.X.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"Y\":"); writer.Token(item.Local.Y.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"QuarterTurns\":"); writer.Token(((int)item.Orientation).ToString(CultureInfo.InvariantCulture));

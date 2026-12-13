@@ -465,7 +465,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var command = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineRoomContent);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
-                    genesis.CorridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
+                    runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
                     runtime, command.FineRoomContent, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
@@ -565,6 +565,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     writer.String(execution.Identity); writer.Token(",");
                 }
                 writer.String(field.Key); writer.Token(":");
+                if (content != null && field.Key == PhaseFiveSaveContracts.CorridorOwnerName)
+                {
+                    PhaseFiveSaveContracts.Write(writer, runtime.corridorContent);
+                    continue;
+                }
                 if (content != null && field.Key == TrapApparatusState.Owner)
                 {
                     replay.NativeApparatus.Write(writer);

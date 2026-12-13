@@ -69,7 +69,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (JsonUtility.ToJson(config) == JsonUtility.ToJson(currentConfig))
                 foreach (var floor in snapshot.Floors)
                     if (FloorKnowledgeApplicability.TryCompute(owned.FinePublication == null ? owned.State :
-                        candidate.validatedCanonicalSpatialState, owned.CorridorContent, limits,
+                        candidate.validatedCanonicalSpatialState,
+                        owned.FinePublication == null ? owned.CorridorContent : candidate.corridorContent, limits,
                         floor.FloorInstanceId, out string fingerprint) && fingerprint == floor.KnowledgeFingerprint)
                         eligible.Add(floor.FloorInstanceId);
             var observations = (outcome.BranchOutcomes ?? Array.Empty<BranchOutcomeEvidence>()).Where(o =>

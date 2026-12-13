@@ -405,6 +405,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             bool nativeFine = owned.FinePublication != null;
             if (nativeRuntimeSpatial && !nativeFine) throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
             var state = nativeRuntimeSpatial ? executionInputs.validatedCanonicalSpatialState : owned.State;
+            var corridors = nativeRuntimeSpatial ? executionInputs.corridorContent : owned.CorridorContent;
             var facade = new SaveData { validatedCanonicalSpatialState = state,
                 canonicalSpatialAuthority = state.Authority, spatialFloors = state.Floors };
             if (!CanonicalActiveFloorResolver.TryResolve(facade, limits.Spatial, out int count) || count == 0 ||
@@ -426,7 +427,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 .OrderBy(f => f.FloorIndex).ThenBy(f => f.FloorInstanceId, StringComparer.Ordinal))
             {
                 if (floor.FloorIndex != floors.Count) throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
-                var plan = PhaseFiveBRouteProjection.ResolveFloor(state, owned.CorridorContent, floor, production, config,
+                var plan = PhaseFiveBRouteProjection.ResolveFloor(state, corridors, floor, production, config,
                     predecessorKnowledge?.Branch ?? owned.BranchKnowledge);
                 foreach (var room in plan.RequiredRooms)
                 {
@@ -445,7 +446,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (plan.Forks.Length > config.PhaseFiveB.BranchDecision.MaximumDecisionsPerFloor ||
                     plan.Forks.Any(f => f.Assignments.Length > branchAssignments))
                     throw new ArgumentException(BranchRunWorkload.WorkloadExceeded);
-                if (!FloorKnowledgeApplicability.TryCompute(state, owned.CorridorContent, limits,
+                if (!FloorKnowledgeApplicability.TryCompute(state, corridors, limits,
                     floor.FloorInstanceId, out string fingerprint))
                     throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
                 floors.Add(new RunnableFloorSnapshot(floor, plan, fingerprint,
@@ -462,7 +463,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), capturedConfiguration, lootConfig, lootTableId,
                 predecessorKnowledge?.Branch ?? owned.BranchKnowledge, predecessorKnowledge?.Floor ?? owned.FloorKnowledge,
                 executionInputs, postureId);
-            if (trapPermission.HasValue) snapshot.BindTraps(owned.CorridorContent, trapPermission.Value);
+            if (trapPermission.HasValue) snapshot.BindTraps(corridors, trapPermission.Value);
             snapshot.CombatRules = config.CombatC0?.Capture();
             if (actualMonsterStarts == null) snapshot.monsterStarts = owned.MonsterContinuity?.Copy();
             if (snapshot.CombatRules != null)

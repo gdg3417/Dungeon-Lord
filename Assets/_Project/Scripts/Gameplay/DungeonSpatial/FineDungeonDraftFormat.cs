@@ -27,10 +27,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         protected bool HasValidPlacements => !string.IsNullOrEmpty(FloorInstanceId) && PriceIdentity?.Length == 64 &&
             Purchases != null && Moves != null &&
-            Purchases.All(p => p?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(p.Location.RoomInstanceId) &&
+            Purchases.All(p => p?.Location?.HasExactPayload == true &&
                 !string.IsNullOrEmpty(p.OptionId) && !string.IsNullOrEmpty(p.CategoryId)) &&
             Moves.All(m => m?.HasExactPayload == true && m.FloorInstanceId == FloorInstanceId &&
-                !string.IsNullOrEmpty(m.Source.RoomInstanceId) && m.Source.RoomInstanceId == m.Destination.RoomInstanceId);
+                m.Source.RoomInstanceId == m.Destination.RoomInstanceId && m.Source.EdgeId == m.Destination.EdgeId);
 
         internal virtual bool HasExactPayload => HasValidPlacements && Purchases.Length + Moves.Length > 0;
         internal virtual FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
@@ -51,8 +51,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Returns.Length + Redeployments.Length > 0 &&
             (Returns.Length == 0 ? string.IsNullOrEmpty(RemovalIdentity) : RemovalIdentity?.Length == 64) &&
             Returns.All(id => !string.IsNullOrEmpty(id)) &&
-            Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.Location.RoomInstanceId) &&
-                !string.IsNullOrEmpty(r.AssignmentId));
+            Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.AssignmentId));
 
         internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(this));
     }

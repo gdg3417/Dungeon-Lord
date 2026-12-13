@@ -653,7 +653,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] manifest = context.GetFineManifest();
             var rows = JsonUtility.FromJson<Manifest>(Encoding.UTF8.GetString(manifest)).Rows;
             var placement = publication.RoomPlacements.Where(item => !item.InCustody)
-                .Select(item => new Address(item.AssignmentId, item.Local, item.Orientation));
+                .Select(item => item.ToForegroundAddress());
             return new FineDetachedForeground(null, null, null, null, owned, context, runtime, rows, manifest, placement,
                 admitImmediately: false, automaticMovement: true, nativeStart: publication.Reference.ClosedThrough);
         }
@@ -879,12 +879,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.construction_occupied");
             var next = confirmed.Fork();
             ReplaceNativeSpatial(next, edit.Spatial, edit.Mana);
+            next.Runtime.corridorContent = edit.Corridors;
             next.Apparatus = edit.Apparatus;
             next.Continuity = edit.Continuity;
             if (ordinal >= 0)
             {
                 var addresses = edit.Placements.Where(item => !item.InCustody)
-                    .Select(item => new Address(item.AssignmentId, item.Local, item.Orientation)).ToArray();
+                    .Select(item => item.ToForegroundAddress()).ToArray();
                 var snapshot = Capture(next.Runtime, next.Continuity);
                 var revised = CompileVisits(snapshot, next.Runtime, addresses);
                 if (revised.Length != visits.Length || revised[ordinal].Floor != floor)
@@ -982,17 +983,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var config = inputs.Configuration;
             var catalog = validationContext.Production.Catalog;
             var state = runtime.validatedCanonicalSpatialState;
+            var corridors = owned.FinePublication == null ? owned.CorridorContent : runtime.corridorContent;
             var active = snapshot.Floors.Select(f => state.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
             bool Supported(string category) => category == MvpDungeonPlacementIds.TrapCategoryId ||
                 category == MvpDungeonPlacementIds.LootNodeCategoryId || category == MvpDungeonPlacementIds.MonsterCategoryId;
             if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => !Supported(a.CategoryId))) ||
-                owned.CorridorContent.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) &&
+                corridors.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) &&
                     (!Supported(a.CategoryId) || a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)))
                 throw new InvalidOperationException(Unsupported);
-            var allCaptured = TrapApparatusState.Deployed(state, owned.CorridorContent)
+            var allCaptured = TrapApparatusState.Deployed(state, corridors)
                 .Where(t => active.Any(f => f.FloorInstanceId == t.FloorId)).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
             var expectedAssignments = active.SelectMany(f => f.RoomContents.Assignments.Select(a => a.AssignmentId))
-                .Concat(owned.CorridorContent.Assignments.Where(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId))
+                .Concat(corridors.Assignments.Where(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId))
                     .Select(a => a.AssignmentId)).OrderBy(id => id, StringComparer.Ordinal);
             if (!addresses.Select(a => a.Assignment).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(expectedAssignments))
                 throw new ArgumentException("fine.foreground.incomplete_placement");
@@ -1011,7 +1013,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var floorTag = admittedFloor.KnowledgeFingerprint;
                 var byAssignment = addresses.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
                 var order = floor.RoomContents.Assignments.Select(a => (a.AssignmentId, a.Sequence))
-                    .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId)
+                    .Concat(corridors.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId)
                         .Select(a => (a.AssignmentId, a.Sequence)))
                     .ToDictionary(a => a.AssignmentId, a => a.Sequence, StringComparer.Ordinal);
                 var floorDeployments = captured.OrderBy(t => order[t.AssignmentId]).ThenBy(t => t.AssignmentId, StringComparer.Ordinal)
@@ -1019,7 +1021,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
                 var loot = floor.RoomContents.Assignments.Where(a => a.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId)
                     .Select(a => CompileLoot(a.AssignmentId, a.OptionId, a.RoomInstanceId, null, default))
-                    .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId &&
+                    .Concat(corridors.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId &&
                         a.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId)
                         .Select(a => CompileLoot(a.AssignmentId, a.OptionId, a.OptionalBranchId, a.EdgeId, a.Tile)))
                     .OrderBy(node => order[node.Assignment]).ThenBy(node => node.Assignment, StringComparer.Ordinal).ToArray();
@@ -1753,7 +1755,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (contact.Due != cut.At.ElapsedSince(party.AdmittedAt) || contact.Exposure.Count == 0 ||
                         contact.Exposure.Except(deployed.Trigger.Cells).Any())
                         throw new InvalidOperationException(Invalid);
-                    var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState, owned.CorridorContent);
+                    var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState,
+                        owned.FinePublication == null ? owned.CorridorContent : state.Runtime.corridorContent);
                     var outcome = party.Motion.ResolveTrapContact(contact, decision);
                     if (outcome.Reason == FineTrapResolution.Activated)
                     {
@@ -2298,6 +2301,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             JsonUtility.ToJson(expected.Runtime.sharedFloorKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedFloorKnowledge) &&
             JsonUtility.ToJson(expected.Runtime) == JsonUtility.ToJson(actual.Runtime) &&
             SameSpatialView(expected.Runtime, actual.Runtime) &&
+            JsonUtility.ToJson(expected.Runtime.corridorContent) == JsonUtility.ToJson(actual.Runtime.corridorContent) &&
             ApparatusBytes(expected.Apparatus).SequenceEqual(ApparatusBytes(actual.Apparatus));
 
         private void ConsumeOpportunity(State state, FineForegroundClock.Cut cut)
@@ -2653,7 +2657,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .Where(floor => OccupiedAt(state, floor)).Select(floor => visits[floor].Floor), StringComparer.Ordinal);
             double before = state.Runtime.structureRuntime.ManaReserve;
             var result = MonsterContinuity.RestoreVacant(state.Continuity, state.Runtime.validatedCanonicalSpatialState, inputs.Monsters,
-                before, occupied, inputs.TrapRestoration, state.Apparatus, owned.CorridorContent);
+                before, occupied, inputs.TrapRestoration, state.Apparatus,
+                owned.FinePublication == null ? owned.CorridorContent : state.Runtime.corridorContent);
             state.Runtime.structureRuntime.ManaReserve = result.Wallet;
             state.Apparatus = result.Traps;
             state.RestorationSpent += result.TrapRestoration;
@@ -2676,6 +2681,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             copy.validatedCanonicalSpatialState = spatial;
             copy.canonicalSpatialAuthority = spatial.Authority;
             copy.spatialFloors = spatial.Floors;
+            if (source.corridorContent != null)
+                copy.corridorContent = PhaseFiveSaveContracts.Canonicalize(source.corridorContent);
             if (source.sharedBranchKnowledge != null)
                 copy.sharedBranchKnowledge = JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(JsonUtility.ToJson(source.sharedBranchKnowledge));
             if (source.sharedFloorKnowledge != null)
