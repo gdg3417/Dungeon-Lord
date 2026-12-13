@@ -471,14 +471,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly DetachedCurrentTargetValidationContext validationContext;
         private readonly byte[] manifest;
         private readonly Address[] placements;
-        private readonly List<Input> transcript = new List<Input>();
-        private readonly Deployment[] deployments;
+        private List<Input> transcript = new List<Input>();
+        private Deployment[] deployments;
         private readonly string scheduleProfile;
         private readonly int maximumEvents;
         private readonly long tickWidth;
         private readonly RecoveryRuntimeInputs inputs;
         private readonly CanonicalPassiveManaService passive;
-        private readonly Visit[] visits;
+        private Visit[] visits;
         private readonly long trapInterval;
         private readonly RunSimulationService engine;
         private readonly int sequence;
@@ -815,6 +815,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.CompletedRun?.WriteCanonicalProjection(writer);
         }
 
+        internal FineDetachedForeground ForkNativeContinuation()
+        {
+            if (owner != null) throw new InvalidOperationException(Invalid);
+            RequireIdle();
+            var fork = (FineDetachedForeground)MemberwiseClone();
+            fork.confirmed = confirmed.Fork();
+            fork.transcript = new List<Input>(transcript);
+            fork.measurements = null;
+            return fork;
+        }
+
         internal SaveData CaptureNativeRuntime()
         {
             if (owner != null) throw new InvalidOperationException(Invalid);
@@ -833,16 +844,37 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        internal void ApplyNativeRoomContent(FineNativeRoomContent.Effect edit)
+        internal void ApplyNativeRoomContent(string floor, FineNativeRoomContent.Effect edit)
         {
             RequireIdle();
-            if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) || confirmed.Expeditions.Count != 0 ||
-                confirmed.Runtime.spatialFloors.Length != 1 || edit.Spatial.Floors.Length != 1)
+            if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) ||
+                !confirmed.Runtime.spatialFloors.Any(item => item.FloorInstanceId == floor) ||
+                confirmed.Runtime.spatialFloors.Length != edit.Spatial.Floors.Length)
                 throw new InvalidOperationException(Invalid);
+            int ordinal = Array.FindIndex(visits, visit => visit.Floor == floor);
+            if (ordinal >= 0 && OccupiedAt(confirmed, ordinal))
+                throw new InvalidOperationException("fine.foreground.construction_occupied");
             var next = confirmed.Fork();
             ReplaceNativeSpatial(next, edit.Spatial, edit.Mana);
             next.Apparatus = edit.Apparatus;
             next.Continuity = edit.Continuity;
+            if (ordinal >= 0)
+            {
+                var addresses = edit.Placements.Where(item => !item.InCustody)
+                    .Select(item => new Address(item.AssignmentId, item.Local, item.Orientation)).ToArray();
+                var snapshot = Capture(next.Runtime, next.Continuity);
+                var revised = CompileVisits(snapshot, next.Runtime, addresses);
+                if (revised.Length != visits.Length || revised[ordinal].Floor != floor)
+                    throw new InvalidOperationException(Invalid);
+                var updated = (Visit[])visits.Clone();
+                updated[ordinal] = revised[ordinal];
+                var captured = updated.SelectMany(visit => visit.Deployments).ToArray();
+                next.ConditionRevisions[ordinal] = checked(next.ConditionRevisions[ordinal] + 1);
+                if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
+                    next.FundingRevision = checked(next.FundingRevision + 1);
+                visits = updated;
+                deployments = captured;
+            }
             confirmed = next;
         }
 
@@ -882,27 +914,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var snapshot = owner == null && !nativeStart.HasValue ? null : Capture(admissionRuntime, continuity);
             sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
 
-            var catalog = context.Production.Catalog;
-            var active = snapshot == null ? Array.Empty<SavedSpatialFloor>() :
-                snapshot.Floors.Select(f => owned.State.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
-            bool Supported(string category) => category == MvpDungeonPlacementIds.TrapCategoryId ||
-                category == MvpDungeonPlacementIds.LootNodeCategoryId || category == MvpDungeonPlacementIds.MonsterCategoryId;
-            if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => !Supported(a.CategoryId))) ||
-                owned.CorridorContent.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) &&
-                    (!Supported(a.CategoryId) || a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)))
-                throw new InvalidOperationException(Unsupported);
-            var allCaptured = TrapApparatusState.Deployed(owned.State, owned.CorridorContent)
-                .Where(t => active.Any(f => f.FloorInstanceId == t.FloorId)).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
-            var expectedAssignments = active.SelectMany(f => f.RoomContents.Assignments.Select(a => a.AssignmentId))
-                .Concat(owned.CorridorContent.Assignments.Where(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId))
-                    .Select(a => a.AssignmentId)).OrderBy(id => id, StringComparer.Ordinal);
-            if (!placements.Select(a => a.Assignment).SequenceEqual(expectedAssignments))
-                throw new ArgumentException("fine.foreground.incomplete_placement");
             engine = new RunSimulationService(config, inputs.Loot);
             timing = rows.Single(r => r.Kind == "Timing").Values;
             trapInterval = checked(timing[6] * 1000L);
-            visits = snapshot == null ? Array.Empty<Visit>() :
-                snapshot.Floors.Select((f, index) => CompileFloor(f, active[index])).ToArray();
+            visits = CompileVisits(snapshot, admissionRuntime, placements);
             deployments = visits.SelectMany(v => v.Deployments).ToArray();
             long start = nativeStart ?? Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             tickWidth = checked((long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
@@ -930,10 +945,34 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!clock.TryClose(admitted == null ? null : clock.SelectExpeditionMotion(origin, admitted.Sequence, admitted.Motion, null), false))
                 throw new InvalidOperationException(Invalid);
 
+        }
+
+        private Visit[] CompileVisits(ActiveFloorRunSnapshot snapshot, SaveData runtime, IReadOnlyList<Address> addresses)
+        {
+            if (snapshot == null) return Array.Empty<Visit>();
+            var config = inputs.Configuration;
+            var catalog = validationContext.Production.Catalog;
+            var state = runtime.validatedCanonicalSpatialState;
+            var active = snapshot.Floors.Select(f => state.Floors.Single(s => s.FloorInstanceId == f.FloorInstanceId)).ToArray();
+            bool Supported(string category) => category == MvpDungeonPlacementIds.TrapCategoryId ||
+                category == MvpDungeonPlacementIds.LootNodeCategoryId || category == MvpDungeonPlacementIds.MonsterCategoryId;
+            if (active.Length > 2 || active.Any(f => f.RoomContents.Assignments.Any(a => !Supported(a.CategoryId))) ||
+                owned.CorridorContent.Assignments.Any(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId) &&
+                    (!Supported(a.CategoryId) || a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)))
+                throw new InvalidOperationException(Unsupported);
+            var allCaptured = TrapApparatusState.Deployed(state, owned.CorridorContent)
+                .Where(t => active.Any(f => f.FloorInstanceId == t.FloorId)).OrderBy(t => t.AssignmentId, StringComparer.Ordinal).ToArray();
+            var expectedAssignments = active.SelectMany(f => f.RoomContents.Assignments.Select(a => a.AssignmentId))
+                .Concat(owned.CorridorContent.Assignments.Where(a => active.Any(f => f.FloorInstanceId == a.FloorInstanceId))
+                    .Select(a => a.AssignmentId)).OrderBy(id => id, StringComparer.Ordinal);
+            if (!addresses.Select(a => a.Assignment).OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(expectedAssignments))
+                throw new ArgumentException("fine.foreground.incomplete_placement");
+            return snapshot.Floors.Select((f, index) => CompileFloor(f, active[index])).ToArray();
+
             Visit CompileFloor(RunnableFloorSnapshot admittedFloor, SavedSpatialFloor floor)
             {
                 var projection = new FineFloorProjection(floor, catalog,
-                    new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                    new SpatialValidationWorkloadLimits(validationContext.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
                 var geometry = projection.Geometry;
                 var terminal = floor.FixedStructures.Single(f => f.Kind == FixedSpatialStructureKind.CompletionTerminal);
                 string completionRegion = "fixed:" + terminal.FixedStructureInstanceId;
@@ -941,7 +980,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var fixtures = new Dictionary<string, List<(FineCategory Category, int Weight, FineCell[] Mask)>>(StringComparer.Ordinal);
                 var passages = new Dictionary<string, List<(FineFloorProjection.PassageAddress, FineCategory, FineMask)>>(StringComparer.Ordinal);
                 var floorTag = admittedFloor.KnowledgeFingerprint;
-                var byAssignment = placements.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
+                var byAssignment = addresses.ToDictionary(a => a.Assignment, StringComparer.Ordinal);
                 var order = floor.RoomContents.Assignments.Select(a => (a.AssignmentId, a.Sequence))
                     .Concat(owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId)
                         .Select(a => (a.AssignmentId, a.Sequence)))
@@ -971,7 +1010,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         throw new ArgumentException("fine.foreground.invalid_placement");
                 }
 
-                var permission = inputs.TrapPermission(owned.CompletedResearch);
+                var permission = inputs.TrapPermission(runtime.completedResearch);
                 foreach (var pair in passages)
                     if (!projection.ValidateCorridorFixtures(pair.Key, permission.GetValueOrDefault(), pair.Value))
                         throw new ArgumentException("fine.foreground.invalid_passage_placement");
@@ -1132,7 +1171,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var snapshot = ActiveFloorRunSnapshot.Create(owned, validationContext.Production, inputs.Configuration,
                 validationContext.Limits, inputs.Loot, null, runtime, RunPostureResolver.BalancedId,
-                inputs.TrapPermission(owned.CompletedResearch), continuity, SettlementKnowledge.AtPredecessor(runtime));
+                inputs.TrapPermission(runtime.completedResearch), continuity, SettlementKnowledge.AtPredecessor(runtime),
+                nativeRuntimeSpatial: owned.FinePublication != null);
             snapshot.BindActiveMana(inputs.Progression.Combat.Identity);
             return snapshot;
         }
@@ -1684,7 +1724,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (contact.Due != cut.At.ElapsedSince(party.AdmittedAt) || contact.Exposure.Count == 0 ||
                         contact.Exposure.Except(deployed.Trigger.Cells).Any())
                         throw new InvalidOperationException(Invalid);
-                    var decision = state.Apparatus.Authorize(deployed.Owner, owned.State, owned.CorridorContent);
+                    var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState, owned.CorridorContent);
                     var outcome = party.Motion.ResolveTrapContact(contact, decision);
                     if (outcome.Reason == FineTrapResolution.Activated)
                     {
@@ -2238,7 +2278,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.unproven_opportunity");
             var policy = inputs.TwoFloor;
             long interval = DetachedCanonicalWriteAuthority.ForecastOpportunityInterval(
-                owned.State, state.Runtime, inputs.Configuration, validationContext.Production, policy);
+                state.Runtime.validatedCanonicalSpatialState, state.Runtime, inputs.Configuration, validationContext.Production, policy);
             bool draining = policy.TwoFloor && scheduleProfile == LivingDungeonForegroundConfig.ProfileId;
             if (interval > 0 && !draining && !OccupiedAt(state, 0) &&
                 state.Expeditions.Values.Count(p => !p.RetiredAt.IsInitialized) < policy.Capacity &&
@@ -2583,7 +2623,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var occupied = new HashSet<string>(Enumerable.Range(0, visits.Length)
                 .Where(floor => OccupiedAt(state, floor)).Select(floor => visits[floor].Floor), StringComparer.Ordinal);
             double before = state.Runtime.structureRuntime.ManaReserve;
-            var result = MonsterContinuity.RestoreVacant(state.Continuity, owned.State, inputs.Monsters,
+            var result = MonsterContinuity.RestoreVacant(state.Continuity, state.Runtime.validatedCanonicalSpatialState, inputs.Monsters,
                 before, occupied, inputs.TrapRestoration, state.Apparatus, owned.CorridorContent);
             state.Runtime.structureRuntime.ManaReserve = result.Wallet;
             state.Apparatus = result.Traps;

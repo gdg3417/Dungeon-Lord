@@ -90,7 +90,75 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 else replay = new ReplayCursor(origin, context, id, sequence, reference);
             }
 
+            // This overload is reached only from a fully verified replay and
+            // a coordinator-promoted cut. The on-disk reference stays unchanged.
+            private ColdValidation(byte[] bytes, ColdValidation prior, FineForegroundReference next, ReplayCursor cut)
+            {
+                candidate = (byte[])bytes.Clone();
+                context = prior.context;
+                origin = prior.origin;
+                id = prior.id;
+                sequence = checked(prior.sequence + 1);
+                reference = next;
+                replay = cut;
+            }
+
             internal bool Continue(int work) => replay == null || replay.Continue(work);
+
+            internal bool MatchesCutSource(byte[] bytes, DetachedCurrentTargetValidationContext caller, FineSavePublicationBinding binding) =>
+                ReferenceEquals(context, caller) && ReferenceEquals(reference, binding?.Reference) &&
+                id == binding.SaveId && sequence == binding.Sequence && candidate.AsSpan().SequenceEqual(bytes) &&
+                (replay == null || replay.Complete);
+
+            internal RetainedCut PrepareCut()
+            {
+                if (replay?.Complete != true || reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
+                    return null;
+                return RetainedCut.From(this);
+            }
+
+            internal sealed class RetainedCut
+            {
+                private readonly ColdValidation source;
+                private readonly ReplayCursor cut;
+                private object token;
+                private bool ready;
+                private byte[] bytes;
+                internal byte[] Candidate => bytes == null ? null : (byte[])bytes.Clone();
+                internal ColdValidation Evidence { get; private set; }
+                internal bool BelongsTo(ColdValidation predecessor) => ReferenceEquals(source, predecessor);
+
+                internal static RetainedCut From(ColdValidation source) => new RetainedCut(source, source.replay.ForkForCut());
+
+                private RetainedCut(ColdValidation source, ReplayCursor cut)
+                {
+                    this.source = source;
+                    this.cut = cut;
+                }
+
+                internal bool Continue(int work)
+                {
+                    if (work <= 0) throw new ArgumentOutOfRangeException(nameof(work));
+                    var coordinator = cut.Coordinator;
+                    token ??= coordinator.Begin();
+                    while (Evidence == null && work-- > 0)
+                    {
+                        if (!ready)
+                        {
+                            ready = coordinator.Advance(token, 1);
+                            continue;
+                        }
+                        if (!coordinator.TryPromote(token, 1)) continue;
+                        var limits = source.context.Limits.Serialized;
+                        var primary = cut.Primary();
+                        var reference = Reference(coordinator, source.reference.RootIdentity, source.reference.RecoveryContext,
+                            Identity(primary, limits), source.reference.Inputs, limits);
+                        bytes = Encode(primary, source.origin, source.id, checked(source.sequence + 1), reference, limits);
+                        Evidence = new ColdValidation(bytes, source, reference, cut);
+                    }
+                    return Evidence != null;
+                }
+            }
 
             internal bool TryBind(byte[] bytes, DetachedCurrentTargetValidationContext caller,
                 DetachedCompleteSaveValidationResult common, out FineSavePublicationBinding binding)
@@ -327,6 +395,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return Complete;
             }
 
+            internal ReplayCursor ForkForCut()
+            {
+                if (!Complete) throw new InvalidOperationException(Invalid);
+                var copy = (ReplayCursor)MemberwiseClone();
+                copy.Coordinator = Coordinator.ForkNativeContinuation();
+                return copy;
+            }
+
             internal ContractJsonNode Primary() => ConfirmedPrimary(origin, Coordinator, context.Limits, Starter, Content);
 
             internal int AdmitManual(DetachedCompleteSaveValidationResult verified, string digest)
@@ -357,12 +433,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var command = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineRoomContent);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
-                    genesis.CorridorContent, genesis.BranchKnowledge, Content?.Apparatus ?? genesis.TrapApparatus,
-                    Content?.Continuity ?? genesis.MonsterContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
+                    genesis.CorridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
+                    Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
                     runtime, command.FineRoomContent, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
-                Coordinator.ApplyNativeRoomContent(edited);
+                Coordinator.ApplyNativeRoomContent(command.FineRoomContent.FloorInstanceId, edited);
                 Starter = new StarterEffect(serialized.Value, edited.Investment);
                 Content = edited;
             }

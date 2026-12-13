@@ -557,9 +557,101 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
         }
 
+        internal sealed class NativeCutLease
+        {
+            private readonly string path;
+            private readonly ISpatialMigrationFileSystem files;
+            private readonly DetachedCanonicalSaveSession session;
+            private readonly DetachedCurrentTargetValidationContext context;
+            private readonly SaveSpatialMigrationLimitsProfile limits;
+            private readonly FineNativeBootstrap.ColdValidation proof;
+            private readonly byte[] bytes;
+            internal FineSavePublicationBinding Binding { get; }
+            internal string Receipt { get; }
+
+            internal NativeCutLease(string path, ISpatialMigrationFileSystem files, DetachedCanonicalSaveSession session,
+                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] bytes,
+                FineSavePublicationBinding binding, FineAcceptedInputReceipt receipt, FineNativeBootstrap.ColdValidation proof)
+            {
+                if (proof?.MatchesCutSource(bytes, context, binding) != true ||
+                    receipt?.Matches(bytes, binding, limits.Canonical.Serialized) != true)
+                    throw new InvalidOperationException(FineAcceptedInputReceipt.Invalid);
+                this.path = path;
+                this.files = files;
+                this.session = session;
+                this.context = context;
+                this.limits = limits;
+                this.bytes = (byte[])bytes.Clone();
+                this.proof = proof;
+                Binding = binding;
+                Receipt = SpatialContractSha256.Compute(receipt.Encode());
+            }
+
+            internal bool IsCurrent => context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
+                ReferenceEquals(session.NativeFineContinuation, this) && session.GetCurrentBytes().AsSpan().SequenceEqual(bytes) &&
+                ExactCompleteSaveAtomicPersistence.HasExactFinePredecessor(path, files, bytes, Receipt,
+                    limits.Canonical.Serialized.MaximumCollectionRecords);
+
+            internal PendingNativeFineCut Prepare(string actualPath, ISpatialMigrationFileSystem actualFiles,
+                DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
+                SaveSpatialMigrationLimitsProfile actualLimits)
+            {
+                if (actualPath != path || !ReferenceEquals(actualFiles, files) || !ReferenceEquals(actualContext, context) ||
+                    !ReferenceEquals(actualSession, session) || !ReferenceEquals(actualLimits, limits) || !IsCurrent)
+                    return null;
+                var work = proof.PrepareCut();
+                return work == null ? null : new PendingNativeFineCut(this, work);
+            }
+
+            internal NativeCanonicalSaveResult Publish(FineNativeBootstrap.ColdValidation.RetainedCut cut)
+            {
+                if (cut.Evidence == null || !cut.BelongsTo(proof) || !IsCurrent)
+                    return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+                return PublishFineBootstrap(path, files, bytes, cut.Candidate, context, limits, this, cut.Evidence);
+            }
+        }
+
+        internal sealed class PendingNativeFineCut
+        {
+            private readonly NativeCutLease lease;
+            private readonly FineNativeBootstrap.ColdValidation.RetainedCut work;
+            private bool consumed;
+
+            internal PendingNativeFineCut(NativeCutLease lease, FineNativeBootstrap.ColdValidation.RetainedCut work)
+            {
+                this.lease = lease;
+                this.work = work;
+            }
+
+            internal bool Continue(int grant) => !consumed && work.Continue(grant);
+
+            internal NativeCanonicalSaveResult Publish()
+            {
+                if (consumed) return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+                if (work.Evidence == null) return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+                consumed = true;
+                return lease.Publish(work);
+            }
+        }
+
+        internal static PendingNativeFineCut PrepareFineNativeCut(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
+            session?.NativeFineContinuation?.Prepare(path, files, session, context, limits);
+
         internal static NativeCanonicalSaveResult ProcessFineNativeCut(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
         {
+            if (session?.NativeFineContinuation != null)
+            {
+                try
+                {
+                    var cut = PrepareFineNativeCut(path, files, session, context, limits);
+                    if (cut == null) return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+                    while (!cut.Continue(64)) { }
+                    return cut.Publish();
+                }
+                catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+            }
             if (context?.IsFineNative != true || session == null)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
             var validated = session.ValidateForegroundPredecessor(context, out var owned);
@@ -641,14 +733,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             PublishFineBootstrap(path, files, null, candidate, context, limits);
 
         private static NativeCanonicalSaveResult PublishFineBootstrap(string path, ISpatialMigrationFileSystem files,
-            byte[] original, byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+            byte[] original, byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            NativeCutLease prior = null, FineNativeBootstrap.ColdValidation successorProof = null)
         {
             if (context?.IsFineNative != true)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
             DetachedCompleteSaveValidationResult predecessor = null, successor = null;
             string reason = ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate,
-                limits.Canonical.Serialized, Validate);
-            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor) :
+                limits.Canonical.Serialized, Validate, prior?.Receipt);
+            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor, successorProof) :
                 new NativeCanonicalSaveResult(reason, null, null, null);
 
             FineSavePublicationBinding Validate(byte[] bytes)
@@ -657,28 +750,41 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // H1 checks the same exact bytes at several durable boundaries.
                 // Retain at most the two validations owned by this publication.
                 if (bytes.AsSpan().SequenceEqual(candidate))
-                    return (successor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(candidate, context)).FinePublication;
+                {
+                    if (successor == null)
+                    {
+                        successorProof ??= new FineNativeBootstrap.ColdValidation(candidate, context);
+                        while (!successorProof.Continue(64)) { }
+                        successor = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, successorProof);
+                    }
+                    return successor.FinePublication;
+                }
                 if (original != null && bytes.AsSpan().SequenceEqual(original))
-                    return (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
+                    return prior?.Binding ?? (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
                 return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication;
             }
         }
 
         private static NativeCanonicalSaveResult OpenVerifiedFinePublication(string path, ISpatialMigrationFileSystem files,
             DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] candidate,
-            DetachedCompleteSaveValidationResult validated)
+            DetachedCompleteSaveValidationResult validated, FineNativeBootstrap.ColdValidation proof)
         {
-            if (validated?.FinePublication != null &&
+            if (validated?.FinePublication != null && proof != null &&
                 context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy))
             {
                 var durable = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                    bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active);
+                    bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active, out var receipt);
                 if (durable == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
                 {
                     var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
                     if (reopened.IsSuccess &&
                         CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _))
-                        return new NativeCanonicalSaveResult(null, reopened.Session, validated, runtime);
+                    {
+                        var session = reopened.Session;
+                        session.NativeFineContinuation = new NativeCutLease(path, files, session, context, limits, active,
+                            validated.FinePublication, receipt, proof);
+                        return new NativeCanonicalSaveResult(null, session, validated, runtime);
+                    }
                 }
             }
             return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
@@ -748,7 +854,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     if (!reconstruction.Continue(work)) return false;
                     var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, reconstruction);
-                    Result = OpenVerifiedFinePublication(path, files, context, limits, candidate, validated);
+                    Result = OpenVerifiedFinePublication(path, files, context, limits, candidate, validated, reconstruction);
                     return true;
                 }
                 catch { }

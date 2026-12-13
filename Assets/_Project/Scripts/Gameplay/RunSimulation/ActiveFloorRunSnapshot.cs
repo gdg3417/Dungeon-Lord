@@ -392,7 +392,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits,
             LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId,
             CorridorTrapPermission? trapPermission, MonsterContinuityState actualMonsterStarts = null,
-            SettlementKnowledge? predecessorKnowledge = null)
+            SettlementKnowledge? predecessorKnowledge = null, bool nativeRuntimeSpatial = false)
         {
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
@@ -402,10 +402,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (lootConfig == null || (!LootRollResolver.Resolve(lootConfig, lootTableId ?? config.LootTableId, 0).success ||
                 !lootConfig.tables.Any(t => t.id == (lootTableId ?? config.LootTableId))))
                 throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
-            var state = owned.State;
+            bool nativeFine = owned.FinePublication != null;
+            if (nativeRuntimeSpatial && !nativeFine) throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
+            var state = nativeRuntimeSpatial ? executionInputs.validatedCanonicalSpatialState : owned.State;
             var facade = new SaveData { validatedCanonicalSpatialState = state,
                 canonicalSpatialAuthority = state.Authority, spatialFloors = state.Floors };
-            bool nativeFine = owned.FinePublication != null;
             if (!CanonicalActiveFloorResolver.TryResolve(facade, limits.Spatial, out int count) || count == 0 ||
                 count > config.PhaseSix.MaximumActiveFloors || count - 1 > config.PhaseSix.MaximumTransitions ||
                 !DetachedCanonicalProductionSemanticValidation.Validate(state, production, config, limits.Spatial,
@@ -425,7 +426,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 .OrderBy(f => f.FloorIndex).ThenBy(f => f.FloorInstanceId, StringComparer.Ordinal))
             {
                 if (floor.FloorIndex != floors.Count) throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
-                var plan = PhaseFiveBRouteProjection.ResolveFloor(owned, floor, production, config, predecessorKnowledge?.Branch);
+                var plan = PhaseFiveBRouteProjection.ResolveFloor(state, owned.CorridorContent, floor, production, config,
+                    predecessorKnowledge?.Branch ?? owned.BranchKnowledge);
                 foreach (var room in plan.RequiredRooms)
                 {
                     room.Room.Spatial = IntraroomSnapshot.Capture(floor, room.NodeId, production.Catalog,
@@ -469,7 +471,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 snapshot.MonsterStartLevel = recovery.InitialLevel;
                 snapshot.MonsterReadinessNumerator = recovery.ReadinessNumerator;
                 snapshot.MonsterReadinessDenominator = recovery.ReadinessDenominator;
-                snapshot.monsterOwnership = MonsterContinuity.Owned(owned.State)
+                snapshot.monsterOwnership = MonsterContinuity.Owned(state)
                     .ToDictionary(m => m.Id, m => m.Option, StringComparer.Ordinal);
                 snapshot.monsterOptions = snapshot.monsterStarts?.Records.Select(m => snapshot.monsterOwnership[m.AssignmentId]).ToArray();
                 var catalog = production.Catalog;

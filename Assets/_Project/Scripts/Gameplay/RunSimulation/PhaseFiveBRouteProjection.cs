@@ -56,12 +56,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         public static PhaseFiveBRoutePlan ResolveFloor(DetachedCompleteSaveValidationResult owned,
             SavedSpatialFloor selectedFloor, ProductionSpatialContentSnapshot production, RunSimulationConfig config,
-            SharedBranchKnowledgeAuthority branchKnowledge = null)
+            SharedBranchKnowledgeAuthority branchKnowledge = null) => ResolveFloor(owned.State, owned.CorridorContent,
+                selectedFloor, production, config, branchKnowledge ?? owned.BranchKnowledge);
+
+        internal static PhaseFiveBRoutePlan ResolveFloor(DetachedCanonicalSpatialSaveState state, CorridorContentAuthority corridors,
+            SavedSpatialFloor selectedFloor, ProductionSpatialContentSnapshot production, RunSimulationConfig config,
+            SharedBranchKnowledgeAuthority branchKnowledge)
         {
             var projection = CanonicalRunnableFloorProjection.Resolve(selectedFloor, config, production);
             if (projection.AuthorityState != CanonicalMvpRuntimeAuthorityState.ValidatedCanonical) throw new ArgumentException(InvalidRoute);
             var required = projection.Rooms.Select(room => {
-                var floor = owned.State.Floors.Single(f => f.FloorIndex == room.FloorIndex);
+                var floor = state.Floors.Single(f => f.FloorIndex == room.FloorIndex);
                 var node = floor.Layout.Nodes.Single(n => n.Kind == FloorRouteNodeKind.Room && n.RoomInstanceId == room.RoomInstanceId);
                 return new PhaseFiveBRequiredRoom { Room = room, FloorInstanceId = floor.FloorInstanceId, NodeId = node.NodeId };
             }).ToArray();
@@ -79,13 +84,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     if (origin.Kind != FloorRouteNodeKind.Room || room == null || destination.Kind != FloorRouteNodeKind.DeadEnd ||
                         edge.CorridorDefinitionId != OptionalBranchStructuralEditService.CorridorDefinitionId ||
                         !OptionalBranchGeometry.TryResolveSourceTile(floor, edge, production.Catalog, out TileCoordinate source) ||
-                        !BranchTopologyFingerprint.TryCompute(owned.State, floor.FloorInstanceId, edge.OptionalBranchId, out string fingerprint))
+                        !BranchTopologyFingerprint.TryCompute(state, floor.FloorInstanceId, edge.OptionalBranchId, out string fingerprint))
                         throw new ArgumentException(InvalidRoute);
-                    var assignments = owned.CorridorContent.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId &&
+                    var assignments = corridors.Assignments.Where(a => a.FloorInstanceId == floor.FloorInstanceId &&
                         a.OptionalBranchId == edge.OptionalBranchId && a.EdgeId == edge.EdgeId).ToArray();
                     if (assignments.Any(a => a.CategoryId != MvpDungeonPlacementIds.TrapCategoryId && a.CategoryId != MvpDungeonPlacementIds.LootNodeCategoryId))
                         throw new ArgumentException(InvalidRoute);
-                    var knowledge = (branchKnowledge ?? owned.BranchKnowledge).Records.SingleOrDefault(k => k.FloorInstanceId == floor.FloorInstanceId && k.OptionalBranchId == edge.OptionalBranchId);
+                    var knowledge = branchKnowledge.Records.SingleOrDefault(k => k.FloorInstanceId == floor.FloorInstanceId && k.OptionalBranchId == edge.OptionalBranchId);
                     int requiredIndex = Array.FindIndex(required, r => r.FloorInstanceId == floor.FloorInstanceId && r.NodeId == origin.NodeId);
                     if (requiredIndex < 0) throw new ArgumentException(InvalidRoute);
                     PhaseFiveBRequiredRoom[] suffix = required.Skip(requiredIndex + 1).ToArray();
@@ -98,7 +103,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                         Assignments = assignments.OrderBy(a => Array.IndexOf(tiles, a.Tile)).ThenBy(a => a.Sequence)
                             .ThenBy(a => a.AssignmentId, StringComparer.Ordinal).ToArray(),
                         Knowledge = knowledge,
-                        Applicable = BranchTopologyFingerprint.IsApplicable(knowledge, owned.State),
+                        Applicable = BranchTopologyFingerprint.IsApplicable(knowledge, state),
                         RequiredSuffix = suffix,
                         RemainingRequiredDanger = suffix.Sum(r =>
                             MvpPlacementEffectsResolver.ResolvePlacements(r.Room.ToOrderedPlacements(), config).Danger) });

@@ -228,6 +228,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         { currentBytes = (byte[])bytes.Clone(); context = validation; limits = profile; }
 
         public byte[] GetCurrentBytes() => (byte[])currentBytes.Clone();
+        internal DetachedCanonicalWriteAuthority.NativeCutLease NativeFineContinuation { get; set; }
 
         // Issued around fresh complete validation, before its mutable graphs reach
         // the coordinator. This evidence is never stored on a canonical session.

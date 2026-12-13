@@ -189,7 +189,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // candidate semantics, and separately verifies the retained evidence.
         internal static string PersistFine(string activePath, ISpatialMigrationFileSystem files,
             byte[] original, byte[] candidate, SpatialSerializedInputLimits limits,
-            Func<byte[], FineSavePublicationBinding> validate)
+            Func<byte[], FineSavePublicationBinding> validate, string expectedPredecessorReceipt = null)
         {
             if (files == null || candidate == null || validate == null || !limits.IsValid)
                 return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
@@ -205,6 +205,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var status = RecoverFine(paths, files, limits, validate, out var active, out var previous);
                 if (original == null ? status != FineOpenState.Missing :
                     status != FineOpenState.Confirmed || !Same(active, original))
+                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+                if (expectedPredecessorReceipt != null && (previous == null ||
+                    expectedPredecessorReceipt != SpatialContractSha256.Compute(previous.Encode())))
                     return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
                 if (original != null && Same(original, candidate))
                     return previous.Matches(candidate, binding, limits) ? null :
@@ -243,15 +246,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static FineOpenState RecoverFine(string activePath, ISpatialMigrationFileSystem files,
             SpatialSerializedInputLimits limits, Func<byte[], FineSavePublicationBinding> validate, out byte[] active)
+            => RecoverFine(activePath, files, limits, validate, out active, out _);
+
+        internal static FineOpenState RecoverFine(string activePath, ISpatialMigrationFileSystem files,
+            SpatialSerializedInputLimits limits, Func<byte[], FineSavePublicationBinding> validate, out byte[] active,
+            out FineAcceptedInputReceipt retained)
         {
             active = null;
+            retained = null;
             try
             {
                 if (files != null && limits.IsValid && validate != null)
-                    return RecoverFine(new FinePaths(activePath, files), files, limits, validate, out active, out _);
+                    return RecoverFine(new FinePaths(activePath, files), files, limits, validate, out active, out retained);
             }
-            catch { active = null; }
+            catch { active = null; retained = null; }
             return FineOpenState.RecoveryRequired;
+        }
+
+        internal static bool HasExactFinePredecessor(string path, ISpatialMigrationFileSystem files, byte[] bytes,
+            string receiptIdentity, int maximumEvidence)
+        {
+            try
+            {
+                var paths = new FinePaths(path, files);
+                return files.Exists(paths.Active) && files.Exists(paths.Current) &&
+                    !files.Exists(paths.Pending) && !files.Exists(paths.Preparation) &&
+                    !DiscoverOwnedEvidence(paths.Active, files, maximumEvidence).Any() &&
+                    Same(files.ReadAllBytes(paths.Active), bytes) &&
+                    SpatialContractSha256.Compute(files.ReadAllBytes(paths.Current)) == receiptIdentity;
+            }
+            catch { return false; }
         }
 
         private static FineOpenState RecoverFine(FinePaths paths, ISpatialMigrationFileSystem files,

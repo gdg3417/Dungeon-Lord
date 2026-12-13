@@ -3932,7 +3932,37 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(accepted.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
             Assert.That(accepted.Validation.FinePublication.Reference.ClosedThrough, Is.Zero);
             Assert.That(accepted.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
-            var closed = Process(accepted, firstContext);
+            byte[] atAcceptance = files.ReadAllBytes(path);
+            string receiptPath = path + ".fine-input.receipt";
+            byte[] exactReceipt = files.ReadAllBytes(receiptPath);
+            var interrupted = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
+            Assert.That(interrupted, Is.Not.Null);
+            Assert.That(interrupted.Continue(1), Is.False);
+            Assert.That(interrupted.Publish().IsSuccess, Is.False);
+            CollectionAssert.AreEqual(atAcceptance, files.ReadAllBytes(path));
+
+            var stale = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
+            var winner = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
+            Assert.That(stale, Is.Not.Null);
+            Assert.That(winner, Is.Not.Null);
+            while (!stale.Continue(1)) { }
+            while (!winner.Continue(2)) { }
+            byte[] contradictory = (byte[])exactReceipt.Clone();
+            contradictory[contradictory.Length - 1] ^= 1;
+            // External corruption in this isolated Windows fixture, outside the H1 writer.
+            File.WriteAllBytes(receiptPath, contradictory);
+            Assert.That(stale.Publish().IsSuccess, Is.False, "Identical predecessor bytes with different receipt evidence cannot publish.");
+            CollectionAssert.AreEqual(atAcceptance, files.ReadAllBytes(path));
+            CollectionAssert.AreEqual(contradictory, files.ReadAllBytes(receiptPath));
+            File.WriteAllBytes(receiptPath, exactReceipt);
+
+            var displaced = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
+            Assert.That(displaced, Is.Not.Null);
+            while (!displaced.Continue(1)) { }
+            var closed = winner.Publish();
+            Assert.That(closed.IsSuccess, Is.True, closed.Reason);
+            Assert.That(displaced.Publish().IsSuccess, Is.False, "A competing publication consumes the exact predecessor.");
+            CollectionAssert.AreEqual(closed.Session.GetCurrentBytes(), files.ReadAllBytes(path));
             Assert.That(closed.Validation.FinePublication.Sequence, Is.EqualTo(3));
             Assert.That(closed.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(1, 0)));
 
