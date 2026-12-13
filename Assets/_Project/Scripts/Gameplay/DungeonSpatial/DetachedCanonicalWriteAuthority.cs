@@ -535,6 +535,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
         }
 
+        internal static NativeCanonicalSaveResult AdmitFineNativeManual(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            var clock = context?.FineObservationOwner;
+            if (context?.IsFineNative != true || clock?.ForegroundPresentationActive != true ||
+                clock.FineClockFor(session) == null)
+                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+            try
+            {
+                var validated = session.ValidateForegroundPredecessor(context, out var owned);
+                if (owned == null || validated.FinePublication == null)
+                    return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
+                var original = session.GetCurrentBytes();
+                var candidate = FineNativeBootstrap.AdmitManual(original, validated, context);
+                return candidate == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
+                    PublishFineBootstrap(path, files, original, candidate, context, limits);
+            }
+            catch (Exception error) when (error is System.IO.InvalidDataException || error is InvalidOperationException ||
+                error is ArgumentException || error is OverflowException)
+            { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+        }
+
         internal static NativeCanonicalSaveResult ProcessFineNativeCut(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
         {

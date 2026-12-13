@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Text;
 using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
@@ -148,6 +149,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Roster = Array.AsReadOnly(outcome.Party.Members.Select(member =>
                     (CombatC0Kernel.MemberId(outcome.Party, member.MemberOrdinal), member.Level,
                         member.IsElite, member.MaxHealth, member.CurrentHealth)).ToArray());
+            }
+
+            internal void WriteCanonicalProjection(BinaryWriter writer)
+            {
+                WriteFineTime(writer, At);
+                writer.Write(RunId); writer.Write(Reason); writer.Write(Success); writer.Write(evidenceIdentity);
+                writer.Write(GeneratedLoot); writer.Write(ExtractedLoot);
+                writer.Write(Mana.DeathMana); writer.Write(Mana.AdventurerSpillMana); writer.Write(Mana.MonsterSpillMana);
+                writer.Write(Mana.WalletBefore); writer.Write(Mana.WalletAfter);
+                writer.Write(Rooms.Count);
+                foreach (var entry in Rooms)
+                { writer.Write(entry.Floor); writer.Write(entry.Room); writer.Write(entry.Cleared); }
+                writer.Write(ActivatedTrapAssignments.Count);
+                foreach (string assignment in ActivatedTrapAssignments) writer.Write(assignment);
+                writer.Write(Roster.Count);
+                foreach (var member in Roster)
+                {
+                    writer.Write(member.Id); writer.Write(member.Level); writer.Write(member.Elite);
+                    writer.Write(member.MaxHealth); writer.Write(member.Health);
+                }
             }
 
             internal bool SameAs(TerminalReceipt other) => other != null && At.Equals(other.At) &&
@@ -615,8 +636,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException(Invalid);
             var session = reopened.Session;
             var owned = session.ValidateForegroundPredecessor(context, out var predecessor);
+            if (predecessor == null) throw new InvalidOperationException(Invalid);
+            return PrepareNativeAdmission(owned, context);
+        }
+
+        internal static FineDetachedForeground PrepareNativeAdmission(DetachedCompleteSaveValidationResult owned,
+            DetachedCurrentTargetValidationContext context)
+        {
             var publication = owned?.FinePublication;
-            if (predecessor == null || publication == null || owned.State.Floors.Length != 1 ||
+            if (publication == null || publication.Execution != null || owned.State.Floors.Length != 1 ||
                 !owned.LivingDungeon.IsDormant ||
                 !publication.Reference.ProcessedThrough.Equals(new FineOuterTime(publication.Reference.AcceptedThrough, 0)) ||
                 !CanonicalMvpRouteProjection.TryPublishValidated(owned, context.Production, out var runtime, out _))
@@ -636,6 +664,155 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var next = confirmed.Fork();
             next.Clock.Accept(through);
             confirmed = next;
+        }
+
+        internal bool HasNativeExpeditions => confirmed.Expeditions.Count != 0;
+
+        internal sealed class NativeExecution
+        {
+            internal const string Member = "fineConfirmedExecution";
+            internal string Identity { get; }
+            internal IReadOnlyDictionary<string, FloorObservation> OccupiedFloors { get; }
+            internal int TerminalCount { get; }
+            internal FineOuterTime NextGameplayCut { get; }
+
+            internal NativeExecution(string identity, IDictionary<string, FloorObservation> floors, int terminalCount,
+                FineOuterTime nextGameplayCut)
+            {
+                Identity = identity;
+                OccupiedFloors = new System.Collections.ObjectModel.ReadOnlyDictionary<string, FloorObservation>(floors);
+                TerminalCount = terminalCount;
+                NextGameplayCut = nextGameplayCut;
+            }
+        }
+
+        internal NativeExecution CaptureNativeExecution()
+        {
+            if (!HasNativeExpeditions) return null;
+            RequireIdle();
+            var state = confirmed;
+            var occupied = new Dictionary<string, FloorObservation>(StringComparer.Ordinal);
+            foreach (var party in state.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
+            {
+                string floor = visits[party.FloorOrdinal].Floor;
+                occupied.Add(floor, ObserveConfirmedFloor(floor));
+            }
+            var cut = Frontier(state);
+            return new NativeExecution(NativeExecutionIdentity(state), occupied, state.TerminalCount, cut?.At ?? default);
+        }
+
+        internal TrapApparatusState NativeApparatus => confirmed.Apparatus;
+        internal MonsterContinuityState NativeContinuity => confirmed.Continuity.Copy();
+
+        // This commitment is regenerated from the input reference. It cannot restore
+        // execution or supply a command; each runtime owner remains authoritative.
+        private string NativeExecutionIdentity(State s) => RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+        {
+            writer.Write(FineSuccessorRegistry.Scheduler);
+            writer.Write(Executable);
+            WriteFineTime(writer, s.Clock.ProcessedThrough);
+            writer.Write(s.Clock.ClosedThrough.Value);
+            // A is independently bound in the reference and receipt. Accepting an
+            // observation must leave this confirmed execution commitment intact.
+            writer.Write(s.TickOrdinal); writer.Write(s.FundingRevision); writer.Write(s.OpportunityOrdinal);
+            writer.Write(s.NextOpportunity ?? -1); writer.Write(s.LastOpportunity ?? -1); writer.Write(s.TerminalCount);
+            writer.Write(s.MaintenanceGeneration); writer.Write(s.RestorationSpent);
+            WriteFineTime(writer, s.PendingMaintenance);
+            writer.Write(s.VacancyEpisodes.Length);
+            for (int i = 0; i < s.VacancyEpisodes.Length; i++)
+            {
+                writer.Write(s.VacancyEpisodes[i]); writer.Write(s.ConditionRevisions[i]);
+                var maintenance = s.Maintained[i];
+                writer.Write(maintenance.Episode); writer.Write(maintenance.Funding); writer.Write(maintenance.Condition);
+            }
+            writer.Write(s.Expeditions.Count);
+            foreach (var party in s.Expeditions.Values) WriteExpedition(writer, party);
+        }));
+
+        private static void WriteFineTime(BinaryWriter writer, FineOuterTime at)
+        {
+            writer.Write(at.IsInitialized);
+            if (!at.IsInitialized) return;
+            writer.Write(at.Milliseconds); writer.Write(at.SubMillisecond);
+        }
+
+        private static void WriteExpedition(BinaryWriter writer, Expedition party)
+        {
+            void Ordered<T>(IEnumerable<T> items, Action<T> write)
+            {
+                var array = items.ToArray();
+                writer.Write(array.Length);
+                foreach (var item in array) write(item);
+            }
+            void Cell(FineCell cell) { writer.Write(cell.X); writer.Write(cell.Y); }
+            void Cells(IEnumerable<FineCell> values) => Ordered(values.OrderBy(c => c), Cell);
+            void Openings(IEnumerable<(FineCell A, FineCell B)> values) =>
+                Ordered(values.OrderBy(x => x.A).ThenBy(x => x.B), x => { Cell(x.A); Cell(x.B); });
+            void Body(FineMotion.ActorDefinition body)
+            {
+                writer.Write(body.Id); Cell(body.Anchor); Cells(body.Mask.Offsets); writer.Write(body.Health);
+                writer.Write(body.Orientation); writer.Write(body.Visit); writer.Write(body.Adventurer);
+                writer.Write(body.Station ?? string.Empty); writer.Write(body.DryFeetPerSecond);
+                writer.Write(body.TrapExpertise); writer.Write(body.RolePriority);
+            }
+            void Defenders(Dictionary<string, DefenderObservation> values) =>
+                Ordered(values.OrderBy(x => x.Key, StringComparer.Ordinal), x =>
+                {
+                    writer.Write(x.Key); Body(x.Value.Body); WriteFineTime(writer, x.Value.At);
+                    writer.Write(x.Value.Profile); writer.Write((int)x.Value.Report);
+                });
+            void Projection(byte[] value)
+            {
+                writer.Write(value?.Length ?? 0);
+                if (value != null) writer.Write(value);
+            }
+
+            writer.Write(party.Sequence); writer.Write(party.Identity); writer.Write(party.FloorOrdinal);
+            WriteFineTime(writer, party.AdmittedAt); WriteFineTime(writer, party.RetiredAt);
+            WriteFineTime(writer, party.TransferDue); WriteFineTime(writer, party.LandedAt);
+            WriteFineTime(writer, party.MaintenanceAt); WriteFineTime(writer, party.DecisionDue);
+            writer.Write(party.RetreatRequired); writer.Write(party.CombatStalled);
+            writer.Write(party.WaitingForVacancy); writer.Write(party.LandingBlocked);
+            writer.Write(party.NavigationWork); writer.Write(party.CommunicationEvents); writer.Write(party.ActionCount);
+            writer.Write(party.FirstRangedSpacing ?? -1); writer.Write(party.LandedCondition ?? string.Empty);
+            writer.Write(party.ActionEvidence); writer.Write((int?)party.RetreatProgress ?? -1);
+            writer.Write(party.AdventurerSpill); writer.Write(party.MonsterSpill);
+            writer.Write(party.DepthObjective.Mode); writer.Write(party.DepthObjective.RuleSourceId);
+            writer.Write(party.DepthObjective.PullStrength); writer.Write(party.DepthObjective.TargetFloorIndex);
+            Projection(party.Motion?.CanonicalProjection()); Projection(party.Combat?.CanonicalProjection());
+            writer.Write(party.Withdrawal != null);
+            party.Withdrawal?.WriteCanonicalProjection(writer);
+            Ordered(party.FinalBodies ?? Array.Empty<FineMotion.ActorDefinition>(), Body);
+            Cells(party.Known); Cells(party.KnownCorpses); Openings(party.KnownOpenings); Defenders(party.KnownDefenders);
+            Ordered(party.Observations.OrderBy(x => x.Key, StringComparer.Ordinal), x =>
+            {
+                writer.Write(x.Key); Cells(x.Value.Cells); Cells(x.Value.Corpses);
+                Openings(x.Value.Openings); Defenders(x.Value.Defenders);
+            });
+            Ordered(party.Explored.OrderBy(x => x.Actor, StringComparer.Ordinal).ThenBy(x => x.Anchor),
+                x => { writer.Write(x.Actor); Cell(x.Anchor); });
+            Ordered(party.ExplorationTargets.OrderBy(x => x.Key, StringComparer.Ordinal),
+                x => { writer.Write(x.Key); Cell(x.Value); });
+            Ordered(party.Collections, x => { writer.Write(x.Due); writer.Write(x.Collector); writer.Write(x.Node.Identity); });
+            Ordered(party.Attempted.OrderBy(x => x, StringComparer.Ordinal), writer.Write);
+            Ordered(party.Rewards, x => writer.Write(JsonUtility.ToJson(x)));
+            Ordered(party.Collected.OrderBy(x => x.Key, StringComparer.Ordinal), x => { writer.Write(x.Key); writer.Write(x.Value); });
+            Ordered(party.ReachedAssignments.OrderBy(x => x, StringComparer.Ordinal), writer.Write);
+            Ordered(party.Rooms.OrderBy(x => x.Key.Floor).ThenBy(x => x.Key.Room), x =>
+            {
+                writer.Write(x.Key.Floor); writer.Write(x.Key.Room); writer.Write(x.Value.Entered);
+                writer.Write(x.Value.Exited ?? -1); writer.Write(x.Value.Clear);
+            });
+            Ordered(party.BranchVisits.OrderBy(x => x.Key.Floor).ThenBy(x => x.Key.Branch, StringComparer.Ordinal)
+                .ThenBy(x => x.Key.Actor, StringComparer.Ordinal), x =>
+            {
+                writer.Write(x.Key.Floor); writer.Write(x.Key.Branch); writer.Write(x.Key.Actor);
+                writer.Write(x.Value.Depth); writer.Write(x.Value.Returned);
+            });
+            Ordered(party.Transitions, x => writer.Write(TransitionIdentity(x)));
+            writer.Write(TransitionIdentity(party.PendingTransition));
+            writer.Write(party.CompletedRun != null);
+            party.CompletedRun?.WriteCanonicalProjection(writer);
         }
 
         internal SaveData CaptureNativeRuntime()
@@ -960,7 +1137,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return snapshot;
         }
 
-        private Expedition Admit(State state, FineOuterTime origin, long? opportunity = null)
+        private Expedition Admit(State state, FineOuterTime origin, long? opportunity = null, string nativePredecessor = null)
         {
             if (OccupiedAt(state, 0) || state.Expeditions.Values.Count(p => !p.RetiredAt.IsInitialized) >= inputs.TwoFloor.Capacity)
                 throw new InvalidOperationException("fine.foreground.admission_occupied");
@@ -995,7 +1172,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
             {
                 writer.Write(Executable);
-                writer.Write(SpatialContractSha256.Compute(owned.GetBytes()));
+                writer.Write(nativePredecessor ?? SpatialContractSha256.Compute(owned.GetBytes()));
                 writer.Write(ManifestSha256);
                 writer.Write(FineRetreatPolicy.ProtectedId);
                 writer.Write(1);
@@ -1083,11 +1260,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        internal int AdmitManual()
+        internal int AdmitManual(string nativePredecessor = null)
         {
             RequireInputBoundary();
             var next = confirmed.Fork();
-            var expedition = Admit(next, next.Clock.ProcessedThrough);
+            var expedition = Admit(next, next.Clock.ProcessedThrough, nativePredecessor: nativePredecessor);
             transcript.Add(new Input(expedition.Sequence));
             confirmed = next;
             return expedition.Sequence;
@@ -2418,6 +2595,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static SaveData CopyRuntime(SaveData source)
         {
             var copy = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(source));
+            // JsonUtility materializes default subobjects for these absent members.
+            if (source.researchPending == null) copy.researchPending = null;
+            if (source.researchProgress == null) copy.researchProgress = null;
+            if (source.researchBlueprint == null) copy.researchBlueprint = null;
+            if (source.lastOfflineSummary == null) copy.lastOfflineSummary = null;
             // These three references form the canonical passive resolver's
             // validated floor view. Keep the complete alias set within the copy.
             var spatial = JsonUtility.FromJson<DetachedCanonicalSpatialSaveState>(

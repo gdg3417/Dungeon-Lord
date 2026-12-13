@@ -70,6 +70,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         System.Globalization.CultureInfo.InvariantCulture, out sequence) || sequence < 1 ||
                     !ContractJson.String(owner.Fields[4].Value, out string encoded)) throw new InvalidDataException(Invalid);
                 origin = owner.Fields[3].Value;
+                if (origin.Kind != ContractJsonKind.Object || origin.Fields.Any(field =>
+                    string.Equals(field.Key, FineDetachedForeground.NativeExecution.Member, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(field.Key, FineNativeRoomContent.Owner, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException(Invalid);
                 string rootIdentity = Identity(origin, limits);
                 if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded),
                     limits, out reference) || reference.RootIdentity != rootIdentity ||
@@ -95,7 +99,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!ReferenceEquals(context, caller) || !candidate.AsSpan().SequenceEqual(bytes) ||
                     !common.IsValid || common.State.Floors.Length != (replay?.Starter == null ? 0 : 1) ||
                     common.State.Authority.CreationKind != CanonicalSpatialCreationKind.NativeCanonical ||
-                    !common.LivingDungeon.IsDormant || common.TimeProvenance?.Episode != null ||
+                    // Schema 24 carries active execution in its exact-clock reference.
+                // The historical scheduler member remains a dormant compatibility shell.
+                !common.LivingDungeon.IsDormant || common.TimeProvenance?.Episode != null ||
                     common.TimeProvenance?.RecoveryContextSha256 != context.FineRecoveryDigest) return false;
                 if (replay != null)
                 {
@@ -105,7 +111,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return false;
                 }
                 binding = new FineSavePublicationBinding(id, sequence, reference, replay?.Wall ?? common.TimeProvenance.AccountedBoundary,
-                    replay?.Content?.Placements);
+                    replay?.Content?.Placements, replay?.Coordinator.CaptureNativeExecution());
                 return true;
             }
         }
@@ -173,6 +179,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
         }
 
+        internal static byte[] AdmitManual(byte[] original, DetachedCompleteSaveValidationResult validated,
+            DetachedCurrentTargetValidationContext context)
+        {
+            var prior = validated.FinePublication;
+            if (!prior.Reference.ProcessedThrough.Equals(new FineOuterTime(prior.Reference.AcceptedThrough, 0))) return null;
+            var limits = context.Limits.Serialized;
+            var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
+            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
+            while (!cursor.Continue(64)) { }
+            string predecessor = SpatialContractSha256.Compute(original);
+            int sequence = cursor.AdmitManual(validated, predecessor);
+            var primary = cursor.Primary();
+            var input = FineForegroundReference.RecordedInput.Admit(prior.Reference.ProcessedThrough, predecessor, sequence);
+            var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
+                Identity(primary, limits), prior.Reference.Inputs.Append(input), limits);
+            return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
+        }
+
         private sealed class StarterEffect
         {
             internal readonly CanonicalSpatialSaveSerializer.SerializedMembers Spatial;
@@ -196,9 +220,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private bool needsHorizon = true;
             private object pendingCut;
             private bool cutFinished;
+            private ColdValidation admissionPrefix;
             private readonly DetachedCompleteSaveValidationResult genesis;
 
-            internal FineDetachedForeground Coordinator { get; }
+            internal FineDetachedForeground Coordinator { get; private set; }
             internal UnixTimePoint Wall { get; private set; }
             internal bool Complete { get; private set; }
             internal StarterEffect Starter { get; private set; }
@@ -249,6 +274,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             BuildStarter(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
                         else if (input.Kind == FineForegroundReference.InputKind.RoomContentDraft)
                             EditRoom(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
+                        else if (input.Kind == FineForegroundReference.InputKind.ManualAdmission)
+                        {
+                            if (!Coordinator.HasNativeExpeditions)
+                            {
+                                admissionPrefix ??= new ColdValidation(predecessor, context);
+                                if (!admissionPrefix.Continue(1)) continue;
+                                var verified = DetachedCompleteSaveContract.ParseValidateNativeReadback(predecessor, context, admissionPrefix);
+                                Coordinator = FineDetachedForeground.PrepareNativeAdmission(verified, context);
+                                admissionPrefix = null;
+                            }
+                            if (Coordinator.AdmitManual(input.Predecessor) != input.Sequence)
+                                throw new InvalidDataException(Invalid);
+                        }
                         else throw new InvalidDataException(Invalid);
                         replayedSequence = checked(replayedSequence + 1);
                         needsHorizon = false;
@@ -290,6 +328,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
 
             internal ContractJsonNode Primary() => ConfirmedPrimary(origin, Coordinator, context.Limits, Starter, Content);
+
+            internal int AdmitManual(DetachedCompleteSaveValidationResult verified, string digest)
+            {
+                if (!Coordinator.HasNativeExpeditions)
+                    Coordinator = FineDetachedForeground.PrepareNativeAdmission(verified, context);
+                return Coordinator.AdmitManual(digest);
+            }
 
             private DungeonDraftCommand ReadCommand(byte[] bytes, string predecessorIdentity, DungeonDraftCommandKind kind)
             {
@@ -372,11 +417,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static void AdvanceCut(FineDetachedForeground replay)
         {
             var token = replay.Begin();
-            // In the empty dungeon the only endogenous event in a cut is
-            // the existing passive and paid-Research tick. There are no
-            // expeditions, admissions or maintenance to compute.
-            if (!replay.Advance(token, 1)) throw new InvalidDataException(Invalid);
-            replay.Promote(token);
+            while (!replay.Advance(token, 64)) { }
+            while (!replay.TryPromote(token, 64)) { }
         }
 
         private static FineForegroundReference Reference(FineDetachedForeground replay, string root,
@@ -389,6 +431,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             CanonicalSpatialSerializationLimits limits, StarterEffect starter, FineNativeRoomContent.Effect content)
         {
             var runtime = replay.CaptureNativeRuntime();
+            var execution = replay.CaptureNativeExecution();
             var budget = limits.Serialized;
             if (!RecoveryEpisode.TryInteger(origin.Fields.Single(field => field.Key == "totalTicks").Value, out long initial))
                 throw new InvalidDataException(Invalid);
@@ -408,15 +451,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     FineNativeRoomContent.Write(writer, content.Placements);
                     writer.Token(",");
                 }
+                if (execution != null && field.Key == "canonicalSpatialAuthority")
+                {
+                    writer.String(FineDetachedForeground.NativeExecution.Member); writer.Token(":");
+                    writer.String(execution.Identity); writer.Token(",");
+                }
                 writer.String(field.Key); writer.Token(":");
                 if (content != null && field.Key == TrapApparatusState.Owner)
                 {
-                    content.Apparatus.Write(writer);
+                    replay.NativeApparatus.Write(writer);
                     continue;
                 }
                 if (content != null && field.Key == MonsterContinuity.Owner)
                 {
-                    MonsterContinuity.Write(writer, content.Continuity);
+                    MonsterContinuity.Write(writer, replay.NativeContinuity);
+                    continue;
+                }
+                if (execution != null && field.Key == PhaseFiveSaveContracts.KnowledgeOwnerName)
+                {
+                    PhaseFiveSaveContracts.Write(writer, replay.BranchKnowledge);
+                    continue;
+                }
+                if (execution != null && field.Key == PhaseSixFloorKnowledge.OwnerName)
+                {
+                    PhaseSixFloorKnowledge.Write(writer, replay.FloorKnowledge);
                     continue;
                 }
                 if (starter != null)
@@ -435,7 +493,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         continue;
                     }
                 }
-                if (field.Key == "totalTicks" || field.Key == "structureRuntime" ||
+                bool restoreRecognized = execution != null && field.Key != "lastSavedUtcUnix" &&
+                    DetachedCanonicalSaveSession.IsLiveRecognizedMember(field.Key);
+                if (restoreRecognized || field.Key == "totalTicks" || field.Key == "structureRuntime" ||
                     (field.Key == "researchProgress" || field.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember) &&
                     field.Value.Kind != ContractJsonKind.Null)
                 {

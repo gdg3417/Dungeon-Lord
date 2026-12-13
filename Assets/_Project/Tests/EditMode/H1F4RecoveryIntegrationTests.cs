@@ -3733,27 +3733,75 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(reinstalled.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(moved.RuntimeProjection.structureRuntime.ManaReserve));
                 var loaded = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
                 Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
-                var coordinated = FineDetachedForeground.PrepareNativeAdmission(loaded, liveContext);
-                int run = coordinated.AdmitManual();
-                var before = coordinated.ObserveConfirmedFloor(floor);
-                Assert.That(before.Sequence, Is.EqualTo(run));
-                Assert.That(before.Actors.Any(item => item.Transit.HasValue), Is.True, "The actual planner should reserve a first move.");
-                var due = coordinated.LocalDeadlineFor(run);
-                Assert.That(due, Is.Not.Null);
-                long horizon = checked(loaded.Validation.FinePublication.Reference.ClosedThrough + (due.Value + 999) / 1000);
-                coordinated.ReplayNativeHorizon(horizon);
-                object token = coordinated.Begin();
-                while (!coordinated.Advance(token, 1))
-                    Assert.That(coordinated.ProcessedThrough, Is.EqualTo(before.ProcessedAt));
-                while (!coordinated.TryPromote(token, 1))
-                    Assert.That(coordinated.ProcessedThrough, Is.EqualTo(before.ProcessedAt));
-                Assert.That(coordinated.ProcessedThrough.CompareTo(before.ProcessedAt), Is.GreaterThan(0));
-                var after = coordinated.ObserveConfirmedFloor(floor);
+                clock.AdoptFineForeground(loaded);
+                var admission = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, loaded.Session,
+                    liveContext, fixture.Profile);
+                Assert.That(admission.IsSuccess, Is.True, admission.Reason);
+                var admitted = admission.Validation.FinePublication;
+                var before = admitted.Execution.OccupiedFloors[floor];
+                Assert.That(before.Sequence, Is.EqualTo(loaded.RuntimeProjection.runHistory.NextRunSequence));
+                Assert.That(admission.RuntimeProjection.runHistory.NextRunSequence, Is.EqualTo(before.Sequence + 1));
+                Assert.That(before.Actors.Any(item => item.Transit.HasValue), Is.True, "Admission must publish the first pending motion.");
+                var command = admitted.Reference.Inputs.Last();
+                Assert.That(command.Kind, Is.EqualTo(FineForegroundReference.InputKind.ManualAdmission));
+                Assert.That(command.Predecessor, Is.EqualTo(SpatialContractSha256.Compute(loaded.Session.GetCurrentBytes())));
+                Assert.That(command.At, Is.EqualTo(before.ProcessedAt));
+                Assert.That(command.Sequence, Is.EqualTo(before.Sequence));
+
+                var restart = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+                var freshContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                    LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
+                    inputs.Occupancy, monsterRecovery: inputs.Monsters);
+                freshContext.BindRecoveryInputs(inputs);
+                freshContext.BindFineNative(manifest, restart, fixture.Acquisition, fixture.RemovalPolicy);
+                var opening = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, freshContext, fixture.Profile);
+                int grants = 1;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (!opening.Continue(16))
+                {
+                    Assert.That(opening.Result, Is.Null);
+                    grants++;
+                }
+                watch.Stop();
+                Assert.That(grants, Is.GreaterThan(1));
+                var reopenedAdmission = opening.Result;
+                Assert.That(reopenedAdmission.IsSuccess, Is.True, reopenedAdmission.Reason);
+                TestContext.WriteLine($"native occupied cold reconstruction: {grants} grants, {watch.Elapsed.TotalMilliseconds:F2} ms");
+                var recovered = reopenedAdmission.Validation.FinePublication.Execution;
+                Assert.That(recovered.Identity, Is.EqualTo(admitted.Execution.Identity));
+                var recoveredFloor = recovered.OccupiedFloors[floor];
+                CollectionAssert.AreEqual(before.Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)),
+                    recoveredFloor.Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)));
+                restart.AdoptFineForeground(reopenedAdmission);
+                Assert.That(DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, reopenedAdmission.Session,
+                    freshContext, fixture.Profile).IsSuccess, Is.False, "The floor is already occupied.");
+                CollectionAssert.AreEqual(admission.Session.GetCurrentBytes(), files.ReadAllBytes(path));
+                string forged = System.Text.Encoding.UTF8.GetString(admission.Session.GetCurrentBytes())
+                    .Replace(admitted.Execution.Identity, new string('0', 64));
+                Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(System.Text.Encoding.UTF8.GetBytes(forged),
+                    freshContext).IsValid, Is.False);
+
+                wall.Seconds++;
+                var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopenedAdmission.Session,
+                    freshContext, fixture.Profile, restart.CaptureForegroundObservation(reopenedAdmission.Session));
+                Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
+                var movedParty = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, accepted.Session, freshContext, fixture.Profile);
+                Assert.That(movedParty.IsSuccess, Is.True, movedParty.Reason);
+                var movedBinding = movedParty.Validation.FinePublication;
+                var after = movedBinding.Execution.OccupiedFloors[floor];
+                Assert.That(after.ProcessedAt.CompareTo(before.ProcessedAt), Is.GreaterThan(0));
                 Assert.That(after.Actors.Where(item => item.Body.Adventurer).Any(item =>
                     !item.Body.Anchor.Equals(before.Actors.Single(old => old.Body.Id == item.Body.Id).Body.Anchor)), Is.True);
-                CollectionAssert.AreEqual(loaded.Session.GetCurrentBytes(), files.ReadAllBytes(path),
-                    "Preparing and exercising the native dependencies must leave occupied publication closed.");
-                TestContext.WriteLine($"native room content publication={reinstalled.Validation.FinePublication.Sequence}, paid=55, path={path}");
+                var reopenedMotion = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                Assert.That(reopenedMotion.IsSuccess, Is.True, reopenedMotion.Reason);
+                Assert.That(reopenedMotion.Validation.FinePublication.Execution.Identity, Is.EqualTo(movedBinding.Execution.Identity));
+                CollectionAssert.AreEqual(movedParty.Session.GetCurrentBytes(), reopenedMotion.Session.GetCurrentBytes());
+                Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, accepted.Session,
+                    freshContext, fixture.Profile).IsSuccess, Is.False, "A stale predecessor cannot publish a cut twice.");
+                TestContext.WriteLine($"native occupied admission={admitted.Sequence}, motion={movedBinding.Sequence}, " +
+                    $"accepted={movedBinding.Reference.AcceptedThrough}, processed={after.ProcessedAt.Milliseconds}.{after.ProcessedAt.SubMillisecond:D3}, " +
+                    $"bytes={movedParty.Session.GetCurrentBytes().Length}, path={path}");
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)
                 {

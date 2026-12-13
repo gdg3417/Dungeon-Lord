@@ -34,6 +34,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool SameAs(FineReturnAtlas other) =>
             regions.SetEquals(other.regions) && openings.SetEquals(other.openings);
 
+        internal void WriteCanonicalProjection(System.IO.BinaryWriter writer)
+        {
+            writer.Write(regions.Count);
+            foreach (string region in regions.OrderBy(x => x, StringComparer.Ordinal)) writer.Write(region);
+            writer.Write(openings.Count);
+            foreach (var edge in openings.OrderBy(x => x.Item1.X).ThenBy(x => x.Item1.Y)
+                .ThenBy(x => x.Item2.X).ThenBy(x => x.Item2.Y))
+            {
+                writer.Write(edge.Item1.X); writer.Write(edge.Item1.Y);
+                writer.Write(edge.Item2.X); writer.Write(edge.Item2.Y);
+            }
+        }
+
         // The caller supplies legitimate observations. Floor geometry authenticates
         // the exact connection but never supplies undiscovered connections.
         internal void ObserveConnection(FineCell from, FineCell to)

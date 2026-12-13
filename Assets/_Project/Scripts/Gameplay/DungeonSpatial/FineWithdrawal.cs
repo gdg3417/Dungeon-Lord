@@ -109,6 +109,48 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             paths.All(pair => pair.Value.SequenceEqual(other.paths[pair.Key])) &&
             (assistance == null ? other.assistance == null : other.assistance != null && assistance.SequenceEqual(other.assistance));
 
+        internal void WriteCanonicalProjection(System.IO.BinaryWriter writer)
+        {
+            if (search != null) throw new InvalidOperationException("fine.retreat.unclosed_search");
+            writer.Write(Policy.Id); writer.Write(Policy.Version);
+            writer.Write(returning);
+            atlas.WriteCanonicalProjection(writer);
+            writer.Write(outwardTransitions.Count);
+            foreach (string transition in outwardTransitions.OrderBy(x => x, StringComparer.Ordinal)) writer.Write(transition);
+            Cells(observedCorpses);
+            writer.Write(personal.Count);
+            foreach (var item in personal.OrderBy(x => x.Key, StringComparer.Ordinal))
+            { writer.Write(item.Key); item.Value.WriteCanonicalProjection(writer); }
+            writer.Write(personalCorpses.Count);
+            foreach (var item in personalCorpses.OrderBy(x => x.Key, StringComparer.Ordinal))
+            { writer.Write(item.Key); Cells(item.Value); }
+            writer.Write(reachedDefenders.Count);
+            foreach (var item in reachedDefenders.OrderBy(x => x.Key, StringComparer.Ordinal))
+            { writer.Write(item.Key); Cells(item.Value); }
+            writer.Write(paths.Count);
+            foreach (var item in paths.OrderBy(x => x.Key, StringComparer.Ordinal))
+            { writer.Write(item.Key); Steps(item.Value); }
+            writer.Write(assistance != null);
+            if (assistance != null) Steps(assistance);
+
+            void Cell(FineCell cell) { writer.Write(cell.X); writer.Write(cell.Y); }
+            void Cells(IEnumerable<FineCell> values)
+            {
+                var cells = values.OrderBy(c => c).ToArray();
+                writer.Write(cells.Length);
+                foreach (var cell in cells) Cell(cell);
+            }
+            void Steps(Queue<FineReturnSearch.Step> values)
+            {
+                writer.Write(values.Count);
+                foreach (var step in values)
+                {
+                    Cell(step.From); writer.Write(step.Orientation); writer.Write(step.Request.Id);
+                    writer.Write(step.Request.Dx); writer.Write(step.Request.Dy); writer.Write(step.Request.Turn?.To ?? -1);
+                }
+            }
+        }
+
         // A local search is not a terminal receipt. The foreground may retain an
         // unresolved retreat when its admitted local work allowance is exhausted.
         internal void CloseLocalSearch()

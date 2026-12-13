@@ -16,9 +16,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineForegroundReference Reference { get; }
         internal UnixTimePoint AccountedWall { get; }
         internal IReadOnlyList<FineNativeRoomContent.Placement> RoomPlacements { get; }
+        internal FineDetachedForeground.NativeExecution Execution { get; }
 
         internal FineSavePublicationBinding(string saveId, long sequence, FineForegroundReference reference, UnixTimePoint wall,
-            FineNativeRoomContent.Placement[] roomPlacements = null)
+            FineNativeRoomContent.Placement[] roomPlacements = null, FineDetachedForeground.NativeExecution execution = null)
         {
             if (!FineAcceptedInputReceipt.IsHex(saveId, 32) || sequence < 1 || reference == null ||
                 wall == null || wall.Seconds <= 0 ||
@@ -29,6 +30,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Sequence = sequence;
             Reference = reference;
             AccountedWall = wall;
+            Execution = execution;
             RoomPlacements = Array.AsReadOnly(roomPlacements?.ToArray() ?? Array.Empty<FineNativeRoomContent.Placement>());
         }
     }
