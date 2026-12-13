@@ -592,6 +592,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 ExactCompleteSaveAtomicPersistence.HasExactFinePredecessor(path, files, bytes, Receipt,
                     limits.Canonical.Serialized.MaximumCollectionRecords);
 
+            internal FineNativeBootstrap.ColdValidation.CompletedReplay OpenReplay(DetachedCanonicalSaveSession actualSession, int run) =>
+                ReferenceEquals(actualSession, session) && IsCurrent ? proof.OpenCompletedReplay(run) : null;
+
             internal PendingNativeFineCut Prepare(string actualPath, ISpatialMigrationFileSystem actualFiles,
                 DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
                 SaveSpatialMigrationLimitsProfile actualLimits)
@@ -633,6 +636,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return lease.Publish(work);
             }
         }
+
+        internal static FineNativeBootstrap.ColdValidation.CompletedReplay OpenFineCompletedReplay(
+            DetachedCanonicalSaveSession session, int run) => session?.NativeFineContinuation?.OpenReplay(session, run);
 
         internal static PendingNativeFineCut PrepareFineNativeCut(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>

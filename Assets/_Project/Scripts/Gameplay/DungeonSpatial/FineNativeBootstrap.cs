@@ -110,6 +110,58 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 id == binding.SaveId && sequence == binding.Sequence && candidate.AsSpan().SequenceEqual(bytes) &&
                 (replay == null || replay.Complete);
 
+            internal CompletedReplay OpenCompletedReplay(int sequence)
+            {
+                if (sequence <= 0 || replay?.Complete != true || replay.Coordinator.TerminalFor(sequence) == null) return null;
+                return CompletedReplay.From(this, sequence);
+            }
+
+            // This reader consumes the already verified immutable prefix. It owns
+            // no file handle, time source or writer, and retains no frame ledger.
+            internal sealed class CompletedReplay
+            {
+                internal string Format => FineSuccessorRegistry.Replay;
+                internal int Version => FineSuccessorRegistry.EnvelopeVersion;
+                private readonly ColdValidation cursor;
+                private readonly int run;
+                private FineOuterTime last;
+                internal bool Complete { get; private set; }
+
+                internal static CompletedReplay From(ColdValidation source, int run) =>
+                    new CompletedReplay(source.candidate, source.context, run);
+
+                private CompletedReplay(byte[] committed, DetachedCurrentTargetValidationContext context, int run)
+                {
+                    cursor = new ColdValidation(committed, context);
+                    this.run = run;
+                }
+
+                internal FineDetachedForeground.NativeReplayFrame Continue(int grant)
+                {
+                    if (grant <= 0) throw new ArgumentOutOfRangeException(nameof(grant));
+                    if (Complete) return null;
+                    if (!cursor.context.RecoveryInputs.ConsumedValuesStillBound(cursor.context.RoomContentOccupancy))
+                        throw new InvalidDataException(Invalid);
+                    while (grant-- > 0)
+                    {
+                        bool finished = cursor.Continue(1);
+                        var replay = cursor.replay;
+                        if (replay.AtConfirmedBoundary && !replay.Coordinator.ProcessedThrough.Equals(last))
+                        {
+                            var frame = replay.Coordinator.CaptureNativeReplayFrame(run);
+                            if (frame != null)
+                            {
+                                last = frame.At;
+                                Complete = frame.Terminal;
+                                return frame;
+                            }
+                        }
+                        if (finished) throw new InvalidDataException(Invalid);
+                    }
+                    return null;
+                }
+            }
+
             internal RetainedCut PrepareCut()
             {
                 if (replay?.Complete != true || reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
@@ -318,6 +370,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineDetachedForeground Coordinator { get; private set; }
             internal UnixTimePoint Wall { get; private set; }
             internal bool Complete { get; private set; }
+            internal bool AtConfirmedBoundary => pendingCut == null;
             internal StarterEffect Starter { get; private set; }
             internal FineNativeRoomContent.Effect Content { get; private set; }
 

@@ -575,6 +575,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 occupant.WaitingForVacancy || occupant.LandingBlocked, occupant.TransferDue, occupant.Motion, occupant.AdmittedAt);
         }
 
+        internal sealed class NativeReplayFrame
+        {
+            internal FineOuterTime At { get; }
+            internal string FloorId { get; }
+            internal FloorObservation Occupied { get; }
+            internal IReadOnlyList<FineMotion.ActorDefinition> FinalBodies { get; }
+            internal string Outcome { get; }
+            internal int ExtractedLoot { get; }
+            internal bool Terminal => Outcome != null;
+
+            internal NativeReplayFrame(string floor, FloorObservation occupied)
+            { FloorId = floor; At = occupied.ProcessedAt; Occupied = occupied; }
+
+            internal NativeReplayFrame(string floor, TerminalReceipt terminal, FineMotion.ActorDefinition[] bodies)
+            {
+                FloorId = floor; At = terminal.At; Outcome = terminal.Reason; ExtractedLoot = terminal.ExtractedLoot;
+                FinalBodies = Array.AsReadOnly((FineMotion.ActorDefinition[])bodies.Clone());
+            }
+        }
+
+        internal NativeReplayFrame CaptureNativeReplayFrame(int run)
+        {
+            if (owner != null) throw new InvalidOperationException(Invalid);
+            RequireIdle();
+            if (!confirmed.Expeditions.TryGetValue(run, out var party)) return null;
+            string floor = visits[party.FloorOrdinal].Floor;
+            return party.CompletedRun != null ? new NativeReplayFrame(floor, party.CompletedRun, party.FinalBodies) :
+                new NativeReplayFrame(floor, ObserveConfirmedFloor(floor));
+        }
+
         internal FineMotion.ActorDefinition[] Roster => RosterFor(sequence);
         internal FineMotion.ActorDefinition[] RosterFor(int run)
         {
