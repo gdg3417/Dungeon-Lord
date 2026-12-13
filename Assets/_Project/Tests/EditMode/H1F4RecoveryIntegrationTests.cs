@@ -3507,9 +3507,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens(bool windows)
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens(bool windows, bool populate)
         {
             if (windows && Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
             var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
@@ -3605,7 +3606,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             liveContext.BindRecoveryInputs(inputs);
-            liveContext.BindFineNative(manifest, clock);
+            liveContext.BindFineNative(manifest, clock, fixture.Acquisition);
             var built = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
             clock.AdoptFineForeground(built);
@@ -3623,6 +3624,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var afterTick = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
             Assert.That(afterTick.IsSuccess, Is.True, afterTick.Reason);
             CollectionAssert.AreEqual(advanced.Session.GetCurrentBytes(), afterTick.Session.GetCurrentBytes());
+            if (populate) VerifyRoomContent(afterTick);
             TestContext.WriteLine($"native starter sequence={cold.Validation.FinePublication.Sequence}, " +
                 $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, " +
                 $"tick publication={afterTick.Validation.FinePublication.Sequence}, path={path}");
@@ -3640,6 +3642,100 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     SourceNodeId = floor + ".node." + source, DestinationNodeId = floor + ".node." + destination,
                     Connections = new[] { new AuthoredRouteGeometry { SourcePointId = from, DestinationPointId = to, Passage = passage } }
                 };
+
+            void VerifyRoomContent(NativeCanonicalSaveResult current)
+            {
+                clock.AdoptFineForeground(current);
+                // Earn both the purchase price and the protected defender reserve.
+                wall.Seconds += 1200;
+                current = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, current.Session,
+                    liveContext, fixture.Profile, clock.CaptureForegroundObservation(current.Session));
+                Assert.That(current.IsSuccess, Is.True, current.Reason);
+                while (current.Validation.FinePublication.Reference.ClosedThrough < current.Validation.FinePublication.Reference.AcceptedThrough)
+                {
+                    current = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, current.Session, liveContext, fixture.Profile);
+                    Assert.That(current.IsSuccess, Is.True, current.Reason);
+                }
+                var paid = new GateEvaluationInput(RestrictedActionType.Purchase, true, false);
+                string room = authored.Layout.Rooms.Single().RoomInstanceId;
+                FineDraftLocation At(int x, int y, int orientation = 0) =>
+                    new FineDraftLocation { RoomInstanceId = room, Segment = -1, X = x, Y = y, QuarterTurns = orientation };
+                var intent = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                    Purchases = new[] {
+                        new FineRoomPurchase { CategoryId = MvpDungeonPlacementIds.MonsterCategoryId,
+                            OptionId = MvpDungeonPlacementIds.GoblinOptionId, Location = At(0, 0) },
+                        new FineRoomPurchase { CategoryId = MvpDungeonPlacementIds.TrapCategoryId,
+                            OptionId = MvpDungeonPlacementIds.SpikeTrapOptionId, Location = At(2, 0) },
+                        new FineRoomPurchase { CategoryId = MvpDungeonPlacementIds.LootNodeCategoryId,
+                            OptionId = MvpDungeonPlacementIds.BasicLootNodeOptionId, Location = At(6, 6) }
+                    }
+                };
+                var overlap = intent.Copy();
+                overlap.Purchases[1].Location = At(1, 0);
+                var (badDraft, badBytes) = Acknowledge(current, overlap);
+                var priorBytes = current.Session.GetCurrentBytes();
+                Assert.That(CommitContent(current, badBytes, paid).IsSuccess, Is.False, "Two overlapping fine footprints cannot be acquired.");
+                CollectionAssert.AreEqual(priorBytes, files.ReadAllBytes(path));
+                Assert.That(badDraft.Delete(badBytes), Is.True);
+                var (_, bytes) = Acknowledge(current, intent);
+                Assert.That(CommitContent(current, bytes, null).IsSuccess, Is.False, "Acknowledgment is not purchase permission.");
+                var acquired = CommitContent(current, bytes, paid);
+                Assert.That(acquired.IsSuccess, Is.True, acquired.Reason);
+                Assert.That(acquired.RuntimeProjection.structureRuntime.ManaReserve,
+                    Is.EqualTo(current.RuntimeProjection.structureRuntime.ManaReserve - 55));
+                var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
+                CollectionAssert.AreEqual(acquired.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
+                var assigned = reopened.Validation.State.Floors.Single().RoomContents.Assignments;
+                var goblin = assigned.Single(item => item.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId);
+                var trap = assigned.Single(item => item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+                var loot = assigned.Single(item => item.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId);
+                Assert.That(trap.RoomLocalPosition, Is.EqualTo(goblin.RoomLocalPosition), "Fine placement allows distinct masks in one legacy display tile.");
+                Assert.That(reopened.Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(3));
+                Assert.That(reopened.Validation.FinePublication.RoomPlacements.Single(item => item.AssignmentId == loot.AssignmentId).PaidMana, Is.EqualTo(15));
+                Assert.That(reopened.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.True);
+                Assert.That(reopened.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
+                Assert.That(reopened.Validation.MonsterContinuity.Records.Single().Investment.BaseMana, Is.EqualTo(20));
+
+                var move = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                    Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
+                        Source = At(6, 6), Destination = At(6, 5, 1) } }
+                };
+                var (_, moveBytes) = Acknowledge(reopened, move);
+                var moved = CommitContent(reopened, moveBytes, null);
+                Assert.That(moved.IsSuccess, Is.True, moved.Reason);
+                var movedPlacement = moved.Validation.FinePublication.RoomPlacements.Single(item => item.AssignmentId == loot.AssignmentId);
+                Assert.That(movedPlacement.Local, Is.EqualTo(new FineCell(6, 5)));
+                Assert.That((int)movedPlacement.Orientation, Is.EqualTo(1));
+                Assert.That(movedPlacement.PaidMana, Is.EqualTo(15));
+                Assert.That(moved.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(reopened.RuntimeProjection.structureRuntime.ManaReserve));
+                var changed = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+                Assert.That(changed.IsSuccess, Is.False, "Paid inputs require the independently bound price book on cold reopen.");
+                CollectionAssert.AreEqual(moved.Session.GetCurrentBytes(), files.ReadAllBytes(path));
+                TestContext.WriteLine($"native room content publication={moved.Validation.FinePublication.Sequence}, paid=55, path={path}");
+
+                (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)
+                {
+                    var store = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(path, files,
+                        baselineSave.Session, liveContext, fixture.Profile);
+                    var next = new DungeonDraftJournal {
+                        FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
+                        BaselineFingerprint = SpatialContractSha256.Compute(baselineSave.Session.GetCurrentBytes()),
+                        RuleIdentity = liveContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
+                    };
+                    byte[] startBytes = DungeonDraftFormat.Encode(next);
+                    Assert.That(store.Write(null, startBytes), Is.True);
+                    next.PrefixSequence = 1;
+                    next.Commands = new[] { roomIntent.Command(1) };
+                    byte[] editBytes = DungeonDraftFormat.Encode(next);
+                    Assert.That(store.Write(startBytes, editBytes), Is.True);
+                    return (store, editBytes);
+                }
+
+                NativeCanonicalSaveResult CommitContent(NativeCanonicalSaveResult baselineSave, byte[] contentBytes, GateEvaluationInput? permission) =>
+                    DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(path, files, baselineSave.Session, liveContext,
+                        fixture.Profile, contentBytes, permission);
+            }
         }
 
         [Test]

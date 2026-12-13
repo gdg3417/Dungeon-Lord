@@ -11,7 +11,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // admit an expedition, accept time, restore state, or publish a save.
     internal sealed class FineForegroundReference
     {
-        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft }
+        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft, RoomContentDraft }
 
         internal readonly struct RecordedInput
         {
@@ -43,6 +43,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal static RecordedInput BuildStarter(FineOuterTime at, string predecessor, string draft) =>
                 new RecordedInput(InputKind.StarterDraft, at, predecessor, 0, null, 0, draft);
+
+            internal static RecordedInput EditRoom(FineOuterTime at, string predecessor, string draft) =>
+                new RecordedInput(InputKind.RoomContentDraft, at, predecessor, 0, null, 0, draft);
         }
 
         // The root is a separate canonical record. The digest is an identity
@@ -101,6 +104,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         nextInputAt = input.At.Milliseconds;
                         break;
                     case InputKind.StarterDraft:
+                    case InputKind.RoomContentDraft:
                         if (string.IsNullOrEmpty(input.Draft) || input.Draft.Length > limits.MaximumInputBytes)
                             throw new InvalidDataException(Invalid);
                         nextInputAt = input.At.Milliseconds;
@@ -145,7 +149,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         writer.Write(input.WallEndpoint.Seconds);
                         writer.Write(input.WallEndpoint.Fraction100ns);
                     }
-                    else if (input.Kind == InputKind.StarterDraft) writer.Write(input.Draft);
+                    else if (input.Kind == InputKind.StarterDraft || input.Kind == InputKind.RoomContentDraft) writer.Write(input.Draft);
                     else writer.Write(input.Sequence);
                 }
             });
@@ -190,6 +194,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             break;
                         case InputKind.StarterDraft:
                             inputs[index] = RecordedInput.BuildStarter(at, predecessor, reader.ReadString());
+                            break;
+                        case InputKind.RoomContentDraft:
+                            inputs[index] = RecordedInput.EditRoom(at, predecessor, reader.ReadString());
                             break;
                         default: return false;
                     }

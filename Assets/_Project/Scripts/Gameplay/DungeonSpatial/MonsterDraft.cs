@@ -141,15 +141,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static string Apply(DetachedCompleteSaveValidationResult owned, DetachedCanonicalSpatialSaveState final,
             IEnumerable<MonsterDraftIntent> intents, MonsterRecoveryRules rules, ContentAcquisitionEconomySnapshot acquisition,
             Func<string, bool> canDebitCapturedCondition, out MonsterContinuityState proposed, out double progressionCost,
-            out double retirementRefund)
+            out double retirementRefund) => Apply(owned.State, owned.MonsterContinuity, final, intents, rules, acquisition,
+                canDebitCapturedCondition, out proposed, out progressionCost, out retirementRefund);
+
+        internal static string Apply(DetachedCanonicalSpatialSaveState before, MonsterContinuityState prior,
+            DetachedCanonicalSpatialSaveState final, IEnumerable<MonsterDraftIntent> intents, MonsterRecoveryRules rules,
+            ContentAcquisitionEconomySnapshot acquisition, Func<string, bool> canDebitCapturedCondition,
+            out MonsterContinuityState proposed, out double progressionCost, out double retirementRefund)
         {
             proposed = null; progressionCost = 0; retirementRefund = 0;
-            var prior = owned.MonsterContinuity;
             if (prior?.HasInvestment != true || rules?.Progression == null || acquisition == null)
                 return MonsterProgressionRules.Invalid;
             var terms = rules.Progression;
             var finalOwned = MonsterContinuity.Owned(final).ToDictionary(item => item.Id, item => item.Option, StringComparer.Ordinal);
-            var priorOwned = MonsterContinuity.Owned(owned.State).ToDictionary(item => item.Id, item => item.Option, StringComparer.Ordinal);
+            var priorOwned = MonsterContinuity.Owned(before).ToDictionary(item => item.Id, item => item.Option, StringComparer.Ordinal);
             var byId = prior.Records.ToDictionary(record => record.AssignmentId, record => record.Copy(), StringComparer.Ordinal);
             var acquisitions = new Dictionary<string, MonsterDraftIntent>(StringComparer.Ordinal);
             var ordered = intents.ToArray();

@@ -35,14 +35,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         [Serializable]
-        private sealed class Row
+        internal sealed class Row
         {
             public string Id = null, Kind = null, ProfileId = null;
             public int[] Values = null;
         }
 
         [Serializable]
-        private sealed class Manifest
+        internal sealed class Manifest
         {
             public Row[] Rows = null;
         }
@@ -628,11 +628,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 confirmed.Runtime.spatialFloors.Length != 0 || spatial.Floors.Length != 1)
                 throw new InvalidOperationException(Invalid);
             var next = confirmed.Fork();
+            ReplaceNativeSpatial(next, spatial, mana);
+            confirmed = next;
+        }
+
+        internal void ApplyNativeRoomContent(FineNativeRoomContent.Effect edit)
+        {
+            RequireIdle();
+            if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) || confirmed.Expeditions.Count != 0 ||
+                confirmed.Runtime.spatialFloors.Length != 1 || edit.Spatial.Floors.Length != 1)
+                throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            ReplaceNativeSpatial(next, edit.Spatial, edit.Mana);
+            next.Apparatus = edit.Apparatus;
+            next.Continuity = edit.Continuity;
+            confirmed = next;
+        }
+
+        private static void ReplaceNativeSpatial(State next, DetachedCanonicalSpatialSaveState spatial, double mana)
+        {
             next.Runtime.validatedCanonicalSpatialState = spatial;
             next.Runtime.canonicalSpatialAuthority = spatial.Authority;
             next.Runtime.spatialFloors = spatial.Floors;
             next.Runtime.structureRuntime.ManaReserve = mana;
-            confirmed = next;
         }
 
         private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,

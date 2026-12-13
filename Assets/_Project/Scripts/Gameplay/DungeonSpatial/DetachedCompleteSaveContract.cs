@@ -39,18 +39,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private byte[] fineManifest;
         internal string FineRecoveryDigest { get; private set; }
         internal TimeService FineObservationOwner { get; private set; }
+        internal Economy.ContentAcquisitionEconomySnapshot FineContentPricing { get; private set; }
         internal bool IsFineNative => FineRecoveryDigest != null;
         internal int WritableSchema => IsFineNative ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
             RecoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
                 CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
 
-        internal void BindFineNative(byte[] manifest, TimeService observationOwner = null)
+        internal void BindFineNative(byte[] manifest, TimeService observationOwner = null,
+            Economy.ContentAcquisitionEconomySnapshot contentPricing = null)
         {
             if (IsFineNative || RecoveryContext == null || RecoveryInputs?.Monsters.HasRevivalRestoration != true)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             FineRecoveryDigest = RecoveryContext.FineSuccessorDigest(manifest);
             fineManifest = (byte[])manifest.Clone();
             FineObservationOwner = observationOwner;
+            FineContentPricing = contentPricing;
         }
 
         internal byte[] GetFineManifest() => (byte[])fineManifest.Clone();
@@ -293,8 +296,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (result.MonsterContinuity.HasInvestment && (context.RecoveryInputs?.Economy == null ||
                 result.MonsterContinuity.Records.Any(record =>
                     !record.Investment.PaymentsWithin(context.RecoveryInputs.Economy.ManaCapacity)))) return Failure();
+            bool fine = schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction;
             if (!DetachedCanonicalProductionSemanticValidation.Validate(result.State, context.Production,
-                context.Configuration, limits.Spatial, context.RoomContentOccupancy, true).IsValid)
+                context.Configuration, limits.Spatial, context.RoomContentOccupancy, true, nativeRoomPlacement: fine).IsValid)
                 return Failure();
             var trapPermission = CanonicalSaveSchemaVersions.HasTrapApparatus(schemaVersion)
                 ? context.RecoveryInputs?.TrapPermission(result.CompletedResearch) : null;
@@ -303,7 +307,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return Failure();
             if (!PhaseSixFloorKnowledge.Validate(result.FloorKnowledge, result.State,
                     DungeonBuilder.M0.Gameplay.RunSimulation.PhaseSixRunConfigValidation.MaximumSupportedActiveFloors)) return Failure();
-            bool fine = schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction;
             FineSavePublicationBinding publication = null;
             if (fine && !(reconstruction == null ? FineNativeBootstrap.TryValidate(bytes, context, result, out publication) :
                 reconstruction.TryBind(bytes, context, result, out publication))) return Failure();

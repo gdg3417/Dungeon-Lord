@@ -8,7 +8,7 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     public enum DraftDurability { Acknowledged, Pending, Failed, Unknown }
-    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9, FineReposition = 10, FineStarter = 11 }
+    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9, FineReposition = 10, FineStarter = 11, FineRoomContent = 12 }
 
     [Serializable]
     public sealed class DungeonDraftConstruction
@@ -64,6 +64,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         [NonSerialized] internal MonsterDraftIntent Monster;
         [NonSerialized] internal FineDraftReposition FineReposition;
         [NonSerialized] internal FineStarterIntent FineStarter;
+        [NonSerialized] internal FineRoomContentIntent FineRoomContent;
         internal StructuralRouteRenovation RouteRenovation => RouteRenovations?.Length == 1 ? RouteRenovations[0] : null;
         internal DungeonDraftRouteInsertion RouteInsertion => RouteInsertions?.Length == 1 ? RouteInsertions[0] : null;
         internal DungeonDraftIndependentRoomPlacement IndependentRoomPlacement =>
@@ -78,6 +79,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             copy.Monster = Monster?.Copy();
             copy.FineReposition = FineReposition?.Copy();
             copy.FineStarter = FineStarter?.Copy();
+            copy.FineRoomContent = FineRoomContent?.Copy();
             return copy;
         }
         internal bool HasExactPayload
@@ -90,7 +92,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     ContentRepositions.Length + RoomMovements.Length + RoomConstructions.Length +
                     RoomContentChanges.Length + IndependentRoomPlacements.Length + RouteInsertions.Length +
                     RouteRenovations.Length + (CorridorTrap == null ? 0 : 1) + (Monster == null ? 0 : 1) +
-                    (FineReposition == null ? 0 : 1) + (FineStarter == null ? 0 : 1) != 1) return false;
+                    (FineReposition == null ? 0 : 1) + (FineStarter == null ? 0 : 1) + (FineRoomContent == null ? 0 : 1) != 1) return false;
                 switch (Kind)
                 {
                     case DungeonDraftCommandKind.ContentReposition: return ContentReposition != null;
@@ -110,6 +112,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     case DungeonDraftCommandKind.Monster: return Monster?.HasExactPayload == true;
                     case DungeonDraftCommandKind.FineReposition: return FineReposition?.HasExactPayload == true;
                     case DungeonDraftCommandKind.FineStarter: return FineStarter?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.FineRoomContent: return FineRoomContent?.HasExactPayload == true;
                     default: return false;
                 }
             }
