@@ -30,49 +30,80 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             binding = null;
             try
             {
-                if (!context.IsFineNative || !common.IsValid || common.State.Floors.Length != 0 ||
-                    common.State.Authority.CreationKind != CanonicalSpatialCreationKind.NativeCanonical ||
-                    !common.LivingDungeon.IsDormant || common.TimeProvenance?.Episode != null ||
-                    common.TimeProvenance?.RecoveryContextSha256 != context.FineRecoveryDigest) return false;
+                var validation = new ColdValidation(bytes, context);
+                while (!validation.Continue(64)) { }
+                return validation.TryBind(bytes, context, common, out binding);
+            }
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
+                error is OverflowException || error is FormatException || error is InvalidOperationException)
+            { return false; }
+        }
+
+        internal sealed class ColdValidation
+        {
+            private readonly byte[] candidate;
+            private readonly DetachedCurrentTargetValidationContext context;
+            private readonly ContractJsonNode origin;
+            private readonly FineForegroundReference reference;
+            private readonly string id;
+            private readonly long sequence;
+            private readonly ReplayCursor replay;
+
+            internal ColdValidation(byte[] bytes, DetachedCurrentTargetValidationContext context)
+            {
+                if (context?.IsFineNative != true || bytes == null) throw new InvalidDataException(Invalid);
+                this.context = context;
+                candidate = (byte[])bytes.Clone();
                 var limits = context.Limits.Serialized;
-                var root = ReadRoot(bytes, limits, true);
+                var root = ReadRoot(candidate, limits, true);
                 var primary = root.Fields[2].Value;
                 var owner = root.Fields[3].Value;
                 var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
                 if (!ContractJson.ValidateShape(owner,
                     new[] { "SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference" }, issues) ||
                     !ContractJson.Int(owner.Fields[0].Value, out int registration) || registration != FineSuccessorRegistry.SpatialRegistration ||
-                    !ContractJson.String(owner.Fields[1].Value, out string id) ||
+                    !ContractJson.String(owner.Fields[1].Value, out id) ||
                     !long.TryParse(owner.Fields[2].Value.Text, System.Globalization.NumberStyles.None,
-                        System.Globalization.CultureInfo.InvariantCulture, out long sequence) ||
-                    !ContractJson.String(owner.Fields[4].Value, out string encoded)) return false;
-                var origin = owner.Fields[3].Value;
+                        System.Globalization.CultureInfo.InvariantCulture, out sequence) || sequence < 1 ||
+                    !ContractJson.String(owner.Fields[4].Value, out string encoded)) throw new InvalidDataException(Invalid);
+                origin = owner.Fields[3].Value;
                 string rootIdentity = Identity(origin, limits);
                 if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded),
-                    limits, out var reference) || reference.RootIdentity != rootIdentity ||
+                    limits, out reference) || reference.RootIdentity != rootIdentity ||
                     reference.ConfirmedIdentity != Identity(primary, limits) || reference.RecoveryContext != context.FineRecoveryDigest ||
-                    !bytes.AsSpan().SequenceEqual(Encode(primary, origin, id, sequence, reference, limits))) return false;
+                    !candidate.AsSpan().SequenceEqual(Encode(primary, origin, id, sequence, reference, limits)))
+                    throw new InvalidDataException(Invalid);
 
-                var wall = common.TimeProvenance.AccountedBoundary;
                 if (sequence == 1)
                 {
                     if (reference.Inputs.Count != 0 || reference.AcceptedThrough != 0 ||
                         !reference.ProcessedThrough.Equals(new FineOuterTime(0, 0)) ||
-                        reference.ConfirmedIdentity != rootIdentity) return false;
+                        reference.ConfirmedIdentity != rootIdentity) throw new InvalidDataException(Invalid);
                 }
-                else
+                else replay = new ReplayCursor(origin, context, id, sequence, reference);
+            }
+
+            internal bool Continue(int work) => replay == null || replay.Continue(work);
+
+            internal bool TryBind(byte[] bytes, DetachedCurrentTargetValidationContext caller,
+                DetachedCompleteSaveValidationResult common, out FineSavePublicationBinding binding)
+            {
+                binding = null;
+                if (!ReferenceEquals(context, caller) || !candidate.AsSpan().SequenceEqual(bytes) ||
+                    !common.IsValid || common.State.Floors.Length != 0 ||
+                    common.State.Authority.CreationKind != CanonicalSpatialCreationKind.NativeCanonical ||
+                    !common.LivingDungeon.IsDormant || common.TimeProvenance?.Episode != null ||
+                    common.TimeProvenance?.RecoveryContextSha256 != context.FineRecoveryDigest) return false;
+                if (replay != null)
                 {
-                    var replay = Replay(origin, context, id, sequence, reference, out wall);
-                    var regenerated = ConfirmedPrimary(origin, replay, context.Limits);
-                    if (!bytes.AsSpan().SequenceEqual(Encode(regenerated, origin, id, sequence, reference, limits)))
+                    if (!replay.Complete) return false;
+                    var regenerated = ConfirmedPrimary(origin, replay.Coordinator, context.Limits);
+                    if (!candidate.AsSpan().SequenceEqual(Encode(regenerated, origin, id, sequence, reference, context.Limits.Serialized)))
                         return false;
                 }
-                binding = new FineSavePublicationBinding(id, sequence, reference, wall);
+                binding = new FineSavePublicationBinding(id, sequence, reference, replay?.Wall ?? common.TimeProvenance.AccountedBoundary);
                 return true;
             }
-            catch (Exception error) when (error is IOException || error is InvalidDataException ||
-                error is ArgumentException || error is OverflowException || error is FormatException || error is InvalidOperationException)
-            { return false; }
         }
 
         internal static byte[] Accept(byte[] original, FineSavePublicationBinding prior,
@@ -98,7 +129,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (prior == null || prior.Reference.ProcessedThrough.Equals(new FineOuterTime(prior.Reference.AcceptedThrough, 0))) return null;
             var limits = context.Limits.Serialized;
             var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
-            var replay = Replay(origin, context, prior.SaveId, prior.Sequence, prior.Reference, out _);
+            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
+            while (!cursor.Continue(64)) { }
+            var replay = cursor.Coordinator;
             AdvanceCut(replay);
             var primary = ConfirmedPrimary(origin, replay, context.Limits);
             var next = Reference(replay, prior.Reference.RootIdentity, context.FineRecoveryDigest,
@@ -106,51 +139,92 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
         }
 
-        private static FineDetachedForeground Replay(ContractJsonNode origin, DetachedCurrentTargetValidationContext context,
-            string id, long sequence, FineForegroundReference reference, out UnixTimePoint wall)
+        private sealed class ReplayCursor
         {
-            var limits = context.Limits.Serialized;
-            var initialReference = FineForegroundReference.Create(reference.RootIdentity, context.FineRecoveryDigest,
-                reference.RootIdentity, 0, new FineOuterTime(0, 0), 0,
-                Array.Empty<FineForegroundReference.RecordedInput>(), limits);
-            // A genesis contains only the canonical primary. Its validation
-            // cannot depend on replaying the outer reference being checked.
-            var genesisBytes = Encode(origin, origin, id, 1, initialReference, limits);
-            var genesis = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(genesisBytes, context);
-            var replay = FineDetachedForeground.OpenNativeEmptyReplay(genesis, context, context.GetFineManifest());
-            wall = genesis.TimeProvenance.AccountedBoundary;
-            long replayedSequence = 1;
-            byte[] predecessor = genesisBytes;
-            for (int i = 0; i < reference.Inputs.Count; i++)
-            {
-                var input = reference.Inputs[i];
-                if (input.Kind != FineForegroundReference.InputKind.Observe || !input.At.Equals(replay.ProcessedThrough) ||
-                    input.WallEndpoint.CompareTo(wall) < 0 || input.Predecessor != SpatialContractSha256.Compute(predecessor))
-                    throw new InvalidDataException(Invalid);
+            private readonly ContractJsonNode origin;
+            private readonly DetachedCurrentTargetValidationContext context;
+            private readonly string id;
+            private readonly long sequence;
+            private readonly FineForegroundReference reference;
+            private readonly SpatialSerializedInputLimits limits;
+            private int inputIndex;
+            private long replayedSequence = 1;
+            private byte[] predecessor;
+            private bool needsHorizon = true;
 
-                replay.ReplayNativeHorizon(input.AcceptedThrough);
-                wall = input.WallEndpoint;
-                replayedSequence = checked(replayedSequence + 1);
-                var target = i + 1 == reference.Inputs.Count ? reference.ProcessedThrough : reference.Inputs[i + 1].At;
-                while (replay.ProcessedThrough.CompareTo(target) < 0)
-                {
-                    if (replayedSequence >= sequence) throw new InvalidDataException(Invalid);
-                    AdvanceCut(replay);
-                    replayedSequence = checked(replayedSequence + 1);
-                }
-                if (!replay.ProcessedThrough.Equals(target)) throw new InvalidDataException(Invalid);
-                if (i + 1 < reference.Inputs.Count)
-                {
-                    var primary = ConfirmedPrimary(origin, replay, context.Limits);
-                    var prefix = Reference(replay, reference.RootIdentity, context.FineRecoveryDigest,
-                        Identity(primary, limits), reference.Inputs.Take(i + 1), limits);
-                    predecessor = Encode(primary, origin, id, replayedSequence, prefix, limits);
-                }
+            internal FineDetachedForeground Coordinator { get; }
+            internal UnixTimePoint Wall { get; private set; }
+            internal bool Complete { get; private set; }
+
+            internal ReplayCursor(ContractJsonNode origin, DetachedCurrentTargetValidationContext context,
+                string id, long sequence, FineForegroundReference reference)
+            {
+                this.origin = origin;
+                this.context = context;
+                this.id = id;
+                this.sequence = sequence;
+                this.reference = reference;
+                limits = context.Limits.Serialized;
+                var initialReference = FineForegroundReference.Create(reference.RootIdentity, context.FineRecoveryDigest,
+                    reference.RootIdentity, 0, new FineOuterTime(0, 0), 0,
+                    Array.Empty<FineForegroundReference.RecordedInput>(), limits);
+                // Genesis validation cannot depend on replay of the enclosing reference.
+                predecessor = Encode(origin, origin, id, 1, initialReference, limits);
+                var genesis = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(predecessor, context);
+                Coordinator = FineDetachedForeground.OpenNativeEmptyReplay(genesis, context, context.GetFineManifest());
+                Wall = genesis.TimeProvenance.AccountedBoundary;
             }
-            if (replayedSequence != sequence || replay.AcceptedThrough.Milliseconds != reference.AcceptedThrough ||
-                !replay.ProcessedThrough.Equals(reference.ProcessedThrough) || replay.ClosedThrough != reference.ClosedThrough)
-                throw new InvalidDataException(Invalid);
-            return replay;
+
+            internal bool Continue(int work)
+            {
+                if (work <= 0) throw new ArgumentOutOfRangeException(nameof(work));
+                while (!Complete && work-- > 0)
+                {
+                    if (inputIndex == reference.Inputs.Count)
+                    {
+                        if (replayedSequence != sequence || Coordinator.AcceptedThrough.Milliseconds != reference.AcceptedThrough ||
+                            !Coordinator.ProcessedThrough.Equals(reference.ProcessedThrough) || Coordinator.ClosedThrough != reference.ClosedThrough)
+                            throw new InvalidDataException(Invalid);
+                        Complete = true;
+                    }
+                    else if (needsHorizon)
+                    {
+                        var input = reference.Inputs[inputIndex];
+                        if (input.Kind != FineForegroundReference.InputKind.Observe || !input.At.Equals(Coordinator.ProcessedThrough) ||
+                            input.WallEndpoint.CompareTo(Wall) < 0 || input.Predecessor != SpatialContractSha256.Compute(predecessor))
+                            throw new InvalidDataException(Invalid);
+                        Coordinator.ReplayNativeHorizon(input.AcceptedThrough);
+                        Wall = input.WallEndpoint;
+                        replayedSequence = checked(replayedSequence + 1);
+                        needsHorizon = false;
+                    }
+                    else
+                    {
+                        var target = inputIndex + 1 == reference.Inputs.Count ? reference.ProcessedThrough : reference.Inputs[inputIndex + 1].At;
+                        int relation = Coordinator.ProcessedThrough.CompareTo(target);
+                        if (relation < 0)
+                        {
+                            if (replayedSequence >= sequence) throw new InvalidDataException(Invalid);
+                            AdvanceCut(Coordinator);
+                            replayedSequence = checked(replayedSequence + 1);
+                        }
+                        else
+                        {
+                            if (relation != 0) throw new InvalidDataException(Invalid);
+                            inputIndex++;
+                            if (inputIndex < reference.Inputs.Count)
+                            {
+                                var primary = ConfirmedPrimary(origin, Coordinator, context.Limits);
+                                var prefix = Reference(Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
+                                    Identity(primary, limits), reference.Inputs.Take(inputIndex), limits);
+                                predecessor = Encode(primary, origin, id, replayedSequence, prefix, limits);
+                            }
+                            needsHorizon = true;
+                        }
+                    }
+                }
+                return Complete;
+            }
         }
 
         private static void AdvanceCut(FineDetachedForeground replay)

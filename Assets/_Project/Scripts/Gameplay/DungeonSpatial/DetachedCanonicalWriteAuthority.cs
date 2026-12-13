@@ -571,44 +571,101 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static NativeCanonicalSaveResult OpenFineBootstrap(string path, ISpatialMigrationFileSystem files,
             DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
         {
-            if (context?.IsFineNative != true)
-                return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
-            try
+            var opener = new FineColdOpen(path, files, context, limits);
+            while (!opener.Continue(64)) { }
+            return opener.Result;
+        }
+
+        internal sealed class FineColdOpen
+        {
+            private readonly string path;
+            private readonly ISpatialMigrationFileSystem files;
+            private readonly DetachedCurrentTargetValidationContext context;
+            private readonly SaveSpatialMigrationLimitsProfile limits;
+            private readonly byte[] candidate;
+            private readonly FineNativeBootstrap.ColdValidation reconstruction;
+            internal NativeCanonicalSaveResult Result { get; private set; }
+
+            internal FineColdOpen(string path, ISpatialMigrationFileSystem files,
+                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
             {
-                if (string.IsNullOrEmpty(path) || System.IO.Path.GetFullPath(path) != path ||
-                    !files.IsPathContainedWithoutRedirection(System.IO.Path.GetDirectoryName(path), path))
-                    return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
-                if (files.Exists(path))
+                this.path = path;
+                this.files = files;
+                this.context = context;
+                this.limits = limits;
+                if (context?.IsFineNative != true)
                 {
-                    var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
-                    if (ContractJson.TryParse(files.ReadAllBytes(path), limits.Canonical.Serialized, issues, out var root) &&
-                        root.Kind == ContractJsonKind.Object && root.Fields.Count >= 3 &&
-                        root.Fields[0].Key == "schema" && root.Fields[0].Value.Text == "save_root" &&
-                        root.Fields[1].Key == "schemaVersion" && root.Fields[2].Key == "primary" &&
-                        root.Fields[2].Value.Kind == ContractJsonKind.Object &&
-                        ContractJson.Int(root.Fields[1].Value, out int schema) && schema >= 1 &&
-                        schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction)
-                        return new NativeCanonicalSaveResult(RecoveryEpisode.ObsoleteDevelopmentSave, null, null, null);
+                    Fail(RecoveryEpisode.ContextMismatch);
+                    return;
                 }
-                DetachedCompleteSaveValidationResult validated = null;
-                var state = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                    bytes =>
+                try
+                {
+                    if (string.IsNullOrEmpty(path) || System.IO.Path.GetFullPath(path) != path ||
+                        !files.IsPathContainedWithoutRedirection(System.IO.Path.GetDirectoryName(path), path))
                     {
-                        if (validated == null || !validated.GetBytes().AsSpan().SequenceEqual(bytes))
-                            validated = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
-                        return validated.FinePublication;
-                    }, out var active);
-                if (state == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
-                {
-                    var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
-                    var validation = reopened.ForegroundValidation;
-                    if (reopened.IsSuccess && validation?.FinePublication != null &&
-                        CanonicalMvpRouteProjection.TryPublishValidated(validation, context.Production, out var runtime, out _))
-                        return new NativeCanonicalSaveResult(null, reopened.Session, validation, runtime);
+                        Fail(RecoveryRequiredReason);
+                        return;
+                    }
+                    if (files.Exists(path) && IsObsolete(files.ReadAllBytes(path)))
+                    {
+                        Fail(RecoveryEpisode.ObsoleteDevelopmentSave);
+                        return;
+                    }
+
+                    // Acquire only the exact receipt-selected bytes. Returning
+                    // no validation proof makes the H1 probe read-only.
+                    byte[] selected = null;
+                    ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
+                        bytes => { selected = bytes; return null; }, out _);
+                    candidate = selected;
+                    if (candidate == null) Fail(RecoveryRequiredReason);
+                    else reconstruction = new FineNativeBootstrap.ColdValidation(candidate, context);
                 }
+                catch { Fail(RecoveryRequiredReason); }
             }
-            catch { }
-            return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+
+            internal bool Continue(int work)
+            {
+                if (work <= 0) throw new ArgumentOutOfRangeException(nameof(work));
+                if (Result != null) return true;
+                try
+                {
+                    if (!reconstruction.Continue(work)) return false;
+                    var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, reconstruction);
+                    if (validated.FinePublication != null)
+                    {
+                        var state = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
+                            bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active);
+                        if (state == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
+                        {
+                            var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
+                            if (reopened.IsSuccess &&
+                                CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out var runtime, out _))
+                            {
+                                Result = new NativeCanonicalSaveResult(null, reopened.Session, validated, runtime);
+                                return true;
+                            }
+                        }
+                    }
+                }
+                catch { }
+                Fail(RecoveryRequiredReason);
+                return true;
+            }
+
+            private void Fail(string reason) => Result = new NativeCanonicalSaveResult(reason, null, null, null);
+
+            private bool IsObsolete(byte[] bytes)
+            {
+                var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
+                return ContractJson.TryParse(bytes, limits.Canonical.Serialized, issues, out var root) &&
+                    root.Kind == ContractJsonKind.Object && root.Fields.Count >= 3 &&
+                    root.Fields[0].Key == "schema" && root.Fields[0].Value.Text == "save_root" &&
+                    root.Fields[1].Key == "schemaVersion" && root.Fields[2].Key == "primary" &&
+                    root.Fields[2].Value.Kind == ContractJsonKind.Object &&
+                    ContractJson.Int(root.Fields[1].Value, out int schema) && schema >= 1 &&
+                    schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction;
+            }
         }
 
         private DetachedCanonicalWriteResult PrepareAndPersist(string activePath,

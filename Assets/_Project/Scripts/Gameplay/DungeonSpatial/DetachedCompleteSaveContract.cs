@@ -217,6 +217,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCurrentTargetValidationContext context) =>
             context == null ? Failure() : ParseValidateContextAndRoundTrip(bytes, context, context.WritableSchema, true);
 
+        internal static DetachedCompleteSaveValidationResult ParseValidateNativeReadback(byte[] bytes,
+            DetachedCurrentTargetValidationContext context, FineNativeBootstrap.ColdValidation reconstruction) =>
+            context?.IsFineNative != true || reconstruction == null ? Failure() :
+                ParseValidateContextAndRoundTrip(bytes, context, context.WritableSchema, true, reconstruction);
+
         // Historical context validation proves production semantics, but grants no writable session authority.
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaFifteenAndRoundTrip(
             byte[] bytes, DetachedCurrentTargetValidationContext context) =>
@@ -244,7 +249,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.TrapApparatusIntroduction, false);
 
         private static DetachedCompleteSaveValidationResult ParseValidateContextAndRoundTrip(byte[] bytes,
-            DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget)
+            DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget,
+            FineNativeBootstrap.ColdValidation reconstruction = null)
         {
             using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.CompleteValidation);
             if (context == null) return Failure();
@@ -299,7 +305,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     DungeonBuilder.M0.Gameplay.RunSimulation.PhaseSixRunConfigValidation.MaximumSupportedActiveFloors)) return Failure();
             bool fine = schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction;
             FineSavePublicationBinding publication = null;
-            if (fine && !FineNativeBootstrap.TryValidate(bytes, context, result, out publication)) return Failure();
+            if (fine && !(reconstruction == null ? FineNativeBootstrap.TryValidate(bytes, context, result, out publication) :
+                reconstruction.TryBind(bytes, context, result, out publication))) return Failure();
 
             // Registration 24 owns the fine envelope. Its inherited empty
             // structural shell uses the unchanged authored-route layout contract.

@@ -3363,11 +3363,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
             CollectionAssert.AreEqual(old, files.ReadAllBytes(fixture.ActivePath));
 
+            var pausedOpen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile);
+            Assert.That(pausedOpen.Continue(1), Is.False);
+            Assert.That(pausedOpen.Result, Is.Null, "A work grant cannot publish reconstruction in progress.");
+            CollectionAssert.AreEqual(exact, files.ReadAllBytes(path));
+            CollectionAssert.AreEqual(receipt, files.ReadAllBytes(receiptPath));
+
             var processedCuts = new ReceiptCrashSnapshots(files);
             var processed = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
                 published.Session, context, fixture.Profile);
             Assert.That(processed.IsSuccess, Is.True, processed.Reason);
             Assert.That(processed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(1));
+            while (!pausedOpen.Continue(1)) { }
+            Assert.That(pausedOpen.Result?.IsSuccess, Is.False, "The active publication changed while validation was paused.");
+            var resumed = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile);
+            int grants = 0;
+            while (!resumed.Continue(1)) grants++;
+            Assert.That(grants, Is.GreaterThan(1));
+            Assert.That(resumed.Result.IsSuccess, Is.True, resumed.Result.Reason);
+            CollectionAssert.AreEqual(processed.Session.GetCurrentBytes(), resumed.Result.Session.GetCurrentBytes());
             Assert.That(processedCuts.Snapshots.Count, Is.GreaterThan(10));
             foreach (var snapshot in processedCuts.Snapshots)
             {
