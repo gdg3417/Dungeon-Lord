@@ -3921,9 +3921,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(true, true, TestName = "H1FineNativeConcurrentColdReopenAndWaitingLanding")]
+        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled, bool concurrent)
         {
             if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
             var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
@@ -4061,6 +4062,178 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(freshlyOpened.Validation.FinePublication.Reference.Inputs.Last().Kind,
                 Is.EqualTo(FineForegroundReference.InputKind.FloorActivation));
             TestContext.WriteLine($"native authored Floor 2 active, publication={freshlyOpened.Validation.FinePublication.Sequence}, path={path}");
+            if (concurrent) QualifyConcurrent(freshlyOpened);
+
+            void QualifyConcurrent(NativeCanonicalSaveResult opened)
+            {
+                var wall = new Clock();
+                var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds,
+                    inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall, () => wall.Seconds - 100d);
+                var liveContext = Context(floors, time);
+                var live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                Assert.That(live.IsSuccess, Is.True, live.Reason);
+                CollectionAssert.AreEqual(opened.Session.GetCurrentBytes(), live.Session.GetCurrentBytes());
+                var roomContent = new FineRoomContentIntent { FloorInstanceId = second, PriceIdentity = acquisition.Identity,
+                    Purchases = new[] {
+                        Buy(MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 0, 0),
+                        Buy(MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId, 2, 0),
+                        Buy(MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId, 6, 6)
+                    }};
+                var contentStore = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(path, files, live.Session, liveContext, fixture.Profile);
+                var contents = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
+                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(live.Session.GetCurrentBytes()),
+                    RuleIdentity = liveContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
+                var initialJournal = DungeonDraftFormat.Encode(contents);
+                Assert.That(contentStore.Write(null, initialJournal), Is.True);
+                contents.PrefixSequence = 1;
+                contents.Commands = new[] { roomContent.Command(1) };
+                var committedJournal = DungeonDraftFormat.Encode(contents);
+                Assert.That(contentStore.Write(initialJournal, committedJournal), Is.True);
+                live = DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(path, files, live.Session, liveContext,
+                    fixture.Profile, committedJournal, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+                Assert.That(live.IsSuccess, Is.True, live.Reason);
+                time.AdoptFineForeground(live);
+
+                FineDetachedForeground.NativeExecution Execution() => live.Validation.FinePublication.Execution;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                double publicationMs = 0, cutMs = 0;
+                int cuts = 0, bounds = 0;
+                int incumbent = 0, incoming = 0, terminalsAtOverlap = 0;
+                bool overlapSeen = false, waited = false, secondLanded = false, destinationRecovered = false, crossedTrap = false;
+                bool waitingReopened = false, crossingReopened = false;
+                string secondTrap = live.Validation.State.Floors.Single(item => item.FloorIndex == 1).RoomContents.Assignments
+                    .Single(item => item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
+                Admit();
+                for (int i = 0; i < 100 && (!secondLanded || Execution().TerminalCount < terminalsAtOverlap + 2); i++)
+                {
+                    var owners = Execution().OccupiedFloors;
+                    if (!owners.ContainsKey(floor) && !overlapSeen)
+                    {
+                        if (owners.TryGetValue(second, out var explorer))
+                        {
+                            incumbent = explorer.Sequence;
+                            incoming = live.RuntimeProjection.runHistory.NextRunSequence;
+                            terminalsAtOverlap = Execution().TerminalCount;
+                            Admit();
+                            var together = Execution().OccupiedFloors;
+                            Assert.That(together[second].Sequence, Is.EqualTo(incumbent));
+                            Assert.That(together[floor].Sequence, Is.EqualTo(incoming));
+                            Assert.That(together[floor].AdmittedAt.CompareTo(together[second].AdmittedAt), Is.Positive);
+                            int expectedNext = live.RuntimeProjection.runHistory.NextRunSequence;
+                            var prevented = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files,
+                                live.Session, liveContext, fixture.Profile);
+                            Assert.That(prevented.IsSuccess, Is.False);
+                            Assert.That(live.RuntimeProjection.runHistory.NextRunSequence, Is.EqualTo(expectedNext));
+                            time.AdoptFineForeground(live);
+                            overlapSeen = true;
+                        }
+                        else Admit();
+                    }
+
+                    wall.Seconds++;
+                    var observe = time.CaptureForegroundObservation(live.Session);
+                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                    live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
+                        fixture.Profile, observe);
+                    publicationMs += elapsed.Elapsed.TotalMilliseconds;
+                    Assert.That(live.IsSuccess, Is.True, live.Reason);
+                    time.AdoptFineForeground(live);
+                    if (overlapSeen && bounds == 0)
+                    {
+                        var liveBytes = live.Session.GetCurrentBytes();
+                        var coldContext = Context(floors, time);
+                        var check = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
+                        elapsed.Restart();
+                        int grants = 1;
+                        while (!check.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
+                        Assert.That(check.Result.IsSuccess, Is.True, check.Result.Reason);
+                        Assert.That(check.Result.Validation.FinePublication.Execution.Identity, Is.EqualTo(Execution().Identity));
+                        Assert.That(check.Result.Validation.FinePublication.Execution.OccupiedFloors.Count, Is.EqualTo(2));
+                        Assert.That(check.Result.Validation.FinePublication.Reference.AcceptedThrough,
+                            Is.GreaterThan(check.Result.Validation.FinePublication.Reference.ClosedThrough));
+                        CollectionAssert.AreEqual(liveBytes, check.Result.Session.GetCurrentBytes());
+                        TestContext.WriteLine($"native concurrent cold reopen: {elapsed.Elapsed.TotalMilliseconds:F2} ms, {grants} grants, {liveBytes.Length} serialized bytes");
+                        liveContext = coldContext;
+                        live = check.Result;
+                        time.AdoptFineForeground(live);
+                        bounds++;
+                    }
+                    while (live.Validation.FinePublication.Reference.ClosedThrough < live.Validation.FinePublication.Reference.AcceptedThrough)
+                    {
+                        elapsed.Restart();
+                        live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, liveContext, fixture.Profile);
+                        cutMs += elapsed.Elapsed.TotalMilliseconds;
+                        Assert.That(live.IsSuccess, Is.True, live.Reason);
+                        Assert.That(++cuts, Is.LessThan(1300));
+                        time.AdoptFineForeground(live);
+                        var currentOwners = Execution().OccupiedFloors;
+                        if (overlapSeen && currentOwners.TryGetValue(floor, out var queued) && queued.Sequence == incoming)
+                        {
+                            waited |= queued.WaitingForDestination;
+                            if (queued.WaitingForDestination && !waitingReopened)
+                            {
+                                ReopenCut("waiting for vacancy");
+                                Assert.That(Execution().OccupiedFloors[floor].WaitingForDestination, Is.True);
+                                waitingReopened = true;
+                            }
+                            if (queued.TransferDue.IsInitialized && !queued.WaitingForDestination && !crossingReopened)
+                            {
+                                ReopenCut("released during crossing");
+                                Assert.That(Execution().OccupiedFloors[floor].TransferDue, Is.EqualTo(queued.TransferDue));
+                                Assert.That(Execution().OccupiedFloors.ContainsKey(second), Is.False);
+                                crossingReopened = true;
+                            }
+                        }
+                        if (!live.Validation.TrapApparatus.IsReady(secondTrap)) crossedTrap = true;
+                        if (overlapSeen && currentOwners.TryGetValue(second, out var occupant) && occupant.Sequence == incoming)
+                        {
+                            secondLanded = true;
+                            destinationRecovered |= live.Validation.TrapApparatus.IsReady(secondTrap);
+                        }
+                    }
+                }
+                Assert.That(overlapSeen, Is.True, "No two-floor overlap was reached in the authored workload.");
+                Assert.That(bounds, Is.EqualTo(1));
+                Assert.That(waited && waitingReopened, Is.True, "The incoming party must wait while the incumbent holds Floor 2.");
+                Assert.That(crossingReopened, Is.True, "A release must leave a distinct in-flight transfer with source occupation.");
+                Assert.That(secondLanded, Is.True, "The incoming party never landed.");
+                Assert.That(crossedTrap && destinationRecovered, Is.True, "The spent destination trap must be restored before the incoming landing.");
+                Assert.That(Execution().TerminalCount, Is.EqualTo(terminalsAtOverlap + 2));
+                Assert.That(Execution().OccupiedFloors, Is.Empty);
+                var finished = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+                Assert.That(finished.IsSuccess, Is.True, finished.Reason);
+                CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finished.Session.GetCurrentBytes());
+                TestContext.WriteLine($"native concurrent runs={incumbent},{incoming}, cuts={cuts}, waiting={waited}, trap crossed={crossedTrap}, " +
+                    $"ready at landing={destinationRecovered}, accept ms={publicationMs:F2}, cut ms={cutMs:F2}, total ms={watch.Elapsed.TotalMilliseconds:F2}");
+
+                void ReopenCut(string name)
+                {
+                    string identity = Execution().Identity;
+                    byte[] previous = live.Session.GetCurrentBytes();
+                    var coldContext = Context(floors, time);
+                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                    var reopen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
+                    int grants = 1;
+                    while (!reopen.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
+                    Assert.That(reopen.Result.IsSuccess, Is.True, reopen.Result.Reason);
+                    CollectionAssert.AreEqual(previous, reopen.Result.Session.GetCurrentBytes());
+                    Assert.That(reopen.Result.Validation.FinePublication.Execution.Identity, Is.EqualTo(identity));
+                    liveContext = coldContext;
+                    live = reopen.Result;
+                    time.AdoptFineForeground(live);
+                    TestContext.WriteLine($"native reopen {name}: {elapsed.Elapsed.TotalMilliseconds:F2} ms, {grants} grants");
+                }
+
+                void Admit()
+                {
+                    live = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, live.Session, liveContext, fixture.Profile);
+                    Assert.That(live.IsSuccess, Is.True, live.Reason);
+                    time.AdoptFineForeground(live);
+                }
+                FineRoomPurchase Buy(string category, string option, int x, int y) => new FineRoomPurchase {
+                    CategoryId = category, OptionId = option, Location = new FineDraftLocation { RoomInstanceId = newRoom, Segment = -1, X = x, Y = y }
+                };
+            }
 
             StructuralRouteRenovation SecondLink(string source, string destination, string from, string to, params TileCoordinate[] passage) =>
                 new StructuralRouteRenovation {
@@ -4072,13 +4245,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             NativeCanonicalSaveResult Purchase(DetachedCanonicalSaveSession session, bool online) =>
                 DetachedCanonicalWriteAuthority.ConstructFineFloorShell(path, files, session, context, fixture.Profile,
                     new GateEvaluationInput(RestrictedActionType.Purchase, online, false));
-            DetachedCurrentTargetValidationContext Context(FineFloorConstructionRules floorRules)
+            DetachedCurrentTargetValidationContext Context(FineFloorConstructionRules floorRules, TimeService time = null)
             {
                 var target = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                     inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 target.BindRecoveryInputs(inputs);
-                target.BindFineNative(manifest, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules);
+                target.BindFineNative(manifest, time, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules);
                 return target;
             }
             StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {

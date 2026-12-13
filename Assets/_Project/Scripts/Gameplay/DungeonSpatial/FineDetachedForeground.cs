@@ -544,6 +544,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal sealed class FloorObservation
         {
             internal FineOuterTime ProcessedAt { get; }
+            internal FineOuterTime AdmittedAt { get; }
             internal int Sequence { get; }
             internal bool ProtectedRetreat { get; }
             internal bool WaitingForDestination { get; }
@@ -555,6 +556,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 FineOuterTime transferDue, FineMotion motion, FineOuterTime origin)
             {
                 ProcessedAt = processedAt;
+                AdmittedAt = origin;
                 Sequence = sequence;
                 ProtectedRetreat = retreat;
                 WaitingForDestination = waiting;
