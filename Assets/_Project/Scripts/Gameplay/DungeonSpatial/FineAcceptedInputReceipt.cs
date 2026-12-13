@@ -277,6 +277,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 paths.RequireContained(files, creation);
                 if (!files.Exists(creation)) return refused;
                 var staged = files.ReadAllBytes(creation);
+                if (SpatialContractSha256.Compute(staged) != pending.Candidate) return refused;
                 if (!pending.Matches(staged, validate(staged), limits)) return refused;
                 files.MoveSameDirectoryAtomic(creation, paths.Active);
             }

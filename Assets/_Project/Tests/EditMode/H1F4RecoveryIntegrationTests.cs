@@ -3363,6 +3363,26 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
             CollectionAssert.AreEqual(old, files.ReadAllBytes(fixture.ActivePath));
 
+            var processedCuts = new ReceiptCrashSnapshots(files);
+            var processed = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
+                published.Session, context, fixture.Profile);
+            Assert.That(processed.IsSuccess, Is.True, processed.Reason);
+            Assert.That(processed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(1));
+            Assert.That(processedCuts.Snapshots.Count, Is.GreaterThan(10));
+            foreach (var snapshot in processedCuts.Snapshots)
+            {
+                var interruptedFiles = new Faults.DeterministicFileSystem();
+                foreach (var entry in snapshot.Files) interruptedFiles.Seed(entry.Key, entry.Value);
+                var recovered = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptedFiles, context, fixture.Profile);
+                Assert.That(recovered.IsSuccess, Is.True, snapshot.Cut + ": " + recovered.Reason);
+                var observed = recovered.Validation.FinePublication;
+                bool committed = processed.Session.GetCurrentBytes().SequenceEqual(snapshot.Files[path]);
+                Assert.That(observed.Sequence, Is.EqualTo(committed ? 3 : 2));
+                Assert.That(observed.Reference.ClosedThrough, Is.EqualTo(committed ? 1 : 0));
+                Assert.That(observed.Reference.AcceptedThrough, Is.EqualTo(1));
+                CollectionAssert.AreEqual(snapshot.Files[path], recovered.Session.GetCurrentBytes(), snapshot.Cut);
+            }
+
             void Refuse(byte[] save, byte[] evidence)
             {
                 files.Seed(path, save);
@@ -3490,6 +3510,27 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(saved, files.ReadAllBytes(path));
             TestContext.WriteLine($"native cuts through sequence {drained.Validation.FinePublication.Sequence}; " +
                 $"native bytes={saved.Length}, transcript bytes={drained.Validation.FinePublication.Reference.Encode(fixture.Profile.Canonical.Serialized).Length}, path={path}");
+            int initialTranscriptBytes = drained.Validation.FinePublication.Reference.Encode(fixture.Profile.Canonical.Serialized).Length;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            NativeCanonicalSaveResult sustained = drained;
+            for (int i = 0; i < 12; i++)
+            {
+                var (opened, clock, context) = ColdOpen();
+                long previous = opened.Validation.FinePublication.Reference.AcceptedThrough;
+                wall.Fraction += 10000;
+                var observation = clock.CaptureForegroundObservation(opened.Session);
+                sustained = Process(Accept(opened, observation, context), context);
+                Assert.That(sustained.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(previous + 1));
+                Assert.That(sustained.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
+                Assert.That(sustained.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(atTick.RuntimeProjection.structureRuntime.ManaReserve));
+            }
+            var retained = sustained.Validation.FinePublication.Reference;
+            int finalTranscriptBytes = retained.Encode(fixture.Profile.Canonical.Serialized).Length;
+            Assert.That(retained.Inputs.Count, Is.EqualTo(14));
+            Assert.That(finalTranscriptBytes, Is.GreaterThan(initialTranscriptBytes));
+            TestContext.WriteLine($"native repeated cold publication through sequence {sustained.Validation.FinePublication.Sequence}; " +
+                $"native bytes={files.ReadAllBytes(path).Length}, transcript bytes={initialTranscriptBytes}->{finalTranscriptBytes}, " +
+                $"elapsed {watch.Elapsed.TotalMilliseconds:F2} ms, path={path}");
 
             NativeCanonicalSaveResult Accept(NativeCanonicalSaveResult predecessor, ForegroundObservation observation,
                 DetachedCurrentTargetValidationContext context)

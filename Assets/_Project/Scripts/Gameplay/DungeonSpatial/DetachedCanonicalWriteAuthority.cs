@@ -590,11 +590,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction)
                         return new NativeCanonicalSaveResult(RecoveryEpisode.ObsoleteDevelopmentSave, null, null, null);
                 }
+                DetachedCompleteSaveValidationResult validated = null;
                 var state = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                    bytes => DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication, out var active);
+                    bytes =>
+                    {
+                        if (validated == null || !validated.GetBytes().AsSpan().SequenceEqual(bytes))
+                            validated = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
+                        return validated.FinePublication;
+                    }, out var active);
                 if (state == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
                 {
-                    var reopened = DetachedCanonicalSaveSession.OpenForegroundReadback(active, context, limits);
+                    var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
                     var validation = reopened.ForegroundValidation;
                     if (reopened.IsSuccess && validation?.FinePublication != null &&
                         CanonicalMvpRouteProjection.TryPublishValidated(validation, context.Production, out var runtime, out _))

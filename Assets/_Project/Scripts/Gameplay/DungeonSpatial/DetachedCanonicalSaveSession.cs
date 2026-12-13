@@ -282,6 +282,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
             => OpenCore(bytes, context, limits, true);
 
+        internal static DetachedCanonicalSaveSessionResult OpenVerifiedFineReadback(byte[] bytes,
+            DetachedCompleteSaveValidationResult validated, DetachedCurrentTargetValidationContext context,
+            SaveSpatialMigrationLimitsProfile limits)
+        {
+            if (context?.IsFineNative != true || limits == null || validated?.FinePublication == null ||
+                !validated.CurrentTargetValidated || validated.FinePublication.Reference.RecoveryContext != context.FineRecoveryDigest ||
+                !SameLimits(context.Limits, limits.Canonical) || bytes == null ||
+                !validated.GetBytes().AsSpan().SequenceEqual(bytes))
+                return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
+            return new DetachedCanonicalSaveSessionResult(
+                new DetachedCanonicalSaveSession(bytes, context, limits), null, null, validated);
+        }
+
         private static DetachedCanonicalSaveSessionResult OpenCore(byte[] bytes,
             DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, bool foreground)
         {
