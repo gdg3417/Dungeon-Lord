@@ -118,21 +118,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 refreshed.FloorInstanceId != preview.FloorInstanceId)
                 return Failure(refreshed.Reason ?? FloorConstructionService.StalePreviewReason);
 
-            double resultingMana = currentRuntime.structureRuntime.ManaReserve -
-                refreshed.Profile.ConstructionMana;
-            if (!StructuralEconomySnapshot.Nonnegative(resultingMana))
-                return Failure(FloorConstructionService.InsufficientManaReason);
-            var prior = owned.Investment.ToDictionary(value => value.StructureId,
-                StringComparer.Ordinal);
-            StructuralInvestmentRecord[] investment = StructuralInvestment.Zero(refreshed.Candidate)
-                .Select(value => prior.TryGetValue(value.StructureId, out StructuralInvestmentRecord retained)
-                    ? retained.Copy() : value).ToArray();
-            string shellId = StructuralInvestment.ShellId(refreshed.FloorInstanceId);
-            StructuralInvestmentRecord[] shellRecords = investment.Where(value =>
-                value.StructureId == shellId).ToArray();
-            if (shellRecords.Length != 1 || prior.ContainsKey(shellId))
-                return Failure(FloorConstructionService.IdentityInvalidReason);
-            shellRecords[0].ConstructionMana = refreshed.Profile.ConstructionMana;
+            string payment = FloorConstructionService.PreparePayment(refreshed, currentRuntime.structureRuntime.ManaReserve,
+                owned.Investment, out double resultingMana, out var investment);
+            if (payment != null) return Failure(payment);
             DetachedRecognizedSaveStateSnapshotResult snapshot =
                 DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, resultingMana, limits);
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);

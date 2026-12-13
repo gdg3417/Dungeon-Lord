@@ -395,6 +395,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return result;
         }
 
+        internal static string PreparePayment(FloorConstructionPreview preview, double availableMana,
+            IReadOnlyList<StructuralInvestmentRecord> previousInvestment, out double resultingMana,
+            out StructuralInvestmentRecord[] investment)
+        {
+            resultingMana = availableMana;
+            investment = null;
+            if (preview?.IsCommittable != true || previousInvestment == null)
+                return preview?.Reason ?? InvalidContextReason;
+
+            double balance = availableMana - preview.Profile.ConstructionMana;
+            if (!StructuralEconomySnapshot.Nonnegative(balance)) return InsufficientManaReason;
+            var prior = previousInvestment.ToDictionary(value => value.StructureId, StringComparer.Ordinal);
+            var revised = StructuralInvestment.Zero(preview.Candidate)
+                .Select(value => prior.TryGetValue(value.StructureId, out var retained) ? retained.Copy() : value).ToArray();
+            string shellId = StructuralInvestment.ShellId(preview.FloorInstanceId);
+            var shell = revised.Where(value => value.StructureId == shellId).ToArray();
+            if (shell.Length != 1 || prior.ContainsKey(shellId)) return IdentityInvalidReason;
+            shell[0].ConstructionMana = preview.Profile.ConstructionMana;
+            resultingMana = balance;
+            investment = revised;
+            return null;
+        }
+
         private static FloorConstructionPreview Fail(FloorConstructionPreview result, string reason)
         { result.Reason = reason; return result; }
 
