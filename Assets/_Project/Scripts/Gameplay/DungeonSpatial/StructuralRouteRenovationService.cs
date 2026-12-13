@@ -136,7 +136,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!IsLegalPartialRoute(floor.Layout))
                 return Fail(StructuralEditService.RequiredRouteReason);
             var configured = catalog.Floors.Single(value => value.FloorDefinitionId == floor.FloorDefinitionId);
-            var workload = new SpatialValidationWorkloadLimits(context.Limits.Canonical.Spatial.MaximumMaterializedTiles);
+            var workload = new SpatialValidationWorkloadLimits(context.SpatialLimits.Spatial.MaximumMaterializedTiles);
             var layout = FloorLayoutValidator.Validate(floor.Layout, configured, catalog.Rooms, catalog.Corridors,
                 workload, floor.FixedStructures, catalog.FixedStructures, CanonicalEditFloorTarget.Mode(floor));
             var issues = layout.Issues.Where(issue => !AllowsDuringRebuild(issue.Reason)).ToArray();

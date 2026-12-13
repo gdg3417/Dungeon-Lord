@@ -148,7 +148,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     PredecessorCommit = evidence.CommitHash ?? string.Empty,
                     JournalFormatVersion = intended.FormatVersion, RuleIdentity = intended.RuleIdentity,
                     Commands = sequence == 0 ? Array.Empty<DungeonDraftCommand>() : new[] { intended.Commands[(int)sequence - 1].Copy() } };
-                byte[] payload = IsFine ? Encode(FineDraftCandidateRecord.From(candidate)) : intended.FormatVersion == 2
+                byte[] payload = IsFine ? (candidate.Commands.Length == 1 &&
+                    candidate.Commands[0].Kind == DungeonDraftCommandKind.FineStarter
+                    ? Encode(FineStarterDraftCandidate.From(candidate)) : Encode(FineDraftCandidateRecord.From(candidate))) : intended.FormatVersion == 2
                     ? Encode(new DungeonDraftV1Candidate { Version = 1, DraftId = candidate.DraftId,
                         Baseline = candidate.Baseline, Sequence = sequence, PredecessorCommit = candidate.PredecessorCommit,
                         Commands = candidate.Commands.Select(DungeonDraftV2Command.From).ToArray() })
@@ -332,6 +334,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !Hex(journal.BaselineFingerprint, 64) || journal.Commands == null ||
                 !MatchesVocabulary(journal.FormatVersion, journal.BaselineFingerprint, journal.RuleIdentity) ||
                 journal.Commands.Length > limits.Raw.MaximumArrayElements || journal.PrefixSequence != journal.Commands.Length ||
+                journal.Commands.Length != 1 && journal.Commands.Any(command => command?.Kind == DungeonDraftCommandKind.FineStarter) ||
                 journal.Commands.Where((command, index) => command == null || !command.HasExactPayload ||
                     command.Sequence != index + 1L || !Permits(journal.FormatVersion, command)).Any())
                 throw new IOException();
@@ -353,8 +356,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (previous == 2 || previous >= 3 && previous <= next && previousRules == nextRules);
 
         private static bool Permits(int format, DungeonDraftCommand command) =>
-            format == FineSuccessorRegistry.DraftJournal ? command.Kind == DungeonDraftCommandKind.FineReposition :
-            command.FineReposition == null &&
+            format == FineSuccessorRegistry.DraftJournal ? command.Kind == DungeonDraftCommandKind.FineReposition ||
+                command.Kind == DungeonDraftCommandKind.FineStarter && command.Sequence == 1 :
+            command.FineReposition == null && command.FineStarter == null &&
             (format >= TransactionalDungeonDraft.CorridorTrapFormatVersion || command.CorridorTrap == null) &&
             (format >= TransactionalDungeonDraft.MonsterFormatVersion || command.Monster == null) &&
             (format >= TransactionalDungeonDraft.TrapDispositionFormatVersion ||
@@ -376,6 +380,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var probe = JsonUtility.FromJson<DungeonDraftCandidate>(new UTF8Encoding(false, true).GetString(bytes));
             if (probe?.Version == FineSuccessorRegistry.DraftRecord)
             {
+                if (IsFine && DungeonDraftFormat.TryExact<FineStarterDraftCandidate>(bytes, out var starter))
+                {
+                    if (starter.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
+                    return starter.Expand();
+                }
                 var value = Parse<FineDraftCandidateRecord>(bytes);
                 if (!IsFine || value.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
                 return value.Expand();

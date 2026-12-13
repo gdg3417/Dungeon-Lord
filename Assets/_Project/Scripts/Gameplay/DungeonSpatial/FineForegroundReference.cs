@@ -11,7 +11,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // admit an expedition, accept time, restore state, or publish a save.
     internal sealed class FineForegroundReference
     {
-        internal enum InputKind : byte { Observe, ManualAdmission }
+        internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft }
 
         internal readonly struct RecordedInput
         {
@@ -21,9 +21,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long AcceptedThrough { get; }
             internal UnixTimePoint WallEndpoint { get; }
             internal int Sequence { get; }
+            internal string Draft { get; }
 
             private RecordedInput(InputKind kind, FineOuterTime at, string predecessor,
-                long acceptedThrough, UnixTimePoint wallEndpoint, int sequence)
+                long acceptedThrough, UnixTimePoint wallEndpoint, int sequence, string draft = null)
             {
                 Kind = kind;
                 At = at;
@@ -31,6 +32,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 AcceptedThrough = acceptedThrough;
                 WallEndpoint = wallEndpoint;
                 Sequence = sequence;
+                Draft = draft;
             }
 
             internal static RecordedInput Observe(FineOuterTime at, string predecessor, long accepted, UnixTimePoint wall) =>
@@ -38,6 +40,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal static RecordedInput Admit(FineOuterTime at, string predecessor, int sequence) =>
                 new RecordedInput(InputKind.ManualAdmission, at, predecessor, 0, null, sequence);
+
+            internal static RecordedInput BuildStarter(FineOuterTime at, string predecessor, string draft) =>
+                new RecordedInput(InputKind.StarterDraft, at, predecessor, 0, null, 0, draft);
         }
 
         // The root is a separate canonical record. The digest is an identity
@@ -95,6 +100,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (input.Sequence <= 0) throw new InvalidDataException(Invalid);
                         nextInputAt = input.At.Milliseconds;
                         break;
+                    case InputKind.StarterDraft:
+                        if (string.IsNullOrEmpty(input.Draft) || input.Draft.Length > limits.MaximumInputBytes)
+                            throw new InvalidDataException(Invalid);
+                        nextInputAt = input.At.Milliseconds;
+                        break;
                     default: throw new InvalidDataException(Invalid);
                 }
             }
@@ -135,6 +145,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         writer.Write(input.WallEndpoint.Seconds);
                         writer.Write(input.WallEndpoint.Fraction100ns);
                     }
+                    else if (input.Kind == InputKind.StarterDraft) writer.Write(input.Draft);
                     else writer.Write(input.Sequence);
                 }
             });
@@ -176,6 +187,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             break;
                         case InputKind.ManualAdmission:
                             inputs[index] = RecordedInput.Admit(at, predecessor, reader.ReadInt32());
+                            break;
+                        case InputKind.StarterDraft:
+                            inputs[index] = RecordedInput.BuildStarter(at, predecessor, reader.ReadString());
                             break;
                         default: return false;
                     }

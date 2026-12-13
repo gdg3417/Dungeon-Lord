@@ -229,7 +229,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     internal static class DungeonDraftFormat
     {
         internal static byte[] Encode(DungeonDraftJournal journal) => journal == null ? null :
-            journal.FormatVersion == FineSuccessorRegistry.DraftJournal ? Bytes(FineDraftJournalRecord.From(journal)) :
+            journal.FormatVersion == FineSuccessorRegistry.DraftJournal ? (journal.Commands.Length == 1 &&
+                journal.Commands[0].Kind == DungeonDraftCommandKind.FineStarter
+                ? Bytes(FineStarterDraftJournal.From(journal)) : Bytes(FineDraftJournalRecord.From(journal))) :
             journal.FormatVersion == 2 ? Bytes(new DungeonDraftV2Journal { FormatVersion = 2,
                 DraftId = journal.DraftId, BaselineFingerprint = journal.BaselineFingerprint,
                 PrefixSequence = journal.PrefixSequence, Commands = journal.Commands.Select(DungeonDraftV2Command.From).ToArray() })
@@ -255,7 +257,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var version = JsonUtility.FromJson<DungeonDraftJournal>(new UTF8Encoding(false, true).GetString(bytes));
             if (version?.FormatVersion == FineSuccessorRegistry.DraftJournal)
+            {
+                if (TryExact<FineStarterDraftJournal>(bytes, out var starter)) return starter.Expand();
                 return Exact<FineDraftJournalRecord>(bytes).Expand();
+            }
             if (version?.FormatVersion == 2)
             {
                 var old = Exact<DungeonDraftV2Journal>(bytes);
@@ -280,6 +285,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (version?.FormatVersion != TransactionalDungeonDraft.RouteRenovationFormatVersion &&
                 version?.FormatVersion != TransactionalDungeonDraft.TrapDispositionFormatVersion) throw new ArgumentException();
             return Exact<DungeonDraftJournal>(bytes);
+        }
+
+        internal static bool TryExact<T>(byte[] bytes, out T value) where T : class
+        {
+            try { value = Exact<T>(bytes); return true; }
+            catch (ArgumentException) { value = null; return false; }
         }
     }
 

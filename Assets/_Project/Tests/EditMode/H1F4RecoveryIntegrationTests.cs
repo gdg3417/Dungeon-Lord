@@ -3463,6 +3463,90 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
 
         [Test]
+        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens()
+        {
+            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            string directory = Path.Combine(Application.persistentDataPath, "fine-starter-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
+            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
+            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+            var files = preflight.FileSystem;
+            var start = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
+                fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
+            Assert.That(start.IsSuccess, Is.True, start.Reason);
+            var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
+                inputs.Occupancy, monsterRecovery: inputs.Monsters);
+            context.BindRecoveryInputs(inputs);
+            context.BindFineNative(manifest);
+            var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
+            var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
+            var original = baseline.Session.GetCurrentBytes();
+            var journal = new DungeonDraftJournal {
+                FormatVersion = FineSuccessorRegistry.DraftJournal,
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(original),
+                RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
+            };
+            byte[] empty = DungeonDraftFormat.Encode(journal);
+            Assert.That(draft.Write(null, empty), Is.True);
+            const string floor = "compat.floor.00";
+            var reset = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = floor };
+            var incoming = Link("entrance", "legacy-room.00", "route", "south", new TileCoordinate(5, 5));
+            var command = new FineStarterIntent { Route = new[] {
+                reset, Move("fixed.entrance", 4, 3), Move("legacy-room.00", 4, 6), Move("fixed.completion", 5, 10),
+                incoming, Link("legacy-room.00", "completion", "north", "route")
+            } };
+            journal.PrefixSequence = 1;
+            journal.Commands = new[] { FineStarterDraftJournal.Command(command, 1) };
+            var valid = DungeonDraftFormat.Encode(journal);
+            Assert.That(Commit(valid).IsSuccess, Is.False, "Only durable acknowledged intent can publish.");
+
+            incoming.Connections[0].SourcePointId = "no-such-socket";
+            var invalid = DungeonDraftFormat.Encode(journal);
+            Assert.That(draft.Write(empty, invalid), Is.True);
+            Assert.That(Commit(invalid).IsSuccess, Is.False, "A durable journal cannot authorize a nonexistent socket.");
+            CollectionAssert.AreEqual(original, files.ReadAllBytes(path));
+            Assert.That(draft.Delete(invalid), Is.True);
+            Assert.That(draft.Write(null, empty), Is.True);
+            Assert.That(draft.Write(empty, valid), Is.True);
+            CollectionAssert.AreEqual(original, files.ReadAllBytes(path), "Acknowledgment must not build or spend.");
+            var committed = Commit(valid);
+            Assert.That(committed.IsSuccess, Is.True, committed.Reason);
+            Assert.That(draft.Read(), Is.Null);
+            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(cold.IsSuccess, Is.True, cold.Reason);
+            CollectionAssert.AreEqual(committed.Session.GetCurrentBytes(), cold.Session.GetCurrentBytes());
+            Assert.That(cold.Validation.FinePublication.Reference.Inputs.Single().Kind,
+                Is.EqualTo(FineForegroundReference.InputKind.StarterDraft));
+            var authored = cold.Validation.State.Floors.Single();
+            Assert.That(authored.Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
+            Assert.That(authored.Layout.Edges.Count(edge => edge.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor), Is.EqualTo(1));
+            Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Positive);
+            Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(baseline.RuntimeProjection.structureRuntime.ManaReserve));
+            Assert.That(Commit(valid).IsSuccess, Is.False, "The same draft cannot be spent twice.");
+            TestContext.WriteLine($"native starter sequence={cold.Validation.FinePublication.Sequence}, " +
+                $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, path={path}");
+
+            NativeCanonicalSaveResult Commit(byte[] bytes) => DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path,
+                files, baseline.Session, context, fixture.Profile, bytes);
+            StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {
+                Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor,
+                TargetId = floor + "." + id, Anchor = new TileCoordinate(x, y)
+            };
+            StructuralRouteRenovation Link(string source, string destination, string from, string to, params TileCoordinate[] passage) =>
+                new StructuralRouteRenovation {
+                    Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = floor,
+                    SourceNodeId = floor + ".node." + source, DestinationNodeId = floor + ".node." + destination,
+                    Connections = new[] { new AuthoredRouteGeometry { SourcePointId = from, DestinationPointId = to, Passage = passage } }
+                };
+        }
+
+        [Test]
         public void H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce()
         {
             if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");

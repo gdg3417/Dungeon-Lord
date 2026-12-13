@@ -553,6 +553,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
         }
 
+        internal static FileDungeonDraftStore OpenFineStarterDraft(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
+            new FileDungeonDraftStore(path + ".fine-starter-draft", files, limits,
+                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
+
+        internal static NativeCanonicalSaveResult CommitFineStarterDraft(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            byte[] expectedJournal)
+        {
+            if (context?.IsFineNative != true || session == null || expectedJournal == null)
+                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
+            try
+            {
+                var validated = session.ValidateForegroundPredecessor(context, out var predecessor);
+                if (predecessor == null || validated.FinePublication == null || validated.State.Floors.Length != 0)
+                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+                var draft = OpenFineStarterDraft(path, files, session, context, limits);
+                var acknowledged = draft.Read();
+                if (acknowledged == null || !acknowledged.AsSpan().SequenceEqual(expectedJournal))
+                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
+                var prior = session.GetCurrentBytes();
+                var next = FineNativeBootstrap.CommitStarter(prior, validated.FinePublication, acknowledged, context);
+                if (next == null) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
+                var outcome = PublishFineBootstrap(path, files, prior, next, context, limits);
+                if (outcome.IsSuccess) draft.Delete(acknowledged);
+                return outcome;
+            }
+            catch { return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null); }
+        }
+
         internal static NativeCanonicalSaveResult PublishFineBootstrapCreation(string path, ISpatialMigrationFileSystem files,
             byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             PublishFineBootstrap(path, files, null, candidate, context, limits);

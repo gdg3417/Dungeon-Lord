@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using DungeonBuilder.M0.Economy;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using DungeonBuilder.M0.Gameplay.RunSimulation;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    // Empty native lifecycle. The same foreground transaction coordinator
+    // Native bootstrap and starter construction. The foreground coordinator
     // supplies the cuts and reducers used by detached expeditions.
     internal static class FineNativeBootstrap
     {
@@ -90,14 +93,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 binding = null;
                 if (!ReferenceEquals(context, caller) || !candidate.AsSpan().SequenceEqual(bytes) ||
-                    !common.IsValid || common.State.Floors.Length != 0 ||
+                    !common.IsValid || common.State.Floors.Length != (replay?.Starter == null ? 0 : 1) ||
                     common.State.Authority.CreationKind != CanonicalSpatialCreationKind.NativeCanonical ||
                     !common.LivingDungeon.IsDormant || common.TimeProvenance?.Episode != null ||
                     common.TimeProvenance?.RecoveryContextSha256 != context.FineRecoveryDigest) return false;
                 if (replay != null)
                 {
                     if (!replay.Complete) return false;
-                    var regenerated = ConfirmedPrimary(origin, replay.Coordinator, context.Limits);
+                    var regenerated = replay.Primary();
                     if (!candidate.AsSpan().SequenceEqual(Encode(regenerated, origin, id, sequence, reference, context.Limits.Serialized)))
                         return false;
                 }
@@ -133,10 +136,38 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             while (!cursor.Continue(64)) { }
             var replay = cursor.Coordinator;
             AdvanceCut(replay);
-            var primary = ConfirmedPrimary(origin, replay, context.Limits);
+            var primary = cursor.Primary();
             var next = Reference(replay, prior.Reference.RootIdentity, context.FineRecoveryDigest,
                 Identity(primary, limits), prior.Reference.Inputs, limits);
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
+        }
+
+        internal static byte[] CommitStarter(byte[] original, FineSavePublicationBinding prior, byte[] acknowledgedJournal,
+            DetachedCurrentTargetValidationContext context)
+        {
+            if (prior == null || !prior.Reference.ProcessedThrough.Equals(new FineOuterTime(prior.Reference.AcceptedThrough, 0)))
+                return null;
+            var limits = context.Limits.Serialized;
+            var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
+            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
+            while (!cursor.Continue(64)) { }
+            cursor.BuildStarter(acknowledgedJournal, SpatialContractSha256.Compute(original));
+            var primary = cursor.Primary();
+            var inputs = prior.Reference.Inputs.Append(FineForegroundReference.RecordedInput.BuildStarter(
+                prior.Reference.ProcessedThrough, SpatialContractSha256.Compute(original),
+                new UTF8Encoding(false, true).GetString(acknowledgedJournal)));
+            var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
+                Identity(primary, limits), inputs, limits);
+            return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
+        }
+
+        private sealed class StarterEffect
+        {
+            internal readonly CanonicalSpatialSaveSerializer.SerializedMembers Spatial;
+            internal readonly StructuralInvestmentRecord[] Investment;
+
+            internal StarterEffect(CanonicalSpatialSaveSerializer.SerializedMembers spatial, StructuralInvestmentRecord[] investment)
+            { Spatial = spatial; Investment = investment; }
         }
 
         private sealed class ReplayCursor
@@ -151,10 +182,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private long replayedSequence = 1;
             private byte[] predecessor;
             private bool needsHorizon = true;
+            private readonly DetachedCompleteSaveValidationResult genesis;
 
             internal FineDetachedForeground Coordinator { get; }
             internal UnixTimePoint Wall { get; private set; }
             internal bool Complete { get; private set; }
+            internal StarterEffect Starter { get; private set; }
 
             internal ReplayCursor(ContractJsonNode origin, DetachedCurrentTargetValidationContext context,
                 string id, long sequence, FineForegroundReference reference)
@@ -170,7 +203,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     Array.Empty<FineForegroundReference.RecordedInput>(), limits);
                 // Genesis validation cannot depend on replay of the enclosing reference.
                 predecessor = Encode(origin, origin, id, 1, initialReference, limits);
-                var genesis = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(predecessor, context);
+                genesis = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(predecessor, context);
                 Coordinator = FineDetachedForeground.OpenNativeEmptyReplay(genesis, context, context.GetFineManifest());
                 Wall = genesis.TimeProvenance.AccountedBoundary;
             }
@@ -190,11 +223,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     else if (needsHorizon)
                     {
                         var input = reference.Inputs[inputIndex];
-                        if (input.Kind != FineForegroundReference.InputKind.Observe || !input.At.Equals(Coordinator.ProcessedThrough) ||
-                            input.WallEndpoint.CompareTo(Wall) < 0 || input.Predecessor != SpatialContractSha256.Compute(predecessor))
+                        if (!input.At.Equals(Coordinator.ProcessedThrough) || input.Predecessor != SpatialContractSha256.Compute(predecessor))
                             throw new InvalidDataException(Invalid);
-                        Coordinator.ReplayNativeHorizon(input.AcceptedThrough);
-                        Wall = input.WallEndpoint;
+                        if (input.Kind == FineForegroundReference.InputKind.Observe && input.WallEndpoint.CompareTo(Wall) >= 0)
+                        {
+                            Coordinator.ReplayNativeHorizon(input.AcceptedThrough);
+                            Wall = input.WallEndpoint;
+                        }
+                        else if (input.Kind == FineForegroundReference.InputKind.StarterDraft)
+                            BuildStarter(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
+                        else throw new InvalidDataException(Invalid);
                         replayedSequence = checked(replayedSequence + 1);
                         needsHorizon = false;
                     }
@@ -214,7 +252,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             inputIndex++;
                             if (inputIndex < reference.Inputs.Count)
                             {
-                                var primary = ConfirmedPrimary(origin, Coordinator, context.Limits);
+                                var primary = Primary();
                                 var prefix = Reference(Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
                                     Identity(primary, limits), reference.Inputs.Take(inputIndex), limits);
                                 predecessor = Encode(primary, origin, id, replayedSequence, prefix, limits);
@@ -224,6 +262,61 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     }
                 }
                 return Complete;
+            }
+
+            internal ContractJsonNode Primary() => ConfirmedPrimary(origin, Coordinator, context.Limits, Starter);
+
+            internal void BuildStarter(byte[] bytes, string predecessorIdentity)
+            {
+                if (Starter != null || bytes.Length > limits.MaximumInputBytes ||
+                    !Coordinator.ProcessedThrough.Equals(Coordinator.AcceptedThrough))
+                    throw new InvalidDataException(Invalid);
+                var journal = DungeonDraftFormat.Parse(bytes);
+                var command = journal.Commands?.SingleOrDefault();
+                if (!bytes.AsSpan().SequenceEqual(DungeonDraftFormat.Encode(journal)) ||
+                    journal.FormatVersion != FineSuccessorRegistry.DraftJournal || journal.PrefixSequence != 1 ||
+                    journal.BaselineFingerprint != predecessorIdentity || journal.RuleIdentity != context.FineRecoveryDigest ||
+                    command?.Kind != DungeonDraftCommandKind.FineStarter || command.Sequence != 1 || !command.HasExactPayload)
+                    throw new InvalidDataException(Invalid);
+
+                var draft = new DungeonDraftContext(context);
+                var runtime = Coordinator.CaptureNativeRuntime();
+                if (runtime.structureRuntime.PlacementLocked) throw new InvalidDataException(Invalid);
+                var seed = DetachedCanonicalSpatialMutation.Prepare(genesis.State,
+                    DetachedCanonicalMutationRequest.Place(MvpDungeonPlacementIds.RoomCategoryId,
+                        MvpDungeonPlacementIds.BasicRoomOptionId, null, null, null),
+                    draft.Production, draft.Compatibility, draft.Configuration, draft.SpatialLimits, null,
+                    genesis.CorridorContent, genesis.BranchKnowledge, runtime.completedResearch, null, draft.Occupancy);
+                if (!seed.IsSuccess) throw new InvalidDataException(seed.Reason);
+                var baseline = seed.State;
+                var floor = baseline.Floors.Single();
+                var candidate = baseline;
+                foreach (var action in command.FineStarter.Route)
+                {
+                    if (action.FloorInstanceId != floor.FloorInstanceId) throw new InvalidDataException(Invalid);
+                    var edit = StructuralRouteRenovationService.Preview(draft, baseline, candidate, action,
+                        Array.Empty<string>(), Array.Empty<string>());
+                    if (!edit.IsValid) throw new InvalidDataException(edit.Reason);
+                    candidate = edit.Candidate;
+                }
+                if (!draft.Validate(candidate)) throw new InvalidDataException(Invalid);
+                var final = candidate.Floors.Single();
+                // Authored sockets and passages must compile under the same geometry authority used for play.
+                _ = new FineFloorProjection(final, draft.Production.Catalog,
+                    new SpatialValidationWorkloadLimits(draft.SpatialLimits.Spatial.MaximumMaterializedTiles),
+                    Array.Empty<FineCell>());
+                var room = floor.Layout.Rooms.Single();
+                var moved = final.Layout.Rooms.Single();
+                var movedRooms = !room.Anchor.Equals(moved.Anchor) || room.Orientation != moved.Orientation
+                    ? new[] { room.RoomInstanceId } : Array.Empty<string>();
+                var price = StructuralEconomyService.PreviewFinalContentDraft(baseline, candidate,
+                    StructuralInvestment.Zero(baseline), movedRooms, runtime.structureRuntime.ManaReserve,
+                    context.RecoveryInputs.Economy, null, explicitRetirements: Array.Empty<string>());
+                if (!price.IsAffordable) throw new InvalidDataException(price.Reason);
+                var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, draft.SpatialLimits);
+                if (!serialized.IsValid) throw new InvalidDataException(Invalid);
+                Coordinator.ApplyNativeStarter(candidate, price.ResultingMana);
+                Starter = new StarterEffect(serialized.Value, price.Investment);
             }
         }
 
@@ -244,13 +337,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 replay.ProcessedThrough, replay.ClosedThrough.Value, inputs, limits);
 
         private static ContractJsonNode ConfirmedPrimary(ContractJsonNode origin, FineDetachedForeground replay,
-            CanonicalSpatialSerializationLimits limits)
+            CanonicalSpatialSerializationLimits limits, StarterEffect starter)
         {
             var runtime = replay.CaptureNativeRuntime();
             var budget = limits.Serialized;
             if (!RecoveryEpisode.TryInteger(origin.Fields.Single(field => field.Key == "totalTicks").Value, out long initial))
                 throw new InvalidDataException(Invalid);
-            if (runtime.totalTicks == initial) return origin;
+            if (runtime.totalTicks == initial && starter == null) return origin;
             var captured = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(runtime, runtime.structureRuntime.ManaReserve, limits);
             if (!captured.IsSuccess) throw new InvalidDataException(captured.Reason);
             var writer = new ContractJsonWriter(budget);
@@ -261,6 +354,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!first) writer.Token(",");
                 first = false;
                 writer.String(field.Key); writer.Token(":");
+                if (starter != null)
+                {
+                    byte[] geometry = field.Key == "canonicalSpatialAuthority" ? starter.Spatial.Authority :
+                        field.Key == "spatialFloors" ? starter.Spatial.Floors :
+                        field.Key == "structuralLifecycleAndOwnership" ? starter.Spatial.LifecycleAndOwnership : null;
+                    if (geometry != null)
+                    {
+                        DetachedCompleteSaveContract.WriteCanonicalNode(writer, Parse(geometry, budget));
+                        continue;
+                    }
+                    if (field.Key == "structuralInvestment")
+                    {
+                        StructuralInvestment.Write(writer, starter.Investment);
+                        continue;
+                    }
+                }
                 if (field.Key == "totalTicks" || field.Key == "structureRuntime" ||
                     (field.Key == "researchProgress" || field.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember) &&
                     field.Value.Kind != ContractJsonKind.Null)

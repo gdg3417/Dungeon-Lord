@@ -1,8 +1,70 @@
 using System;
 using System.Linq;
+using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    [Serializable]
+    internal sealed class FineStarterIntent
+    {
+        public StructuralRouteRenovation[] Route;
+
+        internal bool HasExactPayload => Route?.Length > 0 &&
+            Route[0]?.Kind == StructuralRouteRenovationKind.Reset && Route.All(action => action?.HasExactPayload == true) &&
+            Route.Skip(1).All(action => action.Kind == StructuralRouteRenovationKind.MoveStructure ||
+                action.Kind == StructuralRouteRenovationKind.Connect);
+
+        internal FineStarterIntent Copy() => JsonUtility.FromJson<FineStarterIntent>(JsonUtility.ToJson(this));
+    }
+
+    // One atomic starter command. The existing reposition-only and empty
+    // prefixes retain their exact journal 11 and record 10 encodings.
+    [Serializable]
+    internal sealed class FineStarterDraftJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineStarterIntent Starter;
+
+        internal static FineStarterDraftJournal From(DungeonDraftJournal journal) => new FineStarterDraftJournal {
+            FormatVersion = journal.FormatVersion, DraftId = journal.DraftId, BaselineFingerprint = journal.BaselineFingerprint,
+            RuleIdentity = journal.RuleIdentity, PrefixSequence = journal.PrefixSequence, Starter = journal.Commands.Single().FineStarter
+        };
+
+        internal DungeonDraftJournal Expand() => new DungeonDraftJournal {
+            FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint,
+            RuleIdentity = RuleIdentity, PrefixSequence = PrefixSequence, Commands = new[] { Command(Starter, PrefixSequence) }
+        };
+
+        internal static DungeonDraftCommand Command(FineStarterIntent starter, long sequence) =>
+            new DungeonDraftCommand { Kind = DungeonDraftCommandKind.FineStarter, FineStarter = starter, Sequence = sequence };
+    }
+
+    [Serializable]
+    internal sealed class FineStarterDraftCandidate
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineStarterIntent Starter;
+
+        internal static FineStarterDraftCandidate From(DungeonDraftCandidate value) => new FineStarterDraftCandidate {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, Starter = value.Commands.Single().FineStarter
+        };
+
+        internal DungeonDraftCandidate Expand() => new DungeonDraftCandidate {
+            Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence,
+            PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
+            Commands = new[] { FineStarterDraftJournal.Command(Starter, Sequence) }
+        };
+    }
+
     // An acknowledged intent is evidence of an edit, not authority to mutate
     // placement or economics. Canonical Save Changes must revalidate it.
     [Serializable]

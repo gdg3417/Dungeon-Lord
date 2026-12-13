@@ -621,6 +621,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return CopyRuntime(confirmed.Runtime);
         }
 
+        internal void ApplyNativeStarter(DetachedCanonicalSpatialSaveState spatial, double mana)
+        {
+            RequireIdle();
+            if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) || confirmed.Expeditions.Count != 0 ||
+                confirmed.Runtime.spatialFloors.Length != 0 || spatial.Floors.Length != 1)
+                throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            next.Runtime.validatedCanonicalSpatialState = spatial;
+            next.Runtime.canonicalSpatialAuthority = spatial.Authority;
+            next.Runtime.spatialFloors = spatial.Floors;
+            next.Runtime.structureRuntime.ManaReserve = mana;
+            confirmed = next;
+        }
+
         private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,
             DetachedCanonicalSaveSession.ForegroundPredecessor lineage, DetachedCompleteSaveValidationResult owned,
             DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, byte[] manifest, IEnumerable<Address> placement, bool admitImmediately, bool automaticMovement)
