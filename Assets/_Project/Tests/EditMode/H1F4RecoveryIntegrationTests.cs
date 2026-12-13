@@ -3606,7 +3606,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             liveContext.BindRecoveryInputs(inputs);
-            liveContext.BindFineNative(manifest, clock, fixture.Acquisition);
+            liveContext.BindFineNative(manifest, clock, fixture.Acquisition, fixture.RemovalPolicy);
             var built = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
             clock.AdoptFineForeground(built);
@@ -3712,7 +3712,26 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var changed = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
                 Assert.That(changed.IsSuccess, Is.False, "Paid inputs require the independently bound price book on cold reopen.");
                 CollectionAssert.AreEqual(moved.Session.GetCurrentBytes(), files.ReadAllBytes(path));
-                TestContext.WriteLine($"native room content publication={moved.Validation.FinePublication.Sequence}, paid=55, path={path}");
+                var release = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                    RemovalIdentity = FineNativeRoomContent.RemovalIdentity(fixture.RemovalPolicy), Returns = new[] { trap.AssignmentId } };
+                var (_, releaseBytes) = Acknowledge(moved, release);
+                var custody = CommitContent(moved, releaseBytes, null);
+                Assert.That(custody.IsSuccess, Is.True, custody.Reason);
+                Assert.That(custody.Validation.State.LifecycleAndOwnership.ReturnedContents.Single().AssignmentId, Is.EqualTo(trap.AssignmentId));
+                Assert.That(custody.Validation.FinePublication.RoomPlacements.Single(item => item.AssignmentId == trap.AssignmentId).InCustody, Is.True);
+                Assert.That(custody.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
+                var redeploy = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                    Redeployments = new[] { new FineRoomRedeployment { AssignmentId = trap.AssignmentId, Location = At(4, 0, 1) } } };
+                var (_, redeployBytes) = Acknowledge(custody, redeploy);
+                var reinstalled = CommitContent(custody, redeployBytes, null);
+                Assert.That(reinstalled.IsSuccess, Is.True, reinstalled.Reason);
+                var restored = reinstalled.Validation.FinePublication.RoomPlacements.Single(item => item.AssignmentId == trap.AssignmentId);
+                Assert.That(restored.InCustody, Is.False);
+                Assert.That(restored.Local, Is.EqualTo(new FineCell(4, 0)));
+                Assert.That(reinstalled.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.True);
+                Assert.That(reinstalled.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
+                Assert.That(reinstalled.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(moved.RuntimeProjection.structureRuntime.ManaReserve));
+                TestContext.WriteLine($"native room content publication={reinstalled.Validation.FinePublication.Sequence}, paid=55, path={path}");
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)
                 {

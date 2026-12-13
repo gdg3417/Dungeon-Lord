@@ -257,6 +257,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (version?.FormatVersion == FineSuccessorRegistry.DraftJournal)
             {
                 if (TryExact<FineStarterDraftJournal>(bytes, out var starter)) return starter.Expand();
+                if (TryExact<FineRoomCustodyJournal>(bytes, out var custody)) return custody.Expand();
                 if (TryExact<FineRoomContentJournal>(bytes, out var content)) return content.Expand();
                 return Exact<FineDraftJournalRecord>(bytes).Expand();
             }
@@ -290,6 +291,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var command = journal.Commands.Length == 1 ? journal.Commands[0] : null;
             if (command?.Kind == DungeonDraftCommandKind.FineStarter) return Bytes(FineStarterDraftJournal.From(journal));
+            if (command?.FineRoomContent is FineRoomCustodyIntent custody) return Bytes(FineRoomCustodyJournal.From(journal, custody));
             if (command?.Kind == DungeonDraftCommandKind.FineRoomContent) return Bytes(FineRoomContentJournal.From(journal));
             return Bytes(FineDraftJournalRecord.From(journal));
         }

@@ -12,23 +12,92 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     }
 
     [Serializable]
-    internal sealed class FineRoomContentIntent
+    internal sealed class FineRoomRedeployment
+    {
+        public string AssignmentId;
+        public FineDraftLocation Location;
+    }
+
+    [Serializable]
+    internal class FineRoomContentIntent
     {
         public string FloorInstanceId, PriceIdentity;
         public FineRoomPurchase[] Purchases = Array.Empty<FineRoomPurchase>();
         public FineDraftReposition[] Moves = Array.Empty<FineDraftReposition>();
 
-        internal bool HasExactPayload => !string.IsNullOrEmpty(FloorInstanceId) && PriceIdentity?.Length == 64 &&
-            Purchases != null && Moves != null && Purchases.Length + Moves.Length > 0 &&
+        protected bool HasValidPlacements => !string.IsNullOrEmpty(FloorInstanceId) && PriceIdentity?.Length == 64 &&
+            Purchases != null && Moves != null &&
             Purchases.All(p => p?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(p.Location.RoomInstanceId) &&
                 !string.IsNullOrEmpty(p.OptionId) && !string.IsNullOrEmpty(p.CategoryId)) &&
             Moves.All(m => m?.HasExactPayload == true && m.FloorInstanceId == FloorInstanceId &&
                 !string.IsNullOrEmpty(m.Source.RoomInstanceId) && m.Source.RoomInstanceId == m.Destination.RoomInstanceId);
 
-        internal FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
+        internal virtual bool HasExactPayload => HasValidPlacements && Purchases.Length + Moves.Length > 0;
+        internal virtual FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
 
         internal DungeonDraftCommand Command(long sequence) => new DungeonDraftCommand {
             Kind = DungeonDraftCommandKind.FineRoomContent, FineRoomContent = this, Sequence = sequence
+        };
+    }
+
+    [Serializable]
+    internal sealed class FineRoomCustodyIntent : FineRoomContentIntent
+    {
+        public string RemovalIdentity;
+        public string[] Returns = Array.Empty<string>();
+        public FineRoomRedeployment[] Redeployments = Array.Empty<FineRoomRedeployment>();
+
+        internal override bool HasExactPayload => HasValidPlacements && Returns != null && Redeployments != null &&
+            Returns.Length + Redeployments.Length > 0 &&
+            (Returns.Length == 0 ? string.IsNullOrEmpty(RemovalIdentity) : RemovalIdentity?.Length == 64) &&
+            Returns.All(id => !string.IsNullOrEmpty(id)) &&
+            Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.Location.RoomInstanceId) &&
+                !string.IsNullOrEmpty(r.AssignmentId));
+
+        internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(this));
+    }
+
+    // A separate typed variant preserves the already-published acquisition and move bytes.
+    [Serializable]
+    internal sealed class FineRoomCustodyJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineRoomCustodyIntent Custody;
+
+        internal static FineRoomCustodyJournal From(DungeonDraftJournal value, FineRoomCustodyIntent custody) => new FineRoomCustodyJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence, Custody = custody
+        };
+
+        internal DungeonDraftJournal Expand() => new DungeonDraftJournal {
+            FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint,
+            RuleIdentity = RuleIdentity, PrefixSequence = PrefixSequence, Commands = new[] { Custody?.Command(PrefixSequence) }
+        };
+    }
+
+    [Serializable]
+    internal sealed class FineRoomCustodyCandidate
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineRoomCustodyIntent Custody;
+
+        internal static FineRoomCustodyCandidate From(DungeonDraftCandidate value, FineRoomCustodyIntent custody) => new FineRoomCustodyCandidate {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, Custody = custody
+        };
+
+        internal DungeonDraftCandidate Expand() => new DungeonDraftCandidate {
+            Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence,
+            PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
+            Commands = new[] { Custody?.Command(Sequence) }
         };
     }
 

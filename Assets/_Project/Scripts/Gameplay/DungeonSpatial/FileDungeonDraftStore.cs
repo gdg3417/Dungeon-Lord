@@ -351,6 +351,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var command = candidate.Commands.Length == 1 ? candidate.Commands[0] : null;
             if (command?.Kind == DungeonDraftCommandKind.FineStarter) return Encode(FineStarterDraftCandidate.From(candidate));
+            if (command?.FineRoomContent is FineRoomCustodyIntent custody) return Encode(FineRoomCustodyCandidate.From(candidate, custody));
             if (command?.Kind == DungeonDraftCommandKind.FineRoomContent) return Encode(FineRoomContentCandidate.From(candidate));
             return Encode(FineDraftCandidateRecord.From(candidate));
         }
@@ -391,6 +392,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     if (starter.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
                     return starter.Expand();
+                }
+                if (IsFine && DungeonDraftFormat.TryExact<FineRoomCustodyCandidate>(bytes, out var custody))
+                {
+                    if (custody.JournalFormatVersion != FineSuccessorRegistry.DraftJournal) throw new IOException();
+                    return custody.Expand();
                 }
                 if (IsFine && DungeonDraftFormat.TryExact<FineRoomContentCandidate>(bytes, out var content))
                 {

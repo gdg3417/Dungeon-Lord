@@ -269,7 +269,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                  request.Kind == DetachedCanonicalMutationKind.OptionalBranchRemoval) &&
                 (!CanonicalSpatialSaveContracts.Validate(current, limits.Spatial, true).IsValid ||
                  !DetachedCanonicalProductionSemanticValidation.Validate(current, production,
-                     configuration, limits.Spatial, occupancy, true).IsValid ||
+                     configuration, limits.Spatial, occupancy, true, nativeRoomPlacement: nativeRoomPlacement).IsValid ||
                  !PhaseFiveSaveContracts.Validate(proposedCorridor, proposedKnowledge, current,
                      production, configuration, limits.Spatial, trapPermission)))
                 return Failure(ValidationFailedReason);
@@ -356,7 +356,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     request.CorridorTile, production, trapPermission);
             else if (request.Kind == DetachedCanonicalMutationKind.RedeployReturnedContent)
                 reason = RedeployContent(proposed, request.AssignmentId, request.RoomInstanceId,
-                    production, configuration, request.FloorInstanceId, request.RoomLocalPosition);
+                    production, configuration, request.FloorInstanceId, request.RoomLocalPosition, nativeRoomPlacement);
             else if (request.Kind == DetachedCanonicalMutationKind.UnassignContent)
             {
                 if (string.IsNullOrWhiteSpace(request.AssignmentId) ||
@@ -543,7 +543,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static string RedeployContent(DetachedCanonicalSpatialSaveState state, string assignmentId,
             string requestedRoomId, ProductionSpatialContentSnapshot production,
             RunSimulationConfig configuration, string floorInstanceId,
-            TileCoordinate? roomLocalPosition)
+            TileCoordinate? roomLocalPosition, bool nativeRoomPlacement)
         {
             if (!roomLocalPosition.HasValue) return PositionRequiredReason;
             ReturnedStructuralContent[] returned = state.LifecycleAndOwnership.ReturnedContents;
@@ -554,7 +554,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (matches.Length != 1) return ValidationFailedReason;
             var owned = matches[0];
             string reason = PlaceOwnedRoomContent(state, owned, requestedRoomId, production, configuration,
-                floorInstanceId, roomLocalPosition.Value);
+                floorInstanceId, roomLocalPosition.Value, nativeRoomPlacement);
             if (reason == null)
                 state.LifecycleAndOwnership.ReturnedContents = returned.Where(value => value.AssignmentId != assignmentId).ToArray();
             return reason;
@@ -562,7 +562,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static string PlaceOwnedRoomContent(DetachedCanonicalSpatialSaveState state, ReturnedStructuralContent owned,
             string requestedRoomId, ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
-            string floorInstanceId, TileCoordinate roomLocalPosition)
+            string floorInstanceId, TileCoordinate roomLocalPosition, bool nativeRoomPlacement = false)
         {
             if (string.IsNullOrWhiteSpace(requestedRoomId) || !TryTargetRoom(state, floorInstanceId, requestedRoomId,
                     out SavedSpatialFloor floor, out RoomSpatialInstance room, out CanonicalRoomSemantics ignored))
@@ -577,7 +577,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     out MvpRoomSlotCapacity capacity, out string reason)) return reason;
             int maximum = owned.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId ? capacity.MonsterCapacity :
                 owned.CategoryId == MvpDungeonPlacementIds.TrapCategoryId ? capacity.TrapCapacity : capacity.LootCapacity;
-            if (matching.Length >= maximum) return DetachedSpatialMigrationPreparer.CapacityReason;
+            if (!nativeRoomPlacement && matching.Length >= maximum) return DetachedSpatialMigrationPreparer.CapacityReason;
             long sequence = matching.Any(value => value.Sequence == owned.Sequence)
                 ? floor.RoomContents.NextSequence : owned.Sequence;
             // No valid NextSequence can follow Int64.MaxValue. Fail before changing the candidate.
