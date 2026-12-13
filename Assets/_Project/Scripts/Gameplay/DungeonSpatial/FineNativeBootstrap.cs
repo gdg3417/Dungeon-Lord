@@ -297,6 +297,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var edit = StructuralRouteRenovationService.Preview(draft, baseline, candidate, action,
                         Array.Empty<string>(), Array.Empty<string>());
                     if (!edit.IsValid) throw new InvalidDataException(edit.Reason);
+                    if (!string.IsNullOrEmpty(action.ExpectedConnectionId) && action.ExpectedConnectionId != edit.ConnectionId)
+                        throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
                     candidate = edit.Candidate;
                 }
                 if (!draft.Validate(candidate)) throw new InvalidDataException(Invalid);

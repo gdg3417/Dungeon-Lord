@@ -3507,19 +3507,24 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
 
-        [Test]
-        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens()
+        [TestCase(true)]
+        [TestCase(false)]
+        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens(bool windows)
         {
-            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+            if (windows && Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
             var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
             string directory = Path.Combine(Application.persistentDataPath, "fine-starter-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory);
             string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
-            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
-            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-            var files = preflight.FileSystem;
+            ISpatialMigrationFileSystem files = fixture.FileSystem;
+            if (windows)
+            {
+                Directory.CreateDirectory(directory);
+                var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
+                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+                files = preflight.FileSystem;
+            }
             var start = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
                 fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
             Assert.That(start.IsSuccess, Is.True, start.Reason);
@@ -3560,7 +3565,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(draft.Write(null, empty), Is.True);
             Assert.That(draft.Write(empty, valid), Is.True);
             CollectionAssert.AreEqual(original, files.ReadAllBytes(path), "Acknowledgment must not build or spend.");
-            var committed = Commit(valid);
+            var interrupted = windows ? null : new ReceiptCrashSnapshots(fixture.FileSystem);
+            var committed = Commit(valid, interrupted);
             Assert.That(committed.IsSuccess, Is.True, committed.Reason);
             Assert.That(draft.Read(), Is.Null);
             var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
@@ -3574,6 +3580,24 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Positive);
             Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(baseline.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(Commit(valid).IsSuccess, Is.False, "The same draft cannot be spent twice.");
+            if (interrupted != null)
+            {
+                var final = committed.Session.GetCurrentBytes();
+                Assert.That(interrupted.Snapshots.Count, Is.GreaterThan(10));
+                foreach (var snapshot in interrupted.Snapshots)
+                {
+                    var coldFiles = new Faults.DeterministicFileSystem();
+                    foreach (var entry in snapshot.Files) coldFiles.Seed(entry.Key, entry.Value);
+                    var restored = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, coldFiles, context, fixture.Profile);
+                    bool builtAtCut = snapshot.Files[path].AsSpan().SequenceEqual(final);
+                    Assert.That(restored.IsSuccess, Is.True, snapshot.Cut + ": " + restored.Reason);
+                    CollectionAssert.AreEqual(snapshot.Files[path], restored.Session.GetCurrentBytes(), snapshot.Cut);
+                    Assert.That(restored.Validation.State.Floors.Length, Is.EqualTo(builtAtCut ? 1 : 0), snapshot.Cut);
+                    Assert.That(restored.RuntimeProjection.structureRuntime.ManaReserve,
+                        Is.EqualTo((builtAtCut ? committed : baseline).RuntimeProjection.structureRuntime.ManaReserve), snapshot.Cut);
+                }
+                TestContext.WriteLine($"authored starter durable cuts={interrupted.Snapshots.Count}");
+            }
             var wall = new Clock();
             var clock = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
                 () => wall.Seconds - 100d + wall.Fraction / 10000000d);
@@ -3603,8 +3627,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, " +
                 $"tick publication={afterTick.Validation.FinePublication.Sequence}, path={path}");
 
-            NativeCanonicalSaveResult Commit(byte[] bytes) => DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path,
-                files, baseline.Session, context, fixture.Profile, bytes);
+            NativeCanonicalSaveResult Commit(byte[] bytes, ISpatialMigrationFileSystem publicationFiles = null) =>
+                DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path, publicationFiles ?? files,
+                    baseline.Session, context, fixture.Profile, bytes);
             StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {
                 Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor,
                 TargetId = floor + "." + id, Anchor = new TileCoordinate(x, y)
