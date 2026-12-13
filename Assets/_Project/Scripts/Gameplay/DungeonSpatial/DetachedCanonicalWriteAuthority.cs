@@ -595,12 +595,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineNativeBootstrap.ColdValidation.CompletedReplay OpenReplay(DetachedCanonicalSaveSession actualSession, int run) =>
                 ReferenceEquals(actualSession, session) && IsCurrent ? proof.OpenCompletedReplay(run) : null;
 
+            internal bool MatchesWriter(string actualPath, ISpatialMigrationFileSystem actualFiles,
+                DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
+                SaveSpatialMigrationLimitsProfile actualLimits) =>
+                actualPath == path && ReferenceEquals(actualFiles, files) && ReferenceEquals(actualSession, session) &&
+                ReferenceEquals(actualContext, context) && ReferenceEquals(actualLimits, limits);
+
+            internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) =>
+                IsCurrent ? proof.PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
+
+            internal NativeCanonicalSaveResult CommitRoomDraft(byte[] acknowledged)
+            {
+                if (!IsCurrent) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+                var continuation = proof.CommitRoomDraft(acknowledged, out var next);
+                return next == null ? new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null) :
+                    PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
+            }
+
             internal PendingNativeFineCut Prepare(string actualPath, ISpatialMigrationFileSystem actualFiles,
                 DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
                 SaveSpatialMigrationLimitsProfile actualLimits)
             {
-                if (actualPath != path || !ReferenceEquals(actualFiles, files) || !ReferenceEquals(actualContext, context) ||
-                    !ReferenceEquals(actualSession, session) || !ReferenceEquals(actualLimits, limits) || !IsCurrent)
+                if (!MatchesWriter(actualPath, actualFiles, actualSession, actualContext, actualLimits) || !IsCurrent)
                     return null;
                 var work = proof.PrepareCut();
                 return work == null ? null : new PendingNativeFineCut(this, work);
@@ -693,6 +709,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] expectedJournal) => CommitFineDraft(path, files, session, context, limits, expectedJournal,
                 DungeonDraftCommandKind.FineStarter, null);
 
+        internal static FineNativeRoomContent.Effect PreviewFineRoomContent(DetachedCanonicalSaveSession session,
+            FineRoomContentIntent intent)
+        {
+            if (session?.NativeFineContinuation == null || intent?.HasExactPayload != true)
+                throw new System.IO.InvalidDataException(TransactionalDungeonDraft.InvalidReason);
+            return session.NativeFineContinuation.PreviewRoomContent(intent);
+        }
+
         internal static FileDungeonDraftStore OpenFineRoomContentDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-room-content-draft", files, limits,
@@ -711,9 +735,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
             try
             {
-                var validated = session.ValidateForegroundPredecessor(context, out var predecessor);
                 bool starter = kind == DungeonDraftCommandKind.FineStarter;
-                if (predecessor == null || validated.FinePublication == null || validated.State.Floors.Length != (starter ? 0 : 1))
+                var lease = session.NativeFineContinuation;
+                DetachedCompleteSaveValidationResult validatedStarter = null;
+                if (starter)
+                {
+                    validatedStarter = session.ValidateForegroundPredecessor(context, out var predecessor);
+                    if (predecessor == null || validatedStarter.FinePublication == null || validatedStarter.State.Floors.Length != 0)
+                        return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+                }
+                else if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
                     return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
                 var draft = starter ? OpenFineStarterDraft(path, files, session, context, limits) :
                     OpenFineRoomContentDraft(path, files, session, context, limits);
@@ -730,10 +761,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var permission = new RestrictedActionGateService().Evaluate(purchaseInput.Value);
                     if (!permission.Allowed) return new NativeCanonicalSaveResult(permission.MessageKey, null, null, null);
                 }
-                var prior = session.GetCurrentBytes();
-                var next = FineNativeBootstrap.CommitDraft(prior, validated.FinePublication, acknowledged, context, kind);
-                if (next == null) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
-                var outcome = PublishFineBootstrap(path, files, prior, next, context, limits);
+                NativeCanonicalSaveResult outcome;
+                if (starter)
+                {
+                    var prior = session.GetCurrentBytes();
+                    var next = FineNativeBootstrap.CommitStarterDraft(prior, validatedStarter.FinePublication, acknowledged, context);
+                    if (next == null) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
+                    outcome = PublishFineBootstrap(path, files, prior, next, context, limits);
+                }
+                else outcome = lease.CommitRoomDraft(acknowledged);
                 if (outcome.IsSuccess) draft.Delete(acknowledged);
                 return outcome;
             }

@@ -897,16 +897,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        internal void ApplyNativeRoomContent(string floor, FineNativeRoomContent.Effect edit)
+        internal int RequireNativeVacantEdit(string floor)
         {
             RequireIdle();
             if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) ||
-                !confirmed.Runtime.spatialFloors.Any(item => item.FloorInstanceId == floor) ||
-                confirmed.Runtime.spatialFloors.Length != edit.Spatial.Floors.Length)
+                !confirmed.Runtime.spatialFloors.Any(item => item.FloorInstanceId == floor))
                 throw new InvalidOperationException(Invalid);
             int ordinal = Array.FindIndex(visits, visit => visit.Floor == floor);
             if (ordinal >= 0 && OccupiedAt(confirmed, ordinal))
                 throw new InvalidOperationException("fine.foreground.construction_occupied");
+            return ordinal;
+        }
+
+        internal void ApplyNativeRoomContent(string floor, FineNativeRoomContent.Effect edit)
+        {
+            int ordinal = RequireNativeVacantEdit(floor);
+            if (confirmed.Runtime.spatialFloors.Length != edit.Spatial.Floors.Length)
+                throw new InvalidOperationException(Invalid);
             var next = confirmed.Fork();
             ReplaceNativeSpatial(next, edit.Spatial, edit.Mana);
             next.Runtime.corridorContent = edit.Corridors;

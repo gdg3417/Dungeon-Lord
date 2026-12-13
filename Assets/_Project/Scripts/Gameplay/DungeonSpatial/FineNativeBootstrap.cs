@@ -162,6 +162,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
             }
 
+            internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent)
+            {
+                if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
+                    throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
+                var cursor = replay.ForkForCut();
+                return cursor.EditRoom(intent.Copy());
+            }
+
+            internal ColdValidation CommitRoomDraft(byte[] journal, out byte[] next)
+            {
+                next = null;
+                if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
+                    return null;
+                var cursor = replay.ForkForCut();
+                string predecessor = SpatialContractSha256.Compute(candidate);
+                cursor.EditRoom(journal, predecessor);
+                var input = FineForegroundReference.RecordedInput.EditRoom(reference.ProcessedThrough, predecessor,
+                    new UTF8Encoding(false, true).GetString(journal));
+                var limits = context.Limits.Serialized;
+                var primary = cursor.Primary();
+                var continuation = Reference(cursor.Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
+                    Identity(primary, limits), reference.Inputs.Append(input), limits);
+                next = Encode(primary, origin, id, checked(sequence + 1), continuation, limits);
+                return new ColdValidation(next, this, continuation, cursor);
+            }
+
             internal RetainedCut PrepareCut()
             {
                 if (replay?.Complete != true || reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
@@ -293,8 +319,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
         }
 
-        internal static byte[] CommitDraft(byte[] original, FineSavePublicationBinding prior, byte[] acknowledgedJournal,
-            DetachedCurrentTargetValidationContext context, DungeonDraftCommandKind kind)
+        internal static byte[] CommitStarterDraft(byte[] original, FineSavePublicationBinding prior, byte[] acknowledgedJournal,
+            DetachedCurrentTargetValidationContext context)
         {
             if (prior == null || !prior.Reference.ProcessedThrough.Equals(new FineOuterTime(prior.Reference.AcceptedThrough, 0)))
                 return null;
@@ -304,18 +330,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             while (!cursor.Continue(64)) { }
             string predecessor = SpatialContractSha256.Compute(original);
             string journal = new UTF8Encoding(false, true).GetString(acknowledgedJournal);
-            FineForegroundReference.RecordedInput input;
-            if (kind == DungeonDraftCommandKind.FineStarter)
-            {
-                cursor.BuildStarter(acknowledgedJournal, predecessor);
-                input = FineForegroundReference.RecordedInput.BuildStarter(prior.Reference.ProcessedThrough, predecessor, journal);
-            }
-            else if (kind == DungeonDraftCommandKind.FineRoomContent)
-            {
-                cursor.EditRoom(acknowledgedJournal, predecessor);
-                input = FineForegroundReference.RecordedInput.EditRoom(prior.Reference.ProcessedThrough, predecessor, journal);
-            }
-            else throw new InvalidDataException(Invalid);
+            cursor.BuildStarter(acknowledgedJournal, predecessor);
+            var input = FineForegroundReference.RecordedInput.BuildStarter(prior.Reference.ProcessedThrough, predecessor, journal);
             var primary = cursor.Primary();
             var inputs = prior.Reference.Inputs.Append(input);
             var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
@@ -514,18 +530,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal void EditRoom(byte[] bytes, string predecessorIdentity)
             {
-                if (Starter == null) throw new InvalidDataException(Invalid);
                 var command = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineRoomContent);
+                EditRoom(command.FineRoomContent);
+            }
+
+            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent)
+            {
+                if (Starter == null || intent?.HasExactPayload != true) throw new InvalidDataException(Invalid);
+                Coordinator.RequireNativeVacantEdit(intent.FloorInstanceId);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
-                    runtime, command.FineRoomContent, context);
+                    runtime, intent, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
-                Coordinator.ApplyNativeRoomContent(command.FineRoomContent.FloorInstanceId, edited);
+                Coordinator.ApplyNativeRoomContent(intent.FloorInstanceId, edited);
                 Starter = new StarterEffect(serialized.Value, edited.Investment);
                 Content = edited;
+                return edited;
             }
 
             internal void BuildStarter(byte[] bytes, string predecessorIdentity)
