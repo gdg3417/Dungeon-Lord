@@ -206,7 +206,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
                     throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 var cursor = replay.ForkForCut();
-                return cursor.EditRoom(intent.Copy());
+                return cursor.EditRoom(intent.Copy(), captureFootprints: true);
             }
 
             internal ColdValidation CommitRoomDraft(byte[] journal, out byte[] next)
@@ -583,7 +583,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 EditRoom(command.FineRoomContent);
             }
 
-            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent)
+            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent, bool captureFootprints = false)
             {
                 if (Starter == null || intent?.HasExactPayload != true) throw new InvalidDataException(Invalid);
                 Coordinator.RequireNativeVacantEdit(intent.FloorInstanceId);
@@ -591,7 +591,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
-                    runtime, intent, context);
+                    runtime, intent, context, captureFootprints);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
                 Coordinator.ApplyNativeRoomContent(intent.FloorInstanceId, edited);

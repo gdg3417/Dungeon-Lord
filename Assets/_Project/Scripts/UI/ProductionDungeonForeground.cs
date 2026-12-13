@@ -112,7 +112,7 @@ namespace DungeonBuilder.M0
             }
             var canonical = root.SaveService.CanonicalSession;
             bool fine = canonical?.NativeFineContinuation != null;
-            bool hide = IsEditing || legacy || observingReplay || !root.ForegroundPresentationActive;
+            bool hide = IsEditing || fineRoomEditor != null || legacy || observingReplay || !root.ForegroundPresentationActive;
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
             if (fineReplay == null)
                 world?.PresentFineForeground(fine && !hide

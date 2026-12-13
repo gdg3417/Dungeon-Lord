@@ -97,6 +97,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new PassageAddress(edgeId, route.Lineage, segment, offset);
         }
 
+        internal bool TryPassageAddress(string edgeId, FineCell point, out PassageAddress address)
+        {
+            address = default;
+            if (edgeId == null || !routes.TryGetValue(edgeId, out var route)) return false;
+            TileCoordinate tile = FineProjection.StructuralTile(point);
+            int index = Array.IndexOf(route.Path, tile, 1, route.Segments);
+            if (index < 1 || !AuthoredRouteGeometry.TryFacing(route.Path[index - 1], tile, out var facing)) return false;
+            int scale = FineProjection.Scale;
+            var local = FineProjection.FromFloor(point, scale, scale, tile, facing);
+            address = new PassageAddress(edgeId, route.Lineage, index - 1, local);
+            return true;
+        }
+
         internal bool IsTerminal(PassageAddress address)
         {
             var route = Authenticate(address);

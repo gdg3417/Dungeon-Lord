@@ -90,7 +90,7 @@ namespace DungeonBuilder.M0
         }
         public bool StartReplay()
         {
-            if (!initialized || !HasCanonicalRuntime() || IsEditing || recoveryBytes != null || recoveryReason != null) return false;
+            if (!initialized || !HasCanonicalRuntime() || IsEditing || fineRoomEditor != null || recoveryBytes != null || recoveryReason != null) return false;
             var session = root.SaveService.CanonicalSession;
             if (session?.NativeFineContinuation != null)
             {

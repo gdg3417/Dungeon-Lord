@@ -704,13 +704,83 @@ namespace DungeonBuilder.M0
                 constructionPreview.SetTile(new Vector3Int(cell.X, cell.Y, 0), valid ? moveAnchorTile : invalidIntentTile);
         }
 
-        public void ClearPreview() { if (highlight != null) highlight.gameObject.SetActive(false); selectedRoom?.ClearAllTiles(); constructionPreview?.ClearAllTiles(); ConstructionPreviewTileCount = 0; ClearRoomPlacementGrid(); }
+        public void ClearPreview()
+        {
+            if (highlight != null) highlight.gameObject.SetActive(false);
+            selectedRoom?.ClearAllTiles(); constructionPreview?.ClearAllTiles(); ConstructionPreviewTileCount = 0;
+            foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
+            ClearRoomPlacementGrid();
+        }
+
+        private readonly List<SpriteRenderer> finePlacementPreview = new List<SpriteRenderer>();
+
+        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint)
+        {
+            foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
+            if (floorId != FloorInstanceId || footprint == null) return;
+            float size = 1f / FineProjection.Scale;
+            for (int i = 0; i < footprint.Count; i++)
+            {
+                var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", 7);
+                var cell = footprint[i];
+                view.sprite = sprite;
+                view.color = policy.ValidColor;
+                view.transform.localScale = new Vector3(size, size, 1);
+                view.transform.localPosition = new Vector3((cell.X + .5f) * size, (cell.Y + .5f) * size);
+                view.gameObject.SetActive(true);
+            }
+        }
+
+        private bool finePlacementGrid;
 
         public void ClearRoomPlacementGrid()
-        { roomPlacementGrid?.ClearAllTiles(); RoomPlacementGridTileCount = 0; RoomPlacementGridTarget = null; }
+        {
+            if (roomPlacementGrid != null)
+            {
+                roomPlacementGrid.ClearAllTiles();
+                roomPlacementGrid.transform.localScale = Vector3.one;
+            }
+            RoomPlacementGridTileCount = 0;
+            RoomPlacementGridTarget = null;
+            finePlacementGrid = false;
+        }
+
+        internal void PresentFineRoomPlacementGrid(string roomId)
+        {
+            var room = floor?.Layout.Rooms.SingleOrDefault(item => item.RoomInstanceId == roomId);
+            if (room != null) PresentFinePlacementGrid(roomId, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+        }
+
+        internal void PresentFineCorridorPlacementGrid(string edgeId)
+        {
+            var edge = floor?.Layout.Edges.SingleOrDefault(item => item.EdgeId == edgeId);
+            var passage = edge?.AuthoredGeometry?.Passage;
+            if (passage != null) PresentFinePlacementGrid(edgeId, passage);
+        }
+
+        private void PresentFinePlacementGrid(string site, IReadOnlyList<TileCoordinate> structural)
+        {
+            if (finePlacementGrid && RoomPlacementGridTarget == site) return;
+            ClearRoomPlacementGrid();
+            if (!GridVisible || structural.Count > maximumGridTiles) return;
+
+            int scale = FineProjection.Scale;
+            roomPlacementGrid.transform.localScale = new Vector3(1f / scale, 1f / scale, 1);
+            var tile = Tile(policy.RoomPlacementGridColor, policy.GridTileSize, placementGridSprite);
+            foreach (var cell in structural)
+            {
+                var origin = FineProjection.Origin(cell);
+                for (int x = 0; x < scale; x++)
+                    for (int y = 0; y < scale; y++)
+                        roomPlacementGrid.SetTile(new Vector3Int(origin.X + x, origin.Y + y, 0), tile);
+            }
+            RoomPlacementGridTileCount = checked(structural.Count * scale * scale);
+            RoomPlacementGridTarget = site;
+            finePlacementGrid = true;
+        }
         public void PresentRoomPlacementGrid(string roomId)
         {
-            if (RoomPlacementGridTarget == roomId) return;
+            if (!finePlacementGrid && RoomPlacementGridTarget == roomId) return;
             ClearRoomPlacementGrid();
             var room = floor?.Layout.Rooms.SingleOrDefault(r => r.RoomInstanceId == roomId);
             if (room == null || !GridVisible) return;

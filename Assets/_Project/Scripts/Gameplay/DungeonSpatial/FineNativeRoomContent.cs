@@ -65,19 +65,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly MonsterContinuityState Continuity;
             internal readonly Placement[] Placements;
             internal readonly double Mana;
+            internal readonly StructuralEconomyPreview Quote;
+            internal readonly IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints;
 
             internal Effect(DetachedCanonicalSpatialSaveState spatial, StructuralEconomyPreview quote,
-                CorridorContentAuthority corridors, TrapApparatusState apparatus, MonsterContinuityState continuity, Placement[] placements)
+                CorridorContentAuthority corridors, TrapApparatusState apparatus, MonsterContinuityState continuity, Placement[] placements,
+                Dictionary<string, IReadOnlyList<FineCell>> footprints)
             {
                 Spatial = spatial; Investment = quote.Investment; Corridors = corridors; Apparatus = apparatus;
-                Continuity = continuity; Placements = placements; Mana = quote.ResultingMana;
+                Continuity = continuity; Placements = placements; Mana = quote.ResultingMana; Quote = quote;
+                Footprints = footprints == null ? null :
+                    new System.Collections.ObjectModel.ReadOnlyDictionary<string, IReadOnlyList<FineCell>>(footprints);
             }
         }
 
         internal static Effect Apply(DetachedCanonicalSpatialSaveState before, StructuralInvestmentRecord[] investment,
             CorridorContentAuthority corridors, SharedBranchKnowledgeAuthority knowledge, TrapApparatusState apparatus,
             MonsterContinuityState monsters, IReadOnlyList<Placement> priorPlacements, SaveData runtime,
-            FineRoomContentIntent intent, DetachedCurrentTargetValidationContext context)
+            FineRoomContentIntent intent, DetachedCurrentTargetValidationContext context, bool captureFootprints = false)
         {
             var pricing = context.FineContentPricing;
             if (pricing == null || pricing.Identity != intent.PriceIdentity || !intent.HasExactPayload ||
@@ -167,7 +172,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             workingCorridor = PhaseFiveSaveContracts.Canonicalize(workingCorridor);
             if (!PhaseFiveSaveContracts.Validate(workingCorridor, knowledge, candidate, context.Production, inputs.Configuration,
                 context.Limits.Spatial, permission)) throw new InvalidDataException(Invalid);
-            Validate(candidate, workingCorridor, permission, placements, context);
+            var footprints = captureFootprints ? new Dictionary<string, IReadOnlyList<FineCell>>(StringComparer.Ordinal) : null;
+            Validate(candidate, workingCorridor, permission, placements, context, footprints);
             var quote = StructuralEconomyService.PreviewFinalContentDraft(before, candidate, investment,
                 Array.Empty<string>(), runtime.structureRuntime.ManaReserve, inputs.Economy, pricing,
                 existingCorridor: corridors, finalCorridor: workingCorridor);
@@ -180,7 +186,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             StructuralEconomyService.RefreshBalance(quote, runtime.structureRuntime.ManaReserve, inputs.Economy);
             if (!quote.IsAffordable) throw new InvalidDataException(quote.Reason);
             return new Effect(candidate, quote, workingCorridor, apparatus.Reconcile(candidate, workingCorridor, quote.TrapPayments),
-                continuity, placements.Values.OrderBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray());
+                continuity, placements.Values.OrderBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray(), footprints);
 
             (string Key, TileCoordinate Tile) ResolveDestination(FineDraftLocation placement)
             {
@@ -220,7 +226,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static void Validate(DetachedCanonicalSpatialSaveState spatial, CorridorContentAuthority corridors,
             CorridorTrapPermission? permission, IReadOnlyDictionary<string, Placement> placements,
-            DetachedCurrentTargetValidationContext context)
+            DetachedCurrentTargetValidationContext context, Dictionary<string, IReadOnlyList<FineCell>> footprints)
         {
             var manifest = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(context.GetFineManifest()));
             var catalog = context.Production.Catalog;
@@ -264,6 +270,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (!geometry.ContainsStationBody("room:" + room.RoomInstanceId, mask) || !geometry.FitsCells(mask))
                             throw new InvalidDataException(Invalid);
                         eligible.UnionWith(mask);
+                        footprints?.Add(assignment.AssignmentId, Array.AsReadOnly(cells));
                         fixtures.Add((category, shape[0], cells));
                         if (category == FineCategory.Loot) loot.Add(mask);
                     }
@@ -285,6 +292,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         var shape = manifest.Rows.Single(row => row.Id == item.OptionId && row.Kind == category.ToString()).Values;
                         var mask = new FineMask(Rectangle(shape[1], shape[2]).Select(cell =>
                             FineProjection.Rotate(cell, shape[1], shape[2], location.Orientation)));
+                        if (footprints != null)
+                            footprints.Add(item.AssignmentId, Array.AsReadOnly(mask.At(address.Offset)
+                                .Select(cell => projection.ToPassageCell(edge.Key, address.Segment, cell)).ToArray()));
                         fixtures.Add((address, category, mask));
                     }
                     if (!projection.ValidateCorridorFixtures(edge.Key, permission.GetValueOrDefault(), fixtures))

@@ -606,6 +606,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 actualPath == path && ReferenceEquals(actualFiles, files) && ReferenceEquals(actualSession, session) &&
                 ReferenceEquals(actualContext, context) && ReferenceEquals(actualLimits, limits);
 
+            internal NativeFineRoomDraft OpenRoomDraft() => IsCurrent
+                ? new NativeFineRoomDraft(path, files, session, context, limits) : null;
+
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) =>
                 IsCurrent ? proof.PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
 
@@ -740,6 +743,115 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
             byte[] expectedJournal) => CommitFineDraft(path, files, session, context, limits, expectedJournal,
                 DungeonDraftCommandKind.FineStarter, null);
+
+        internal static NativeFineRoomDraft OpenFineRoomEditor(DetachedCanonicalSaveSession session) =>
+            session?.NativeFineContinuation?.OpenRoomDraft();
+
+        // The editor stages one canonical content batch. Its acknowledgment is
+        // durable draft evidence and never advances or publishes the live save.
+        internal sealed class NativeFineRoomDraft
+        {
+            private readonly string path;
+            private readonly ISpatialMigrationFileSystem files;
+            private readonly DetachedCanonicalSaveSession session;
+            private readonly DetachedCurrentTargetValidationContext context;
+            private readonly SaveSpatialMigrationLimitsProfile limits;
+            private readonly FileDungeonDraftStore store;
+
+            internal NativeFineRoomDraft(string path, ISpatialMigrationFileSystem files, DetachedCanonicalSaveSession session,
+                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+            {
+                this.path = path; this.files = files; this.session = session; this.context = context; this.limits = limits;
+                store = OpenFineRoomContentDraft(path, files, session, context, limits);
+            }
+
+            internal string Reason { get; private set; }
+            internal string PriceIdentity => context.FineContentPricing?.Identity;
+            internal string RemovalIdentity => FineNativeRoomContent.RemovalIdentity(context.FineRemovalPolicy);
+            internal bool IsUsable => session.NativeFineContinuation?.IsCurrent == true && !store.OutcomeUnknown;
+            internal bool BelongsTo(DetachedCanonicalSaveSession candidate) => ReferenceEquals(candidate, session);
+            internal FineNativeRoomContent.Placement Placement(string assignment) =>
+                session.NativeFineContinuation?.Binding.RoomPlacements.SingleOrDefault(item => item.AssignmentId == assignment);
+
+            internal FineNativeRoomContent.Effect Preview(FineRoomContentIntent intent)
+            {
+                Reason = null;
+                if (!IsUsable) { Reason = BlockReason(); return null; }
+                try { return PreviewFineRoomContent(session, intent); }
+                catch (System.IO.InvalidDataException error) { Reason = error.Message; return null; }
+                catch (InvalidOperationException error) { Reason = error.Message; return null; }
+            }
+
+            internal FineRoomContentIntent Recover()
+            {
+                var journal = Read(out _);
+                return journal?.Commands.SingleOrDefault()?.FineRoomContent?.Copy();
+            }
+
+            internal bool Acknowledge(FineRoomContentIntent intent)
+            {
+                if (Preview(intent) == null) return false;
+                var journal = Read(out var previous);
+                if (Reason != null) return false;
+                if (journal?.Commands.Length > 0) { Reason = TransactionalDungeonDraft.PendingReason; return false; }
+                if (journal == null)
+                {
+                    journal = new DungeonDraftJournal {
+                        FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
+                        BaselineFingerprint = SpatialContractSha256.Compute(session.GetCurrentBytes()),
+                        RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
+                    };
+                    previous = DungeonDraftFormat.Encode(journal);
+                    if (!store.Write(null, previous)) { Reason = TransactionalDungeonDraft.PendingReason; return false; }
+                }
+                journal.PrefixSequence = 1;
+                journal.Commands = new[] { intent.Copy().Command(1) };
+                bool acknowledged = store.Write(previous, DungeonDraftFormat.Encode(journal));
+                if (!acknowledged) Reason = TransactionalDungeonDraft.PendingReason;
+                return acknowledged;
+            }
+
+            internal bool Discard()
+            {
+                Read(out var previous);
+                if (Reason != null) return false;
+                bool deleted = previous == null || store.Delete(previous);
+                if (!deleted) Reason = TransactionalDungeonDraft.DeleteFailedReason;
+                return deleted;
+            }
+
+            internal NativeCanonicalSaveResult Commit(GateEvaluationInput? permission)
+            {
+                var journal = Read(out var acknowledged);
+                if (journal?.Commands.Length != 1)
+                    return new NativeCanonicalSaveResult(Reason ?? TransactionalDungeonDraft.PendingReason, null, null, null);
+                var result = CommitFineRoomContentDraft(path, files, session, context, limits, acknowledged, permission);
+                Reason = result.Reason;
+                return result;
+            }
+
+            private DungeonDraftJournal Read(out byte[] bytes)
+            {
+                bytes = null;
+                Reason = null;
+                if (!IsUsable) { Reason = BlockReason(); return null; }
+                try
+                {
+                    bytes = store.Read();
+                    if (bytes == null) return null;
+                    var journal = DungeonDraftFormat.Parse(bytes);
+                    if (journal.Commands.Length == 0 || journal.Commands.SingleOrDefault()?.Kind == DungeonDraftCommandKind.FineRoomContent)
+                        return journal;
+                }
+                catch (System.IO.IOException) { }
+                catch (ArgumentException) { }
+                Reason = TransactionalDungeonDraft.RecoveryFailedReason;
+                return null;
+            }
+
+            private string BlockReason() => store.OutcomeUnknown
+                ? TransactionalDungeonDraft.PendingReason : TransactionalDungeonDraft.StaleReason;
+        }
 
         internal static FineNativeRoomContent.Effect PreviewFineRoomContent(DetachedCanonicalSaveSession session,
             FineRoomContentIntent intent)
