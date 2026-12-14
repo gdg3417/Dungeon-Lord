@@ -89,10 +89,9 @@ namespace DungeonBuilder.M0
                         label.enableRichText = false;
                         if (fineView != null)
                         {
-                            int members = fineView.Actors.Count(actor => actor.Body.Adventurer);
                             int survivors = fineView.Actors.Count(actor => actor.Body.Adventurer && actor.Body.Health > 0);
                             label.text = Text(FineActivityKey(fineView)) + "\n" +
-                                Format("ui.living.party_state", survivors, members, fineView.CarriedLoot);
+                                Format("ui.living.party_state", survivors, fineView.AdmittedMembers, fineView.CarriedLoot);
                         }
                         else if (hide) label.text = string.Empty;
                         else if (latest?.SurvivalSummary?.RuleResolved == true)

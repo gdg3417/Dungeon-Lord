@@ -3121,6 +3121,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
             var session = h.Service.OpenDetachedFineForeground(manifest, placements, automaticMovement: false);
             Assert.That(session.Roster.Length, Is.EqualTo(3));
+            Assert.That(session.ObserveConfirmedFloor(floor.FloorInstanceId).AdmittedMembers, Is.EqualTo(3));
+            int losses = 0;
 
             foreach (var address in placements)
             {
@@ -3178,6 +3180,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     if (moved) break;
                 }
                 Assert.That(moved, Is.True, $"No lawful distinct reached contact for {address.Assignment}");
+                var liveView = session.ObserveConfirmedFloor(floor.FloorInstanceId);
+                losses++;
+                if (losses < 3)
+                {
+                    Assert.That(liveView.AdmittedMembers, Is.EqualTo(3));
+                    Assert.That(liveView.Actors.Count(actor => actor.Body.Adventurer && actor.Body.Health > 0), Is.EqualTo(3 - losses));
+                    Assert.That(liveView.CorpseCells, Is.Not.Empty);
+                }
+                else Assert.That(liveView, Is.Null);
             }
 
             var receipt = session.CompletedRun;

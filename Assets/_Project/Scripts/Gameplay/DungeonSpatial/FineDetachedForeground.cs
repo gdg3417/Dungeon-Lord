@@ -553,6 +553,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool CollectionPending { get; }
             internal FineReturnProgress? RetreatProgress { get; }
             internal int CarriedLoot { get; }
+            internal int AdmittedMembers { get; }
             internal FineOuterTime TransferDue { get; }
             internal IReadOnlyList<(FineMotion.ActorDefinition Body, FineMotion.ObservedTransit? Transit, bool Held)> Actors { get; }
             internal IReadOnlyList<FineCell> CorpseCells { get; }
@@ -569,6 +570,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 CollectionPending = party.Collections.Count > 0;
                 RetreatProgress = party.RetreatProgress;
                 CarriedLoot = party.Rewards.Sum(reward => reward.TotalGeneratedWorldValue);
+                AdmittedMembers = party.Roster.Members.Count;
                 TransferDue = party.TransferDue;
                 Actors = party.Motion.InspectPresentation(party.AdmittedAt);
                 CorpseCells = party.Motion.InspectCorpseCells();
