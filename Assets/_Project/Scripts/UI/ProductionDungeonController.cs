@@ -303,7 +303,7 @@ namespace DungeonBuilder.M0
             world.ClearPreview();
             ClearContentSelection();
             feedback = null;
-            selected = world.Select(cell);
+            selected = root.SaveService.CanonicalSession?.NativeFineContinuation != null ? world.SelectFineRoomContent(point) : world.Select(cell);
             selectedRoomId = selected == null ? world.SelectRoom(cell, IsEditing && !CanRelocateStructures) : null;
             selectedFixedId = selected == null && selectedRoomId == null && CanRelocateStructures
                 ? DraftSelectedFloor().FixedStructures.FirstOrDefault(value =>
@@ -514,6 +514,7 @@ namespace DungeonBuilder.M0
             if (selectedValue == null) { selectedValue = renderState.Floors.FirstOrDefault(); selectedFloor = selectedValue?.FloorInstanceId; }
             world.Render(selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
                 root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles, floorPresentationLimits.MaximumMaterializedTiles, IsEditing);
+            world.PresentFineContents(root.SaveService.CanonicalSession?.NativeFineContinuation?.Binding.PlacementFootprints);
             world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
             world.PresentRoomIntents(draft?.InvalidMovements);
             world.PresentConstructionIntents(draft?.InvalidConstructions);

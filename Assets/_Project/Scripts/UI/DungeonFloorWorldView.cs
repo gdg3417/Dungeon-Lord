@@ -44,6 +44,7 @@ namespace DungeonBuilder.M0
         public int InvalidFootprintTileCount { get; private set; }
         private readonly List<SpriteRenderer> pool = new List<SpriteRenderer>();
         private readonly List<RoomContentAssignment> identities = new List<RoomContentAssignment>();
+        private IReadOnlyDictionary<string, IReadOnlyList<FineCell>> fineContentFootprints;
         private readonly List<(SpriteRenderer Track, SpriteRenderer Fill)> monsterHealthPool =
             new List<(SpriteRenderer Track, SpriteRenderer Fill)>();
         private readonly Dictionary<string, MonsterContinuityRecord> monsterHealthById =
@@ -135,6 +136,7 @@ namespace DungeonBuilder.M0
             ReconstructionCount++;
             HideReplay();
             floor = selected; this.production = production; this.occupancy = occupancy;
+            fineContentFootprints = null;
             this.maximumTiles = maximumTiles; invalidIntents = Array.Empty<DungeonDraftInvalidMovement>(); invalidRooms.ClearAllTiles(); InvalidFootprintTileCount = 0;
             this.maximumGridTiles = maximumGridTiles;
             rooms.ClearAllTiles(); fixedStructures.ClearAllTiles(); corridors.ClearAllTiles(); grid.ClearAllTiles();
@@ -264,6 +266,26 @@ namespace DungeonBuilder.M0
             }
             SetEdit(edit);
         }
+        internal void PresentFineContents(IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints)
+        {
+            fineContentFootprints = footprints;
+            if (footprints == null) return;
+            for (int i = 0; i < identities.Count; i++)
+                if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
+                    pool[i].transform.localPosition = FineContentCenter(cells);
+        }
+
+        internal RoomContentAssignment SelectFineRoomContent(Vector2 point)
+        {
+            if (fineContentFootprints == null) return null;
+            var cell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
+            return identities.FirstOrDefault(item => fineContentFootprints.TryGetValue(item.AssignmentId, out var cells) && cells.Contains(cell));
+        }
+
+        private static Vector3 FineContentCenter(IReadOnlyList<FineCell> cells) =>
+            new Vector3((cells.Min(cell => cell.X) + cells.Max(cell => cell.X) + 1f) * .5f / FineProjection.Scale,
+                (cells.Min(cell => cell.Y) + cells.Max(cell => cell.Y) + 1f) * .5f / FineProjection.Scale);
+
         internal void PresentCorridorContents(IEnumerable<CorridorContentAssignment> assignments, TrapApparatusState state)
         {
             int index = 0;
@@ -274,7 +296,9 @@ namespace DungeonBuilder.M0
                 var view = corridorContentPool[index++];
                 bool trap = assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId;
                 view.sprite = art?.Resolve(assignment.CategoryId, assignment.OptionId) ?? sprite;
-                view.transform.localPosition = new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
+                view.transform.localPosition = fineContentFootprints != null &&
+                    fineContentFootprints.TryGetValue(assignment.AssignmentId, out var cells)
+                    ? FineContentCenter(cells) : new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
                 view.transform.localScale = Vector3.one * policy.EntitySize;
                 view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
                 var color = art != null ? Color.white : trap ? policy.TrapColor : policy.LootColor;

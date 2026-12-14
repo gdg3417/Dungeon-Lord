@@ -15,6 +15,7 @@ namespace DungeonBuilder.M0
         private FineNativeBootstrap.ColdValidation.CompletedReplay fineReplay;
         private FineDetachedForeground.NativeReplayFrame fineFrame, nextFineFrame;
         private SavedSpatialFloor fineFrameFloor, nextFineFloor;
+        private IReadOnlyDictionary<string, IReadOnlyList<FineCell>> fineFrameFootprints;
         private int fineReplayGeometry;
         private bool fineReplayPaused, fineReplayStep;
         private double fineReplaySeconds;
@@ -140,7 +141,7 @@ namespace DungeonBuilder.M0
         public void CloseReplay()
         {
             bool restoreNativeMap = fineReplay != null;
-            fineReplay = null; fineFrame = nextFineFrame = null; fineFrameFloor = nextFineFloor = null;
+            fineReplay = null; fineFrame = nextFineFrame = null; fineFrameFloor = nextFineFloor = null; fineFrameFootprints = null;
             replay?.Close(); replay = null; replayOutcome = null; world?.HideReplay(); HideReplayFeedback();
             if (initialized)
             {
@@ -176,6 +177,7 @@ namespace DungeonBuilder.M0
                 bool render = fineFrame?.FloorId != nextFineFrame.FloorId || fineReplayGeometry != world.ReconstructionCount;
                 fineFrame = nextFineFrame;
                 fineFrameFloor = nextFineFloor;
+                fineFrameFootprints = fineReplay.CapturedFootprints;
                 nextFineFrame = null;
                 PaintFineReplayFrame(render);
                 PresentReplayControls();
@@ -195,6 +197,7 @@ namespace DungeonBuilder.M0
                 world.Render(fineFrameFloor, root.ProductionSpatialContent, draftContext.Occupancy,
                     root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles,
                     floorPresentationLimits.MaximumMaterializedTiles, false);
+                world.PresentFineContents(fineFrameFootprints);
                 fineReplayGeometry = world.ReconstructionCount;
                 viewport.Configure(world.LegalBounds, worldCamera.pixelRect, false);
                 ApplyCamera();

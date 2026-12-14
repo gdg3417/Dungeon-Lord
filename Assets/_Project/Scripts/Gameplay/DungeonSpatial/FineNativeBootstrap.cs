@@ -127,6 +127,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 private FineOuterTime last;
                 internal bool Complete { get; private set; }
                 internal SavedSpatialFloor CapturedFloor { get; private set; }
+                internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> CapturedFootprints { get; private set; }
 
                 internal static CompletedReplay From(ColdValidation source, int run) =>
                     new CompletedReplay(source.candidate, source.context, run);
@@ -153,7 +154,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             if (frame != null)
                             {
                                 if (CapturedFloor?.FloorInstanceId != frame.FloorId)
+                                {
                                     CapturedFloor = replay.Coordinator.CopyNativeReplayFloor(frame.FloorId);
+                                    CapturedFootprints = replay.Content?.Footprints;
+                                }
                                 last = frame.At;
                                 Complete = frame.Terminal;
                                 return frame;
@@ -206,7 +210,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (replay?.Complete != true || !reference.ProcessedThrough.Equals(new FineOuterTime(reference.AcceptedThrough, 0)))
                     throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 var cursor = replay.ForkForCut();
-                return cursor.EditRoom(intent.Copy(), captureFootprints: true);
+                return cursor.EditRoom(intent.Copy());
             }
 
             internal ColdValidation CommitRoomDraft(byte[] journal, out byte[] next)
@@ -344,7 +348,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return false;
                 }
                 binding = new FineSavePublicationBinding(id, sequence, reference, replay?.Wall ?? common.TimeProvenance.AccountedBoundary,
-                    replay?.Content?.Placements, replay?.Coordinator.CaptureNativeExecution());
+                    replay?.Content?.Placements, replay?.Coordinator.CaptureNativeExecution(), replay?.Content?.Footprints);
                 return true;
             }
         }
@@ -583,7 +587,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 EditRoom(command.FineRoomContent);
             }
 
-            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent, bool captureFootprints = false)
+            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent)
             {
                 if (Starter == null || intent?.HasExactPayload != true) throw new InvalidDataException(Invalid);
                 Coordinator.RequireNativeVacantEdit(intent.FloorInstanceId);
@@ -591,7 +595,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
-                    runtime, intent, context, captureFootprints);
+                    runtime, intent, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
                 Coordinator.ApplyNativeRoomContent(intent.FloorInstanceId, edited);
