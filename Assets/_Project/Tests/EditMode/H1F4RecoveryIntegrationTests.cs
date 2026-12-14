@@ -4173,13 +4173,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             if (queued.WaitingForDestination && !waitingReopened)
                             {
                                 ReopenCut("waiting for vacancy");
-                                Assert.That(Execution().OccupiedFloors[floor].WaitingForDestination, Is.True);
+                                var confirmedWait = Execution().OccupiedFloors[floor];
+                                Assert.That(confirmedWait.WaitingForDestination, Is.True);
+                                Assert.That(ProductionDungeonController.FineActivityKey(confirmedWait), Is.EqualTo("ui.living.waiting"));
                                 waitingReopened = true;
                             }
                             if (queued.TransferDue.IsInitialized && !queued.WaitingForDestination && !crossingReopened)
                             {
                                 ReopenCut("released during crossing");
-                                Assert.That(Execution().OccupiedFloors[floor].TransferDue, Is.EqualTo(queued.TransferDue));
+                                var confirmedCrossing = Execution().OccupiedFloors[floor];
+                                Assert.That(confirmedCrossing.TransferDue, Is.EqualTo(queued.TransferDue));
+                                Assert.That(ProductionDungeonController.FineActivityKey(confirmedCrossing),
+                                    Is.EqualTo("ui.living.pending.FloorTransferReleased"));
                                 Assert.That(Execution().OccupiedFloors.ContainsKey(second), Is.False);
                                 crossingReopened = true;
                             }

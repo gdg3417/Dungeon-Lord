@@ -72,6 +72,9 @@ namespace DungeonBuilder.M0
         private readonly List<SpriteRenderer> suppressedFineDefenders = new List<SpriteRenderer>();
         private FineDetachedForeground.FloorObservation fineView;
         private int fineGeometry = -1;
+        private Bounds? finePartyBounds;
+
+        internal Bounds? FinePartyBounds => finePartyBounds;
 
         internal bool TryFineActorBounds(string actor, out Bounds bounds)
         {
@@ -88,6 +91,7 @@ namespace DungeonBuilder.M0
             foreach (var defender in suppressedFineDefenders) defender.enabled = true;
             suppressedFineDefenders.Clear();
             fineBodies.Clear();
+            finePartyBounds = null;
             foreach (var body in fineBodyPool) body.gameObject.SetActive(false);
             foreach (var corpse in fineCorpsePool) corpse.gameObject.SetActive(false);
             if (view == null || floor == null || policy == null) return;
@@ -121,6 +125,12 @@ namespace DungeonBuilder.M0
                     (top - bottom) / (FineProjection.Scale * art.y), 1);
                 rendered.gameObject.SetActive(true);
                 fineBodies.Add(body.Id, rendered);
+                if (body.Adventurer)
+                {
+                    var bounds = finePartyBounds ?? rendered.bounds;
+                    bounds.Encapsulate(rendered.bounds);
+                    finePartyBounds = bounds;
+                }
             }
 
             for (int i = 0; i < view.CorpseCells.Count; i++)

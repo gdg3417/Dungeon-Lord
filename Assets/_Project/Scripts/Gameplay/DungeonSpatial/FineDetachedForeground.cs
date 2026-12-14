@@ -548,33 +548,45 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal int Sequence { get; }
             internal bool ProtectedRetreat { get; }
             internal bool WaitingForDestination { get; }
+            internal bool LandingBlocked { get; }
+            internal bool CombatPending { get; }
+            internal bool CollectionPending { get; }
+            internal FineReturnProgress? RetreatProgress { get; }
+            internal int CarriedLoot { get; }
             internal FineOuterTime TransferDue { get; }
             internal IReadOnlyList<(FineMotion.ActorDefinition Body, FineMotion.ObservedTransit? Transit, bool Held)> Actors { get; }
             internal IReadOnlyList<FineCell> CorpseCells { get; }
 
-            internal FloorObservation(FineOuterTime processedAt, int sequence, bool retreat, bool waiting,
-                FineOuterTime transferDue, FineMotion motion, FineOuterTime origin)
+            private FloorObservation(FineOuterTime processedAt, Expedition party)
             {
                 ProcessedAt = processedAt;
-                AdmittedAt = origin;
-                Sequence = sequence;
-                ProtectedRetreat = retreat;
-                WaitingForDestination = waiting;
-                TransferDue = transferDue;
-                Actors = motion.InspectPresentation(origin);
-                CorpseCells = motion.InspectCorpseCells();
+                AdmittedAt = party.AdmittedAt;
+                Sequence = party.Sequence;
+                ProtectedRetreat = party.RetreatRequired;
+                WaitingForDestination = party.WaitingForVacancy || party.LandingBlocked;
+                LandingBlocked = party.LandingBlocked;
+                CombatPending = party.Combat?.NextRoundAt.HasValue == true;
+                CollectionPending = party.Collections.Count > 0;
+                RetreatProgress = party.RetreatProgress;
+                CarriedLoot = party.Rewards.Sum(reward => reward.TotalGeneratedWorldValue);
+                TransferDue = party.TransferDue;
+                Actors = party.Motion.InspectPresentation(party.AdmittedAt);
+                CorpseCells = party.Motion.InspectCorpseCells();
+            }
+
+            internal static FloorObservation FromConfirmed(FineDetachedForeground owner, string floor)
+            {
+                var cut = owner.confirmed;
+                var occupant = cut.Expeditions.Values.SingleOrDefault(party =>
+                    !party.RetiredAt.IsInitialized && owner.visits[party.FloorOrdinal].Floor == floor);
+                return occupant == null ? null : new FloorObservation(cut.Clock.ProcessedThrough, occupant);
             }
         }
 
         internal FloorObservation ObserveConfirmedFloor(string floor)
         {
             if (!RootCurrent()) throw new InvalidOperationException(Invalid);
-            var cut = confirmed;
-            var occupant = cut.Expeditions.Values.SingleOrDefault(party =>
-                !party.RetiredAt.IsInitialized && visits[party.FloorOrdinal].Floor == floor);
-            if (occupant == null) return null;
-            return new FloorObservation(cut.Clock.ProcessedThrough, occupant.Sequence, occupant.RetreatRequired,
-                occupant.WaitingForVacancy || occupant.LandingBlocked, occupant.TransferDue, occupant.Motion, occupant.AdmittedAt);
+            return FloorObservation.FromConfirmed(this, floor);
         }
 
         internal sealed class NativeReplayFrame

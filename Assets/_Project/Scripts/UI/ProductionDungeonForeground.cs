@@ -8,7 +8,9 @@ namespace DungeonBuilder.M0
     public sealed partial class ProductionDungeonController
     {
         private LivingDungeonForegroundInspection presentedForeground;
+        private FineDetachedForeground.FloorObservation presentedFineForeground;
         private bool foregroundWasEditing, foregroundWasReplay, foregroundWasCompact, foregroundWasRouting, foregroundWasSide, foregroundWasExpanded;
+        private bool foregroundWasFine, foregroundWasFineHidden;
         private ScrollView foregroundActivityScroll;
         private Label foregroundActivityLabel;
         private string foregroundPresentedFloor;
@@ -49,30 +51,55 @@ namespace DungeonBuilder.M0
 
         private void PresentForegroundActivity()
         {
-            var view = root?.ForegroundActivity?.ForFloor(selectedFloor);
+            var canonical = root?.SaveService.CanonicalSession;
+            bool fine = canonical?.NativeFineContinuation != null;
             bool observingReplay = replay != null || fineReplay != null;
+            bool hide = IsEditing || fineRoomEditor != null || legacy || observingReplay || !root.ForegroundPresentationActive;
+            var fineView = fine && !hide ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null;
+            var view = fine ? null : root?.ForegroundActivity?.ForFloor(selectedFloor);
+            bool activityAvailable = fine ? !hide : view != null;
             bool compact = safe.ClassListContains("compact-hud");
             var latest = root?.Save?.runHistory?.LatestOutcome;
-            if (IsAuthoringRoute != foregroundWasRouting || view != presentedForeground || IsEditing != foregroundWasEditing || observingReplay != foregroundWasReplay ||
+            if (IsAuthoringRoute != foregroundWasRouting || view != presentedForeground || fineView != presentedFineForeground ||
+                fine != foregroundWasFine || fine && hide != foregroundWasFineHidden ||
+                IsEditing != foregroundWasEditing || observingReplay != foregroundWasReplay ||
                 foregroundPresentedFloor != selectedFloor || latest != foregroundLatest || compact != foregroundWasCompact ||
                 LandscapeEditing != foregroundWasSide || editActivityExpanded != foregroundWasExpanded) {
                 bool resetScroll = foregroundPresentedFloor != selectedFloor || view?.RunId != presentedForeground?.RunId ||
-                    view?.Waiting != presentedForeground?.Waiting;
+                    view?.Waiting != presentedForeground?.Waiting || fineView?.Sequence != presentedFineForeground?.Sequence ||
+                    fineView?.WaitingForDestination != presentedFineForeground?.WaitingForDestination;
                 foregroundWasRouting = IsAuthoringRoute;
                 foregroundWasSide = LandscapeEditing;
                 foregroundWasExpanded = editActivityExpanded;
-                presentedForeground = view; foregroundWasEditing = IsEditing; foregroundWasReplay = observingReplay;
+                presentedForeground = view; presentedFineForeground = fineView;
+                foregroundWasFine = fine; foregroundWasFineHidden = hide;
+                foregroundWasEditing = IsEditing; foregroundWasReplay = observingReplay;
                 foregroundPresentedFloor = selectedFloor; foregroundLatest = latest; foregroundWasCompact = compact;
-                safe.EnableInClassList("foreground-visible", view != null && !IsEditing && !observingReplay);
+                safe.EnableInClassList("foreground-visible", activityAvailable && !IsEditing && !observingReplay);
                 if (renderState != null) PresentFloorRail();
                 var label = foregroundActivityLabel;
                 if (label != null) {
                     PlaceForegroundActivity(compact, resetScroll);
                     if (foregroundActivityScroll != null)
-                        foregroundActivityScroll.style.display = !IsEditing && compact && view != null && !observingReplay ? DisplayStyle.Flex : DisplayStyle.None;
-                    label.style.display = view == null || observingReplay || (LandscapeEditing ? !editActivityExpanded : IsAuthoringRoute)
+                        foregroundActivityScroll.style.display = !IsEditing && compact && activityAvailable && !observingReplay ? DisplayStyle.Flex : DisplayStyle.None;
+                    label.style.display = !activityAvailable || observingReplay || (LandscapeEditing ? !editActivityExpanded : IsAuthoringRoute)
                         ? DisplayStyle.None : DisplayStyle.Flex;
-                    if (view != null) {
+                    if (fine)
+                    {
+                        label.enableRichText = false;
+                        if (fineView != null)
+                        {
+                            int members = fineView.Actors.Count(actor => actor.Body.Adventurer);
+                            int survivors = fineView.Actors.Count(actor => actor.Body.Adventurer && actor.Body.Health > 0);
+                            label.text = Text(FineActivityKey(fineView)) + "\n" +
+                                Format("ui.living.party_state", survivors, members, fineView.CarriedLoot);
+                        }
+                        else if (hide) label.text = string.Empty;
+                        else if (latest?.SurvivalSummary?.RuleResolved == true)
+                            label.text = ProductionDungeonPresenter.ForegroundOutcome(latest, Text, Culture, ContentName);
+                        else label.text = Text("ui.living.awaiting");
+                    }
+                    else if (view != null) {
                         label.text = view.RunId == null ? Text(view.StateKey) : Format("ui.living.active_format", view.RunId,
                             view.Step?.FloorIndex + 1 ?? 1, Text("ui.living.pending." + (view.AnnouncedAction?.ToString() ?? "RoomEntry")));
                         label.enableRichText = false;
@@ -104,28 +131,48 @@ namespace DungeonBuilder.M0
                     foregroundPartyLabel.AddToClassList("foreground-party-label");
                     document.rootVisualElement.Q("mapArea").Add(foregroundPartyLabel);
                 }
-                if (view?.RunId != null) {
+                if (fineView != null)
+                {
+                    foregroundPartyLabel.text = Format("ui.living.marker",
+                        fineView.Actors.Count(actor => actor.Body.Adventurer && actor.Body.Health > 0));
+                    foregroundPartyLabel.tooltip = Gameplay.RunSimulation.RunSimulationService.RunId(fineView.Sequence);
+                }
+                else if (view?.RunId != null) {
                     foregroundPartyLabel.text = Format("ui.living.marker", view.Members.Count(m => m.Health > 0));
                     foregroundPartyLabel.tooltip = view.RunId;
                 }
                 foregroundLabelSize = Vector2.zero;
             }
-            var canonical = root.SaveService.CanonicalSession;
-            bool fine = canonical?.NativeFineContinuation != null;
-            bool hide = IsEditing || fineRoomEditor != null || legacy || observingReplay || !root.ForegroundPresentationActive;
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
-            if (fineReplay == null)
-                world?.PresentFineForeground(fine && !hide
-                    ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null);
-            PresentForegroundPartyLabel();
+            if (fineReplay == null) world?.PresentFineForeground(fineView);
+            Bounds? markerBounds = fineView != null ? world?.FinePartyBounds : null;
+            if (!fine && world != null && world.TryForegroundPartyBounds(out var historicalBounds))
+                markerBounds = historicalBounds;
+            PresentForegroundPartyLabel(markerBounds);
         }
 
-        private void PresentForegroundPartyLabel()
+        internal static string FineActivityKey(FineDetachedForeground.FloorObservation view)
+        {
+            if (view.LandingBlocked) return "ui.living.fine.landing_blocked";
+            if (view.WaitingForDestination) return "ui.living.waiting";
+            if (view.TransferDue.IsInitialized) return "ui.living.pending.FloorTransferReleased";
+            if (view.ProtectedRetreat)
+                return view.RetreatProgress == FineReturnProgress.Blocked ||
+                    view.RetreatProgress == FineReturnProgress.CoordinationPending ||
+                    view.RetreatProgress == FineReturnProgress.IncompleteEvidence
+                    ? "ui.living.fine.retreat_waiting" : "ui.living.fine.retreat";
+            if (view.Actors.Any(actor => actor.Body.Adventurer && actor.Held)) return "ui.living.pending.TrapTrigger";
+            if (view.CombatPending) return "ui.living.pending.MonsterEngagement";
+            return view.CollectionPending ? "ui.living.pending.LootInteraction" : "ui.living.active";
+        }
+
+        private void PresentForegroundPartyLabel(Bounds? markerBounds)
         {
             if (foregroundPartyLabel == null) return;
-            if (world == null || !world.TryForegroundPartyBounds(out var bounds)) {
+            if (!markerBounds.HasValue) {
                 foregroundPartyLabel.style.display = DisplayStyle.None; return;
             }
+            var bounds = markerBounds.Value;
             float font = Mathf.Max(presentationPolicy.ReplayPartyTextSize, presentationPolicy.Text(textSize) * presentationPolicy.ReplayPartyTextScale);
             if (foregroundLabelFont != font || foregroundPartyLabel.style.fontSize.value.value != font) {
                 foregroundLabelFont = font; foregroundPartyLabel.style.fontSize = font;
