@@ -303,13 +303,17 @@ namespace DungeonBuilder.M0
             world.ClearPreview();
             ClearContentSelection();
             feedback = null;
-            selected = root.SaveService.CanonicalSession?.NativeFineContinuation != null ? world.SelectFineRoomContent(point) : world.Select(cell);
-            selectedRoomId = selected == null ? world.SelectRoom(cell, IsEditing && !CanRelocateStructures) : null;
+            bool fine = root.SaveService.CanonicalSession?.NativeFineContinuation != null;
+            selected = fine ? world.SelectFineRoomContent(point) : world.Select(cell);
+            var fineCorridorContent = fine && selected == null ? world.SelectFineCorridorContent(point, corridorContents) : null;
+            selectedFineCorridorAssignment = fineCorridorContent?.AssignmentId;
+            selectedRoomId = selected == null && fineCorridorContent == null ? world.SelectRoom(cell, IsEditing && !CanRelocateStructures) : null;
             selectedFixedId = selected == null && selectedRoomId == null && CanRelocateStructures
                 ? DraftSelectedFloor().FixedStructures.FirstOrDefault(value =>
                     world.TryRouteLocationBounds(value.FixedStructureInstanceId, out var bounds) && bounds.Contains(point))
                     ?.FixedStructureInstanceId : null;
-            selectedEdgeId = selected == null && selectedRoomId == null && selectedFixedId == null ? world.SelectCorridor(cell) : null;
+            selectedEdgeId = selected == null && selectedRoomId == null && selectedFixedId == null
+                ? fineCorridorContent?.EdgeId ?? world.SelectCorridor(cell) : null;
             selectedCorridorTile = selectedEdgeId == null ? (TileCoordinate?)null : cell;
             world.ClearMoveGuidance();
             if (selected == null && selectedRoomId == null && selectedEdgeId == null && selectedFixedId == null) CloseSheet();
@@ -318,7 +322,9 @@ namespace DungeonBuilder.M0
                 OpenSheet();
                 if (selectedFixedId != null) world.SelectFixedStructureFootprint(selectedFixedId);
                 else if (selectedRoomId != null) world.SelectRoomFootprint(selectedRoomId);
+                else if (fine && selected != null) world.SelectFineContentFootprint(selected.AssignmentId);
                 else if (selected != null) world.SelectContent(selected);
+                else if (fineCorridorContent != null) world.SelectFineContentFootprint(fineCorridorContent.AssignmentId);
                 else world.SelectCorridorFootprint(selectedEdgeId);
                 if (LandscapeEditing) landscapeContext.scrollOffset = Vector2.zero;
             }

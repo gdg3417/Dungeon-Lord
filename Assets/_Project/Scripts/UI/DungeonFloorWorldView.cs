@@ -282,6 +282,20 @@ namespace DungeonBuilder.M0
             return identities.FirstOrDefault(item => fineContentFootprints.TryGetValue(item.AssignmentId, out var cells) && cells.Contains(cell));
         }
 
+        internal CorridorContentAssignment SelectFineCorridorContent(Vector2 point, IEnumerable<CorridorContentAssignment> contents)
+        {
+            if (fineContentFootprints == null) return null;
+            var cell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
+            return contents.FirstOrDefault(item => item.FloorInstanceId == FloorInstanceId &&
+                fineContentFootprints.TryGetValue(item.AssignmentId, out var cells) && cells.Contains(cell));
+        }
+
+        internal void SelectFineContentFootprint(string assignment)
+        {
+            if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment, out var cells))
+                PresentFinePlacementPreview(FloorInstanceId, cells, policy.SelectionColor);
+        }
+
         private static Vector3 FineContentCenter(IReadOnlyList<FineCell> cells) =>
             new Vector3((cells.Min(cell => cell.X) + cells.Max(cell => cell.X) + 1f) * .5f / FineProjection.Scale,
                 (cells.Min(cell => cell.Y) + cells.Max(cell => cell.Y) + 1f) * .5f / FineProjection.Scale);
@@ -738,7 +752,7 @@ namespace DungeonBuilder.M0
 
         private readonly List<SpriteRenderer> finePlacementPreview = new List<SpriteRenderer>();
 
-        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint)
+        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint, Color? color = null)
         {
             foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
             if (floorId != FloorInstanceId || footprint == null) return;
@@ -748,7 +762,7 @@ namespace DungeonBuilder.M0
                 var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", 7);
                 var cell = footprint[i];
                 view.sprite = sprite;
-                view.color = policy.ValidColor;
+                view.color = color ?? policy.ValidColor;
                 view.transform.localScale = new Vector3(size, size, 1);
                 view.transform.localPosition = new Vector3((cell.X + .5f) * size, (cell.Y + .5f) * size);
                 view.gameObject.SetActive(true);

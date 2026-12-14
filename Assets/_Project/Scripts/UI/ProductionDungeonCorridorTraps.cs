@@ -10,6 +10,7 @@ namespace DungeonBuilder.M0
     {
         private CorridorContentAssignment[] corridorContents = Array.Empty<CorridorContentAssignment>();
         private TileCoordinate? selectedCorridorTile;
+        private string selectedFineCorridorAssignment;
         private CorridorTrapOperation? corridorChoice;
         private DungeonDraftCorridorTrap corridorIntent;
         private bool corridorPreviewValid;
@@ -161,6 +162,18 @@ namespace DungeonBuilder.M0
             bool visible = edge != null && root.TrapRestoration != null;
             panel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (!visible) return;
+            if (root.SaveService.CanonicalSession?.NativeFineContinuation != null)
+            {
+                var selectedContent = corridorContents.SingleOrDefault(item => item.FloorInstanceId == selectedFloor &&
+                    item.EdgeId == edge.EdgeId && item.AssignmentId == selectedFineCorridorAssignment);
+                ui.Q<Label>("corridorTrapCapacity").text = string.Empty;
+                ui.Q<Label>("corridorTrapDetails").text = selectedContent == null ? string.Empty :
+                    ContentName(selectedContent.OptionId) + (selectedContent.CategoryId == MvpDungeonPlacementIds.TrapCategoryId
+                        ? "\n" + PresentTrapDetails(selectedContent.AssignmentId, selectedContent.OptionId) : string.Empty);
+                ui.Q("corridorTrapActions").style.display = DisplayStyle.None;
+                ui.Q("corridorTrapChoices").GetFirstAncestorOfType<ScrollView>().style.display = DisplayStyle.None;
+                return;
+            }
             var selectedTrap = SelectedCorridorTrap;
             var onEdge = corridorContents.Where(a => a.FloorInstanceId == selectedFloor && a.EdgeId == edge.EdgeId).ToArray();
             int used = onEdge.Count(a => a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);

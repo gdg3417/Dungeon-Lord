@@ -56,7 +56,8 @@ namespace DungeonBuilder.M0
         {
             contentCategory = null; reassigning = null; replacingTrap = null; contentIntent = null; contentPreview = null; contentBrowserOwned = false;
             replacingMonster = null; confirmingMonsterRetirement = null;
-            selectedCorridorTile = null; ClearCorridorTrapPlacement(); world?.ClearRoomPlacementGrid();
+            selectedCorridorTile = null; selectedFineCorridorAssignment = null;
+            ClearCorridorTrapPlacement(); world?.ClearRoomPlacementGrid();
         }
 
         public bool SelectContentBrowser(bool owned)
