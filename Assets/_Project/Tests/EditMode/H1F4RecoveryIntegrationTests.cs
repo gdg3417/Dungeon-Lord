@@ -4096,8 +4096,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
                 FineDetachedForeground.NativeExecution Execution() => live.Validation.FinePublication.Execution;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                double publicationMs = 0, cutMs = 0;
-                int cuts = 0, bounds = 0;
+                double observationMs = 0, prepareMs = 0, workMs = 0, commitMs = 0, longestGrantMs = 0;
+                int cuts = 0, bounds = 0, workGrants = 0, longestCutGrants = 0;
+                long prepareAllocated = 0, workAllocated = 0, commitAllocated = 0;
+                long editorHeapStart = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
+                long editorHeapHigh = editorHeapStart;
+                bool verifiedPrivatePause = false, tracksAllocations = true;
                 int incumbent = 0, incoming = 0, terminalsAtOverlap = 0;
                 bool overlapSeen = false, waited = false, secondLanded = false, destinationRecovered = false, crossedTrap = false;
                 bool waitingReopened = false, crossingReopened = false;
@@ -4135,7 +4139,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var elapsed = System.Diagnostics.Stopwatch.StartNew();
                     live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
                         fixture.Profile, observe);
-                    publicationMs += elapsed.Elapsed.TotalMilliseconds;
+                    observationMs += elapsed.Elapsed.TotalMilliseconds;
                     Assert.That(live.IsSuccess, Is.True, live.Reason);
                     time.AdoptFineForeground(live);
                     if (overlapSeen && bounds == 0)
@@ -4160,9 +4164,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }
                     while (live.Validation.FinePublication.Reference.ClosedThrough < live.Validation.FinePublication.Reference.AcceptedThrough)
                     {
+                        var published = live;
+                        long allocated = ThreadAllocated();
                         elapsed.Restart();
-                        live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, liveContext, fixture.Profile);
-                        cutMs += elapsed.Elapsed.TotalMilliseconds;
+                        var work = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files,
+                            published.Session, liveContext, fixture.Profile);
+                        prepareMs += elapsed.Elapsed.TotalMilliseconds;
+                        prepareAllocated += ThreadAllocated() - allocated;
+                        Assert.That(work, Is.Not.Null);
+                        int grants = 0;
+                        bool ready;
+                        do
+                        {
+                            allocated = ThreadAllocated();
+                            elapsed.Restart();
+                            ready = work.Continue(1);
+                            double grantMs = elapsed.Elapsed.TotalMilliseconds;
+                            workMs += grantMs;
+                            workAllocated += ThreadAllocated() - allocated;
+                            longestGrantMs = Math.Max(longestGrantMs, grantMs);
+                            Assert.That(++grants, Is.LessThan(2000));
+                            if (!ready && !verifiedPrivatePause && Execution().OccupiedFloors.Count == 2)
+                            {
+                                var bytes = published.Session.GetCurrentBytes();
+                                CollectionAssert.AreEqual(bytes, files.ReadAllBytes(path));
+                                var receipt = FineAcceptedInputReceipt.Read(files.ReadAllBytes(path + ".fine-input.receipt"));
+                                Assert.That(receipt.Matches(bytes, published.Validation.FinePublication, fixture.Profile.Canonical.Serialized), Is.True);
+                                Assert.That(Execution().OccupiedFloors.Count, Is.EqualTo(2));
+                                verifiedPrivatePause = true;
+                            }
+                        } while (!ready);
+                        workGrants += grants;
+                        longestCutGrants = Math.Max(longestCutGrants, grants);
+
+                        allocated = ThreadAllocated();
+                        elapsed.Restart();
+                        live = work.Publish();
+                        commitMs += elapsed.Elapsed.TotalMilliseconds;
+                        commitAllocated += ThreadAllocated() - allocated;
+                        editorHeapHigh = Math.Max(editorHeapHigh, UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong());
                         Assert.That(live.IsSuccess, Is.True, live.Reason);
                         Assert.That(++cuts, Is.LessThan(1300));
                         time.AdoptFineForeground(live);
@@ -4208,8 +4248,24 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var finished = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
                 Assert.That(finished.IsSuccess, Is.True, finished.Reason);
                 CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finished.Session.GetCurrentBytes());
+                Assert.That(verifiedPrivatePause, Is.True, "At least one concurrent private cut must preserve the committed bytes across a work pause.");
                 TestContext.WriteLine($"native concurrent runs={incumbent},{incoming}, cuts={cuts}, waiting={waited}, trap crossed={crossedTrap}, " +
-                    $"ready at landing={destinationRecovered}, accept ms={publicationMs:F2}, cut ms={cutMs:F2}, total ms={watch.Elapsed.TotalMilliseconds:F2}");
+                    $"ready at landing={destinationRecovered}, accept ms={observationMs:F2}, prepare ms={prepareMs:F2}, " +
+                    $"execute and validate ms={workMs:F2}, H1 publication/readback ms={commitMs:F2}, total ms={watch.Elapsed.TotalMilliseconds:F2}");
+                TestContext.WriteLine($"native work grants={workGrants}, longest cut={longestCutGrants} grants, longest grant={longestGrantMs:F2} ms");
+                if (tracksAllocations)
+                    TestContext.WriteLine($"calling-thread allocation bytes prepare={prepareAllocated}, execute and validate={workAllocated}, " +
+                        $"H1 publication/readback={commitAllocated}");
+                else TestContext.WriteLine("Calling-thread allocation counter unavailable.");
+                TestContext.WriteLine($"Editor managed heap used start={editorHeapStart}, post-publication sample max={editorHeapHigh}");
+
+                long ThreadAllocated()
+                {
+                    if (!tracksAllocations) return 0;
+                    try { return GC.GetAllocatedBytesForCurrentThread(); }
+                    catch (PlatformNotSupportedException) { tracksAllocations = false; return 0; }
+                    catch (NotImplementedException) { tracksAllocations = false; return 0; }
+                }
 
                 void ReopenCut(string name)
                 {
