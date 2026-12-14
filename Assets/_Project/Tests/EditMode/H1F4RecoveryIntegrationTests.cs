@@ -3949,7 +3949,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
             var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
             Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-            var files = preflight.FileSystem;
+            var files = new ObservedFileSystem(preflight.FileSystem);
             var started = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, initial, fixture.Production,
                 fixture.Profile, acquisition, inputs, new UnixTimePoint(100, 0), manifest, floors);
             Assert.That(started.IsSuccess, Is.True, started.Reason);
@@ -4101,7 +4101,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 long prepareAllocated = 0, workAllocated = 0, commitAllocated = 0;
                 long editorHeapStart = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
                 long editorHeapHigh = editorHeapStart;
-                bool verifiedPrivatePause = false, tracksAllocations = true;
+                bool verifiedPrivatePause = false, recoveredReceiptPublication = false, tracksAllocations = true;
                 int incumbent = 0, incoming = 0, terminalsAtOverlap = 0;
                 bool overlapSeen = false, waited = false, secondLanded = false, destinationRecovered = false, crossedTrap = false;
                 bool waitingReopened = false, crossingReopened = false;
@@ -4199,9 +4199,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
                         allocated = ThreadAllocated();
                         elapsed.Restart();
-                        live = work.Publish();
-                        commitMs += elapsed.Elapsed.TotalMilliseconds;
-                        commitAllocated += ThreadAllocated() - allocated;
+                        if (verifiedPrivatePause && !recoveredReceiptPublication)
+                            live = RecoverInterruptedReceipt(work, published);
+                        else
+                        {
+                            live = work.Publish();
+                            commitMs += elapsed.Elapsed.TotalMilliseconds;
+                            commitAllocated += ThreadAllocated() - allocated;
+                        }
                         editorHeapHigh = Math.Max(editorHeapHigh, UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong());
                         Assert.That(live.IsSuccess, Is.True, live.Reason);
                         Assert.That(++cuts, Is.LessThan(1300));
@@ -4249,15 +4254,70 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(finished.IsSuccess, Is.True, finished.Reason);
                 CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finished.Session.GetCurrentBytes());
                 Assert.That(verifiedPrivatePause, Is.True, "At least one concurrent private cut must preserve the committed bytes across a work pause.");
+                Assert.That(recoveredReceiptPublication, Is.True, "The concurrent native fixture must recover an interrupted receipt publication.");
                 TestContext.WriteLine($"native concurrent runs={incumbent},{incoming}, cuts={cuts}, waiting={waited}, trap crossed={crossedTrap}, " +
                     $"ready at landing={destinationRecovered}, accept ms={observationMs:F2}, prepare ms={prepareMs:F2}, " +
                     $"execute and validate ms={workMs:F2}, H1 publication/readback ms={commitMs:F2}, total ms={watch.Elapsed.TotalMilliseconds:F2}");
                 TestContext.WriteLine($"native work grants={workGrants}, longest cut={longestCutGrants} grants, longest grant={longestGrantMs:F2} ms");
-                if (tracksAllocations)
+                if (tracksAllocations && prepareAllocated + workAllocated + commitAllocated > 0)
                     TestContext.WriteLine($"calling-thread allocation bytes prepare={prepareAllocated}, execute and validate={workAllocated}, " +
                         $"H1 publication/readback={commitAllocated}");
-                else TestContext.WriteLine("Calling-thread allocation counter unavailable.");
+                else TestContext.WriteLine("Calling-thread allocation counter unavailable or unresponsive.");
                 TestContext.WriteLine($"Editor managed heap used start={editorHeapStart}, post-publication sample max={editorHeapHigh}");
+
+                NativeCanonicalSaveResult RecoverInterruptedReceipt(DetachedCanonicalWriteAuthority.PendingNativeFineCut work,
+                    NativeCanonicalSaveResult published)
+                {
+                    string current = path + ".fine-input.receipt", pending = path + ".fine-input.pending";
+                    byte[] priorBytes = published.Session.GetCurrentBytes(), priorReceipt = files.ReadAllBytes(current);
+                    int cutsInterrupted = 0;
+                    files.BeforeReplace = destination =>
+                    {
+                        if (!string.Equals(destination, current, StringComparison.OrdinalIgnoreCase)) return;
+                        cutsInterrupted++;
+                        throw new IOException("Qualification stopped before native receipt publication.");
+                    };
+                    try
+                    {
+                        var refused = work.Publish();
+                        Assert.That(refused.IsSuccess, Is.False);
+                        Assert.That(refused.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+                    }
+                    finally { files.BeforeReplace = null; }
+
+                    Assert.That(cutsInterrupted, Is.EqualTo(1));
+                    CollectionAssert.AreEqual(priorReceipt, files.ReadAllBytes(current));
+                    CollectionAssert.AreEqual(priorBytes, published.Session.GetCurrentBytes());
+                    byte[] actual = files.ReadAllBytes(path), pendingBytes = files.ReadAllBytes(pending);
+                    Assert.That(SpatialContractSha256.Compute(actual), Is.Not.EqualTo(SpatialContractSha256.Compute(priorBytes)));
+                    var receipt = FineAcceptedInputReceipt.Read(pendingBytes);
+                    Assert.That(receipt.Sequence, Is.EqualTo(published.Validation.FinePublication.Sequence + 1));
+                    Assert.That(receipt.Candidate, Is.EqualTo(SpatialContractSha256.Compute(actual)));
+
+                    var coldContext = Context(floors, time);
+                    var cold = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
+                    var recovery = System.Diagnostics.Stopwatch.StartNew();
+                    int grants = 1;
+                    while (!cold.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
+                    var verified = cold.Result;
+                    Assert.That(verified.IsSuccess, Is.True, verified.Reason);
+                    CollectionAssert.AreEqual(actual, verified.Session.GetCurrentBytes());
+                    CollectionAssert.AreEqual(pendingBytes, files.ReadAllBytes(current));
+                    Assert.That(files.Exists(pending), Is.False);
+                    Assert.That(verified.Validation.FinePublication.Reference.AcceptedThrough,
+                        Is.EqualTo(published.Validation.FinePublication.Reference.AcceptedThrough));
+                    CollectionAssert.AreEquivalent(published.Validation.FinePublication.Execution.OccupiedFloors.Values.Select(v => v.Sequence),
+                        verified.Validation.FinePublication.Execution.OccupiedFloors.Values.Select(v => v.Sequence));
+                    var repeated = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, coldContext, fixture.Profile);
+                    Assert.That(repeated.IsSuccess, Is.True, repeated.Reason);
+                    CollectionAssert.AreEqual(actual, repeated.Session.GetCurrentBytes());
+                    CollectionAssert.AreEqual(pendingBytes, files.ReadAllBytes(current));
+                    liveContext = coldContext;
+                    recoveredReceiptPublication = true;
+                    TestContext.WriteLine($"native concurrent interrupted publication: sequence {receipt.Sequence}, {grants} recovery grants, " +
+                        $"{recovery.Elapsed.TotalMilliseconds:F2} ms including repeated reopen");
+                    return repeated;
+                }
 
                 long ThreadAllocated()
                 {
@@ -6272,6 +6332,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             readonly ISpatialMigrationFileSystem inner;
             internal Action AfterFlush;
+            internal Action<string> BeforeReplace;
             internal bool InterruptReplacement;
             int replacements;
             internal ObservedFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
@@ -6279,6 +6340,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
             public void WriteAllBytesDurable(string path, byte[] bytes) => inner.WriteAllBytesDurable(path, bytes);
             public void ReplaceSameDirectoryAtomic(string staging, string active) {
+                BeforeReplace?.Invoke(active);
                 if (InterruptReplacement && replacements++ > 0) throw new IOException("Test rollback interruption");
                 inner.ReplaceSameDirectoryAtomic(staging, active);
                 if (InterruptReplacement) throw new IOException("Test replacement acknowledgement interruption");
