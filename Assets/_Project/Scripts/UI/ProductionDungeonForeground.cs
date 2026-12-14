@@ -144,10 +144,7 @@ namespace DungeonBuilder.M0
             }
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
             if (fineReplay == null) world?.PresentFineForeground(fineView);
-            Bounds? markerBounds = fineView != null ? world?.FinePartyBounds : null;
-            if (!fine && world != null && world.TryForegroundPartyBounds(out var historicalBounds))
-                markerBounds = historicalBounds;
-            PresentForegroundPartyLabel(markerBounds);
+            PresentForegroundPartyLabel();
         }
 
         internal static string FineActivityKey(FineDetachedForeground.FloorObservation view)
@@ -165,9 +162,12 @@ namespace DungeonBuilder.M0
             return view.CollectionPending ? "ui.living.pending.LootInteraction" : "ui.living.active";
         }
 
-        private void PresentForegroundPartyLabel(Bounds? markerBounds)
+        private void PresentForegroundPartyLabel()
         {
             if (foregroundPartyLabel == null) return;
+            Bounds? markerBounds = presentedFineForeground != null ? world?.FinePartyBounds : null;
+            if (!foregroundWasFine && world != null && world.TryForegroundPartyBounds(out var historicalBounds))
+                markerBounds = historicalBounds;
             if (!markerBounds.HasValue) {
                 foregroundPartyLabel.style.display = DisplayStyle.None; return;
             }
