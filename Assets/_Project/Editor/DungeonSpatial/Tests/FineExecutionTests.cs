@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Editor.DungeonSpatial
@@ -758,6 +759,52 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                         !swept.Overlaps(party))
                         yield return origin.Offset(dx, dy);
             }
+        }
+
+        [Test]
+        public void ConfirmedTrapRootRetainsPendingContactAndConsumedVisitRight()
+        {
+            var firstCell = new FineCell(2, 0);
+            var secondCell = new FineCell(4, 0);
+            var first = Trap("spent", 0, 2, 0, firstCell);
+            var second = Trap("pending", 1, 3, 0, secondCell);
+            var triggers = new[] { first, second };
+            var contact = new FineTrapContacts(triggers, TrapInterval, 0, null);
+            contact.Bind();
+            var outcomes = new List<FineTrapOutcome>();
+            var firstFoot = new HashSet<FineCell> { firstCell };
+            var secondFoot = new HashSet<FineCell> { secondCell };
+            contact.Reach("fighter", "visit", firstCell, firstFoot, firstFoot, 0, 8, outcomes);
+            int hp = 8;
+            contact.ResolveNext(TrapInterval, contact.PeekNext(), _ => hp, () => 0,
+                (_, damage) => hp -= damage, TrapAuthorization.Activated);
+            const long reached = TrapInterval + 1;
+            contact.Reach("fighter", "visit", secondCell, secondFoot, secondFoot, reached, hp, outcomes);
+
+            var limits = new SpatialSerializedInputLimits(4096, 512, 16, 1024, 4);
+            var bytes = RunCheckpointCodec.Bytes(contact.WriteCanonicalProjection);
+            var restored = FineTrapContacts.RestoreRoot(bytes, limits, triggers, TrapInterval, 0, reached);
+            CollectionAssert.AreEqual(bytes, RunCheckpointCodec.Bytes(restored.WriteCanonicalProjection));
+            Assert.That(restored.IsHeld("fighter"), Is.True);
+            Assert.That(restored.PeekNext().Trigger, Is.SameAs(second));
+            restored.Reach("fighter", "visit", firstCell, firstFoot, firstFoot, reached, hp, outcomes);
+            Assert.That(outcomes.Single().Reason, Is.EqualTo(FineTrapResolution.AlreadyActivated));
+            Assert.That(outcomes.Single().AppliedDamage, Is.Zero);
+
+            var expected = contact.ResolveNext(reached + TrapInterval, contact.PeekNext(), _ => hp, () => 0,
+                (_, _) => { }, TrapAuthorization.Unready);
+            var actual = restored.ResolveNext(reached + TrapInterval, restored.PeekNext(), _ => hp, () => 0,
+                (_, _) => { }, TrapAuthorization.Unready);
+            Assert.That(actual.Reason, Is.EqualTo(expected.Reason));
+            Assert.That(actual.At, Is.EqualTo(expected.At));
+            CollectionAssert.AreEqual(RunCheckpointCodec.Bytes(contact.WriteCanonicalProjection),
+                RunCheckpointCodec.Bytes(restored.WriteCanonicalProjection));
+            Assert.Throws<InvalidDataException>(() => FineTrapContacts.RestoreRoot(bytes, limits,
+                new[] { first }, TrapInterval, 0, reached));
+            Assert.Throws<InvalidDataException>(() => FineTrapContacts.RestoreRoot(bytes, limits,
+                triggers, TrapInterval, 0, reached + TrapInterval));
+            Assert.Throws<InvalidDataException>(() => FineTrapContacts.RestoreRoot(bytes.Concat(new byte[] { 0 }).ToArray(),
+                limits, triggers, TrapInterval, 0, reached));
         }
 
         private static FineTrapTrigger Trap(string name, int order, int damage, int heat, params FineCell[] cells) =>
