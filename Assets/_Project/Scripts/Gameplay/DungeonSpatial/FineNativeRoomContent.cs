@@ -359,7 +359,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             catch (InvalidDataException) { throw; }
             catch (Exception exception) when (exception is InvalidOperationException || exception is ArgumentException ||
-                exception is IndexOutOfRangeException || exception is KeyNotFoundException || exception is OverflowException)
+                exception is IndexOutOfRangeException || exception is KeyNotFoundException || exception is NullReferenceException ||
+                exception is OverflowException)
             {
                 throw new InvalidDataException(Invalid);
             }

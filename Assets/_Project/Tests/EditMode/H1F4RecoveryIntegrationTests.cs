@@ -3738,6 +3738,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(custody.Validation.FinePublication.RoomPlacements.Single(item => item.AssignmentId == trap.AssignmentId).InCustody, Is.True);
                 Assert.That(custody.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 byte[] custodyRoot = RestorePlacementRoot(custody);
+                VerifyCorridorPlacementRoot(custody);
                 var redeploy = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     Redeployments = new[] { new FineRoomRedeployment { AssignmentId = trap.AssignmentId, Location = At(4, 0, 1) } } };
                 var (_, redeployBytes) = Acknowledge(custody, redeploy);
@@ -3916,11 +3917,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 }
 
                 // Read-side placement-root restoration from the exact persisted member. No production caller publishes it.
-                byte[] RestorePlacementRoot(NativeCanonicalSaveResult confirmed)
+                byte[] RestorePlacementRoot(NativeCanonicalSaveResult confirmed, string savePath = null,
+                    ISpatialMigrationFileSystem saveFiles = null, DetachedCurrentTargetValidationContext validationContext = null)
                 {
+                    savePath ??= path;
+                    saveFiles ??= files;
+                    validationContext ??= liveContext;
                     var serialized = fixture.Profile.Canonical.Serialized;
                     byte[] onDisk = confirmed.Session.GetCurrentBytes();
-                    CollectionAssert.AreEqual(onDisk, files.ReadAllBytes(path));
+                    CollectionAssert.AreEqual(onDisk, saveFiles.ReadAllBytes(savePath));
                     var parseIssues = new SpatialIssueCollector(serialized.MaximumDiagnostics);
                     Assert.That(ContractJson.TryParse(onDisk, serialized, parseIssues, out var saveRoot), Is.True);
                     var memberWriter = new ContractJsonWriter(serialized);
@@ -3928,13 +3933,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         .Single(field => field.Key == FineNativeRoomContent.Owner).Value);
                     byte[] persisted = memberWriter.Finish();
                     var confirmedValidation = confirmed.Validation;
-                    var trapPermission = liveContext.RecoveryInputs.TrapPermission(confirmedValidation.CompletedResearch);
+                    var trapPermission = validationContext.RecoveryInputs.TrapPermission(confirmedValidation.CompletedResearch);
                     string ownerJson = JsonUtility.ToJson(confirmedValidation.State);
                     FineNativeRoomContent.Placement[] Restore(byte[] candidateBytes) => FineNativeRoomContent.RestoreRoot(candidateBytes, serialized,
-                        confirmedValidation.State, confirmedValidation.CorridorContent, trapPermission, liveContext, out _);
+                        confirmedValidation.State, confirmedValidation.CorridorContent, trapPermission, validationContext, out _);
 
                     var roundTrip = FineNativeRoomContent.RestoreRoot(persisted, serialized, confirmedValidation.State, confirmedValidation.CorridorContent,
-                        trapPermission, liveContext, out var cells);
+                        trapPermission, validationContext, out var cells);
                     var publishedPlacements = confirmedValidation.FinePublication.RoomPlacements.OrderBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray();
                     CollectionAssert.AreEqual(persisted, Encode(roundTrip));
                     CollectionAssert.AreEqual(publishedPlacements.Select(Fields), roundTrip.Select(Fields));
@@ -3944,27 +3949,47 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(cells.Values.All(footprint => footprint.Count > 0), Is.True);
 
                     var placed = roundTrip.Where(item => !item.InCustody).ToArray();
+                    var roomItem = placed.First(item => !item.Segment.HasValue);
                     var refusals = new Dictionary<string, byte[]>
                     {
                         ["dropped"] = Encode(roundTrip.Skip(1)),
-                        ["missing-room"] = Mutate(placed[0], item => Moved(item, item.Local, "missing.room")),
-                        ["missing-floor"] = Mutate(placed[0], item => Moved(item, item.Local, item.RoomInstanceId, "floor.missing")),
-                        ["outside-room"] = Mutate(placed[0], item => Moved(item, new FineCell(400, 400), item.RoomInstanceId)),
-                        ["display-tile"] = Mutate(placed[0], item => Moved(item, new FineCell(item.Local.X + FineProjection.Scale, item.Local.Y),
+                        ["missing-room"] = Mutate(roomItem, item => Moved(item, item.Local, "missing.room")),
+                        ["missing-floor"] = Mutate(roomItem, item => Moved(item, item.Local, item.RoomInstanceId, "floor.missing")),
+                        ["outside-room"] = Mutate(roomItem, item => Moved(item, new FineCell(400, 400), item.RoomInstanceId)),
+                        ["display-tile"] = Mutate(roomItem, item => Moved(item, new FineCell(item.Local.X + FineProjection.Scale, item.Local.Y),
                             item.RoomInstanceId)),
                         ["trailing"] = persisted.Concat(new byte[] { (byte)' ' }).ToArray(),
                     };
-                    var monster = placed.SingleOrDefault(item => item.Local.Equals(new FineCell(0, 0)));
-                    var spikeTrap = placed.SingleOrDefault(item => item.Local.Equals(new FineCell(2, 0)));
-                    if (monster != null && spikeTrap != null)
-                        refusals["overlapping-footprint"] = Mutate(spikeTrap, item => Moved(item, new FineCell(1, 0), item.RoomInstanceId));
+                    // The fixture goblin stays at (0, 0); its footprint covers (1, 0), where the original overlap draft was refused.
+                    var monster = placed.Single(item => item.AssignmentId == goblin.AssignmentId);
+                    Assert.That(monster.Local, Is.EqualTo(new FineCell(0, 0)), "The fixture goblin anchors the overlap case.");
+                    var spikeRecord = roundTrip.Single(item => item.AssignmentId == trap.AssignmentId);
+                    var overlapping = spikeRecord.InCustody || spikeRecord.Segment.HasValue
+                        ? placed.Single(item => item.AssignmentId == loot.AssignmentId) : spikeRecord;
+                    Assert.That(overlapping.RoomInstanceId, Is.EqualTo(monster.RoomInstanceId));
+                    refusals["overlapping-footprint"] = Mutate(overlapping, item => Moved(item, new FineCell(1, 0), item.RoomInstanceId));
                     foreach (var heldItem in roundTrip.Where(item => item.InCustody))
                         refusals["custody-cleared"] = Mutate(heldItem, item => Moved(item, item.Local, item.RoomInstanceId, inCustody: false));
+                    foreach (var edgeItem in placed.Where(item => item.Segment.HasValue))
+                    {
+                        refusals["edge-lineage"] = Mutate(edgeItem, item => Relocated(item, edgeLocation => edgeLocation.EdgeLineage = new string('0', 64)));
+                        refusals["edge-missing"] = Mutate(edgeItem, item => Relocated(item, edgeLocation => edgeLocation.EdgeId = "missing.edge"));
+                        refusals["edge-segment"] = Mutate(edgeItem, item => Relocated(item, edgeLocation => edgeLocation.Segment++));
+                        refusals["edge-as-room"] = Mutate(edgeItem, item => Moved(item, new FineCell(4, 0), monster.RoomInstanceId));
+                    }
                     foreach (var refusal in refusals)
                         Assert.Throws<InvalidDataException>(() => Restore(refusal.Value), refusal.Key);
                     Assert.That(JsonUtility.ToJson(confirmedValidation.State), Is.EqualTo(ownerJson), "Restoration must not edit the canonical owner.");
-                    CollectionAssert.AreEqual(onDisk, files.ReadAllBytes(path));
+                    CollectionAssert.AreEqual(onDisk, saveFiles.ReadAllBytes(savePath));
                     return persisted;
+
+                    FineNativeRoomContent.Placement Relocated(FineNativeRoomContent.Placement item, Action<FineDraftLocation> alteration)
+                    {
+                        var location = new FineDraftLocation { EdgeId = item.EdgeId, EdgeLineage = item.EdgeLineage,
+                            Segment = item.Segment.Value, X = item.Local.X, Y = item.Local.Y, QuarterTurns = (int)item.Orientation };
+                        alteration(location);
+                        return new FineNativeRoomContent.Placement(item.AssignmentId, item.FloorInstanceId, location, item.PaidMana);
+                    }
 
                     byte[] Mutate(FineNativeRoomContent.Placement targetItem, Func<FineNativeRoomContent.Placement, FineNativeRoomContent.Placement> alteration) =>
                         Encode(roundTrip.Select(item => ReferenceEquals(item, targetItem) ? alteration(item) : item));
@@ -3987,6 +4012,71 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         item.EdgeId, item.EdgeLineage, item.Segment, item.Local, item.Orientation, item.PaidMana, item.InCustody);
                     (string, FineCell, CardinalOrientation, int?) Address(FineDetachedForeground.Address address) =>
                         (address.Assignment, address.RoomLocal, address.Orientation, address.Segment);
+                }
+
+                // Fork the custody-era save so the corridor redeployment cannot change the main expedition below.
+                void VerifyCorridorPlacementRoot(NativeCanonicalSaveResult baselineSave)
+                {
+                    Assert.That(windows, Is.True, "The populated fixture forks real Windows files.");
+                    string forkDirectory = Path.Combine(Application.persistentDataPath, "fine-starter-edge-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(forkDirectory);
+                    string forkPath = Path.GetFullPath(Path.Combine(forkDirectory, "save.json"));
+                    File.WriteAllBytes(forkPath, files.ReadAllBytes(path));
+                    File.WriteAllBytes(forkPath + ".fine-input.receipt", files.ReadAllBytes(path + ".fine-input.receipt"));
+                    var forkPreflight = SpatialMigrationFileSystemSelector.Evaluate(forkPath);
+                    Assert.That(forkPreflight.IsSupported, Is.True, forkPreflight.Reason);
+                    var forkFiles = forkPreflight.FileSystem;
+                    var forkWall = new Clock { Seconds = wall.Seconds, Fraction = wall.Fraction };
+                    var forkTime = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, forkWall,
+                        () => forkWall.Seconds - 100d + forkWall.Fraction / 10000000d);
+                    var forkContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                        LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
+                        inputs.Occupancy, monsterRecovery: inputs.Monsters);
+                    forkContext.BindRecoveryInputs(inputs);
+                    forkContext.BindFineNative(manifest, forkTime, fixture.Acquisition, fixture.RemovalPolicy);
+                    var forked = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
+                    Assert.That(forked.IsSuccess, Is.True, forked.Reason);
+                    CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), forked.Session.GetCurrentBytes());
+
+                    var forkFloor = forked.Validation.State.Floors.Single();
+                    var forkCorridor = forkFloor.Layout.Edges.Single(edge => edge.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
+                    var forkProjection = new FineFloorProjection(forkFloor, fixture.Production.Catalog,
+                        new SpatialValidationWorkloadLimits(fixture.Profile.Canonical.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                    var forkSite = forkProjection.AtPassage(forkCorridor.EdgeId, 0, new FineCell(2, 1));
+                    var forkOnEdge = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                        Redeployments = new[] { new FineRoomRedeployment { AssignmentId = trap.AssignmentId, Location = new FineDraftLocation {
+                            EdgeId = forkCorridor.EdgeId, EdgeLineage = forkSite.Lineage, Segment = 0, X = 2, Y = 1, QuarterTurns = 1 } } } };
+                    var forkStore = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(forkPath, forkFiles, forked.Session, forkContext, fixture.Profile);
+                    var forkJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
+                        BaselineFingerprint = SpatialContractSha256.Compute(forked.Session.GetCurrentBytes()),
+                        RuleIdentity = forkContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
+                    byte[] forkJournalStart = DungeonDraftFormat.Encode(forkJournal);
+                    Assert.That(forkStore.Write(null, forkJournalStart), Is.True);
+                    forkJournal.PrefixSequence = 1;
+                    forkJournal.Commands = new[] { forkOnEdge.Command(1) };
+                    byte[] forkJournalEdit = DungeonDraftFormat.Encode(forkJournal);
+                    Assert.That(forkStore.Write(forkJournalStart, forkJournalEdit), Is.True);
+                    var forkDeployed = DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(forkPath, forkFiles, forked.Session,
+                        forkContext, fixture.Profile, forkJournalEdit, null);
+                    Assert.That(forkDeployed.IsSuccess, Is.True, forkDeployed.Reason);
+                    var reopenedFork = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
+                    Assert.That(reopenedFork.IsSuccess, Is.True, reopenedFork.Reason);
+                    CollectionAssert.AreEqual(forkDeployed.Session.GetCurrentBytes(), reopenedFork.Session.GetCurrentBytes());
+                    Assert.That(reopenedFork.Validation.CorridorContent.Assignments.Single().AssignmentId, Is.EqualTo(trap.AssignmentId));
+
+                    byte[] forkEdgeRoot = RestorePlacementRoot(reopenedFork, forkPath, forkFiles, forkContext);
+                    var forkEdgeRecord = FineNativeRoomContent.ReadRoot(forkEdgeRoot, fixture.Profile.Canonical.Serialized)
+                        .Single(item => item.Segment.HasValue);
+                    Assert.That(forkEdgeRecord.AssignmentId, Is.EqualTo(trap.AssignmentId));
+                    Assert.That(forkEdgeRecord.EdgeId, Is.EqualTo(forkCorridor.EdgeId));
+                    Assert.That(forkEdgeRecord.EdgeLineage, Is.EqualTo(forkSite.Lineage));
+                    Assert.That((forkEdgeRecord.Segment, forkEdgeRecord.Local, forkEdgeRecord.Orientation, forkEdgeRecord.InCustody, forkEdgeRecord.PaidMana),
+                        Is.EqualTo(((int?)0, new FineCell(2, 1), CardinalOrientation.Ninety, false, 20d)));
+                    Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.RestoreRoot(forkEdgeRoot, fixture.Profile.Canonical.Serialized,
+                        baselineSave.Validation.State, baselineSave.Validation.CorridorContent,
+                        liveContext.RecoveryInputs.TrapPermission(baselineSave.Validation.CompletedResearch), liveContext, out _),
+                        "An edge record cannot restore against an owner without its corridor assignment.");
+                    CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), files.ReadAllBytes(path), "The fork must not touch the main save.");
                 }
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)
