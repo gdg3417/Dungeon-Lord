@@ -334,6 +334,92 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static IEnumerable<FineCell> Rectangle(int width, int height) =>
             from y in Enumerable.Range(0, height) from x in Enumerable.Range(0, width) select new FineCell(x, y);
 
+        private static readonly string[] RoomShape =
+            { "AssignmentId", "FloorInstanceId", "RoomInstanceId", "X", "Y", "QuarterTurns", "PaidMana" };
+        private static readonly string[] EdgeShape =
+            { "AssignmentId", "FloorInstanceId", "RoomInstanceId", "EdgeId", "EdgeLineage", "Segment", "X", "Y", "QuarterTurns", "PaidMana" };
+
+        // Restore a confirmed placement record against its independently validated
+        // canonical spatial and corridor owners. Read side only: this confers no
+        // payment, apparatus, continuity or publication authority, and has no side effects.
+        internal static Placement[] RestoreRoot(byte[] bytes, SpatialSerializedInputLimits limits,
+            DetachedCanonicalSpatialSaveState spatial, CorridorContentAuthority corridors, CorridorTrapPermission? permission,
+            DetachedCurrentTargetValidationContext context, out IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints)
+        {
+            footprints = null;
+            var placements = ReadRoot(bytes, limits);
+            if (spatial == null || corridors == null || context == null ||
+                !CanonicalSpatialSaveContracts.TryCanonicalize(spatial, context.Limits.Spatial, out var canonical))
+                throw new InvalidDataException(Invalid);
+            var cells = new Dictionary<string, IReadOnlyList<FineCell>>(StringComparer.Ordinal);
+            try
+            {
+                Validate(canonical, PhaseFiveSaveContracts.Canonicalize(corridors), permission,
+                    placements.ToDictionary(item => item.AssignmentId, StringComparer.Ordinal), context, cells);
+            }
+            catch (InvalidDataException) { throw; }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is ArgumentException ||
+                exception is IndexOutOfRangeException || exception is KeyNotFoundException || exception is OverflowException)
+            {
+                throw new InvalidDataException(Invalid);
+            }
+            footprints = new System.Collections.ObjectModel.ReadOnlyDictionary<string, IReadOnlyList<FineCell>>(cells);
+            return placements;
+        }
+
+        // Decode exactly the canonical bytes Write produces: ordinal assignment order,
+        // fixed field order per room or directed-edge shape, and byte-identical re-encoding.
+        internal static Placement[] ReadRoot(byte[] bytes, SpatialSerializedInputLimits limits)
+        {
+            if (!limits.IsValid || bytes == null) throw new InvalidDataException(Invalid);
+            var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
+            if (!ContractJson.TryParse(bytes, limits, issues, out var root) || root.Kind != ContractJsonKind.Array ||
+                root.Items.Count > limits.MaximumCollectionRecords)
+                throw new InvalidDataException(Invalid);
+            var placements = new Placement[root.Items.Count];
+            for (int index = 0; index < placements.Length; index++)
+            {
+                var item = root.Items[index];
+                if (item.Kind != ContractJsonKind.Object || item.Fields.Count < RoomShape.Length) throw new InvalidDataException(Invalid);
+                bool edge = item.Fields[3].Key == "EdgeId";
+                bool custody = item.Fields[item.Fields.Count - 1].Key == "InCustody";
+                var shape = (edge ? EdgeShape : RoomShape).Concat(custody ? new[] { "InCustody" } : Array.Empty<string>()).ToArray();
+                if (!ContractJson.ValidateShape(item, shape, issues) ||
+                    !ContractJson.String(item.Fields[0].Value, out string assignment) || string.IsNullOrWhiteSpace(assignment) ||
+                    !ContractJson.String(item.Fields[1].Value, out string floor) || string.IsNullOrWhiteSpace(floor) ||
+                    !ContractJson.String(item.Fields[2].Value, out string room))
+                    throw new InvalidDataException(Invalid);
+                int at = edge ? 6 : 3;
+                var location = new FineDraftLocation { RoomInstanceId = edge ? null : room, Segment = -1 };
+                if (edge && (room.Length != 0 ||
+                    !ContractJson.String(item.Fields[3].Value, out location.EdgeId) ||
+                    !ContractJson.String(item.Fields[4].Value, out location.EdgeLineage) ||
+                    !ContractJson.Int(item.Fields[5].Value, out location.Segment)))
+                    throw new InvalidDataException(Invalid);
+                if (!ContractJson.Int(item.Fields[at].Value, out location.X) ||
+                    !ContractJson.Int(item.Fields[at + 1].Value, out location.Y) ||
+                    !ContractJson.Int(item.Fields[at + 2].Value, out location.QuarterTurns) ||
+                    !location.HasExactPayload || item.Fields[at + 3].Value.Kind != ContractJsonKind.Number ||
+                    !double.TryParse(item.Fields[at + 3].Value.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double paid) ||
+                    double.IsNaN(paid) || double.IsInfinity(paid) || BitConverter.DoubleToInt64Bits(paid) < 0 ||
+                    custody && (item.Fields[at + 4].Value.Kind != ContractJsonKind.Boolean || item.Fields[at + 4].Value.Text != "true") ||
+                    index > 0 && string.CompareOrdinal(placements[index - 1].AssignmentId, assignment) >= 0)
+                    throw new InvalidDataException(Invalid);
+                var placement = new Placement(assignment, floor, location, paid);
+                placements[index] = custody ? placement.ReturnToCustody() : placement;
+            }
+            byte[] canonical;
+            try
+            {
+                var writer = new ContractJsonWriter(limits);
+                Write(writer, placements);
+                canonical = writer.Finish();
+            }
+            catch (ContractJsonBudgetException) { throw new InvalidDataException(Invalid); }
+            if (!bytes.AsSpan().SequenceEqual(canonical)) throw new InvalidDataException(Invalid);
+            return placements;
+        }
+
         internal static void Write(ContractJsonWriter writer, IEnumerable<Placement> placements)
         {
             writer.Node(); writer.Token("[");

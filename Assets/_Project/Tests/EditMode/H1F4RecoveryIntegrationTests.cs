@@ -3712,6 +3712,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(reopened.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.True);
                 Assert.That(reopened.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 Assert.That(reopened.Validation.MonsterContinuity.Records.Single().Investment.BaseMana, Is.EqualTo(20));
+                RestorePlacementRoot(reopened);
 
                 var move = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
@@ -3736,6 +3737,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(custody.Validation.State.LifecycleAndOwnership.ReturnedContents.Single().AssignmentId, Is.EqualTo(trap.AssignmentId));
                 Assert.That(custody.Validation.FinePublication.RoomPlacements.Single(item => item.AssignmentId == trap.AssignmentId).InCustody, Is.True);
                 Assert.That(custody.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
+                byte[] custodyRoot = RestorePlacementRoot(custody);
                 var redeploy = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     Redeployments = new[] { new FineRoomRedeployment { AssignmentId = trap.AssignmentId, Location = At(4, 0, 1) } } };
                 var (_, redeployBytes) = Acknowledge(custody, redeploy);
@@ -3747,6 +3749,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(reinstalled.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.True);
                 Assert.That(reinstalled.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 Assert.That(reinstalled.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(moved.RuntimeProjection.structureRuntime.ManaReserve));
+                RestorePlacementRoot(reinstalled);
+                Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.RestoreRoot(custodyRoot, fixture.Profile.Canonical.Serialized,
+                    reinstalled.Validation.State, reinstalled.Validation.CorridorContent,
+                    liveContext.RecoveryInputs.TrapPermission(reinstalled.Validation.CompletedResearch), liveContext, out _),
+                    "A custody-era placement root cannot restore against the redeployed canonical owner.");
                 var loaded = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
                 Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
                 clock.AdoptFineForeground(loaded);
@@ -3906,6 +3913,80 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(System.Text.Encoding.UTF8.GetBytes(text),
                         freshContext).IsValid, Is.False, "Cold regeneration must refuse stale readiness even with a matching primary commitment.");
                     CollectionAssert.AreEqual(candidate.Session.GetCurrentBytes(), files.ReadAllBytes(path));
+                }
+
+                // Read-side placement-root restoration from the exact persisted member. No production caller publishes it.
+                byte[] RestorePlacementRoot(NativeCanonicalSaveResult confirmed)
+                {
+                    var serialized = fixture.Profile.Canonical.Serialized;
+                    byte[] onDisk = confirmed.Session.GetCurrentBytes();
+                    CollectionAssert.AreEqual(onDisk, files.ReadAllBytes(path));
+                    var parseIssues = new SpatialIssueCollector(serialized.MaximumDiagnostics);
+                    Assert.That(ContractJson.TryParse(onDisk, serialized, parseIssues, out var saveRoot), Is.True);
+                    var memberWriter = new ContractJsonWriter(serialized);
+                    DetachedCompleteSaveContract.WriteCanonicalNode(memberWriter, saveRoot.Fields[2].Value.Fields
+                        .Single(field => field.Key == FineNativeRoomContent.Owner).Value);
+                    byte[] persisted = memberWriter.Finish();
+                    var confirmedValidation = confirmed.Validation;
+                    var trapPermission = liveContext.RecoveryInputs.TrapPermission(confirmedValidation.CompletedResearch);
+                    string ownerJson = JsonUtility.ToJson(confirmedValidation.State);
+                    FineNativeRoomContent.Placement[] Restore(byte[] candidateBytes) => FineNativeRoomContent.RestoreRoot(candidateBytes, serialized,
+                        confirmedValidation.State, confirmedValidation.CorridorContent, trapPermission, liveContext, out _);
+
+                    var roundTrip = FineNativeRoomContent.RestoreRoot(persisted, serialized, confirmedValidation.State, confirmedValidation.CorridorContent,
+                        trapPermission, liveContext, out var cells);
+                    var publishedPlacements = confirmedValidation.FinePublication.RoomPlacements.OrderBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray();
+                    CollectionAssert.AreEqual(persisted, Encode(roundTrip));
+                    CollectionAssert.AreEqual(publishedPlacements.Select(Fields), roundTrip.Select(Fields));
+                    CollectionAssert.AreEqual(publishedPlacements.Select(item => Address(item.ToForegroundAddress())),
+                        roundTrip.Select(item => Address(item.ToForegroundAddress())));
+                    CollectionAssert.AreEquivalent(roundTrip.Where(item => !item.InCustody).Select(item => item.AssignmentId), cells.Keys);
+                    Assert.That(cells.Values.All(footprint => footprint.Count > 0), Is.True);
+
+                    var placed = roundTrip.Where(item => !item.InCustody).ToArray();
+                    var refusals = new Dictionary<string, byte[]>
+                    {
+                        ["dropped"] = Encode(roundTrip.Skip(1)),
+                        ["missing-room"] = Mutate(placed[0], item => Moved(item, item.Local, "missing.room")),
+                        ["missing-floor"] = Mutate(placed[0], item => Moved(item, item.Local, item.RoomInstanceId, "floor.missing")),
+                        ["outside-room"] = Mutate(placed[0], item => Moved(item, new FineCell(400, 400), item.RoomInstanceId)),
+                        ["display-tile"] = Mutate(placed[0], item => Moved(item, new FineCell(item.Local.X + FineProjection.Scale, item.Local.Y),
+                            item.RoomInstanceId)),
+                        ["trailing"] = persisted.Concat(new byte[] { (byte)' ' }).ToArray(),
+                    };
+                    var monster = placed.SingleOrDefault(item => item.Local.Equals(new FineCell(0, 0)));
+                    var spikeTrap = placed.SingleOrDefault(item => item.Local.Equals(new FineCell(2, 0)));
+                    if (monster != null && spikeTrap != null)
+                        refusals["overlapping-footprint"] = Mutate(spikeTrap, item => Moved(item, new FineCell(1, 0), item.RoomInstanceId));
+                    foreach (var heldItem in roundTrip.Where(item => item.InCustody))
+                        refusals["custody-cleared"] = Mutate(heldItem, item => Moved(item, item.Local, item.RoomInstanceId, inCustody: false));
+                    foreach (var refusal in refusals)
+                        Assert.Throws<InvalidDataException>(() => Restore(refusal.Value), refusal.Key);
+                    Assert.That(JsonUtility.ToJson(confirmedValidation.State), Is.EqualTo(ownerJson), "Restoration must not edit the canonical owner.");
+                    CollectionAssert.AreEqual(onDisk, files.ReadAllBytes(path));
+                    return persisted;
+
+                    byte[] Mutate(FineNativeRoomContent.Placement targetItem, Func<FineNativeRoomContent.Placement, FineNativeRoomContent.Placement> alteration) =>
+                        Encode(roundTrip.Select(item => ReferenceEquals(item, targetItem) ? alteration(item) : item));
+                    FineNativeRoomContent.Placement Moved(FineNativeRoomContent.Placement item, FineCell destinationCell, string roomId,
+                        string floorId = null, bool? inCustody = null)
+                    {
+                        var shifted = new FineNativeRoomContent.Placement(item.AssignmentId, floorId ?? item.FloorInstanceId,
+                            new FineDraftLocation { RoomInstanceId = roomId, Segment = -1, X = destinationCell.X, Y = destinationCell.Y,
+                                QuarterTurns = (int)item.Orientation }, item.PaidMana);
+                        return inCustody ?? item.InCustody ? shifted.ReturnToCustody() : shifted;
+                    }
+                    byte[] Encode(IEnumerable<FineNativeRoomContent.Placement> items)
+                    {
+                        var encoder = new ContractJsonWriter(serialized);
+                        FineNativeRoomContent.Write(encoder, items);
+                        return encoder.Finish();
+                    }
+                    (string, string, string, string, string, int?, FineCell, CardinalOrientation, double, bool) Fields(
+                        FineNativeRoomContent.Placement item) => (item.AssignmentId, item.FloorInstanceId, item.RoomInstanceId,
+                        item.EdgeId, item.EdgeLineage, item.Segment, item.Local, item.Orientation, item.PaidMana, item.InCustody);
+                    (string, FineCell, CardinalOrientation, int?) Address(FineDetachedForeground.Address address) =>
+                        (address.Assignment, address.RoomLocal, address.Orientation, address.Segment);
                 }
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)

@@ -910,6 +910,90 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 limits, triggers, TrapInterval, 0, reached));
         }
 
+        [Test]
+        public void ConfirmedPlacementRootReadsOnlyCanonicalRoomEdgeAndCustodyRecords()
+        {
+            string lineage = new string('a', 63) + "f";
+            var room = new FineNativeRoomContent.Placement("floor.00.content.01", "floor.00",
+                new FineDraftLocation { RoomInstanceId = "floor.00.room.01", Segment = -1, X = 6, Y = 5, QuarterTurns = 1 }, 15);
+            var edge = new FineNativeRoomContent.Placement("floor.00.content.02", "floor.00",
+                new FineDraftLocation { EdgeId = "floor.00.edge.01", EdgeLineage = lineage, Segment = 2, X = 1, Y = 4, QuarterTurns = 3 }, 20.5);
+            var held = new FineNativeRoomContent.Placement("floor.00.content.03", "floor.00",
+                new FineDraftLocation { EdgeId = "floor.00.edge.01", EdgeLineage = lineage, Segment = 0, X = 0, Y = 0 }, 0.1)
+                .ReturnToCustody();
+            var limits = new SpatialSerializedInputLimits(4096, 512, 16, 1024, 4);
+            byte[] Encode(IEnumerable<FineNativeRoomContent.Placement> items)
+            {
+                var writer = new ContractJsonWriter(limits);
+                FineNativeRoomContent.Write(writer, items);
+                return writer.Finish();
+            }
+            var expected = new[] { room, edge, held };
+            byte[] bytes = Encode(expected);
+            var restored = FineNativeRoomContent.ReadRoot(bytes, limits);
+            CollectionAssert.AreEqual(bytes, Encode(restored));
+            CollectionAssert.AreEqual(expected.Select(Fields), restored.Select(Fields));
+            Assert.That(restored[0].Segment, Is.Null);
+            Assert.That(restored[1].Segment, Is.EqualTo(2));
+            Assert.That(restored[2].InCustody, Is.True);
+            CollectionAssert.AreEqual(expected.Select(item => item.ToForegroundAddress()).Select(Address),
+                restored.Select(item => item.ToForegroundAddress()).Select(Address));
+            CollectionAssert.IsEmpty(FineNativeRoomContent.ReadRoot(Encode(Array.Empty<FineNativeRoomContent.Placement>()), limits));
+
+            string text = System.Text.Encoding.UTF8.GetString(bytes);
+            var refusals = new Dictionary<string, byte[]>
+            {
+                ["reordered"] = Encode(new[] { edge, room, held }),
+                ["duplicate"] = Encode(new[] { room, room, edge }),
+                ["trailing"] = bytes.Concat(new byte[] { (byte)' ' }).ToArray(),
+                ["trailing-null"] = bytes.Concat(new byte[] { 0 }).ToArray(),
+                ["bom"] = new byte[] { 0xef, 0xbb, 0xbf }.Concat(bytes).ToArray(),
+                ["not-array"] = System.Text.Encoding.UTF8.GetBytes(text.Substring(1, text.IndexOf('}'))),
+                ["field-order"] = Replace(text, "\"X\":6,\"Y\":5", "\"Y\":5,\"X\":6"),
+                ["unknown-field"] = Replace(text, ",\"PaidMana\":15}", ",\"PaidMana\":15,\"Extra\":1}"),
+                ["missing-field"] = Replace(text, ",\"QuarterTurns\":1,", ","),
+                ["blank-assignment"] = Replace(text, "\"floor.00.content.01\"", "\" \""),
+                ["blank-floor"] = Replace(text, "\"AssignmentId\":\"floor.00.content.01\",\"FloorInstanceId\":\"floor.00\"",
+                    "\"AssignmentId\":\"floor.00.content.01\",\"FloorInstanceId\":\"\""),
+                ["room-on-edge"] = Replace(text, "\"FloorInstanceId\":\"floor.00\",\"RoomInstanceId\":\"\",\"EdgeId\":\"floor.00.edge.01\",\"EdgeLineage\":\"" + lineage + "\",\"Segment\":2",
+                    "\"FloorInstanceId\":\"floor.00\",\"RoomInstanceId\":\"floor.00.room.01\",\"EdgeId\":\"floor.00.edge.01\",\"EdgeLineage\":\"" + lineage + "\",\"Segment\":2"),
+                ["short-lineage"] = Replace(text, lineage + "\",\"Segment\":2", lineage.Substring(1) + "\",\"Segment\":2"),
+                ["upper-lineage"] = Replace(text, lineage + "\",\"Segment\":2", lineage.ToUpperInvariant() + "\",\"Segment\":2"),
+                ["edge-segment"] = Replace(text, "\"Segment\":2", "\"Segment\":-1"),
+                ["edge-outside-cell"] = Replace(text, "\"Segment\":2,\"X\":1", "\"Segment\":2,\"X\":5"),
+                ["negative-cell"] = Replace(text, "\"X\":6", "\"X\":-1"),
+                ["orientation"] = Replace(text, "\"QuarterTurns\":1", "\"QuarterTurns\":4"),
+                ["fractional-cell"] = Replace(text, "\"X\":6", "\"X\":6.0"),
+                ["noncanonical-paid"] = Replace(text, "\"PaidMana\":15}", "\"PaidMana\":15.0}"),
+                ["exponent-paid"] = Replace(text, "\"PaidMana\":15}", "\"PaidMana\":1.5E1}"),
+                ["negative-paid"] = Replace(text, "\"PaidMana\":15}", "\"PaidMana\":-15}"),
+                ["negative-zero-paid"] = Replace(text, "\"PaidMana\":15}", "\"PaidMana\":-0}"),
+                ["string-paid"] = Replace(text, "\"PaidMana\":15}", "\"PaidMana\":\"15\"}"),
+                ["false-custody"] = Replace(text, "\"InCustody\":true", "\"InCustody\":false"),
+                ["string-custody"] = Replace(text, "\"InCustody\":true", "\"InCustody\":\"true\""),
+                ["custody-case"] = Replace(text, "\"InCustody\":true", "\"incustody\":true"),
+                ["over-limit"] = bytes
+            };
+            foreach (var refusal in refusals)
+            {
+                var bound = refusal.Key == "over-limit" ? new SpatialSerializedInputLimits(4096, 512, 2, 1024, 4) : limits;
+                Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.ReadRoot(refusal.Value, bound), refusal.Key);
+            }
+            Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.ReadRoot(null, limits));
+            Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.ReadRoot(bytes, default));
+
+            static byte[] Replace(string source, string from, string to)
+            {
+                Assert.That(source.Split(new[] { from }, StringSplitOptions.None).Length, Is.EqualTo(2), from);
+                return System.Text.Encoding.UTF8.GetBytes(source.Replace(from, to));
+            }
+            static (string, string, string, string, string, int?, FineCell, CardinalOrientation, double, bool) Fields(
+                FineNativeRoomContent.Placement item) => (item.AssignmentId, item.FloorInstanceId, item.RoomInstanceId,
+                item.EdgeId, item.EdgeLineage, item.Segment, item.Local, item.Orientation, item.PaidMana, item.InCustody);
+            static (string, FineCell, CardinalOrientation, int?) Address(FineDetachedForeground.Address address) =>
+                (address.Assignment, address.RoomLocal, address.Orientation, address.Segment);
+        }
+
         private static FineTrapTrigger Trap(string name, int order, int damage, int heat, params FineCell[] cells) =>
             new FineTrapTrigger(name, name + ".bound", order, cells, damage, damage, 0, heat);
 
