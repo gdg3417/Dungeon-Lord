@@ -3932,10 +3932,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        [TestCase(false, false)]
-        [TestCase(true, false)]
-        [TestCase(true, true, TestName = "H1FineNativeConcurrentColdReopenAndWaitingLanding")]
-        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled, bool concurrent)
+        [TestCase(false, false, 0)]
+        [TestCase(true, false, 0)]
+        [TestCase(true, true, 0, TestName = "H1FineNativeConcurrentColdReopenAndWaitingLanding")]
+        [TestCase(true, true, 1, TestName = "H1FineNativeReplayAuthenticationDirectIdleObservation")]
+        [TestCase(true, true, 2, TestName = "H1FineNativeReplayAuthenticationSplitIdleObservation")]
+        [TestCase(true, true, 3, TestName = "H1FineNativeReplayV2DirectIdleObservation")]
+        [TestCase(true, true, 4, TestName = "H1FineNativeReplayV2SplitIdleObservation")]
+        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled, bool concurrent, int idleProbe)
         {
             if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
             var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
@@ -3967,6 +3971,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var context = Context(floors);
             var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
             Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
+            if (idleProbe >= 3)
+            {
+                baseline = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, baseline.Session, context, fixture.Profile);
+                Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
+                CollectionAssert.AreEqual(baseline.Session.GetCurrentBytes(),
+                    DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile).Session.GetCurrentBytes());
+            }
             var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
             var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
                 DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(baseline.Session.GetCurrentBytes()),
@@ -4079,7 +4090,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 var wall = new Clock();
                 var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds,
-                    inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall, () => wall.Seconds - 100d);
+                    inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall,
+                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
                 var liveContext = Context(floors, time);
                 var live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
                 Assert.That(live.IsSuccess, Is.True, live.Reason);
@@ -4119,6 +4131,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 string secondTrap = live.Validation.State.Floors.Single(item => item.FloorIndex == 1).RoomContents.Assignments
                     .Single(item => item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
                 Admit();
+                long idleStart = live.Validation.FinePublication.Reference.AcceptedThrough;
+                int replayRun = Execution().OccupiedFloors[floor].Sequence;
+                var startBodies = BodyPositions(Execution().OccupiedFloors[floor]);
+                if (idleProbe == 2 || idleProbe == 4) AcceptIdle(10001, idleStart + 1);
+                if (idleProbe != 0) AcceptIdle(20001, idleStart + 2);
                 for (int i = 0; i < 100 && (!secondLanded || Execution().TerminalCount < terminalsAtOverlap + 2); i++)
                 {
                     var owners = Execution().OccupiedFloors;
@@ -4264,6 +4281,62 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var finished = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
                 Assert.That(finished.IsSuccess, Is.True, finished.Reason);
                 CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finished.Session.GetCurrentBytes());
+                if (idleProbe != 0)
+                {
+                    var player = DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finished.Session, replayRun);
+                    Assert.That(player, Is.Not.Null);
+                    Assert.That(player.Version, Is.EqualTo(idleProbe >= 3 ? 2 : 1));
+                    var frames = new List<FineOuterTime>();
+                    var presentation = new List<string>();
+                    FineDetachedForeground.NativeReplayFrame terminal = null;
+                    for (int i = 0; i < 5000 && !player.Complete; i++)
+                    {
+                        var frame = player.Continue(32);
+                        if (frame == null) continue;
+                        frames.Add(frame.At);
+                        if (frame.At.Equals(new FineOuterTime(idleStart + 1, 0)) ||
+                            frame.At.Equals(new FineOuterTime(idleStart + 2, 0)))
+                            CollectionAssert.AreEqual(startBodies, BodyPositions(frame.Occupied));
+                        if (frame.Terminal) terminal = frame;
+                        presentation.Add($"{frame.At.Milliseconds}:{frame.At.SubMillisecond}/{frame.FloorId}/" +
+                            (frame.Terminal ? $"{frame.Outcome}/{frame.ExtractedLoot}" :
+                                string.Join(";", BodyPositions(frame.Occupied)) + "/" +
+                                string.Join(";", frame.Occupied.CorpseCells.Select(cell => $"{cell.X},{cell.Y}")) +
+                                $"/{frame.Occupied.CarriedLoot}/{frame.Occupied.TransferDue}/{frame.Occupied.ProtectedRetreat}"));
+                    }
+                    Assert.That(terminal, Is.Not.Null);
+                    Assert.That(frames.Contains(new FineOuterTime(idleStart + 1, 0)), Is.EqualTo(idleProbe == 2));
+                    Assert.That(frames.Contains(new FineOuterTime(idleStart + 2, 0)), Is.EqualTo(idleProbe < 3));
+                    Assert.That(frames.First(), Is.EqualTo(new FineOuterTime(idleStart, 0)));
+                    string trace = SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(string.Join("\n", presentation)));
+                    TestContext.WriteLine($"idle replay partition={idleProbe}, confirmed idle start={idleStart}, trace={trace}, " +
+                        $"extra idle step={frames.Contains(new FineOuterTime(idleStart + 1, 0))}, " +
+                        $"frames={frames.Count}, terminal={terminal.Outcome}/{terminal.ExtractedLoot} at {terminal.At.Milliseconds}.{terminal.At.SubMillisecond:D3}");
+                }
+
+                string[] BodyPositions(FineDetachedForeground.FloorObservation view) =>
+                    view.Actors.Select(actor => $"{actor.Body.Id}:{actor.Body.Anchor.X},{actor.Body.Anchor.Y}/" +
+                        $"{actor.Body.Health}/{actor.Body.Orientation}/{actor.Held}/" + (actor.Transit is FineMotion.ObservedTransit move
+                            ? $"{move.Destination.X},{move.Destination.Y}/{move.DestinationOrientation}/" +
+                                $"{move.StartedAt.Milliseconds}.{move.StartedAt.SubMillisecond:D3}/" +
+                                $"{move.DueAt.Milliseconds}.{move.DueAt.SubMillisecond:D3}"
+                            : "none")).ToArray();
+
+                void AcceptIdle(int wallFraction, long through)
+                {
+                    Assert.That(wall.Fraction, Is.LessThan(wallFraction));
+                    wall.Fraction = wallFraction;
+                    live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
+                        fixture.Profile, time.CaptureForegroundObservation(live.Session));
+                    Assert.That(live.IsSuccess, Is.True, live.Reason);
+                    time.AdoptFineForeground(live);
+                    Assert.That(live.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(through));
+                    live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, liveContext, fixture.Profile);
+                    Assert.That(live.IsSuccess, Is.True, live.Reason);
+                    time.AdoptFineForeground(live);
+                    Assert.That(live.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(through, 0)));
+                    CollectionAssert.AreEqual(startBodies, BodyPositions(Execution().OccupiedFloors[floor]));
+                }
                 Assert.That(verifiedPrivatePause, Is.True, "At least one concurrent private cut must preserve the committed bytes across a work pause.");
                 Assert.That(recoveredReceiptPublication, Is.True, "The concurrent native fixture must recover an interrupted receipt publication.");
                 TestContext.WriteLine($"native concurrent runs={incumbent},{incoming}, cuts={cuts}, waiting={waited}, trap crossed={crossedTrap}, " +

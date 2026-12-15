@@ -172,7 +172,8 @@ namespace DungeonBuilder.M0
                 fineReplaySeconds += Time.unscaledDeltaTime;
                 double interval = fineFrame == null ? 0 : nextFineFrame.At.ElapsedSince(fineFrame.At) / 1_000_000d;
                 if (!fineReplayStep && fineReplaySeconds < interval) return;
-                fineReplaySeconds = 0;
+                fineReplaySeconds = fineReplayStep || fineReplay.Version == FineSuccessorRegistry.EnvelopeVersion
+                    ? 0 : fineReplaySeconds - interval;
                 fineReplayStep = false;
                 bool render = fineFrame?.FloorId != nextFineFrame.FloorId || fineReplayGeometry != world.ReconstructionCount;
                 fineFrame = nextFineFrame;

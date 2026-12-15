@@ -537,6 +537,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long TotalTicks => confirmed.Runtime.totalTicks;
         internal double? PaidResearchUnits => confirmed.Runtime.researchProgress?.ProgressUnits;
         internal FineOuterTime ProcessedThrough => confirmed.Clock.ProcessedThrough;
+        internal int LastPromotedEventCount { get; private set; }
         internal FineOuterTime AcceptedThrough => confirmed.Clock.AcceptedThrough;
         internal long? ClosedThrough => confirmed.Clock.ClosedThrough;
         // The owner-facing view reads one confirmed cut. Timed targets describe
@@ -557,6 +558,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineOuterTime TransferDue { get; }
             internal IReadOnlyList<(FineMotion.ActorDefinition Body, FineMotion.ObservedTransit? Transit, bool Held)> Actors { get; }
             internal IReadOnlyList<FineCell> CorpseCells { get; }
+
+            internal bool SamePresentation(FloorObservation other) =>
+                other != null && AdmittedAt.Equals(other.AdmittedAt) && Sequence == other.Sequence &&
+                ProtectedRetreat == other.ProtectedRetreat && WaitingForDestination == other.WaitingForDestination &&
+                LandingBlocked == other.LandingBlocked && CombatPending == other.CombatPending &&
+                CollectionPending == other.CollectionPending && RetreatProgress == other.RetreatProgress &&
+                CarriedLoot == other.CarriedLoot && AdmittedMembers == other.AdmittedMembers &&
+                TransferDue.Equals(other.TransferDue) && CorpseCells.SequenceEqual(other.CorpseCells) &&
+                Actors.Count == other.Actors.Count && Actors.Zip(other.Actors, (left, right) =>
+                    left.Body.Id == right.Body.Id && left.Body.Adventurer == right.Body.Adventurer &&
+                    left.Body.Anchor.Equals(right.Body.Anchor) && left.Body.Orientation == right.Body.Orientation &&
+                    left.Body.Health == right.Body.Health && left.Body.Mask.Offsets.SequenceEqual(right.Body.Mask.Offsets) &&
+                    left.Held == right.Held && Nullable.Equals(left.Transit, right.Transit)).All(equal => equal);
 
             private FloorObservation(FineOuterTime processedAt, Expedition party)
             {
@@ -1757,6 +1771,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.invalid_delta");
             }
             confirmed = expected;
+            LastPromotedEventCount = tx.Applied;
             current = null;
             return true;
         }

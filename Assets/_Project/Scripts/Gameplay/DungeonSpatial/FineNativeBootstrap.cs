@@ -148,10 +148,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal sealed class CompletedReplay
             {
                 internal string Format => FineSuccessorRegistry.Replay;
-                internal int Version => FineSuccessorRegistry.EnvelopeVersion;
+                internal const int VersionWithIdleCoalescing = 2;
+                internal int Version => cursor.reference.SegmentRoot == null
+                    ? FineSuccessorRegistry.EnvelopeVersion : VersionWithIdleCoalescing;
                 private readonly ColdValidation cursor;
                 private readonly int run;
                 private FineOuterTime last;
+                private FineDetachedForeground.NativeReplayFrame previous;
                 internal bool Complete { get; private set; }
                 internal SavedSpatialFloor CapturedFloor { get; private set; }
                 internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> CapturedFootprints { get; private set; }
@@ -180,12 +183,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             var frame = replay.Coordinator.CaptureNativeReplayFrame(run);
                             if (frame != null)
                             {
+                                last = frame.At;
+                                // A private confirmation with no applied event can still be a
+                                // replay step in v1. Version 2 combines it only when poses,
+                                // held state, and absolute transit timing are also identical.
+                                if (Version == VersionWithIdleCoalescing && replay.ObservationOnlyBoundary &&
+                                    !frame.Terminal && previous?.FloorId == frame.FloorId &&
+                                    frame.Occupied.SamePresentation(previous.Occupied))
+                                    continue;
+
                                 if (CapturedFloor?.FloorInstanceId != frame.FloorId)
                                 {
                                     CapturedFloor = replay.Coordinator.CopyNativeReplayFloor(frame.FloorId);
                                     CapturedFootprints = replay.Content?.Footprints;
                                 }
-                                last = frame.At;
+                                previous = frame;
                                 Complete = frame.Terminal;
                                 return frame;
                             }
@@ -476,6 +488,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal UnixTimePoint Wall { get; private set; }
             internal bool Complete { get; private set; }
             internal bool AtConfirmedBoundary => pendingCut == null;
+            internal bool ObservationOnlyBoundary { get; private set; }
             internal StarterEffect Starter { get; private set; }
             internal FineNativeRoomContent.Effect Content { get; private set; }
 
@@ -560,6 +573,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 throw new InvalidDataException(Invalid);
                         }
                         else throw new InvalidDataException(Invalid);
+                        if (!input.IsObservation) ObservationOnlyBoundary = false;
                         replayedSequence = checked(replayedSequence + 1);
                         needsHorizon = false;
                     }
@@ -590,6 +604,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     pendingCut = null;
                     cutFinished = false;
+                    ObservationOnlyBoundary = Coordinator.LastPromotedEventCount == 0;
                     replayedSequence = checked(replayedSequence + 1);
                 }
                 return false;
