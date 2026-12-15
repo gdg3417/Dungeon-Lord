@@ -4671,6 +4671,125 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (var file in before) CollectionAssert.AreEqual(file.Value, test.Files.ReadAllBytes(file.Key));
         }
 
+        [Test]
+        public void H1FineRootTransitionSelectsExactCommittedPairAtEachDurableBoundary()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            var prior = test.Frame(2, 2);
+            Assert.That(test.Publish(test.Initial, prior), Is.Null);
+
+            for (int index = 0; index < 2; index++)
+            {
+                var oldReceiptBytes = test.Files.ReadAllBytes(test.ReceiptPath);
+                var oldReceipt = FineAcceptedInputReceipt.Read(oldReceiptBytes);
+                var next = test.Transition(oldReceipt, new string(index == 0 ? 'd' : 'e', 64));
+                var observed = new ReceiptCrashSnapshots(test.Files);
+                Assert.That(test.Publish(prior, next, observed, SpatialContractSha256.Compute(oldReceiptBytes)), Is.Null);
+                var currentBytes = test.Files.ReadAllBytes(test.ReceiptPath);
+                var current = FineAcceptedInputReceipt.Read(currentBytes);
+                Assert.That(current.Follows(oldReceipt), Is.True);
+                Assert.That(current.RootTransition.PriorRoot, Is.EqualTo(oldReceipt.ReferenceRoot));
+                Assert.That(current.RootTransition.PriorTranscript, Is.EqualTo(oldReceipt.Transcript));
+                Assert.That(current.Accepted, Is.EqualTo(2), "Accepted but unprocessed time is preserved.");
+                Assert.That(current.Processed, Is.EqualTo(new FineOuterTime(0, 0)));
+                CollectionAssert.AreEqual(currentBytes, current.Encode());
+
+                bool sawBefore = false, sawAfter = false;
+                foreach (var snapshot in observed.Snapshots)
+                {
+                    var cold = new Faults.DeterministicFileSystem();
+                    foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
+                    Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
+                        snapshot.Cut);
+                    CollectionAssert.AreEqual(snapshot.Files[test.Path], active, snapshot.Cut);
+                    bool committed = active.SequenceEqual(next);
+                    sawBefore |= !committed;
+                    sawAfter |= committed;
+                    CollectionAssert.AreEqual(committed ? currentBytes : oldReceiptBytes, cold.ReadAllBytes(test.ReceiptPath), snapshot.Cut);
+                    Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
+                    Assert.That(test.Recover(out var repeated, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
+                        snapshot.Cut);
+                    CollectionAssert.AreEqual(active, repeated, snapshot.Cut);
+                }
+                Assert.That(sawBefore && sawAfter, Is.True);
+                prior = next;
+            }
+        }
+
+        [Test]
+        public void H1FineRootTransitionRejectsStalePredecessorAndChangedState()
+        {
+            var test = new FineReceiptFixture();
+            Assert.That(test.PublishFirst(), Is.Null);
+            var prior = test.Frame(2, 2);
+            Assert.That(test.Publish(test.Initial, prior), Is.Null);
+            var evidence = test.Files.ReadAllBytes(test.ReceiptPath);
+            var previous = FineAcceptedInputReceipt.Read(evidence);
+            var root = new string('d', 64);
+            var next = test.Transition(previous, root);
+            string predecessor = SpatialContractSha256.Compute(evidence);
+            string required = DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+
+            Assert.That(test.Publish(prior, next), Is.EqualTo(required));
+            Assert.That(test.Publish(prior, next, expectedReceipt: new string('f', 64)), Is.EqualTo(required));
+            Assert.That(test.Publish(prior, test.Transition(previous, root, priorTranscript: new string('f', 64)),
+                expectedReceipt: predecessor), Is.EqualTo(required));
+            Assert.That(test.Publish(prior, test.Transition(previous, root, confirmed: new string('f', 64)),
+                expectedReceipt: predecessor), Is.EqualTo(required));
+            Assert.That(test.Publish(prior, test.Transition(previous, root, accepted: 3),
+                expectedReceipt: predecessor), Is.EqualTo(required));
+
+            CollectionAssert.AreEqual(prior, test.Files.ReadAllBytes(test.Path));
+            CollectionAssert.AreEqual(evidence, test.Files.ReadAllBytes(test.ReceiptPath));
+            Assert.That(test.Files.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }));
+            Assert.That(test.Publish(prior, next, expectedReceipt: predecessor), Is.Null);
+            var current = test.Files.ReadAllBytes(test.ReceiptPath);
+            test.Files.Seed(test.ReceiptPath, evidence);
+            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
+            CollectionAssert.AreEqual(next, test.Files.ReadAllBytes(test.Path));
+            CollectionAssert.AreEqual(evidence, test.Files.ReadAllBytes(test.ReceiptPath));
+            test.Files.Seed(test.ReceiptPath, current);
+            Assert.That(test.Recover(out var reopened), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
+            CollectionAssert.AreEqual(next, reopened);
+        }
+
+        [Test]
+        public void H1FineRootTransitionReferenceRetainsFractionalBoundaryAndValidatesSuffix()
+        {
+            var limits = new SpatialSerializedInputLimits(4096, 512, 16, 1024, 4);
+            string root = new string('a', 64), context = new string('b', 64), confirmed = new string('c', 64);
+            var wall = new UnixTimePoint(100, 20000);
+            var at = new FineOuterTime(1, 250);
+            var origin = new FineForegroundReference.RootBoundary(24, 2, at, wall);
+            var empty = FineForegroundReference.Create(root, context, confirmed, 2, at, 1,
+                Array.Empty<FineForegroundReference.RecordedInput>(), limits, origin);
+            var bytes = empty.Encode(limits);
+            Assert.That(FineForegroundReference.TryDecode(bytes, limits, out var decoded), Is.True);
+            Assert.That(decoded.SegmentRoot.Sequence, Is.EqualTo(24));
+            Assert.That(decoded.SegmentRoot.Processed, Is.EqualTo(at));
+            Assert.That(decoded.SegmentRoot.Accepted, Is.EqualTo(2));
+            Assert.That(decoded.SegmentRoot.Wall, Is.EqualTo(wall));
+            CollectionAssert.AreEqual(bytes, decoded.Encode(limits));
+
+            var suffix = new[] { FineForegroundReference.RecordedInput.Observe(new FineOuterTime(2, 0), root, 3,
+                new UnixTimePoint(100, 30000)) };
+            var continued = FineForegroundReference.Create(root, context, confirmed, 3, new FineOuterTime(2, 0),
+                2, suffix, limits, origin);
+            Assert.That(FineForegroundReference.TryDecode(continued.Encode(limits), limits, out var reopened), Is.True);
+            Assert.That(reopened.Inputs.Count, Is.EqualTo(1));
+            Assert.That(reopened.SegmentRoot.Processed, Is.EqualTo(at));
+
+            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, at, 1,
+                suffix, limits, origin), "Owed time must be processed before accepting a new observation.");
+            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, at, 1,
+                Array.Empty<FineForegroundReference.RecordedInput>(), limits, origin), "The empty segment cannot award new time.");
+            var staleWall = new[] { FineForegroundReference.RecordedInput.Observe(new FineOuterTime(2, 0), root, 3,
+                new UnixTimePoint(100, 19000)) };
+            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, new FineOuterTime(2, 0),
+                2, staleWall, limits, origin));
+        }
+
         private sealed class ReceiptCrashSnapshots : ISpatialMigrationFileSystem
         {
             private readonly Faults.DeterministicFileSystem files;
@@ -4726,17 +4845,39 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 });
             }
 
+            internal byte[] Transition(FineAcceptedInputReceipt previous, string root, string priorTranscript = null,
+                string confirmed = null, long? accepted = null)
+            {
+                return RunCheckpointCodec.Bytes(writer =>
+                {
+                    // Negative sequences distinguish the synthetic transition fixture only.
+                    writer.Write(-checked((int)previous.Sequence + 1));
+                    writer.Write(previous.ReferenceRoot);
+                    writer.Write(priorTranscript ?? previous.Transcript);
+                    long horizon = accepted ?? previous.Accepted;
+                    var boundary = new FineForegroundReference.RootBoundary(checked(previous.Sequence + 1), horizon,
+                        previous.Processed, new UnixTimePoint(100, (int)horizon * 10000));
+                    writer.Write(FineForegroundReference.Create(root, Context, confirmed ?? previous.Confirmed,
+                        horizon, previous.Processed, previous.Closed,
+                        Array.Empty<FineForegroundReference.RecordedInput>(), Limits, boundary).Encode(Limits));
+                });
+            }
+
             internal FineSavePublicationBinding Validate(byte[] data)
             {
-                if (data.Length < 4 || !FineForegroundReference.TryDecode(data.Skip(4).ToArray(), Limits, out var reference)) return null;
+                if (data.Length < 4) return null;
                 using var reader = new BinaryReader(new MemoryStream(data, writable: false));
-                return new FineSavePublicationBinding(SaveId, reader.ReadInt32(), reference,
-                    new UnixTimePoint(100, (int)reference.AcceptedThrough * 10000));
+                long sequence = reader.ReadInt32();
+                var transition = sequence < 0 ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null;
+                if (!FineForegroundReference.TryDecode(reader.ReadBytes((int)(reader.BaseStream.Length - reader.BaseStream.Position)),
+                    Limits, out var reference)) return null;
+                return new FineSavePublicationBinding(SaveId, Math.Abs(sequence), reference,
+                    new UnixTimePoint(100, (int)reference.AcceptedThrough * 10000), rootTransition: transition);
             }
 
             internal string PublishFirst(ISpatialMigrationFileSystem files = null) => Publish(null, Initial, files);
-            internal string Publish(byte[] prior, byte[] next, ISpatialMigrationFileSystem files = null) =>
-                ExactCompleteSaveAtomicPersistence.PersistFine(Path, files ?? Files, prior, next, Limits, Validate);
+            internal string Publish(byte[] prior, byte[] next, ISpatialMigrationFileSystem files = null, string expectedReceipt = null) =>
+                ExactCompleteSaveAtomicPersistence.PersistFine(Path, files ?? Files, prior, next, Limits, Validate, expectedReceipt);
             internal ExactCompleteSaveAtomicPersistence.FineOpenState Recover(out byte[] active, ISpatialMigrationFileSystem files = null) =>
                 ExactCompleteSaveAtomicPersistence.RecoverFine(Path, files ?? Files, Limits, Validate, out active);
         }

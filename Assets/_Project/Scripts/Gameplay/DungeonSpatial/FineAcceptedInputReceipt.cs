@@ -7,6 +7,25 @@ using DungeonBuilder.M0.Gameplay.RunSimulation;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    // Identity of the segment that the validated complete-state root replaces.
+    // This is wire data. Only H1 can issue a receipt for it.
+    internal sealed class FineReferenceRootTransition
+    {
+        internal string PriorRoot { get; }
+        internal string PriorTranscript { get; }
+
+        internal FineReferenceRootTransition(string priorRoot, string priorTranscript)
+        {
+            if (!FineAcceptedInputReceipt.IsHex(priorRoot, 64) || !FineAcceptedInputReceipt.IsHex(priorTranscript, 64))
+                throw new InvalidDataException(FineAcceptedInputReceipt.Invalid);
+            PriorRoot = priorRoot;
+            PriorTranscript = priorTranscript;
+        }
+
+        internal bool Matches(FineReferenceRootTransition other) =>
+            other != null && other.PriorRoot == PriorRoot && other.PriorTranscript == PriorTranscript;
+    }
+
     // Produced by complete-save validation after regeneration of the reference.
     // A decoded FineForegroundReference alone is not a validated save.
     internal sealed class FineSavePublicationBinding
@@ -18,13 +37,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal IReadOnlyList<FineNativeRoomContent.Placement> RoomPlacements { get; }
         internal FineDetachedForeground.NativeExecution Execution { get; }
         internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> PlacementFootprints { get; }
+        internal FineReferenceRootTransition RootTransition { get; }
 
         internal FineSavePublicationBinding(string saveId, long sequence, FineForegroundReference reference, UnixTimePoint wall,
             FineNativeRoomContent.Placement[] roomPlacements = null, FineDetachedForeground.NativeExecution execution = null,
-            IReadOnlyDictionary<string, IReadOnlyList<FineCell>> placementFootprints = null)
+            IReadOnlyDictionary<string, IReadOnlyList<FineCell>> placementFootprints = null,
+            FineReferenceRootTransition rootTransition = null)
         {
             if (!FineAcceptedInputReceipt.IsHex(saveId, 32) || sequence < 1 || reference == null ||
                 wall == null || wall.Seconds <= 0 ||
+                (rootTransition != null
+                    ? reference.SegmentRoot == null || reference.SegmentRoot.Sequence != sequence ||
+                        reference.Inputs.Count != 0 || reference.AcceptedThrough != reference.SegmentRoot.Accepted ||
+                        !reference.ProcessedThrough.Equals(reference.SegmentRoot.Processed) || !wall.Equals(reference.SegmentRoot.Wall) ||
+                        rootTransition.PriorRoot == reference.RootIdentity
+                    : reference.SegmentRoot != null && reference.SegmentRoot.Sequence >= sequence) ||
                 reference.Inputs.Any(input => input.IsObservation &&
                     input.WallEndpoint.CompareTo(wall) > 0))
                 throw new InvalidDataException(FineAcceptedInputReceipt.Invalid);
@@ -34,6 +61,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             AccountedWall = wall;
             Execution = execution;
             PlacementFootprints = placementFootprints;
+            RootTransition = rootTransition;
             RoomPlacements = Array.AsReadOnly(roomPlacements?.ToArray() ?? Array.Empty<FineNativeRoomContent.Placement>());
         }
     }
@@ -43,6 +71,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     internal sealed class FineAcceptedInputReceipt
     {
         internal const string Tag = "fine.h1.accepted-input.v1";
+        internal const string TransitionTag = "fine.h1.accepted-input.root-transition.v1";
         internal const string Invalid = "save.fine_input_provenance_invalid";
         internal const int MaximumBytes = 1024;
         internal string SaveId { get; }
@@ -58,13 +87,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineOuterTime Processed { get; }
         internal long Closed { get; }
         internal UnixTimePoint Wall { get; }
+        internal FineReferenceRootTransition RootTransition { get; }
 
         private FineAcceptedInputReceipt(string saveId, long sequence, string predecessor, string previousReceipt,
             string candidate, string root, string transcript, string confirmed, string context, long accepted,
-            FineOuterTime processed, long closed, UnixTimePoint wall)
+            FineOuterTime processed, long closed, UnixTimePoint wall, FineReferenceRootTransition rootTransition)
         {
             bool initial = sequence == 1;
             if (!IsHex(saveId, 32) || sequence < 1 ||
+                rootTransition != null && (initial || rootTransition.PriorRoot == root) ||
                 (initial ? predecessor != "" || previousReceipt != "" :
                     !IsHex(predecessor, 64) || !IsHex(previousReceipt, 64) || predecessor == candidate) ||
                 !IsHex(candidate, 64) || !IsHex(root, 64) || !IsHex(transcript, 64) ||
@@ -85,6 +116,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Processed = processed;
             Closed = closed;
             Wall = wall;
+            RootTransition = rootTransition;
         }
 
         internal static FineAcceptedInputReceipt Issue(FineSavePublicationBinding binding, byte[] candidate,
@@ -96,8 +128,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 SpatialContractSha256.Compute(candidate), reference.RootIdentity,
                 SpatialContractSha256.Compute(reference.Encode(limits)), reference.ConfirmedIdentity,
                 reference.RecoveryContext, reference.AcceptedThrough, reference.ProcessedThrough,
-                reference.ClosedThrough, binding.AccountedWall);
-            if (previous != null && !next.Follows(previous)) throw new InvalidDataException(Invalid);
+                reference.ClosedThrough, binding.AccountedWall, binding.RootTransition);
+            if (previous == null ? next.Sequence != 1 : !next.Follows(previous)) throw new InvalidDataException(Invalid);
             return next;
         }
 
@@ -105,13 +137,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             predecessor != null && predecessor.Sequence < long.MaxValue &&
             Sequence == predecessor.Sequence + 1 && SaveId == predecessor.SaveId &&
             Predecessor == predecessor.Candidate && PreviousReceipt == SpatialContractSha256.Compute(predecessor.Encode()) &&
-            ReferenceRoot == predecessor.ReferenceRoot && RecoveryContext == predecessor.RecoveryContext && Accepted >= predecessor.Accepted &&
-            Processed.CompareTo(predecessor.Processed) >= 0 && Wall.CompareTo(predecessor.Wall) >= 0;
+            RecoveryContext == predecessor.RecoveryContext &&
+            (RootTransition == null
+                ? ReferenceRoot == predecessor.ReferenceRoot && Accepted >= predecessor.Accepted &&
+                    Processed.CompareTo(predecessor.Processed) >= 0 && Wall.CompareTo(predecessor.Wall) >= 0
+                : RootTransition.PriorRoot == predecessor.ReferenceRoot && RootTransition.PriorTranscript == predecessor.Transcript &&
+                    Confirmed == predecessor.Confirmed && Accepted == predecessor.Accepted &&
+                    Processed.Equals(predecessor.Processed) && Closed == predecessor.Closed && Wall.Equals(predecessor.Wall));
 
         internal bool Matches(byte[] active, FineSavePublicationBinding binding, SpatialSerializedInputLimits limits)
         {
             if (binding == null || SaveId != binding.SaveId || Sequence != binding.Sequence ||
-                Candidate != SpatialContractSha256.Compute(active)) return false;
+                Candidate != SpatialContractSha256.Compute(active) ||
+                (RootTransition == null ? binding.RootTransition != null : !RootTransition.Matches(binding.RootTransition))) return false;
             var reference = binding.Reference;
             return ReferenceRoot == reference.RootIdentity && Transcript == SpatialContractSha256.Compute(reference.Encode(limits)) &&
                 Confirmed == reference.ConfirmedIdentity && RecoveryContext == reference.RecoveryContext &&
@@ -121,23 +159,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal byte[] Encode() => RunCheckpointCodec.Bytes(writer =>
         {
-            writer.Write(Tag); writer.Write(FineSuccessorRegistry.Scheduler); writer.Write(FineSuccessorRegistry.Executable);
+            writer.Write(RootTransition == null ? Tag : TransitionTag);
+            writer.Write(FineSuccessorRegistry.Scheduler); writer.Write(FineSuccessorRegistry.Executable);
             writer.Write(SaveId); writer.Write(Sequence); writer.Write(Predecessor); writer.Write(PreviousReceipt);
             writer.Write(Candidate); writer.Write(ReferenceRoot); writer.Write(Transcript); writer.Write(Confirmed);
             writer.Write(RecoveryContext); writer.Write(Accepted); writer.Write(Processed.Milliseconds);
             writer.Write(Processed.SubMillisecond); writer.Write(Closed); writer.Write(Wall.Seconds); writer.Write(Wall.Fraction100ns);
+            if (RootTransition != null)
+            {
+                writer.Write(RootTransition.PriorRoot);
+                writer.Write(RootTransition.PriorTranscript);
+            }
         });
 
         internal static FineAcceptedInputReceipt Read(byte[] bytes)
         {
             if (bytes == null || bytes.Length > MaximumBytes) throw new InvalidDataException(Invalid);
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
-            if (reader.ReadString() != Tag || reader.ReadString() != FineSuccessorRegistry.Scheduler ||
+            string tag = reader.ReadString();
+            if ((tag != Tag && tag != TransitionTag) || reader.ReadString() != FineSuccessorRegistry.Scheduler ||
                 reader.ReadString() != FineSuccessorRegistry.Executable) throw new InvalidDataException(Invalid);
             var result = new FineAcceptedInputReceipt(reader.ReadString(), reader.ReadInt64(), reader.ReadString(),
                 reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(),
                 reader.ReadString(), reader.ReadInt64(), new FineOuterTime(reader.ReadInt64(), reader.ReadInt32()),
-                reader.ReadInt64(), new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()));
+                reader.ReadInt64(), new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()),
+                tag == TransitionTag ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null);
             if (!ExactCompleteSaveAtomicPersistence.Same(bytes, result.Encode())) throw new InvalidDataException(Invalid);
             return result;
         }
@@ -201,6 +247,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var paths = new FinePaths(activePath, files);
                 var binding = validate((byte[])candidate.Clone());
                 if (binding == null) return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
+                if (binding.RootTransition != null && expectedPredecessorReceipt == null)
+                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
                 // A stale caller must not retire the actual current transaction's evidence.
                 if (original == null ? files.Exists(paths.Active) : !files.Exists(paths.Active) ||
                     !Same(files.ReadAllBytes(paths.Active), original))

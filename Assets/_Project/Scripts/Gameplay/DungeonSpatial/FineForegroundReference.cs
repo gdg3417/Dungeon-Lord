@@ -11,6 +11,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // admit an expedition, accept time, restore state, or publish a save.
     internal sealed class FineForegroundReference
     {
+        internal const int SegmentVersion = 2;
+
+        internal sealed class RootBoundary
+        {
+            internal long Sequence { get; }
+            internal long Accepted { get; }
+            internal FineOuterTime Processed { get; }
+            internal UnixTimePoint Wall { get; }
+
+            internal RootBoundary(long sequence, long accepted, FineOuterTime processed, UnixTimePoint wall)
+            {
+                if (sequence <= 1 || accepted < 0 || !processed.IsInitialized ||
+                    processed.CompareTo(new FineOuterTime(accepted, 0)) > 0 || wall == null || wall.Seconds <= 0)
+                    throw new InvalidDataException(Invalid);
+                Sequence = sequence;
+                Accepted = accepted;
+                Processed = processed;
+                Wall = wall;
+            }
+        }
+
         internal enum InputKind : byte { Observe, ManualAdmission, StarterDraft, RoomContentDraft, ObserveWithSchedule, FloorShell, FloorLayoutDraft, FloorActivation }
 
         internal readonly struct RecordedInput
@@ -69,9 +90,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineOuterTime ProcessedThrough { get; }
         internal long ClosedThrough { get; }
         internal IReadOnlyList<RecordedInput> Inputs { get; }
+        internal RootBoundary SegmentRoot { get; }
 
         private FineForegroundReference(string root, string context, string confirmed,
-            long accepted, FineOuterTime processed, long closed, RecordedInput[] inputs)
+            long accepted, FineOuterTime processed, long closed, RecordedInput[] inputs, RootBoundary segmentRoot)
         {
             RootIdentity = root;
             RecoveryContext = context;
@@ -80,21 +102,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ProcessedThrough = processed;
             ClosedThrough = closed;
             Inputs = Array.AsReadOnly(inputs);
+            SegmentRoot = segmentRoot;
         }
 
         internal static FineForegroundReference Create(string root, string context, string confirmed,
             long accepted, FineOuterTime processed, long closed, IEnumerable<RecordedInput> inputs,
-            SpatialSerializedInputLimits limits)
+            SpatialSerializedInputLimits limits, RootBoundary segmentRoot = null)
         {
             if (!limits.IsValid || !Digest(root) || !Digest(context) || !Digest(confirmed) ||
                 accepted < 0 || inputs == null || !processed.IsInitialized || closed != processed.Milliseconds ||
-                processed.CompareTo(new FineOuterTime(accepted, 0)) > 0)
+                processed.CompareTo(new FineOuterTime(accepted, 0)) > 0 ||
+                segmentRoot != null && processed.CompareTo(segmentRoot.Processed) < 0)
                 throw new InvalidDataException(Invalid);
             var ordered = inputs.Take(limits.MaximumCollectionRecords == int.MaxValue
                 ? int.MaxValue : limits.MaximumCollectionRecords + 1).ToArray();
             if (ordered.Length > limits.MaximumCollectionRecords) throw new InvalidDataException(Invalid);
-            long? nextInputAt = null;
-            UnixTimePoint wall = null;
+            long? nextInputAt = segmentRoot?.Accepted;
+            UnixTimePoint wall = segmentRoot?.Wall;
             bool seededSchedule = false;
             foreach (var input in ordered)
             {
@@ -136,7 +160,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
             }
             if (nextInputAt.HasValue && nextInputAt.Value != accepted) throw new InvalidDataException(Invalid);
-            return new FineForegroundReference(root, context, confirmed, accepted, processed, closed, ordered);
+            return new FineForegroundReference(root, context, confirmed, accepted, processed, closed, ordered, segmentRoot);
         }
 
         private const string Invalid = "fine.foreground.reference_invalid";
@@ -150,7 +174,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var bytes = RunCheckpointCodec.Bytes(writer =>
             {
                 writer.Write(FineSuccessorRegistry.ForegroundReference);
-                writer.Write(FineSuccessorRegistry.EnvelopeVersion);
+                writer.Write(SegmentRoot == null ? FineSuccessorRegistry.EnvelopeVersion : SegmentVersion);
                 writer.Write(FineSuccessorRegistry.Scheduler);
                 writer.Write(FineSuccessorRegistry.Executable);
                 writer.Write(RootIdentity);
@@ -160,6 +184,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(ProcessedThrough.Milliseconds);
                 writer.Write(ProcessedThrough.SubMillisecond);
                 writer.Write(ClosedThrough);
+                if (SegmentRoot != null)
+                {
+                    writer.Write(SegmentRoot.Sequence);
+                    writer.Write(SegmentRoot.Accepted);
+                    writer.Write(SegmentRoot.Processed.Milliseconds);
+                    writer.Write(SegmentRoot.Processed.SubMillisecond);
+                    writer.Write(SegmentRoot.Wall.Seconds);
+                    writer.Write(SegmentRoot.Wall.Fraction100ns);
+                }
                 writer.Write(Inputs.Count);
                 foreach (var input in Inputs)
                 {
@@ -188,14 +221,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try
             {
                 using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
-                if (reader.ReadString() != FineSuccessorRegistry.ForegroundReference ||
-                    reader.ReadInt32() != FineSuccessorRegistry.EnvelopeVersion ||
+                if (reader.ReadString() != FineSuccessorRegistry.ForegroundReference) return false;
+                int version = reader.ReadInt32();
+                if ((version != FineSuccessorRegistry.EnvelopeVersion && version != SegmentVersion) ||
                     reader.ReadString() != FineSuccessorRegistry.Scheduler ||
                     reader.ReadString() != FineSuccessorRegistry.Executable) return false;
                 string root = reader.ReadString(), context = reader.ReadString(), confirmed = reader.ReadString();
                 long a = reader.ReadInt64();
                 var p = new FineOuterTime(reader.ReadInt64(), reader.ReadInt32());
                 long c = reader.ReadInt64();
+                var segmentRoot = version == SegmentVersion
+                    ? new RootBoundary(reader.ReadInt64(), reader.ReadInt64(), new FineOuterTime(reader.ReadInt64(), reader.ReadInt32()),
+                        new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()))
+                    : null;
                 int count = reader.ReadInt32();
                 const int minimumInputBytes = 78; // Kind, timestamp, framed digest and sequence.
                 if (count < 0 || count > limits.MaximumCollectionRecords ||
@@ -235,7 +273,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         default: return false;
                     }
                 }
-                var parsed = Create(root, context, confirmed, a, p, c, inputs, limits);
+                var parsed = Create(root, context, confirmed, a, p, c, inputs, limits, segmentRoot);
                 if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(parsed.Encode(limits)))
                     return false;
                 reference = parsed;

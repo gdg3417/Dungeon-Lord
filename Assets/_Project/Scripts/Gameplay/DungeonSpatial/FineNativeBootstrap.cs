@@ -76,7 +76,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     throw new InvalidDataException(Invalid);
                 string rootIdentity = Identity(origin, limits);
                 if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded),
-                    limits, out reference) || reference.RootIdentity != rootIdentity ||
+                    limits, out reference) || reference.SegmentRoot != null || reference.RootIdentity != rootIdentity ||
                     reference.ConfirmedIdentity != Identity(primary, limits) || reference.RecoveryContext != context.FineRecoveryDigest ||
                     !candidate.AsSpan().SequenceEqual(Encode(primary, origin, id, sequence, reference, limits)))
                     throw new InvalidDataException(Invalid);
