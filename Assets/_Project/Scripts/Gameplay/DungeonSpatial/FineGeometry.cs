@@ -144,6 +144,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal bool Contains(FineCell cell) => regions.ContainsKey(FineProjection.StructuralTile(cell));
         internal bool Walkable(FineCell cell) => Contains(cell) && !blocked.Contains(cell);
+        internal bool HasRegion(string id) => id != null && regions.ContainsValue(id);
+        internal bool TryRegionInterface(TileCoordinate from, TileCoordinate to, out string source, out string target)
+        {
+            regions.TryGetValue(from, out source);
+            regions.TryGetValue(to, out target);
+            return source != null && target != null && source != target && interfaces.Contains((from, to));
+        }
         internal string Region(FineCell cell) =>
             regions.TryGetValue(FineProjection.StructuralTile(cell), out string region) ? region : null;
 

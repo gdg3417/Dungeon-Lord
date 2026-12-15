@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
@@ -44,6 +45,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 writer.Write(edge.Item1.X); writer.Write(edge.Item1.Y);
                 writer.Write(edge.Item2.X); writer.Write(edge.Item2.Y);
+            }
+        }
+
+        internal static FineReturnAtlas ReadRoot(BinaryReader reader, FineFloorGeometry floor, int maximumRecords)
+        {
+            const string invalid = "fine.retreat.invalid_root";
+            var result = new FineReturnAtlas(floor, Array.Empty<FineMotion.ActorDefinition>());
+            int regions = Count();
+            for (int index = 0; index < regions; index++)
+            {
+                string id = reader.ReadString();
+                if (!floor.HasRegion(id) || !result.regions.Add(id)) throw new InvalidDataException(invalid);
+            }
+            int openings = Count();
+            for (int index = 0; index < openings; index++)
+            {
+                var from = new TileCoordinate(reader.ReadInt32(), reader.ReadInt32());
+                var to = new TileCoordinate(reader.ReadInt32(), reader.ReadInt32());
+                if (!floor.TryRegionInterface(from, to, out string source, out string target) ||
+                    !result.regions.Contains(source) || !result.regions.Contains(target) || !result.openings.Add((from, to)))
+                    throw new InvalidDataException(invalid);
+            }
+            if (result.openings.Any(edge => !result.openings.Contains((edge.Item2, edge.Item1))))
+                throw new InvalidDataException(invalid);
+            return result;
+
+            int Count()
+            {
+                int count = reader.ReadInt32();
+                return count >= 0 && count <= maximumRecords ? count : throw new InvalidDataException(invalid);
             }
         }
 

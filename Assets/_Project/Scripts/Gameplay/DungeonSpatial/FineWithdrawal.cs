@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
@@ -148,6 +150,125 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     Cell(step.From); writer.Write(step.Orientation); writer.Write(step.Request.Id);
                     writer.Write(step.Request.Dx); writer.Write(step.Request.Dy); writer.Write(step.Request.Turn?.To ?? -1);
                 }
+            }
+        }
+
+        internal byte[] CaptureConfirmedRoot()
+        {
+            if (jobs != null || search != null || current != null) throw new InvalidOperationException("fine.retreat.unclosed_search");
+            return RunSimulation.RunCheckpointCodec.Bytes(writer =>
+            {
+                writer.Write(NavigationExpansions);
+                writer.Write(CooperationExpansions);
+                writer.Write(PeakSearchStates);
+                writer.Write(PeakSearchFrontier);
+                writer.Write(PeakPlannedSteps);
+                WriteCanonicalProjection(writer);
+            });
+        }
+
+        internal static FineWithdrawal RestoreRoot(byte[] bytes, SpatialSerializedInputLimits limits, FineFloorGeometry floor,
+            FineMotion motion, FineRetreatPolicy expectedPolicy, IReadOnlyDictionary<string, FineMotion.ActorDefinition> profiles)
+        {
+            const string invalid = "fine.retreat.invalid_root";
+            if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes || floor == null ||
+                motion == null || expectedPolicy == null || profiles == null) throw new InvalidDataException(invalid);
+            using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
+            var result = new FineWithdrawal(floor, motion, expectedPolicy, attachToCommittedMotion: true)
+            {
+                NavigationExpansions = NonNegative(), CooperationExpansions = NonNegative(),
+                PeakSearchStates = NonNegative(), PeakSearchFrontier = NonNegative(), PeakPlannedSteps = NonNegative()
+            };
+            if (reader.ReadString() != expectedPolicy.Id || reader.ReadInt32() != expectedPolicy.Version)
+                throw new InvalidDataException(invalid);
+            result.returning = reader.ReadBoolean();
+            result.atlas = FineReturnAtlas.ReadRoot(reader, floor, limits.MaximumCollectionRecords);
+
+            int count = Count();
+            for (int index = 0; index < count; index++)
+            {
+                string id = ReadActor(adventurer: true);
+                if (!result.outwardTransitions.Add(id)) throw new InvalidDataException(invalid);
+            }
+            result.observedCorpses = new HashSet<FineCell>(Cells());
+            count = Count();
+            for (int index = 0; index < count; index++)
+                result.personal.Add(ReadActor(adventurer: true), FineReturnAtlas.ReadRoot(reader, floor, limits.MaximumCollectionRecords));
+            count = Count();
+            for (int index = 0; index < count; index++)
+                result.personalCorpses.Add(ReadActor(adventurer: true), new HashSet<FineCell>(Cells()));
+            count = Count();
+            for (int index = 0; index < count; index++)
+                result.reachedDefenders.Add(ReadActor(adventurer: false), Cells());
+            count = Count();
+            for (int index = 0; index < count; index++)
+            {
+                string actor = ReadActor(adventurer: true);
+                result.paths.Add(actor, Steps(actor));
+            }
+            if (reader.ReadBoolean()) result.assistance = Steps(null);
+            if (!result.personal.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(result.personalCorpses.Keys) ||
+                reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(result.CaptureConfirmedRoot()))
+                throw new InvalidDataException(invalid);
+            return result;
+
+            int NonNegative()
+            {
+                int value = reader.ReadInt32();
+                return value >= 0 ? value : throw new InvalidDataException(invalid);
+            }
+
+            int Count()
+            {
+                int count = NonNegative();
+                return count <= limits.MaximumCollectionRecords ? count : throw new InvalidDataException(invalid);
+            }
+
+            string ReadActor(bool adventurer)
+            {
+                string id = reader.ReadString();
+                if (!profiles.TryGetValue(id, out var body) || body.Adventurer != adventurer)
+                    throw new InvalidDataException(invalid);
+                return id;
+            }
+
+            FineCell Cell() => new FineCell(reader.ReadInt32(), reader.ReadInt32());
+
+            FineCell[] Cells()
+            {
+                var values = new FineCell[Count()];
+                for (int i = 0; i < values.Length; i++)
+                {
+                    values[i] = Cell();
+                    if (!floor.Walkable(values[i]) || i > 0 && values[i - 1].CompareTo(values[i]) >= 0)
+                        throw new InvalidDataException(invalid);
+                }
+                return values;
+            }
+
+            Queue<FineReturnSearch.Step> Steps(string owner)
+            {
+                int size = Count();
+                var values = new Queue<FineReturnSearch.Step>(size);
+                for (int i = 0; i < size; i++)
+                {
+                    var from = Cell();
+                    int orientation = reader.ReadInt32();
+                    string id = reader.ReadString();
+                    int dx = reader.ReadInt32(), dy = reader.ReadInt32(), to = reader.ReadInt32();
+                    if (owner != null && id != owner || !profiles.TryGetValue(id, out var profile))
+                        throw new InvalidDataException(invalid);
+                    var authored = profile.Turns.SingleOrDefault(turn => turn.From == orientation && turn.To == to);
+                    if (to == -1 ? authored != null : authored == null || dx != 0 || dy != 0)
+                        throw new InvalidDataException(invalid);
+                    var mask = orientation == profile.Orientation ? profile.Mask :
+                        profile.Turns.FirstOrDefault(turn => turn.To == orientation)?.After;
+                    var request = authored == null ? new FineMotion.Request(id, dx, dy) : new FineMotion.Request(id, authored);
+                    if (mask == null || !FineMotion.TrySweep(floor, profile, from, mask, orientation, request, out _))
+                        throw new InvalidDataException(invalid);
+                    values.Enqueue(new FineReturnSearch.Step(from, orientation, request));
+                }
+                return values;
             }
         }
 

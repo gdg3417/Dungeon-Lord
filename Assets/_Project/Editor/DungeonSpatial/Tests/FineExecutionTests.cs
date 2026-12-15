@@ -762,6 +762,58 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Test]
+        public void ConfirmedWithdrawalRootRetainsKnownOpeningAndTimedReturn()
+        {
+            var floor = new FineFloorGeometry(new[] { Tile(0, 0, "entrance"), Tile(1, 0, "route") },
+                new[] { (new TileCoordinate(0, 0), new TileCoordinate(1, 0)) }, Array.Empty<FineCell>(), "entrance");
+            var body = Actor("survivor", 7, 2);
+            var profiles = new Dictionary<string, FineMotion.ActorDefinition> { [body.Id] = body };
+            var motion = Motion(floor, null, body);
+            var withdrawal = new FineWithdrawal(floor, motion, RetreatPolicy);
+            var opening = (new FineCell(4, 2), new FineCell(5, 2));
+            withdrawal.ObserveKnownConnection(opening.Item1, opening.Item2);
+            withdrawal.ObservePrivate(body.Id, new[] { opening }, Array.Empty<FineCell>());
+            withdrawal.Begin();
+            Assert.That(Continue(withdrawal), Is.EqualTo(FineReturnProgress.Started));
+            withdrawal.CloseLocalSearch();
+            var limits = new SpatialSerializedInputLimits(8192, 512, 128, 1024, 4);
+            var bytes = withdrawal.CaptureConfirmedRoot();
+            var restoredMotion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, floor, profiles,
+                1000000, 1414214, 125, null, new Dictionary<string, FineTrapTrigger>(), TrapInterval, .5);
+            var restored = FineWithdrawal.RestoreRoot(bytes, limits, floor, restoredMotion, RetreatPolicy, profiles);
+
+            CollectionAssert.AreEqual(bytes, restored.CaptureConfirmedRoot());
+            Assert.That(restoredMotion.NextDeadline, Is.EqualTo(motion.NextDeadline));
+            Return(withdrawal);
+            Return(restored);
+            Assert.That(floor.Region(restoredMotion.Position(body.Id)), Is.EqualTo("entrance"));
+            Assert.That(restoredMotion.Now, Is.EqualTo(motion.Now));
+            CollectionAssert.AreEqual(motion.CanonicalProjection(), restoredMotion.CanonicalProjection());
+
+            void Return(FineWithdrawal attempt)
+            {
+                for (int i = 0; i < 64; i++)
+                {
+                    var progress = Continue(attempt);
+                    if (progress == FineReturnProgress.ArrivedAtEntrance) return;
+                    Assert.That(progress, Is.EqualTo(FineReturnProgress.EventsPending).Or.EqualTo(FineReturnProgress.Started));
+                    attempt.Advance();
+                }
+                Assert.Fail("Expected legal entrance arrival.");
+            }
+
+            FineReturnProgress Continue(FineWithdrawal attempt)
+            {
+                for (int i = 0; i < 128; i++)
+                {
+                    var progress = attempt.Continue(64);
+                    if (progress != FineReturnProgress.Computing) return progress;
+                }
+                throw new InvalidOperationException("Expected bounded fixture search.");
+            }
+        }
+
+        [Test]
         public void ConfirmedMotionRootRestoresSimultaneousReservationsAndHeldContact()
         {
             var tiles = from x in Enumerable.Range(0, 3)
