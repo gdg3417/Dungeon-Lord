@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Linq;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 
@@ -77,6 +79,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal FineActualCombat(FineFloorGeometry floor, FineMotion motion, FineWithdrawal retreat,
             ActualLevelCombatRules rules, CombatC0QualificationConfig config, string room, IEnumerable<Binding> bindings,
             int roundMicroseconds, int corpseIncomingPercent, IReadOnlyDictionary<FineCell, int> obstacles = null, bool allowBystanders = false)
+            : this(floor, motion, retreat, rules, config, room, bindings, roundMicroseconds, corpseIncomingPercent, obstacles,
+                allowBystanders, motion.InspectCommitted().ToDictionary(actor => actor.Id, StringComparer.Ordinal))
+        { }
+
+        private FineActualCombat(FineFloorGeometry floor, FineMotion motion, FineWithdrawal retreat,
+            ActualLevelCombatRules rules, CombatC0QualificationConfig config, string room, IEnumerable<Binding> bindings,
+            int roundMicroseconds, int corpseIncomingPercent, IReadOnlyDictionary<FineCell, int> obstacles, bool allowBystanders,
+            IReadOnlyDictionary<string, FineMotion.ActorDefinition> roster)
         {
             if (string.IsNullOrWhiteSpace(room) || roundMicroseconds <= 0 || corpseIncomingPercent < 100 ||
                 rules.WithdrawalRounds > config.MaximumRounds)
@@ -94,7 +104,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (this.obstacles.Any(pair => pair.Value <= 0 || !floor.Contains(pair.Key)))
                 throw new ArgumentException("fine.combat.invalid_obstacle");
 
-            var roster = motion.InspectCommitted().ToDictionary(actor => actor.Id, StringComparer.Ordinal);
+
             participants = new Dictionary<string, Participant>(StringComparer.Ordinal);
             foreach (var spec in bindings)
             {
@@ -105,7 +115,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     throw new ArgumentException("fine.combat.invalid_binding");
                 var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true);
                 var profile = (actor.Adventurer ? config.Classes : config.Monsters).Single(item => item.Id == spec.Profile);
-                if (actor.Health > stats.MaxHealth)
+                if (motion.Health(spec.Id) > stats.MaxHealth)
                     throw new ArgumentException("fine.combat.invalid_health");
                 participants.Add(spec.Id, new Participant {
                     Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = profile.TargetClassOrder
@@ -144,6 +154,55 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             writer.Write(observed.Count);
             foreach (string id in observed.OrderBy(value => value, StringComparer.Ordinal)) writer.Write(id);
         });
+
+        internal byte[] CaptureConfirmedRoot()
+        {
+            if (opportunityIndex.HasValue) throw new InvalidOperationException("fine.combat.incomplete_round");
+            return CanonicalProjection();
+        }
+
+        internal static FineActualCombat RestoreRoot(byte[] bytes, SpatialSerializedInputLimits limits, FineFloorGeometry floor,
+            FineMotion motion, FineWithdrawal retreat, ActualLevelCombatRules rules, CombatC0QualificationConfig config,
+            string room, IReadOnlyList<Binding> bindings, int roundMicroseconds, int corpseIncomingPercent,
+            IReadOnlyDictionary<FineCell, int> obstacles, IReadOnlyDictionary<string, FineMotion.ActorDefinition> encounterRoster)
+        {
+            const string invalid = "fine.combat.invalid_root";
+            if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes ||
+                bindings == null || bindings.Count > config.MaximumParticipants || encounterRoster == null ||
+                motion.InspectCommitted().Any(body => encounterRoster.TryGetValue(body.Id, out var captured) &&
+                    captured.Adventurer != body.Adventurer)) throw new InvalidDataException(invalid);
+            var result = new FineActualCombat(floor, motion, retreat, rules, config, room, bindings,
+                roundMicroseconds, corpseIncomingPercent, obstacles, true, encounterRoster);
+            using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
+            if (reader.ReadString() != room) throw new InvalidDataException(invalid);
+            int status = reader.ReadInt32();
+            result.rounds = reader.ReadInt32();
+            result.ineffective = reader.ReadInt32();
+            long due = reader.ReadInt64();
+            int count = reader.ReadInt32();
+            if (status < (int)FineCombatStatus.Active || status > (int)FineCombatStatus.WorkExhausted ||
+                result.rounds < 0 || result.rounds > result.maximumRounds ||
+                result.ineffective < 0 || result.ineffective > result.rounds || result.ineffective > rules.WithdrawalRounds ||
+                due < -1 || due >= 0 && due <= motion.Now ||
+                (status == (int)FineCombatStatus.Active
+                    ? result.rounds >= result.maximumRounds || result.ineffective >= rules.WithdrawalRounds ||
+                        result.rounds != 0 && due == -1
+                    : due != -1 || result.rounds == 0) ||
+                count < 0 || count > bindings.Count || count > limits.MaximumCollectionRecords)
+                throw new InvalidDataException(invalid);
+
+            result.Status = (FineCombatStatus)status;
+            result.NextRoundAt = due == -1 ? (long?)null : due;
+            for (int index = 0; index < count; index++)
+            {
+                string id = reader.ReadString();
+                if (!result.participants.TryGetValue(id, out var participant) || !participant.Defender || !result.observed.Add(id))
+                    throw new InvalidDataException(invalid);
+            }
+            if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(result.CaptureConfirmedRoot()))
+                throw new InvalidDataException(invalid);
+            return result;
+        }
 
         // Validated by the encounter's legitimate observation producer. Physical
         // existence and station membership alone do not make a defender known.

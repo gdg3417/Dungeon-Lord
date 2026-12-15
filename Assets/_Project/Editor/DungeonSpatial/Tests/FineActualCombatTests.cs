@@ -17,6 +17,46 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private const string Skeleton = "placement.option.monster.skeleton";
 
         [Test]
+        public void ConfirmedCombatRootPreservesNextRoundAndRejectsPartiallyAppliedRound()
+        {
+            var rules = ActualLevelCombatRules.Load();
+            var floor = Floor(false);
+            var roster = new[] {
+                Body("rogue", new FineCell(1, 1), rules.Resolve(Rogue, 6).MaxHealth),
+                Body("defender", new FineCell(3, 1), rules.Resolve(Skeleton, 3).MaxHealth, true)
+            };
+            var motion = Motion(floor, roster);
+            var retreat = new FineWithdrawal(floor, motion, Policy());
+            var bindings = new[] { Bind("rogue", Rogue, 6), Bind("defender", Skeleton, 3) };
+            var combat = Encounter(floor, motion, retreat, rules, bindings);
+            combat.ObserveDefender("defender");
+            Assert.That(combat.Begin(), Is.True);
+            combat.OpenDueRound(combat.NextRoundAt.Value);
+            combat.ApplyNextOpportunity(combat.CompletedRounds, combat.NextOpportunityIndex.Value);
+            Assert.Throws<InvalidOperationException>(() => combat.CaptureConfirmedRoot());
+            while (combat.HasOpportunity) combat.ApplyNextOpportunity(combat.CompletedRounds, combat.NextOpportunityIndex.Value);
+            combat.CloseDueRound();
+
+            var bytes = combat.CaptureConfirmedRoot();
+            var limits = new SpatialSerializedInputLimits(4096, 512, 32, 1024, 4);
+            var profiles = roster.ToDictionary(body => body.Id, StringComparer.Ordinal);
+            var restoredMotion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, floor, profiles,
+                Timing[0], Timing[1], Timing[4], null, new Dictionary<string, FineTrapTrigger>(), 1000000, .5);
+            var resumed = FineActualCombat.RestoreRoot(bytes, limits, floor, restoredMotion,
+                new FineWithdrawal(floor, restoredMotion, Policy()), rules, PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(),
+                "room", bindings, checked(Timing[2] * Timing[6]), Timing[5], null, profiles);
+            CollectionAssert.AreEqual(bytes, resumed.CaptureConfirmedRoot());
+            long next = combat.NextRoundAt.Value;
+            Assert.That(resumed.NextRoundAt, Is.EqualTo(next));
+            Assert.That(combat.AdvanceNext(next, out _, out var original), Is.True);
+            Assert.That(resumed.AdvanceNext(next, out _, out var recovered), Is.True);
+            CollectionAssert.AreEqual(original.Select(hit => (hit.At, hit.Source, hit.Target, hit.Before, hit.After, hit.Action.Damage)),
+                recovered.Select(hit => (hit.At, hit.Source, hit.Target, hit.Before, hit.After, hit.Action.Damage)));
+            CollectionAssert.AreEqual(combat.CaptureConfirmedRoot(), resumed.CaptureConfirmedRoot());
+            CollectionAssert.AreEqual(motion.CanonicalProjection(), restoredMotion.CanonicalProjection());
+        }
+
+        [Test]
         public void TypedActualLevelDamageUsesOneEligibleCorpseModifierBeforeRounding()
         {
             var plain = Hit(false);
