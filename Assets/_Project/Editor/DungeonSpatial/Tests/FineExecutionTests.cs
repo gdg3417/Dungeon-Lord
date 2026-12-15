@@ -762,6 +762,57 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         [Test]
+        public void ConfirmedMotionRootRestoresSimultaneousReservationsAndHeldContact()
+        {
+            var tiles = from x in Enumerable.Range(0, 3)
+                        from y in Enumerable.Range(0, 3)
+                        select Tile(x, y, x == 0 ? "entrance" : "route");
+            var faces = Enumerable.Range(0, 3).Select(y => (new TileCoordinate(0, y), new TileCoordinate(1, y)));
+            var floor = new FineFloorGeometry(tiles, faces, Array.Empty<FineCell>(), "entrance");
+            var wide = Mask(2);
+            var narrow = new FineMask(new[] { new FineCell(0, 0), new FineCell(0, 1), new FineCell(0, 2) });
+            var sweep = new FineMask(wide.Offsets.Union(narrow.Offsets));
+            var turn = new FineMotion.FineTurn(0, 1, wide, narrow, sweep, sweep);
+            var trap = Trap("spike", 0, 2, 0, new FineCell(12, 12));
+            var contacts = new FineTrapContacts(new[] { trap }, TrapInterval, .5, null);
+            var roster = new[] {
+                Actor("held", 12, 12), new FineMotion.ActorDefinition("diagonal", new FineCell(8, 5), wide, 2),
+                new FineMotion.ActorDefinition("turn", new FineCell(8, 10), wide, 1, turns: new[] { turn, turn.Reverse })
+            };
+            const int cardinal = 1000000, diagonal = 1414214, corpsePercent = 125;
+            var motion = new FineMotion(floor, roster, cardinal, diagonal, corpsePercent, contacts);
+            Assert.That(motion.Start(new[] { new FineMotion.Request("diagonal", -1, 1), new FineMotion.Request("turn", turn) }),
+                Is.EquivalentTo(new[] { "diagonal", "turn" }));
+            motion.ReachDecisionTime(600000L);
+            byte[] bytes = motion.CanonicalProjection();
+            var limits = new SpatialSerializedInputLimits(4096, 512, 64, 1024, 4);
+            var restored = FineMotion.RestoreRoot(bytes, limits, floor, roster.ToDictionary(body => body.Id),
+                cardinal, diagonal, corpsePercent, new[] { trap },
+                new Dictionary<string, FineTrapTrigger> { [trap.PlacementBinding] = trap }, TrapInterval, .5);
+
+            Assert.That(restored.Now, Is.EqualTo(600000L));
+            Assert.That(restored.NextDeadline, Is.EqualTo(707107L));
+            Assert.That(restored.Held("held"), Is.True);
+            Assert.That(restored.InFlight("turn") && restored.InFlight("diagonal"), Is.True);
+            CollectionAssert.AreEqual(bytes, restored.CanonicalProjection());
+            Drain(motion);
+            Drain(restored);
+            Assert.That(restored.Orientation("turn"), Is.EqualTo(1));
+            Assert.That(restored.TrapOutcomes.Single().Reason, Is.EqualTo(FineTrapResolution.Activated));
+            CollectionAssert.AreEqual(motion.CanonicalProjection(), restored.CanonicalProjection());
+
+            void Drain(FineMotion current)
+            {
+                while (current.NextDeadline is long deadline)
+                {
+                    if (current.NextTransitionAt == deadline) current.CompleteTransitionsAt(deadline);
+                    while (current.NextTrapContact?.Due == deadline)
+                        current.ResolveTrapContact(current.NextTrapContact, TrapAuthorization.Activated);
+                }
+            }
+        }
+
+        [Test]
         public void ConfirmedTrapRootRetainsPendingContactAndConsumedVisitRight()
         {
             var firstCell = new FineCell(2, 0);

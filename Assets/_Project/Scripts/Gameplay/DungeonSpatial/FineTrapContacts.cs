@@ -158,38 +158,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             const string invalid = "fine.trap.invalid_root";
             if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes || captured == null || now < 0)
                 throw new InvalidDataException(invalid);
+            using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
+            var contacts = ReadRoot(reader, limits, captured, interval, mitigation, now);
+            if (reader.BaseStream.Position != reader.BaseStream.Length ||
+                !bytes.AsSpan().SequenceEqual(RunCheckpointCodec.Bytes(contacts.WriteCanonicalProjection)))
+                throw new InvalidDataException(invalid);
+            return contacts;
+        }
+
+        internal static FineTrapContacts ReadRoot(BinaryReader reader, SpatialSerializedInputLimits limits,
+            IEnumerable<FineTrapTrigger> captured, long interval, double mitigation, long now)
+        {
+            const string invalid = "fine.trap.invalid_root";
             int limit = limits.MaximumCollectionRecords;
             var triggers = captured.Take(limit == int.MaxValue ? limit : limit + 1).ToArray();
             if (triggers.Length > limit) throw new InvalidDataException(invalid);
             var placements = triggers.ToDictionary(trap => trap.PlacementBinding, StringComparer.Ordinal);
             var assignments = triggers.Select(trap => trap.AssignmentId).ToHashSet(StringComparer.Ordinal);
             var contacts = new FineTrapContacts(triggers, interval, mitigation, null);
-            using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
             if (!reader.ReadBoolean()) throw new InvalidDataException(invalid);
             contacts.Bind();
 
             int pending = Count();
             for (int index = 0; index < pending; index++)
             {
-                if (!placements.TryGetValue(reader.ReadString(), out var trigger)) throw new InvalidDataException(invalid);
-                string actor = reader.ReadString(), visit = reader.ReadString();
-                var pose = new FineCell(reader.ReadInt32(), reader.ReadInt32());
-                bool endpoint = reader.ReadBoolean();
-                long reached = reader.ReadInt64(), due = reader.ReadInt64();
-                int exposureCount = Count();
-                if (string.IsNullOrWhiteSpace(actor) || string.IsNullOrWhiteSpace(visit) ||
-                    reached < 0 || reached > now || due <= now || due != checked(reached + interval) ||
-                    exposureCount == 0 || exposureCount > trigger.Cells.Count)
-                    throw new InvalidDataException(invalid);
-
-                var exposed = new FineCell[exposureCount];
-                for (int i = 0; i < exposed.Length; i++)
-                {
-                    exposed[i] = new FineCell(reader.ReadInt32(), reader.ReadInt32());
-                    if (!trigger.Cells.Contains(exposed[i]) || i != 0 && exposed[i - 1].CompareTo(exposed[i]) >= 0)
-                        throw new InvalidDataException(invalid);
-                }
-                if (!contacts.pending.Add(new FineReachedTrap(trigger, actor, visit, pose, exposed, endpoint, reached, due)))
+                var contact = ReadRootContact(reader, limits, placements, interval, now);
+                if (contact.Due <= now || !contacts.pending.Add(contact))
                     throw new InvalidDataException(invalid);
             }
 
@@ -201,9 +195,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !contacts.visitActivations.Add((visit, assignment)))
                     throw new InvalidDataException(invalid);
             }
-            if (reader.BaseStream.Position != reader.BaseStream.Length ||
-                !bytes.AsSpan().SequenceEqual(RunCheckpointCodec.Bytes(contacts.WriteCanonicalProjection)))
-                throw new InvalidDataException(invalid);
             return contacts;
 
             int Count()
@@ -212,6 +203,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (count < 0 || count > limits.MaximumCollectionRecords) throw new InvalidDataException(invalid);
                 return count;
             }
+        }
+
+        internal static FineReachedTrap ReadRootContact(BinaryReader reader, SpatialSerializedInputLimits limits,
+            IReadOnlyDictionary<string, FineTrapTrigger> placements, long interval, long now)
+        {
+            const string invalid = "fine.trap.invalid_root";
+            if (!placements.TryGetValue(reader.ReadString(), out var trigger)) throw new InvalidDataException(invalid);
+            string actor = reader.ReadString(), visit = reader.ReadString();
+            var pose = new FineCell(reader.ReadInt32(), reader.ReadInt32());
+            bool endpoint = reader.ReadBoolean();
+            long reached = reader.ReadInt64(), due = reader.ReadInt64();
+            int exposureCount = reader.ReadInt32();
+            if (string.IsNullOrWhiteSpace(actor) || string.IsNullOrWhiteSpace(visit) ||
+                reached < 0 || reached > now || due != checked(reached + interval) ||
+                exposureCount <= 0 || exposureCount > trigger.Cells.Count || exposureCount > limits.MaximumCollectionRecords)
+                throw new InvalidDataException(invalid);
+
+            var exposed = new FineCell[exposureCount];
+            for (int i = 0; i < exposed.Length; i++)
+            {
+                exposed[i] = new FineCell(reader.ReadInt32(), reader.ReadInt32());
+                if (!trigger.Cells.Contains(exposed[i]) || i != 0 && exposed[i - 1].CompareTo(exposed[i]) >= 0)
+                    throw new InvalidDataException(invalid);
+            }
+            return new FineReachedTrap(trigger, actor, visit, pose, exposed, endpoint, reached, due);
         }
 
         internal static void WriteContact(System.IO.BinaryWriter writer, FineReachedTrap contact)

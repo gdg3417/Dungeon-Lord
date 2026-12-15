@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
@@ -241,13 +243,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        private FineMotion(FineMotion predecessor)
+        private FineMotion(FineMotion predecessor, FineTrapContacts restoredContacts = null)
         {
             floor = predecessor.floor;
             cardinalDistance = predecessor.cardinalDistance;
             diagonalDistance = predecessor.diagonalDistance;
             corpsePercent = predecessor.corpsePercent;
-            traps = predecessor.traps?.ForkCanonical();
+            traps = restoredContacts ?? predecessor.traps?.ForkCanonical();
             foreach (var pair in predecessor.actors)
             {
                 var actor = pair.Value.Copy();
@@ -353,6 +355,163 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (var cell in ordered) Cell(cell);
             }
         });
+
+        internal static FineMotion RestoreRoot(byte[] bytes, SpatialSerializedInputLimits limits, FineFloorGeometry geometry,
+            IReadOnlyDictionary<string, ActorDefinition> profiles, int cardinal, int diagonal, int corpsePercent,
+            IReadOnlyList<FineTrapTrigger> currentTraps, IReadOnlyDictionary<string, FineTrapTrigger> capturedTraps,
+            long trapInterval, double mitigation)
+        {
+            const string invalid = "fine.motion.invalid_root";
+            if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes || geometry == null || profiles == null ||
+                capturedTraps == null || trapInterval <= 0) throw new InvalidDataException(invalid);
+            using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
+            long now = NonNegative(), revision = NonNegative();
+            bool evaluated = reader.ReadBoolean();
+            var motion = new FineMotion(geometry, Array.Empty<ActorDefinition>(), cardinal, diagonal, corpsePercent, initialElapsed: now)
+            {
+                revision = revision, initialContactsEvaluated = evaluated, ReservationChecks = NonNegative(),
+                RejectedRequests = NonNegative(), CompletedTransitions = NonNegative()
+            };
+            var occupied = new Dictionary<FineCell, string>();
+            int bodies = Count();
+            for (int index = 0; index < bodies; index++)
+            {
+                string id = reader.ReadString();
+                if (!profiles.TryGetValue(id, out var definition) || definition.Id != id || !ValidTurnProfile(definition) ||
+                    definition.DryFeetPerSecond <= 0 || definition.DryFeetPerSecond > cardinal ||
+                    string.IsNullOrWhiteSpace(definition.Visit) || !(definition.TrapExpertise >= 0 && definition.TrapExpertise <= 1))
+                    throw new InvalidDataException(invalid);
+                var anchor = Cell();
+                var mask = new FineMask(Cells());
+                int orientation = reader.ReadInt32(), hp = reader.ReadInt32();
+                long debt = NonNegative();
+                long denominator = definition.DryFeetPerSecond * 100L;
+                var authoredMask = orientation == definition.Orientation ? definition.Mask :
+                    definition.Turns.FirstOrDefault(turn => turn.To == orientation)?.After;
+                if (hp <= 0 || authoredMask == null || !mask.Offsets.SequenceEqual(authoredMask.Offsets) ||
+                    orientation < 0 || orientation >= 8 || debt >= denominator || !geometry.Fits(mask, anchor) ||
+                    !AllowsScope(geometry, definition, mask.At(anchor)) || motion.actors.ContainsKey(id))
+                    throw new InvalidDataException(invalid);
+                var actor = new Actor { Anchor = anchor, Mask = mask, Orientation = orientation, Definition = definition, Health = hp, RoundingDebt = debt };
+                motion.actors.Add(id, actor);
+                Reserve(id, mask.At(anchor));
+
+                long waiting = reader.ReadInt64();
+                if (waiting < -1 || waiting > now) throw new InvalidDataException(invalid);
+                if (waiting >= 0)
+                {
+                    actor.WaitingSince = waiting;
+                    actor.WaitingRevision = NonNegative();
+                    if (actor.WaitingRevision > revision || reader.ReadString() != id) throw new InvalidDataException(invalid);
+                    int dx = reader.ReadInt32(), dy = reader.ReadInt32();
+                    actor.WaitingRequest = RequestFor(id, actor, dx, dy, reader.ReadInt32());
+                    if (!TrySweep(geometry, definition, anchor, mask, orientation, actor.WaitingRequest, out _))
+                        throw new InvalidDataException(invalid);
+                }
+                if (!reader.ReadBoolean()) continue;
+                var destination = Cell();
+                long started = NonNegative(), due = NonNegative(), nextDebt = NonNegative();
+                var request = RequestFor(id, actor, checked(destination.X - anchor.X), checked(destination.Y - anchor.Y), reader.ReadInt32());
+                var reserved = new HashSet<FineCell>(Cells());
+                if (waiting >= 0 || started > now || due <= now || nextDebt >= denominator ||
+                    !TrySweep(geometry, definition, anchor, mask, orientation, request, out var sweep) || !sweep.SetEquals(reserved))
+                    throw new InvalidDataException(invalid);
+                Reserve(id, reserved);
+                actor.Pending = new Transit {
+                    Destination = destination, Started = started, Due = due, RoundingDebt = nextDebt, Reserved = reserved, Turn = request.Turn
+                };
+            }
+
+            foreach (var corpse in Cells())
+            {
+                if (!geometry.Walkable(corpse)) throw new InvalidDataException(invalid);
+                motion.corpses.Add(corpse);
+            }
+            int proposals = Count();
+            for (int index = 0; index < proposals; index++)
+            {
+                string id = reader.ReadString();
+                int disposition = reader.ReadInt32();
+                if (!profiles.ContainsKey(id) || motion.proposals.ContainsKey(id) ||
+                    disposition < (int)FineProposalDisposition.Started || disposition > (int)FineProposalDisposition.Occupied)
+                    throw new InvalidDataException(invalid);
+                motion.proposals.Add(id, (FineProposalDisposition)disposition);
+            }
+            if (reader.ReadBoolean())
+            {
+                if (!evaluated || currentTraps == null) throw new InvalidDataException(invalid);
+                motion = new FineMotion(motion, FineTrapContacts.ReadRoot(reader, limits, currentTraps, trapInterval, mitigation, now));
+            }
+            else if (evaluated || currentTraps != null) throw new InvalidDataException(invalid);
+
+            int outcomes = Count();
+            for (int index = 0; index < outcomes; index++)
+            {
+                var contact = FineTrapContacts.ReadRootContact(reader, limits, capturedTraps, trapInterval, now);
+                int reason = reader.ReadInt32(), damage = reader.ReadInt32(), before = reader.ReadInt32(), after = reader.ReadInt32();
+                int heat = reader.ReadInt32();
+                long at = NonNegative();
+                if (reason < (int)FineTrapResolution.Activated || reason > (int)FineTrapResolution.AlreadyActivated || damage < 0 ||
+                    after < 0 || before < after || at > now ||
+                    (reason == (int)FineTrapResolution.Activated
+                        ? at != contact.Due || before <= 0 || before - after != Math.Min(before, damage) || heat != contact.Trigger.HeatPressure
+                        : damage != 0 || before != after || heat != 0 ||
+                            at != contact.Due && (reason != (int)FineTrapResolution.AlreadyActivated || at != contact.ReachedAt)))
+                    throw new InvalidDataException(invalid);
+                motion.trapOutcomes.Add(new FineTrapOutcome(contact, (FineTrapResolution)reason, damage, before, after, heat, at));
+            }
+            if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(motion.CanonicalProjection()))
+                throw new InvalidDataException(invalid);
+            return motion;
+
+            long NonNegative()
+            {
+                long value = reader.ReadInt64();
+                return value >= 0 ? value : throw new InvalidDataException(invalid);
+            }
+
+            int Count()
+            {
+                int count = reader.ReadInt32();
+                if (count < 0 || count > limits.MaximumCollectionRecords) throw new InvalidDataException(invalid);
+                return count;
+            }
+
+            FineCell Cell() => new FineCell(reader.ReadInt32(), reader.ReadInt32());
+
+            FineCell[] Cells()
+            {
+                var values = new FineCell[Count()];
+                for (int i = 0; i < values.Length; i++)
+                {
+                    values[i] = Cell();
+                    if (i != 0 && values[i - 1].CompareTo(values[i]) >= 0) throw new InvalidDataException(invalid);
+                }
+                return values;
+            }
+
+            Request RequestFor(string id, Actor actor, int dx, int dy, int turn)
+            {
+                if (turn == -1)
+                {
+                    if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || dx == 0 && dy == 0)
+                        throw new InvalidDataException(invalid);
+                    return new Request(id, dx, dy);
+                }
+                var authored = actor.Definition.Turns.SingleOrDefault(item => item.From == actor.Orientation && item.To == turn);
+                if (dx != 0 || dy != 0 || authored == null) throw new InvalidDataException(invalid);
+                return new Request(id, authored);
+            }
+
+            void Reserve(string id, IEnumerable<FineCell> cells)
+            {
+                foreach (var cell in cells)
+                {
+                    if (occupied.TryGetValue(cell, out string other) && other != id) throw new InvalidDataException(invalid);
+                    occupied[cell] = id;
+                }
+            }
+        }
 
         private static bool ValidTurnProfile(ActorDefinition actor)
         {
