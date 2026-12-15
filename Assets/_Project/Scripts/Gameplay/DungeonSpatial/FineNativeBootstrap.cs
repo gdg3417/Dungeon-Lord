@@ -48,6 +48,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly DetachedCurrentTargetValidationContext context;
             private readonly ContractJsonNode origin;
             private readonly FineForegroundReference reference;
+            private readonly FineReferenceRootTransition transition;
             private readonly string id;
             private readonly long sequence;
             private readonly ReplayCursor replay;
@@ -70,24 +71,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         System.Globalization.CultureInfo.InvariantCulture, out sequence) || sequence < 1 ||
                     !ContractJson.String(owner.Fields[4].Value, out string encoded)) throw new InvalidDataException(Invalid);
                 origin = owner.Fields[3].Value;
-                if (origin.Kind != ContractJsonKind.Object || origin.Fields.Any(field =>
-                    string.Equals(field.Key, FineDetachedForeground.NativeExecution.Member, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(field.Key, FineNativeRoomContent.Owner, StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException(Invalid);
-                string rootIdentity = Identity(origin, limits);
                 if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded),
-                    limits, out reference) || reference.SegmentRoot != null || reference.RootIdentity != rootIdentity ||
+                    limits, out reference) || reference.RootIdentity != Identity(origin, limits) ||
                     reference.ConfirmedIdentity != Identity(primary, limits) || reference.RecoveryContext != context.FineRecoveryDigest ||
                     !candidate.AsSpan().SequenceEqual(Encode(primary, origin, id, sequence, reference, limits)))
+                    throw new InvalidDataException(Invalid);
+
+                var rootPrimary = origin;
+                long funding = 0;
+                if (reference.SegmentRoot != null)
+                {
+                    transition = ReadEmptyRoot(origin, out rootPrimary, out funding, limits);
+                    if (reference.SegmentRoot.Sequence > sequence ||
+                        reference.SegmentRoot.Sequence == sequence && reference.Inputs.Count != 0)
+                        throw new InvalidDataException(Invalid);
+                }
+                if (rootPrimary.Kind != ContractJsonKind.Object || rootPrimary.Fields.Any(field =>
+                    string.Equals(field.Key, FineDetachedForeground.NativeExecution.Member, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(field.Key, FineNativeRoomContent.Owner, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException(Invalid);
 
                 if (sequence == 1)
                 {
                     if (reference.Inputs.Count != 0 || reference.AcceptedThrough != 0 ||
                         !reference.ProcessedThrough.Equals(new FineOuterTime(0, 0)) ||
-                        reference.ConfirmedIdentity != rootIdentity) throw new InvalidDataException(Invalid);
+                        reference.ConfirmedIdentity != reference.RootIdentity || transition != null) throw new InvalidDataException(Invalid);
                 }
-                else replay = new ReplayCursor(origin, context, id, sequence, reference);
+                else replay = new ReplayCursor(rootPrimary, context, id, sequence, reference, origin, funding);
             }
 
             // This overload is reached only from a fully verified replay and
@@ -101,6 +111,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 sequence = checked(prior.sequence + 1);
                 reference = next;
                 replay = cut;
+                transition = prior.transition;
+            }
+
+            internal byte[] CreateEmptyTransition()
+            {
+                var cursor = ForkConfirmed();
+                long funding = cursor.Coordinator.CaptureEmptyRootFunding();
+                var primary = cursor.Primary();
+                var limits = context.Limits.Serialized;
+                var prior = new FineReferenceRootTransition(reference.RootIdentity, SpatialContractSha256.Compute(reference.Encode(limits)));
+                var root = WriteEmptyRoot(primary, prior, funding, limits);
+                var boundary = new FineForegroundReference.RootBoundary(checked(sequence + 1), reference.AcceptedThrough,
+                    reference.ProcessedThrough, cursor.Wall);
+                var next = FineForegroundReference.Create(Identity(root, limits), reference.RecoveryContext,
+                    reference.ConfirmedIdentity, reference.AcceptedThrough, reference.ProcessedThrough, reference.ClosedThrough,
+                    Array.Empty<FineForegroundReference.RecordedInput>(), limits, boundary);
+                return Encode(primary, root, id, boundary.Sequence, next, limits);
             }
 
             internal bool Continue(int work) => replay == null || replay.Continue(work);
@@ -226,7 +253,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var limits = context.Limits.Serialized;
                 var primary = cursor.Primary();
                 var continuation = Reference(cursor.Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
-                    Identity(primary, limits), reference.Inputs.Append(input), limits);
+                    Identity(primary, limits), reference.Inputs.Append(input), limits, reference.SegmentRoot);
                 next = Encode(primary, origin, id, checked(sequence + 1), continuation, limits);
                 return new ColdValidation(next, this, continuation, cursor);
             }
@@ -243,7 +270,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var limits = context.Limits.Serialized;
                 var primary = cursor.Primary();
                 var continuation = Reference(cursor.Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
-                    Identity(primary, limits), reference.Inputs.Append(input), limits);
+                    Identity(primary, limits), reference.Inputs.Append(input), limits, reference.SegmentRoot);
                 next = Encode(primary, origin, id, checked(sequence + 1), continuation, limits);
                 return new ColdValidation(next, this, continuation, cursor);
             }
@@ -274,7 +301,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var limits = context.Limits.Serialized;
                 var primary = cursor.Primary();
                 var continuation = Reference(cursor.Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
-                    Identity(primary, limits), reference.Inputs.Append(input), limits);
+                    Identity(primary, limits), reference.Inputs.Append(input), limits, reference.SegmentRoot);
                 next = Encode(primary, origin, id, checked(sequence + 1), continuation, limits);
                 return new ColdValidation(next, this, continuation, cursor);
             }
@@ -321,7 +348,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         var limits = source.context.Limits.Serialized;
                         var primary = cut.Primary();
                         var reference = Reference(coordinator, source.reference.RootIdentity, source.reference.RecoveryContext,
-                            Identity(primary, limits), source.reference.Inputs, limits);
+                            Identity(primary, limits), source.reference.Inputs, limits, source.reference.SegmentRoot);
                         bytes = Encode(primary, source.origin, source.id, checked(source.sequence + 1), reference, limits);
                         Evidence = new ColdValidation(bytes, source, reference, cut);
                     }
@@ -348,7 +375,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return false;
                 }
                 binding = new FineSavePublicationBinding(id, sequence, reference, replay?.Wall ?? common.TimeProvenance.AccountedBoundary,
-                    replay?.Content?.Placements, replay?.Coordinator.CaptureNativeExecution(), replay?.Content?.Footprints);
+                    replay?.Content?.Placements, replay?.Coordinator.CaptureNativeExecution(), replay?.Content?.Footprints,
+                    reference.SegmentRoot?.Sequence == sequence ? transition : null);
                 return true;
             }
         }
@@ -366,7 +394,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 prior.Reference.ConfirmedIdentity, observation.CapturedThrough, prior.Reference.ProcessedThrough,
                 prior.Reference.ClosedThrough, prior.Reference.Inputs.Append(FineForegroundReference.RecordedInput.Observe(
                     prior.Reference.ProcessedThrough, observation.PredecessorSha256, observation.CapturedThrough,
-                    observation.WallEndpoint)), limits);
+                    observation.WallEndpoint)), limits, prior.Reference.SegmentRoot);
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), reference, limits);
         }
 
@@ -376,13 +404,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (prior == null || prior.Reference.ProcessedThrough.Equals(new FineOuterTime(prior.Reference.AcceptedThrough, 0))) return null;
             var limits = context.Limits.Serialized;
             var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
-            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
-            while (!cursor.Continue(64)) { }
+            var cursor = Reconstruct(origin, context, prior);
             var replay = cursor.Coordinator;
             AdvanceCut(replay);
             var primary = cursor.Primary();
             var next = Reference(replay, prior.Reference.RootIdentity, context.FineRecoveryDigest,
-                Identity(primary, limits), prior.Reference.Inputs, limits);
+                Identity(primary, limits), prior.Reference.Inputs, limits, prior.Reference.SegmentRoot);
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
         }
 
@@ -393,8 +420,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return null;
             var limits = context.Limits.Serialized;
             var origin = ReadRoot(original, limits, true).Fields[3].Value.Fields[3].Value;
-            var cursor = new ReplayCursor(origin, context, prior.SaveId, prior.Sequence, prior.Reference);
-            while (!cursor.Continue(64)) { }
+            var cursor = Reconstruct(origin, context, prior);
             string predecessor = SpatialContractSha256.Compute(original);
             string journal = new UTF8Encoding(false, true).GetString(acknowledgedJournal);
             cursor.BuildStarter(acknowledgedJournal, predecessor);
@@ -402,8 +428,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var primary = cursor.Primary();
             var inputs = prior.Reference.Inputs.Append(input);
             var next = Reference(cursor.Coordinator, prior.Reference.RootIdentity, context.FineRecoveryDigest,
-                Identity(primary, limits), inputs, limits);
+                Identity(primary, limits), inputs, limits, prior.Reference.SegmentRoot);
             return Encode(primary, origin, prior.SaveId, checked(prior.Sequence + 1), next, limits);
+        }
+
+        private static ReplayCursor Reconstruct(ContractJsonNode record, DetachedCurrentTargetValidationContext context,
+            FineSavePublicationBinding prior)
+        {
+            var primary = record;
+            long funding = 0;
+            if (prior.Reference.SegmentRoot != null)
+                ReadEmptyRoot(record, out primary, out funding, context.Limits.Serialized);
+            var cursor = new ReplayCursor(primary, context, prior.SaveId, prior.Sequence, prior.Reference, record, funding);
+            while (!cursor.Continue(64)) { }
+            return cursor;
         }
 
         private sealed class StarterEffect
@@ -425,6 +463,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly SpatialSerializedInputLimits limits;
             private int inputIndex;
             private long replayedSequence = 1;
+            private bool drainingRoot;
+            private readonly ContractJsonNode rootRecord;
             private byte[] predecessor;
             private bool needsHorizon = true;
             private object pendingCut;
@@ -440,22 +480,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineNativeRoomContent.Effect Content { get; private set; }
 
             internal ReplayCursor(ContractJsonNode origin, DetachedCurrentTargetValidationContext context,
-                string id, long sequence, FineForegroundReference reference)
+                string id, long sequence, FineForegroundReference reference, ContractJsonNode rootRecord = null, long funding = 0)
             {
                 this.origin = origin;
+                this.rootRecord = rootRecord ?? origin;
                 this.context = context;
                 this.id = id;
                 this.sequence = sequence;
                 this.reference = reference;
                 limits = context.Limits.Serialized;
-                var initialReference = FineForegroundReference.Create(reference.RootIdentity, context.FineRecoveryDigest,
-                    reference.RootIdentity, 0, new FineOuterTime(0, 0), 0,
+                string primaryIdentity = Identity(origin, limits);
+                var initialReference = FineForegroundReference.Create(primaryIdentity, context.FineRecoveryDigest,
+                    primaryIdentity, 0, new FineOuterTime(0, 0), 0,
                     Array.Empty<FineForegroundReference.RecordedInput>(), limits);
                 // Genesis validation cannot depend on replay of the enclosing reference.
                 predecessor = Encode(origin, origin, id, 1, initialReference, limits);
                 genesis = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(predecessor, context);
                 Coordinator = FineDetachedForeground.OpenNativeEmptyReplay(genesis, context, context.GetFineManifest());
                 Wall = genesis.TimeProvenance.AccountedBoundary;
+                if (reference.SegmentRoot is FineForegroundReference.RootBoundary boundary)
+                {
+                    Coordinator.RestoreEmptyRoot(boundary, funding);
+                    Wall = boundary.Wall;
+                    replayedSequence = boundary.Sequence;
+                    drainingRoot = true;
+                }
             }
 
             internal bool Continue(int work)
@@ -463,7 +512,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (work <= 0) throw new ArgumentOutOfRangeException(nameof(work));
                 while (!Complete && work-- > 0)
                 {
-                    if (inputIndex == reference.Inputs.Count)
+                    if (drainingRoot)
+                    {
+                        var target = reference.Inputs.Count == 0 ? reference.ProcessedThrough : reference.Inputs[0].At;
+                        if (!DrainTo(target)) continue;
+                        if (reference.Inputs.Count != 0) predecessor = EncodePrefix(0);
+                        drainingRoot = false;
+                    }
+                    else if (inputIndex == reference.Inputs.Count)
                     {
                         if (replayedSequence != sequence || Coordinator.AcceptedThrough.Milliseconds != reference.AcceptedThrough ||
                             !Coordinator.ProcessedThrough.Equals(reference.ProcessedThrough) || Coordinator.ClosedThrough != reference.ClosedThrough)
@@ -510,37 +566,41 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     else
                     {
                         var target = inputIndex + 1 == reference.Inputs.Count ? reference.ProcessedThrough : reference.Inputs[inputIndex + 1].At;
-                        int relation = Coordinator.ProcessedThrough.CompareTo(target);
-                        if (relation < 0)
-                        {
-                            if (replayedSequence >= sequence) throw new InvalidDataException(Invalid);
-                            pendingCut ??= Coordinator.Begin();
-                            if (!cutFinished)
-                            {
-                                cutFinished = Coordinator.Advance(pendingCut, 1);
-                                continue;
-                            }
-                            if (!Coordinator.TryPromote(pendingCut, 1)) continue;
-                            pendingCut = null;
-                            cutFinished = false;
-                            replayedSequence = checked(replayedSequence + 1);
-                        }
-                        else
-                        {
-                            if (relation != 0) throw new InvalidDataException(Invalid);
-                            inputIndex++;
-                            if (inputIndex < reference.Inputs.Count)
-                            {
-                                var primary = Primary();
-                                var prefix = Reference(Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
-                                    Identity(primary, limits), reference.Inputs.Take(inputIndex), limits);
-                                predecessor = Encode(primary, origin, id, replayedSequence, prefix, limits);
-                            }
-                            needsHorizon = true;
-                        }
+                        if (!DrainTo(target)) continue;
+                        inputIndex++;
+                        if (inputIndex < reference.Inputs.Count) predecessor = EncodePrefix(inputIndex);
+                        needsHorizon = true;
                     }
                 }
                 return Complete;
+            }
+
+            private bool DrainTo(FineOuterTime target)
+            {
+                int relation = Coordinator.ProcessedThrough.CompareTo(target);
+                if (relation == 0) return true;
+                if (relation > 0 || replayedSequence >= sequence) throw new InvalidDataException(Invalid);
+                pendingCut ??= Coordinator.Begin();
+                if (!cutFinished)
+                {
+                    cutFinished = Coordinator.Advance(pendingCut, 1);
+                    return false;
+                }
+                if (Coordinator.TryPromote(pendingCut, 1))
+                {
+                    pendingCut = null;
+                    cutFinished = false;
+                    replayedSequence = checked(replayedSequence + 1);
+                }
+                return false;
+            }
+
+            private byte[] EncodePrefix(int inputs)
+            {
+                var primary = Primary();
+                var prefix = Reference(Coordinator, reference.RootIdentity, context.FineRecoveryDigest,
+                    Identity(primary, limits), reference.Inputs.Take(inputs), limits, reference.SegmentRoot);
+                return Encode(primary, rootRecord, id, replayedSequence, prefix, limits);
             }
 
             internal ReplayCursor ForkForCut()
@@ -749,9 +809,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static FineForegroundReference Reference(FineDetachedForeground replay, string root,
             string context, string confirmed, IEnumerable<FineForegroundReference.RecordedInput> inputs,
-            SpatialSerializedInputLimits limits) =>
+            SpatialSerializedInputLimits limits, FineForegroundReference.RootBoundary boundary = null) =>
             FineForegroundReference.Create(root, context, confirmed, replay.AcceptedThrough.Milliseconds,
-                replay.ProcessedThrough, replay.ClosedThrough.Value, inputs, limits);
+                replay.ProcessedThrough, replay.ClosedThrough.Value, inputs, limits, boundary);
 
         private static ContractJsonNode ConfirmedPrimary(ContractJsonNode origin, FineDetachedForeground replay,
             CanonicalSpatialSerializationLimits limits, StarterEffect starter, FineNativeRoomContent.Effect content)
@@ -837,6 +897,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             writer.Token("}");
             return Parse(writer.Finish(), budget);
+        }
+
+        private static FineReferenceRootTransition ReadEmptyRoot(ContractJsonNode root, out ContractJsonNode primary,
+            out long funding, SpatialSerializedInputLimits limits)
+        {
+            var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
+            if (!ContractJson.ValidateShape(root, new[] { "Kind", "Primary", "PriorRoot", "PriorTranscript", "Funding" }, issues) ||
+                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != "fine.root.empty.v1" ||
+                !ContractJson.String(root.Fields[2].Value, out string priorRoot) ||
+                !ContractJson.String(root.Fields[3].Value, out string priorTranscript) ||
+                !RecoveryEpisode.TryInteger(root.Fields[4].Value, out funding))
+                throw new InvalidDataException(Invalid);
+            primary = root.Fields[1].Value;
+            return new FineReferenceRootTransition(priorRoot, priorTranscript);
+        }
+
+        private static ContractJsonNode WriteEmptyRoot(ContractJsonNode primary, FineReferenceRootTransition previous,
+            long funding, SpatialSerializedInputLimits limits)
+        {
+            var writer = new ContractJsonWriter(limits);
+            writer.Node(); writer.Token("{\"Kind\":\"fine.root.empty.v1\",\"Primary\":");
+            DetachedCompleteSaveContract.WriteCanonicalNode(writer, primary);
+            writer.Token(",\"PriorRoot\":"); writer.String(previous.PriorRoot);
+            writer.Token(",\"PriorTranscript\":"); writer.String(previous.PriorTranscript);
+            writer.Token(",\"Funding\":"); writer.Token(funding.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            writer.Token("}");
+            return Parse(writer.Finish(), limits);
         }
 
         private static ContractJsonNode Parse(byte[] bytes, SpatialSerializedInputLimits limits)

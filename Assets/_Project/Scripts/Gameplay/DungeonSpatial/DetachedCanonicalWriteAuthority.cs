@@ -612,6 +612,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) =>
                 IsCurrent ? proof.PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
 
+            internal NativeCanonicalSaveResult TransitionEmptyRoot()
+            {
+                if (OpenFineStarterDraft(path, files, session, context, limits).HasRetainedEvidence ||
+                    OpenFineRoomContentDraft(path, files, session, context, limits).HasRetainedEvidence ||
+                    OpenFineFloorLayoutDraft(path, files, session, context, limits).HasRetainedEvidence)
+                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
+                var next = proof.CreateEmptyTransition();
+                return PublishFineBootstrap(path, files, bytes, next, context, limits, this);
+            }
+
             internal NativeCanonicalSaveResult AcceptObservation(ForegroundObservation observation)
             {
                 var continuation = proof.AcceptObservation(observation, Binding.AccountedWall, out var next);
@@ -700,6 +710,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static FineNativeBootstrap.ColdValidation.CompletedReplay OpenFineCompletedReplay(
             DetachedCanonicalSaveSession session, int run) => session?.NativeFineContinuation?.OpenReplay(session, run);
+
+        internal static NativeCanonicalSaveResult TransitionEmptyFineRoot(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            var lease = session?.NativeFineContinuation;
+            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
+                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+            try { return lease.TransitionEmptyRoot(); }
+            catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
+                error is InvalidOperationException || error is OverflowException)
+            { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+        }
 
         internal static PendingNativeFineCut PrepareFineNativeCut(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>

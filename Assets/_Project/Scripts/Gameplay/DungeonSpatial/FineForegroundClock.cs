@@ -53,6 +53,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineForegroundClock Fork() => (FineForegroundClock)MemberwiseClone();
 
+        internal static FineForegroundClock RestoreConfirmed(long accepted, FineOuterTime processed)
+        {
+            var horizon = new FineOuterTime(accepted, 0);
+            if (!processed.IsInitialized || processed.CompareTo(horizon) > 0)
+                throw new ArgumentException("fine.clock.invalid_cut");
+            return new FineForegroundClock { AcceptedThrough = horizon, ProcessedThrough = processed };
+        }
+
         internal void Accept(long milliseconds)
         {
             var horizon = new FineOuterTime(milliseconds, 0);

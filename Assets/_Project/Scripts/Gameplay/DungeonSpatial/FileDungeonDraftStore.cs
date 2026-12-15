@@ -83,6 +83,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly string fineBaseline, fineRules;
         private bool IsFine => fineBaseline != null;
         public bool OutcomeUnknown { get; private set; }
+        internal bool HasRetainedEvidence => Discover().Count != 0;
 
         public FileDungeonDraftStore(string path, ISpatialMigrationFileSystem files,
             SaveSpatialMigrationLimitsProfile limits)

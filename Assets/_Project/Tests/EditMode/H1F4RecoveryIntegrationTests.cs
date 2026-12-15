@@ -4398,8 +4398,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 };
         }
 
-        [Test]
-        public void H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce()
+        [TestCase(false, TestName = "H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce")]
+        [TestCase(true, TestName = "H1FineEmptyRootColdTransitionPreservesOwedTickAndPrefix")]
+        public void H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce(bool transitionRoot)
         {
             if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
             string directory = Path.Combine(Application.persistentDataPath, "fine-native-cuts-" + Guid.NewGuid().ToString("N"));
@@ -4407,7 +4408,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
             var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
             Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-            var files = preflight.FileSystem;
+            var files = new ObservedFileSystem(preflight.FileSystem);
             var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
@@ -4470,6 +4471,40 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(next.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(tick + 2));
             Assert.That(next.Validation.FinePublication.Reference.Inputs.Count, Is.EqualTo(2));
             Assert.That(next.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
+            if (transitionRoot)
+            {
+                var predecessor = next;
+                var prior = next.Validation.FinePublication;
+                var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, next.Session, secondContext, fixture.Profile);
+                var acknowledged = DungeonDraftFormat.Encode(new DungeonDraftJournal {
+                    FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
+                    BaselineFingerprint = SpatialContractSha256.Compute(next.Session.GetCurrentBytes()),
+                    RuleIdentity = secondContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
+                });
+                Assert.That(draft.Write(null, acknowledged), Is.True);
+                Assert.That(DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, next.Session,
+                    secondContext, fixture.Profile).Reason, Is.EqualTo(TransactionalDungeonDraft.PendingReason));
+                CollectionAssert.AreEqual(acknowledged, draft.Read());
+                Assert.That(draft.Delete(acknowledged), Is.True);
+
+                next = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, next.Session, secondContext, fixture.Profile);
+                Assert.That(next.IsSuccess, Is.True, next.Reason);
+                var rebased = next.Validation.FinePublication;
+                Assert.That(rebased.Sequence, Is.EqualTo(prior.Sequence + 1));
+                Assert.That(rebased.Reference.RootIdentity, Is.Not.EqualTo(prior.Reference.RootIdentity));
+                Assert.That(rebased.Reference.Inputs, Is.Empty);
+                Assert.That(rebased.Reference.ProcessedThrough, Is.EqualTo(prior.Reference.ProcessedThrough));
+                Assert.That(rebased.Reference.AcceptedThrough, Is.EqualTo(prior.Reference.AcceptedThrough));
+                Assert.That(rebased.Reference.ConfirmedIdentity, Is.EqualTo(prior.Reference.ConfirmedIdentity));
+                Assert.That(rebased.AccountedWall, Is.EqualTo(prior.AccountedWall));
+                Assert.That(next.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
+                Assert.That(DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files,
+                    predecessor.Session, secondContext, fixture.Profile).IsSuccess, Is.False);
+                var (coldTransition, _, coldContext) = ColdOpen();
+                CollectionAssert.AreEqual(next.Session.GetCurrentBytes(), coldTransition.Session.GetCurrentBytes());
+                next = coldTransition;
+                secondContext = coldContext;
+            }
             var atTick = Process(next, secondContext);
             Assert.That(atTick.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(tick, 0)));
             Assert.That(atTick.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
@@ -4508,11 +4543,84 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             var retained = sustained.Validation.FinePublication.Reference;
             int finalTranscriptBytes = retained.Encode(fixture.Profile.Canonical.Serialized).Length;
-            Assert.That(retained.Inputs.Count, Is.EqualTo(14));
+            Assert.That(retained.Inputs.Count, Is.EqualTo(transitionRoot ? 12 : 14));
             Assert.That(finalTranscriptBytes, Is.GreaterThan(initialTranscriptBytes));
             TestContext.WriteLine($"native repeated cold publication through sequence {sustained.Validation.FinePublication.Sequence}; " +
                 $"native bytes={files.ReadAllBytes(path).Length}, transcript bytes={initialTranscriptBytes}->{finalTranscriptBytes}, " +
                 $"elapsed {watch.Elapsed.TotalMilliseconds:F2} ms, path={path}");
+            if (transitionRoot)
+            {
+                var (closedSuffix, _, finalContext) = ColdOpen();
+                byte[] oldReceipt = files.ReadAllBytes(receiptPath);
+                bool interruptedReceipt = false;
+                files.BeforeReplace = destination =>
+                {
+                    if (!string.Equals(destination, receiptPath, StringComparison.OrdinalIgnoreCase)) return;
+                    interruptedReceipt = true;
+                    throw new IOException("Qualification interrupted the root-transition receipt promotion.");
+                };
+                try
+                {
+                    var interruptedRoot = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files,
+                        closedSuffix.Session, finalContext, fixture.Profile);
+                    Assert.That(interruptedRoot.IsSuccess, Is.False);
+                    Assert.That(interruptedRoot.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+                }
+                finally { files.BeforeReplace = null; }
+
+                Assert.That(interruptedReceipt, Is.True);
+                CollectionAssert.AreEqual(oldReceipt, files.ReadAllBytes(receiptPath));
+                byte[] committedRoot = files.ReadAllBytes(path);
+                string pendingPath = path + ".fine-input.pending";
+                byte[] preparedReceipt = files.ReadAllBytes(pendingPath);
+                var (secondRoot, _, recoveredContext) = ColdOpen();
+                CollectionAssert.AreEqual(committedRoot, secondRoot.Session.GetCurrentBytes());
+                CollectionAssert.AreEqual(preparedReceipt, files.ReadAllBytes(receiptPath));
+                Assert.That(files.Exists(pendingPath), Is.False);
+                finalContext = recoveredContext;
+                Assert.That(secondRoot.Validation.FinePublication.Reference.Inputs, Is.Empty);
+                Assert.That(secondRoot.Validation.FinePublication.Reference.RootIdentity, Is.Not.EqualTo(retained.RootIdentity));
+                Assert.That(secondRoot.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
+                CollectionAssert.AreEqual(secondRoot.Session.GetCurrentBytes(), ColdOpen().Opened.Session.GetCurrentBytes());
+                const string floor = "compat.floor.00";
+                const string room = "legacy-room.00";
+                var store = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, secondRoot.Session, finalContext, fixture.Profile);
+                var journal = new DungeonDraftJournal {
+                    FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
+                    BaselineFingerprint = SpatialContractSha256.Compute(secondRoot.Session.GetCurrentBytes()),
+                    RuleIdentity = finalContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
+                };
+                var seed = DungeonDraftFormat.Encode(journal);
+                Assert.That(store.Write(null, seed), Is.True);
+                journal.PrefixSequence = 1;
+                journal.Commands = new[] { FineStarterDraftJournal.Command(new FineStarterIntent { Route = new[] {
+                    new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = floor },
+                    Move("fixed.entrance", 4, 3), Move(room, 4, 6), Move("fixed.completion", 5, 10),
+                    Link("entrance", room, "route", "south", new TileCoordinate(5, 5)),
+                    Link(room, "completion", "north", "route")
+                } }, 1) };
+                var draftBytes = DungeonDraftFormat.Encode(journal);
+                Assert.That(store.Write(seed, draftBytes), Is.True);
+                var constructed = DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path, files, secondRoot.Session,
+                    finalContext, fixture.Profile, draftBytes);
+                Assert.That(constructed.IsSuccess, Is.True, constructed.Reason);
+                Assert.That(constructed.Validation.FinePublication.Reference.Inputs.Single().Kind,
+                    Is.EqualTo(FineForegroundReference.InputKind.StarterDraft));
+                var builtReopen = ColdOpen().Opened;
+                CollectionAssert.AreEqual(constructed.Session.GetCurrentBytes(), builtReopen.Session.GetCurrentBytes());
+                Assert.That(builtReopen.Validation.State.Floors.Single().Layout.Rooms.Single().RoomInstanceId, Is.EqualTo(floor + "." + room));
+
+                StructuralRouteRenovation Move(string structure, int x, int y) => new StructuralRouteRenovation {
+                    Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor, TargetId = floor + "." + structure,
+                    Anchor = new TileCoordinate(x, y)
+                };
+                StructuralRouteRenovation Link(string source, string destination, string sourcePoint, string targetPoint,
+                    params TileCoordinate[] corridor) => new StructuralRouteRenovation {
+                    Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = floor,
+                    SourceNodeId = floor + ".node." + source, DestinationNodeId = floor + ".node." + destination,
+                    Connections = new[] { new AuthoredRouteGeometry { SourcePointId = sourcePoint, DestinationPointId = targetPoint, Passage = corridor } }
+                };
+            }
 
             NativeCanonicalSaveResult Accept(NativeCanonicalSaveResult predecessor, ForegroundObservation observation,
                 DetachedCurrentTargetValidationContext context)

@@ -681,6 +681,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Array.Empty<Address>(), admitImmediately: false, automaticMovement: true);
         }
 
+        internal long CaptureEmptyRootFunding()
+        {
+            RequireIdle();
+            if (visits.Length != 0 || confirmed.Runtime.spatialFloors.Length != 0 || nativeScheduleSeeded ||
+                confirmed.Expeditions.Count != 0 || confirmed.TerminalCount != 0 || confirmed.OpportunityOrdinal != 0 ||
+                confirmed.NextOpportunity.HasValue || confirmed.LastOpportunity.HasValue ||
+                confirmed.PendingMaintenance.IsInitialized || confirmed.MaintenanceGeneration != 0 ||
+                confirmed.RestorationSpent != 0 || confirmed.Clock.InProgress.IsInitialized ||
+                ProcessedThrough.SubMillisecond != 0 || confirmed.TickOrdinal != ProcessedThrough.Milliseconds / tickWidth ||
+                confirmed.FundingRevision < 0 || confirmed.FundingRevision > confirmed.TickOrdinal)
+                throw new InvalidOperationException(Invalid);
+            return confirmed.FundingRevision;
+        }
+
+        internal void RestoreEmptyRoot(FineForegroundReference.RootBoundary boundary, long funding)
+        {
+            CaptureEmptyRootFunding();
+            long tick = boundary.Processed.Milliseconds / tickWidth;
+            if (boundary.Processed.SubMillisecond != 0 || funding < 0 || funding > tick)
+                throw new InvalidOperationException(Invalid);
+            confirmed.Clock = FineForegroundClock.RestoreConfirmed(boundary.Accepted, boundary.Processed);
+            confirmed.TickOrdinal = tick;
+            confirmed.FundingRevision = funding;
+        }
+
         // Prepare the ordinary coordinator from a validated native publication.
         // This detached entry point grants neither a live clock nor authority to save occupied cuts.
         internal static FineDetachedForeground PrepareNativeAdmission(NativeCanonicalSaveResult reopened,
