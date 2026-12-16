@@ -6906,6 +6906,176 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(native.Time.PendingRecoveryPublication, Is.SameAs(retained));
             Assert.That(h.F.FileSystem.Exists(native.Service.SavePath), Is.False); Assert.That(native.Time.ForegroundThrough, Is.Zero);
         }
+        // Inactive delivery (gameplay decision log, 2026-12-15 PR #285 entry). Production configuration
+        // creates, saves and reopens only the schema-23 authority. It refuses a schema-24 publication made by the
+        // qualification-only creator without granting time, opening a lease or changing any file.
+        [Test] public void ProductionAuthorityCannotReachTheInactiveNativeSuccessor()
+        {
+            var h = new Harness(native: true, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            Assert.That(h.Service.LastLoadCreatedNative, Is.True);
+            void CurrentAuthority(SaveService service)
+            {
+                byte[] bytes = service.CanonicalSession.GetCurrentBytes();
+                Assert.That(JsonUtility.FromJson<SaveRoot>(Encoding.UTF8.GetString(bytes)).schemaVersion,
+                    Is.EqualTo(CanonicalSaveSchemaVersions.CurrentWritableTarget));
+                CollectionAssert.AreEqual(bytes, h.F.FileSystem.ReadAllBytes(service.SavePath));
+                Assert.That(service.CanonicalSession.NativeFineContinuation, Is.Null);
+                Assert.That(h.F.FileSystem.Paths.Any(path => path.EndsWith(".fine-input.receipt", StringComparison.Ordinal)), Is.False);
+            }
+            CurrentAuthority(h.Service);
+            Assert.That(h.Service.Save(h.Current, SaveReason.StateChange), Is.True);
+            CurrentAuthority(h.Service);
+            var reopened = h.Service.LoadOrCreate("inactive-native-reopen", out var reopenReason);
+            Assert.That(reopened, Is.Not.Null, reopenReason);
+            CurrentAuthority(h.Service);
+            var coldTime = new TimeService(new SimpleLogger(false), h.Inputs.Bootstrap.tickSeconds, 300, h.Wall,
+                () => h.Wall.Seconds - 100d);
+            coldTime.BeginRecoveryForeground(h.Inputs.TwoFloor.UnitsPerSecond);
+            var cold = CreateService(h.F, h.Inputs, coldTime);
+            Assert.That(cold.LoadOrCreate("inactive-native-cold", out var coldReason), Is.Not.Null, coldReason);
+            CurrentAuthority(cold);
+
+            var workload = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: workload, productionTrapRules: true);
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            fixture.FileSystem.DeleteFile(fixture.ActivePath);
+            var created = NativeCanonicalSaveCreator.CreateFinePrecise(fixture.ActivePath, fixture.FileSystem, new SaveData(),
+                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            Assert.That(created.Session.NativeFineContinuation, Is.Not.Null, "Only the qualification-only entry opens a lease.");
+            var before = fixture.FileSystem.Paths.ToDictionary(path => path, path => fixture.FileSystem.ReadAllBytes(path));
+            Assert.That(before.Keys.Count(path => path.EndsWith(".fine-input.receipt", StringComparison.Ordinal)), Is.EqualTo(1));
+            var wall = new Clock(); wall.Seconds = 200;
+            var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall, () => wall.Seconds - 100d);
+            time.BeginRecoveryForeground(inputs.TwoFloor.UnitsPerSecond);
+            var production = CreateService(fixture, inputs, time, fixture.FileSystem, wall);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Assert.That(production.LoadOrCreate("inactive-native-refusal", out var banner), Is.Null);
+                Assert.That(banner, Is.Not.Empty);
+                TestContext.WriteLine("Production refusal of the schema-24 publication: " + banner);
+                Assert.That(production.CanonicalSession, Is.Null);
+                Assert.That(production.LastLoadCreatedNative, Is.False);
+                Assert.That(time.ForegroundThrough, Is.Zero);
+                CollectionAssert.AreEqual(before.Keys.ToArray(), fixture.FileSystem.Paths.ToArray());
+                foreach (var entry in before)
+                    CollectionAssert.AreEqual(entry.Value, fixture.FileSystem.ReadAllBytes(entry.Key), entry.Key);
+            }
+        }
+        // Transcript-limit refusal at the real production serialized limit (gameplay decision log, 2026-12-15
+        // PR #285 entry). Genuine authenticated observations fill the accepted-input transcript to its record
+        // limit. The next observation is refused without any file, canonical, time or effect change, and the
+        // retained publication cold reopens exactly. Retention beyond this bound belongs to the next PR.
+        [Test, Timeout(10800000)]
+        public void InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens()
+        {
+            var production = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+            var serialized = production.Canonical.Serialized;
+            int cap = serialized.MaximumCollectionRecords;
+            Assert.That(cap, Is.EqualTo(5392), "Qualify the actual production record limit.");
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", workloadProfile: production, productionTrapRules: true);
+            Assert.That(fixture.Profile.Canonical.Serialized.MaximumCollectionRecords, Is.EqualTo(cap));
+            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+            string path = Path.Combine(Path.GetDirectoryName(fixture.ActivePath), "native-fine-transcript-cap.json");
+            string receiptPath = path + ".fine-input.receipt";
+            var files = fixture.FileSystem;
+            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            var wall = new Clock();
+            var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+            DetachedCurrentTargetValidationContext Context(TimeService owner)
+            {
+                var value = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
+                    LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
+                    fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
+                value.BindRecoveryInputs(inputs);
+                value.BindFineNative(manifest, owner);
+                return value;
+            }
+            var context = Context(time);
+            var live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(live.IsSuccess, Is.True, live.Reason);
+            long elapsed100ns = 0;
+            void Advance() { elapsed100ns += 10000; wall.Seconds = 100 + elapsed100ns / 10000000; wall.Fraction = (int)(elapsed100ns % 10000000) + 1; }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            int publications = 0;
+            while (live.Validation.FinePublication.Reference.Inputs.Count < cap)
+            {
+                time.AdoptFineForeground(live);
+                Advance();
+                int count = live.Validation.FinePublication.Reference.Inputs.Count;
+                live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session,
+                    context, fixture.Profile, time.CaptureForegroundObservation(live.Session));
+                Assert.That(live.IsSuccess, Is.True, count + ": " + live.Reason);
+                Assert.That(live.Validation.FinePublication.Reference.Inputs.Count, Is.EqualTo(count + 1));
+                publications++;
+                while (live.Validation.FinePublication.Reference.ClosedThrough < live.Validation.FinePublication.Reference.AcceptedThrough)
+                {
+                    live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, context, fixture.Profile);
+                    Assert.That(live.IsSuccess, Is.True, count + " cut: " + live.Reason);
+                    publications++;
+                }
+                if ((count + 1) % 500 == 0)
+                    TestContext.WriteLine($"transcript={count + 1} publications={publications} saveBytes={files.ReadAllBytes(path).Length} " +
+                        $"elapsedMs={watch.ElapsedMilliseconds}");
+            }
+            time.AdoptFineForeground(live);
+            var full = live.Validation.FinePublication;
+            byte[] save = files.ReadAllBytes(path), receipt = files.ReadAllBytes(receiptPath), session = live.Session.GetCurrentBytes();
+            CollectionAssert.AreEqual(save, session);
+            Assert.That(save.Length, Is.LessThan(serialized.MaximumInputBytes), "The record limit binds before the byte limit.");
+            var before = files.Paths.ToDictionary(item => item, item => files.ReadAllBytes(item));
+            long foreground = time.ForegroundThrough;
+            Assert.That(foreground, Is.EqualTo(full.Reference.AcceptedThrough));
+            TestContext.WriteLine($"cap={cap} transcript={full.Reference.Inputs.Count} accepted={full.Reference.AcceptedThrough} " +
+                $"sequence={full.Sequence} publications={publications} saveBytes={save.Length} receiptBytes={receipt.Length} " +
+                $"limitBytes={serialized.MaximumInputBytes} fillMs={watch.ElapsedMilliseconds}");
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Advance();
+                var over = time.CaptureForegroundObservation(live.Session);
+                Assert.That(over.CapturedThrough, Is.GreaterThan(full.Reference.AcceptedThrough));
+                Assert.Throws<InvalidDataException>(() => FineNativeBootstrap.Accept(session, full, over, serialized),
+                    "Appending one record beyond the real limit is refused by the reference encoder.");
+                var refused = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session,
+                    context, fixture.Profile, over);
+                Assert.That(refused.IsSuccess, Is.False);
+                Assert.That(refused.Reason, Is.EqualTo(RecoveryEpisode.Invalid));
+                Assert.That(refused.Session, Is.Null);
+                CollectionAssert.AreEqual(session, live.Session.GetCurrentBytes());
+                // The clock only observed the new wall horizon. Accepted time stays at the retained publication.
+                Assert.That(time.ForegroundThrough, Is.EqualTo(over.CapturedThrough));
+                Assert.That(time.FineClockFor(live.Session), Is.SameAs(full.Reference), "A refusal grants no accepted time.");
+                Assert.That(time.FineClockFor(live.Session).AcceptedThrough, Is.EqualTo(foreground));
+                CollectionAssert.AreEqual(before.Keys.ToArray(), files.Paths.ToArray());
+                foreach (var entry in before) CollectionAssert.AreEqual(entry.Value, files.ReadAllBytes(entry.Key), entry.Key);
+            }
+
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var coldTime = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
+                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+                var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(coldTime), fixture.Profile);
+                Assert.That(cold.IsSuccess, Is.True, cold.Reason);
+                CollectionAssert.AreEqual(save, cold.Session.GetCurrentBytes());
+                var reopened = cold.Validation.FinePublication;
+                Assert.That(reopened.Sequence, Is.EqualTo(full.Sequence));
+                Assert.That(reopened.Reference.Inputs.Count, Is.EqualTo(cap));
+                Assert.That(reopened.Reference.AcceptedThrough, Is.EqualTo(full.Reference.AcceptedThrough));
+                Assert.That(reopened.Reference.ClosedThrough, Is.EqualTo(full.Reference.ClosedThrough));
+                Assert.That(reopened.AccountedWall, Is.EqualTo(full.AccountedWall));
+                Assert.That(cold.RuntimeProjection.totalTicks, Is.EqualTo(live.RuntimeProjection.totalTicks));
+                Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(live.RuntimeProjection.structureRuntime.ManaReserve));
+                CollectionAssert.AreEqual(before.Keys.ToArray(), files.Paths.ToArray());
+                foreach (var entry in before) CollectionAssert.AreEqual(entry.Value, files.ReadAllBytes(entry.Key), entry.Key);
+            }
+            TestContext.WriteLine($"refusal and cold reopen verified totalMs={watch.ElapsedMilliseconds}");
+        }
         [TestCase(false)] [TestCase(true)]
         public void WriterRejectsConfigurationOrLootOutsideItsValidatedConsumedBundle(bool wrongLoot)
         {

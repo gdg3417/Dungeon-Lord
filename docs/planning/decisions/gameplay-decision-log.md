@@ -30,6 +30,27 @@ Approve a bounded independent H1 publication receipt under the local fault model
 
 The fine-geometry successor covers all five enabled ordinary adventurer classes, Goblin, Skeleton, their supported actual levels, current traps and reusable loot nodes. Shield Brace, Precision Shot, Shaman Support, Rallying Order and Dread Presence enter implementation and activation in the subsequent playable combat and progression expansion. Their approved designs, authored identities, disabled production profiles, MVP roadmap placement and future acceptance requirements remain in force. The successor retains separate ability reach, delivery, action selection, effects and cooldown boundaries for that expansion. This amendment approves no new tuning manifest.
 
+## 2026-12-15 PR #285 inactive fine-geometry delivery
+
+Owner decision, 2026-12-15 7:24 PM CT. PR #285 delivers an independently qualified **inactive** fine-geometry spatial foundation. Production stays on the existing schema-23 executable and save authority. Normal production boot, load, save, construction, run, replay and recovery cannot reach the schema-24 successor, the fine opener or a native continuation lease. Only explicit qualification-only entries can reach them. This changes PR delivery sequencing only. It does not reduce the spatial milestone or the MVP requirements, and the spatial successor milestone is not complete.
+
+The next dedicated PR owns:
+
+- sustained transcript retention;
+- the remaining native integration;
+- production responsiveness;
+- the single production activation.
+
+Until then, the inactive native path keeps its 5,392-record transcript limit as a fail-closed bound.
+
+The implementation review against the native registry and the verified reference-root transition found no conflict in the inactive paths. It records these deferrals, with no safety requirement weakened:
+
+- **Occupied-root restoration components.** These are the confirmed-root capture and restore readers for fine motion, trap contacts, actual combat, withdrawal and placed room content. They have no production caller and no root kind dispatches to them. Registry § Verified reference-root transition keeps occupied complete-state decoding and replay retention open. Any root that uses them must still meet the registry's regeneration rule: regenerate endogenous state at confirmed A/P/C and never create a live foreground capability from disk. It must also meet the rebase rule: independent validation and no compact checkpoint. The static production-caller guard pins them as unreachable.
+- **Sustained transcript retention and native qualification.** These registry requirements move to the next dedicated PR. Until then, the inactive path refuses at its real transcript limit without effect.
+- **Windows player native lifecycle.** The inactive player cannot reach schema 24. Its Windows lifecycle evidence covers the schema-23 paths. The isolated native fixture is qualified by Windows EditMode, including cold reopen, receipt interruption and the real-limit refusal.
+
+Observation folding is not adopted. The verified reference-root transition approved in the [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#verified-reference-root-transition) remains a valid retention candidate, subject to its full integrity and qualification conditions. The recorded two-observation folding counterexample remains preserved. It failed its exact predecessor proof under the current contract; see root-transition proposal SHA-256 `f66b74e85447bcf9353e72c06bfe9ac821a35e81c0cf7d820a493d391f02d2f1`. This decision allocates no format and changes no registry discriminator.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

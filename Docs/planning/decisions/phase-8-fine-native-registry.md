@@ -39,3 +39,7 @@ Allocate version 2 of the tagged global foreground reference for a suffix beginn
 The `fine.root.empty.v1` kind carries the complete empty-dungeon canonical primary and scheduler funding revision. It requires a confirmed cut without floors, an expedition, or retained draft evidence. Its reference preserves accepted but owed time and continues exact ticks from the root. Unsupported root kinds fail closed. This kind does not authorize replacing an occupied or constructed root.
 
 Completed replay `fine.replay` version 2 may combine consecutive observation-only cuts whose visible state and absolute motion timing are identical. The owner approved this presentation rule after the E76 native comparison. Reducer events, their order, gameplay state changes and exact logical time remain represented. Version 1 retains its original confirmed-cut step behavior. Coalescing changes no persistent input or H1 provenance.
+
+## Delivery status
+
+PR #285 delivers this registry's native successor inactive. Production keeps the schema-23 authority, and the next dedicated PR owns retention and the single production activation. See the [2026-12-15 owner decision](../../../docs/planning/decisions/gameplay-decision-log.md#2026-12-15-pr-285-inactive-fine-geometry-delivery). The allocations above are unchanged.
