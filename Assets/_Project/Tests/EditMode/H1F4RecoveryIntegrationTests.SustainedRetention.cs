@@ -295,7 +295,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(before, File.ReadAllBytes(bench.Path), "Asking changes nothing.");
             byte[] original = bench.Manifest;
             string text = System.Text.Encoding.UTF8.GetString(original);
-            string changed = text.Replace("64,\n                16384", "65,\n                16384");
+            string changed = text.Replace("48,\n                12288", "49,\n                12288");
             Assert.That(changed, Is.Not.EqualTo(text));
             bench.Manifest = System.Text.Encoding.UTF8.GetBytes(changed);
             string refusal = null;
