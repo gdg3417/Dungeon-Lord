@@ -308,6 +308,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 id == binding.SaveId && sequence == binding.Sequence && candidate.AsSpan().SequenceEqual(bytes) &&
                 (replay == null || replay.Complete);
 
+            internal bool ReplayRetired(int sequence) => sequence > 0 && sequence < replayableFrom;
+
             internal bool CanReplay(int sequence) => sequence > 0 && sequence >= replayableFrom && replay?.Complete == true &&
                 replay.Coordinator.TerminalFor(sequence) != null;
 

@@ -17,7 +17,7 @@ using Faults = DungeonBuilder.M0.Tests.EditMode.Gd66DetachedSpatialMigrationTran
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    public class H1F4RecoveryIntegrationTests : H1F4RecoveryClockTests
+    public partial class H1F4RecoveryIntegrationTests : H1F4RecoveryClockTests
     {
         sealed class Clock : IPreciseTimeSource
         {
@@ -4622,6 +4622,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Equivalent(old, live, 1);
                     Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(live.Session, incumbent), Is.Null,
                         "Transitional limitation: runs admitted before the root keep reports, not playback.");
+                    Assert.That(live.Session.NativeFineContinuation.CanReplay(incumbent), Is.False);
+                    Assert.That(live.Session.NativeFineContinuation.ReplayRetired(incumbent), Is.True,
+                        "The player is told playback was condensed, not that evidence is missing.");
+                    Assert.That(old.Session.NativeFineContinuation.ReplayRetired(incumbent), Is.False, "No root, nothing retired.");
 
                     // Continuation: identical wall time gives identical gameplay on both branches.
                     int roots = 1, terminals = Execution().TerminalCount;
@@ -4660,6 +4664,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Equivalent(finalOld, finalNew, roots);
                     Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalOld.Session, incoming), Is.Not.Null);
                     Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalNew.Session, incoming), Is.Null);
+                    Assert.That(finalNew.Session.NativeFineContinuation.ReplayRetired(incoming), Is.True);
+                    Assert.That(finalOld.Session.NativeFineContinuation.ReplayRetired(incoming), Is.False);
                     TestContext.WriteLine($"occupied root: runs={incumbent},{incoming}, envelope={envelopeLength} bytes, " +
                         $"root save={candidate.Length} bytes vs predecessor={laterBytes.Length} bytes, " +
                         $"final old={old.Session.GetCurrentBytes().Length} bytes/{old.Validation.FinePublication.Reference.Inputs.Count} inputs, " +

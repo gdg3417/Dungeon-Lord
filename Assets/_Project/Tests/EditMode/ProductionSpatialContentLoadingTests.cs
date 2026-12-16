@@ -583,6 +583,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("OccupiedRootTransition", @"\bOccupiedRootTransition\b"),
                 ("CaptureOccupiedRoot", @"\bCaptureOccupiedRoot\b"),
                 ("RestoreOccupiedRoot", @"\bRestoreOccupiedRoot\b"),
+                // Native retention (2026-12-16) carried follow-up 1: the controlled foreground opener.
+                ("OpenDetachedFineForeground", @"\bOpenDetachedFineForeground\b"),
+                ("FineDetachedForeground.Open", @"\bFineDetachedForeground\.Open\s*\("),
             };
             var expected = new SortedDictionary<string, int>(StringComparer.Ordinal) {
                 ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
@@ -638,6 +641,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 3,
                 ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 1,
                 ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
+                ["OpenDetachedFineForeground|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
+                ["FineDetachedForeground.Open|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
             };
             var actual = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (string root in new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" })
@@ -701,7 +706,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { "OpenFineCompletedReplay" },
                 Regex.Matches(replayUi, @"\bDetachedCanonicalWriteAuthority\s*\.\s*(\w+)").Cast<Match>().Select(match => match.Groups[1].Value).ToArray(),
                 "Replay may open only a completed native replay");
-            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(" },
+            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(", "lease.ReplayRetired(" },
                 Regex.Matches(replayUi, @"\blease\b(?:\s*!=\s*null|\s*\.\s*\w+\s*\()?").Cast<Match>()
                     .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
                 "The native lease is only checked for a completed replay");

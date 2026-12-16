@@ -502,6 +502,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 session.PrepareLiveReplacement(snapshot, owned.State, owned.Investment), false, recover: true);
         }
 
+        // Native retention (2026-12-16), carried follow-up 3: reaching the transcript or per-cut work
+        // capacity is a stable, localized refusal that changes nothing, not a generic invalid result.
+        internal const string RetentionCapacityReason = "ui.living.retention_capacity";
+
+        private static string NativeReason(Exception error, string fallback) =>
+            error is InvalidOperationException && error.Message == "fine.foreground.work_exhausted" ||
+            error is System.IO.InvalidDataException && error.Message == FineForegroundReference.CapacityReason
+                ? RetentionCapacityReason : fallback;
+
+        private static NativeCanonicalSaveResult NativeRefusal(Exception error, string fallback) =>
+            new NativeCanonicalSaveResult(NativeReason(error, fallback), null, null, null);
+
         internal static NativeCanonicalSaveResult AcceptFineBootstrapObservation(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
             ForegroundObservation observation)
@@ -513,7 +525,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !observation.MatchesFine(session, lease.Binding.Reference))
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
             try { return lease.AcceptObservation(observation); }
-            catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+            catch (Exception error) { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
 
         internal static NativeCanonicalSaveResult AdmitFineNativeManual(string path, ISpatialMigrationFileSystem files,
@@ -529,7 +541,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try { return lease.AdmitManual(); }
             catch (Exception error) when (error is System.IO.InvalidDataException || error is InvalidOperationException ||
                 error is ArgumentException || error is OverflowException)
-            { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+            { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
 
         internal static NativeCanonicalSaveResult ConstructFineFloorShell(string path, ISpatialMigrationFileSystem files,
@@ -544,8 +556,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
                 return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
             try { return lease.ConstructFloorShell(); }
-            catch (System.IO.InvalidDataException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
-            catch (InvalidOperationException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
+            catch (System.IO.InvalidDataException error) { return NativeRefusal(error, error.Message); }
+            catch (InvalidOperationException error) { return NativeRefusal(error, error.Message); }
             catch (OverflowException) { return new NativeCanonicalSaveResult(FloorConstructionService.InvalidContextReason, null, null, null); }
         }
 
@@ -556,8 +568,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
                 return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
             try { return lease.ActivateFloorTwo(); }
-            catch (System.IO.InvalidDataException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
-            catch (InvalidOperationException error) { return new NativeCanonicalSaveResult(error.Message, null, null, null); }
+            catch (System.IO.InvalidDataException error) { return NativeRefusal(error, error.Message); }
+            catch (InvalidOperationException error) { return NativeRefusal(error, error.Message); }
         }
 
         internal sealed class NativeCutLease
@@ -596,6 +608,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     limits.Canonical.Serialized.MaximumCollectionRecords);
 
             internal bool CanReplay(int run) => proof.CanReplay(run);
+
+            // The run was completed before the latest occupied root: its report is kept, its playback is not.
+            internal bool ReplayRetired(int run) => proof.ReplayRetired(run);
 
             internal FineNativeBootstrap.ColdValidation.CompletedReplay OpenReplay(DetachedCanonicalSaveSession actualSession, int run) =>
                 ReferenceEquals(actualSession, session) && IsCurrent ? proof.OpenCompletedReplay(run) : null;
@@ -733,7 +748,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try { return lease.TransitionEmptyRoot(); }
             catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
                 error is InvalidOperationException || error is OverflowException)
-            { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+            { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
 
         // Inactive in production: the native successor has no production caller.
@@ -747,7 +762,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try { return lease.TransitionOccupiedRoot(transition); }
             catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
                 error is InvalidOperationException || error is OverflowException)
-            { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+            { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
 
         internal static PendingNativeFineCut PrepareFineNativeCut(string path, ISpatialMigrationFileSystem files,
@@ -766,7 +781,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     while (!cut.Continue(64)) { }
                     return cut.Publish();
                 }
-                catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+                catch (Exception error) { return NativeRefusal(error, RecoveryEpisode.Invalid); }
             }
             if (context?.IsFineNative != true || session == null)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
@@ -780,7 +795,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
                     PublishFineBootstrap(path, files, prior, next, context, limits);
             }
-            catch { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+            catch (Exception error) { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
 
         internal static FileDungeonDraftStore OpenFineStarterDraft(string path, ISpatialMigrationFileSystem files,
@@ -980,9 +995,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             catch (System.IO.InvalidDataException error)
             {
-                return new NativeCanonicalSaveResult(error.Message, null, null, null);
+                return NativeRefusal(error, error.Message);
             }
-            catch { return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null); }
+            catch (Exception error) { return NativeRefusal(error, TransactionalDungeonDraft.InvalidReason); }
         }
 
         internal static NativeCanonicalSaveResult PublishFineBootstrapCreation(string path, ISpatialMigrationFileSystem files,

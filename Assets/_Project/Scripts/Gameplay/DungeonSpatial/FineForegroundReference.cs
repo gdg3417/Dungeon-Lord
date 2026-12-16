@@ -116,7 +116,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidDataException(Invalid);
             var ordered = inputs.Take(limits.MaximumCollectionRecords == int.MaxValue
                 ? int.MaxValue : limits.MaximumCollectionRecords + 1).ToArray();
-            if (ordered.Length > limits.MaximumCollectionRecords) throw new InvalidDataException(Invalid);
+            if (ordered.Length > limits.MaximumCollectionRecords) throw new InvalidDataException(CapacityReason);
             long? nextInputAt = segmentRoot?.Accepted;
             UnixTimePoint wall = segmentRoot?.Wall;
             bool seededSchedule = false;
@@ -164,6 +164,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private const string Invalid = "fine.foreground.reference_invalid";
+        // The recorded suffix reached its capacity; a stable reason that the lease maps to a localized refusal.
+        internal const string CapacityReason = "fine.foreground.reference_capacity";
 
         private static bool Digest(string value) => value?.Length == 64 &&
             value.All(c => c >= '0' && c <= '9' || c >= 'a' && c <= 'f');

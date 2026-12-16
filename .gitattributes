@@ -22,3 +22,4 @@ docs/planning/decisions/evidence/2026-12-02-adventurer-combat-workshop/Dungeon_L
 # Reproduce the isolated fine-geometry export under Windows checkouts.
 Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json text eol=lf
 ContentAuthoring/DungeonSpatialFineGeometry/fine_geometry.csv text eol=lf
+ContentAuthoring/DungeonSpatialFineGeometry/README.md text eol=lf
