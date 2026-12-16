@@ -559,6 +559,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return InspectCommitted();
         }
 
+        // Root capture reads the exact authored definitions, not the committed poses.
+        internal ActorDefinition[] InspectDefinitions() => actors.Values.Select(actor => actor.Definition).ToArray();
+        internal bool HasContacts => traps != null;
+        internal FineTrapTrigger[] ContactTriggers => traps?.Triggers;
+
         internal ActorDefinition[] InspectCommitted() =>
             actors.Values.Select(actor => new ActorDefinition(actor.Definition.Id, actor.Anchor, actor.Mask,
                 actor.Definition.DryFeetPerSecond, actor.Health, actor.Definition.TrapExpertise,

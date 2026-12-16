@@ -12,7 +12,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // Nonpublishable foreground execution over validated starter content.
     // Expeditions share one exact clock and one set of canonical domain owners.
-    internal sealed class FineDetachedForeground
+    internal sealed partial class FineDetachedForeground
     {
         private const string Invalid = "fine.foreground.unproven";
         private const string Unsupported = "fine.foreground.unsupported_slice";
@@ -150,6 +150,77 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     (CombatC0Kernel.MemberId(outcome.Party, member.MemberOrdinal), member.Level,
                         member.IsElite, member.MaxHealth, member.CurrentHealth)).ToArray());
             }
+
+            // Exact restoration of a retained receipt from a verified root.
+            private TerminalReceipt(FineOuterTime at, string runId, string reason, RunActiveManaReport mana, int generated,
+                int extracted, bool success, (int, int, bool)[] rooms, (string, string, bool)[] transitions,
+                (string, bool, bool)[] branches, string[] activated, string evidence, (string, int, bool, int, int)[] roster)
+            {
+                At = at; RunId = runId; Reason = reason; Mana = mana; GeneratedLoot = generated; ExtractedLoot = extracted;
+                Success = success; Rooms = Array.AsReadOnly(rooms); Transitions = Array.AsReadOnly(transitions);
+                Branches = Array.AsReadOnly(branches); ActivatedTrapAssignments = Array.AsReadOnly(activated);
+                evidenceIdentity = evidence; Roster = Array.AsReadOnly(roster);
+            }
+
+            internal void WriteRoot(BinaryWriter writer)
+            {
+                WriteFineTime(writer, At);
+                RunCheckpointCodec.Text(writer, RunId); RunCheckpointCodec.Text(writer, Reason);
+                writer.Write(Success); RunCheckpointCodec.Text(writer, evidenceIdentity);
+                writer.Write(GeneratedLoot); writer.Write(ExtractedLoot);
+                writer.Write(Mana.DeathMana); writer.Write(Mana.AdventurerSpillMana); writer.Write(Mana.MonsterSpillMana);
+                writer.Write(Mana.WalletBefore); writer.Write(Mana.WalletAfter);
+                writer.Write(Rooms.Count);
+                foreach (var entry in Rooms) { writer.Write(entry.Floor); writer.Write(entry.Room); writer.Write(entry.Cleared); }
+                writer.Write(Transitions.Count);
+                foreach (var entry in Transitions)
+                {
+                    RunCheckpointCodec.Text(writer, entry.Floor); RunCheckpointCodec.Text(writer, entry.Next);
+                    writer.Write(entry.Descend);
+                }
+                writer.Write(Branches.Count);
+                foreach (var entry in Branches)
+                { RunCheckpointCodec.Text(writer, entry.Branch); writer.Write(entry.Traversed); writer.Write(entry.Returned); }
+                writer.Write(ActivatedTrapAssignments.Count);
+                foreach (string assignment in ActivatedTrapAssignments) RunCheckpointCodec.Text(writer, assignment);
+                writer.Write(Roster.Count);
+                foreach (var member in Roster)
+                {
+                    RunCheckpointCodec.Text(writer, member.Id); writer.Write(member.Level); writer.Write(member.Elite);
+                    writer.Write(member.MaxHealth); writer.Write(member.Health);
+                }
+            }
+
+            internal static TerminalReceipt ReadRoot(BinaryReader reader, int maximum)
+            {
+                var at = ReadFineTime(reader);
+                string run = RunCheckpointCodec.Text(reader), reason = RunCheckpointCodec.Text(reader);
+                bool success = RunCheckpointCodec.Flag(reader);
+                string evidence = RunCheckpointCodec.Text(reader);
+                int generated = reader.ReadInt32(), extracted = reader.ReadInt32();
+                var mana = new RunActiveManaReport(reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble(),
+                    reader.ReadDouble(), reader.ReadDouble());
+                var rooms = new (int, int, bool)[RootCount(reader, maximum)];
+                for (int i = 0; i < rooms.Length; i++) rooms[i] = (reader.ReadInt32(), reader.ReadInt32(), RunCheckpointCodec.Flag(reader));
+                var transitions = new (string, string, bool)[RootCount(reader, maximum)];
+                for (int i = 0; i < transitions.Length; i++)
+                    transitions[i] = (RunCheckpointCodec.Text(reader), RunCheckpointCodec.Text(reader), RunCheckpointCodec.Flag(reader));
+                var branches = new (string, bool, bool)[RootCount(reader, maximum)];
+                for (int i = 0; i < branches.Length; i++)
+                    branches[i] = (RunCheckpointCodec.Text(reader), RunCheckpointCodec.Flag(reader), RunCheckpointCodec.Flag(reader));
+                var activated = new string[RootCount(reader, maximum)];
+                for (int i = 0; i < activated.Length; i++) activated[i] = RunCheckpointCodec.Text(reader);
+                var roster = new (string, int, bool, int, int)[RootCount(reader, maximum)];
+                for (int i = 0; i < roster.Length; i++)
+                    roster[i] = (RunCheckpointCodec.Text(reader), reader.ReadInt32(), RunCheckpointCodec.Flag(reader),
+                        reader.ReadInt32(), reader.ReadInt32());
+                if (!at.IsInitialized || string.IsNullOrEmpty(run) || string.IsNullOrEmpty(evidence)) throw new InvalidDataException(RootInvalid);
+                return new TerminalReceipt(at, run, reason, mana, generated, extracted, success, rooms, transitions,
+                    branches, activated, evidence, roster);
+            }
+
+            internal bool SameRoot(TerminalReceipt other) => other != null &&
+                RunCheckpointCodec.Bytes(WriteRoot).AsSpan().SequenceEqual(RunCheckpointCodec.Bytes(other.WriteRoot));
 
             internal void WriteCanonicalProjection(BinaryWriter writer)
             {
@@ -325,6 +396,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long? FirstRangedSpacing;
             internal ActualAdmittedRoster Roster;
             internal ActiveFloorRunSnapshot Snapshot;
+            // The exact runtime and condition the snapshot was captured from.
+            // They are immutable and cleared with the snapshot at settlement.
+            internal byte[] AdmissionRuntime, AdmissionContinuity;
             internal TransientDepthObjective DepthObjective;
             internal bool WaitingForVacancy, LandingBlocked;
             internal TerminalReceipt CompletedRun;
@@ -388,6 +462,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (Combat == null ? other.Combat == null : other.Combat != null &&
                     Combat.CanonicalProjection().SequenceEqual(other.Combat.CanonicalProjection())) &&
                 WaitingForVacancy == other.WaitingForVacancy && LandingBlocked == other.LandingBlocked &&
+                SameBytes(AdmissionRuntime, other.AdmissionRuntime) && SameBytes(AdmissionContinuity, other.AdmissionContinuity) &&
                 (CompletedRun == null ? other.CompletedRun == null : CompletedRun.SameAs(other.CompletedRun)) &&
                 Collections.Select(x => (x.Due, x.Collector, x.Node.Identity)).SequenceEqual(
                     other.Collections.Select(x => (x.Due, x.Collector, x.Node.Identity))) && Attempted.SetEquals(other.Attempted) &&
@@ -398,6 +473,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private static bool SameEntries<TKey, TValue>(Dictionary<TKey, TValue> left, Dictionary<TKey, TValue> right) =>
                 left.Count == right.Count && left.All(pair =>
                     right.TryGetValue(pair.Key, out var value) && EqualityComparer<TValue>.Default.Equals(pair.Value, value));
+
+            private static bool SameBytes(byte[] left, byte[] right) =>
+                left == null ? right == null : right != null && left.AsSpan().SequenceEqual(right);
 
             private static bool SameBodies(FineMotion.ActorDefinition[] a, FineMotion.ActorDefinition[] b) =>
                 b != null && a.Length == b.Length && a.Zip(b, (left, right) =>
@@ -483,6 +561,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly long trapInterval;
         private readonly RunSimulationService engine;
         private readonly int sequence;
+        // Digest of the validated predecessor this coordinator was opened from.
+        // Opportunity admissions bind it; a verified root carries it exactly.
+        private readonly string opportunityPredecessor;
+        // Only a native coordinator can be captured in an occupied root, so only it
+        // retains the exact admission basis of each live expedition.
+        private readonly bool native;
         private readonly bool admitImmediately, automaticMovement;
         private readonly FineAttackProfile vision;
         private static readonly FineCell[] Cardinal = { new FineCell(0, 1), new FineCell(1, 0), new FineCell(-1, 0), new FineCell(0, -1) };
@@ -1072,7 +1156,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineDetachedForeground(SaveService owner, TimeService time, DetachedCanonicalSaveSession root,
             DetachedCanonicalSaveSession.ForegroundPredecessor lineage, DetachedCompleteSaveValidationResult owned,
             DetachedCurrentTargetValidationContext context, SaveData runtime, Row[] rows, byte[] manifest,
-            IEnumerable<Address> placement, bool admitImmediately, bool automaticMovement, long? nativeStart = null)
+            IEnumerable<Address> placement, bool admitImmediately, bool automaticMovement, long? nativeStart = null,
+            RootHeader restored = null)
         {
             this.admitImmediately = admitImmediately;
             this.automaticMovement = automaticMovement;
@@ -1093,9 +1178,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             inputs = context.RecoveryInputs;
             var config = inputs.Configuration;
             var admissionRuntime = CopyRuntime(runtime);
-            var continuity = owned.MonsterContinuity.Copy();
+            var continuity = (restored?.Continuity ?? owned.MonsterContinuity).Copy();
             var snapshot = owner == null && !nativeStart.HasValue ? null : Capture(admissionRuntime, continuity);
-            sequence = Math.Max(1, runtime.runHistory.NextRunSequence);
+            sequence = restored?.OpeningSequence ?? Math.Max(1, runtime.runHistory.NextRunSequence);
+            opportunityPredecessor = restored?.OpportunityPredecessor ?? SpatialContractSha256.Compute(owned.GetBytes());
+            native = nativeStart.HasValue;
 
             engine = new RunSimulationService(config, inputs.Loot);
             timing = rows.Single(r => r.Kind == "Timing").Values;
@@ -1373,6 +1460,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var config = inputs.Configuration;
             var rules = inputs.Progression.Combat;
             var snapshot = Capture(state.Runtime, state.Continuity);
+            byte[] admissionRuntime = native ? RecordRuntime(state.Runtime) : null;
+            byte[] admissionContinuity = native ? ContinuityBytes(state.Continuity) : null;
             string runId = RunSimulationService.RunId(nextSequence);
             var roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
             var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
@@ -1396,7 +1485,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var identity = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
             {
                 writer.Write(Executable);
-                writer.Write(nativePredecessor ?? SpatialContractSha256.Compute(owned.GetBytes()));
+                writer.Write(nativePredecessor ?? opportunityPredecessor);
                 writer.Write(ManifestSha256);
                 writer.Write(FineRetreatPolicy.ProtectedId);
                 writer.Write(1);
@@ -1416,7 +1505,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }));
             var expedition = new Expedition {
                 Sequence = nextSequence, Identity = identity, AdmittedAt = origin, Motion = motion, Roster = roster,
-                Snapshot = snapshot, DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId)
+                Snapshot = snapshot, AdmissionRuntime = admissionRuntime, AdmissionContinuity = admissionContinuity,
+                DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId)
             };
             state.Expeditions.Add(nextSequence, expedition);
             state.Runtime.runHistory.NextRunSequence = checked(nextSequence + 1);
@@ -2693,6 +2783,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Explored.Clear();
             expedition.ExplorationTargets.Clear();
             expedition.Snapshot = null;
+            expedition.AdmissionRuntime = null;
+            expedition.AdmissionContinuity = null;
             expedition.Roster = null;
             expedition.Transitions.Clear();
             expedition.Rooms.Clear();

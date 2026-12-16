@@ -142,6 +142,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineFloorGeometry WithBlocked(IEnumerable<FineCell> cells) =>
             new FineFloorGeometry(regions, interfaces, blocked.Concat(cells), EntranceRegion, optional, stationRooms);
 
+        // Canonical value identity, used to prove a regenerated geometry equals a retained one.
+        internal void WriteIdentity(System.IO.BinaryWriter writer)
+        {
+            writer.Write(EntranceRegion ?? string.Empty);
+            writer.Write(regions.Count);
+            foreach (var pair in regions.OrderBy(pair => pair.Key))
+            { writer.Write(pair.Key.X); writer.Write(pair.Key.Y); writer.Write(pair.Value); }
+            writer.Write(interfaces.Count);
+            foreach (var face in interfaces.OrderBy(face => face.Item1).ThenBy(face => face.Item2))
+            { writer.Write(face.Item1.X); writer.Write(face.Item1.Y); writer.Write(face.Item2.X); writer.Write(face.Item2.Y); }
+            writer.Write(blocked.Count);
+            foreach (var cell in blocked.OrderBy(cell => cell)) { writer.Write(cell.X); writer.Write(cell.Y); }
+            writer.Write(optional.Count);
+            foreach (var pair in optional.OrderBy(pair => pair.Key))
+            { writer.Write(pair.Key.X); writer.Write(pair.Key.Y); writer.Write(pair.Value.Branch); writer.Write(pair.Value.Depth); }
+            writer.Write(stationRooms.Count);
+            foreach (string room in stationRooms.OrderBy(room => room, StringComparer.Ordinal)) writer.Write(room);
+        }
+
         internal bool Contains(FineCell cell) => regions.ContainsKey(FineProjection.StructuralTile(cell));
         internal bool Walkable(FineCell cell) => Contains(cell) && !blocked.Contains(cell);
         internal bool HasRegion(string id) => id != null && regions.ContainsValue(id);

@@ -40,6 +40,28 @@ The `fine.root.empty.v1` kind carries the complete empty-dungeon canonical prima
 
 Completed replay `fine.replay` version 2 may combine consecutive observation-only cuts whose visible state and absolute motion timing are identical. The owner approved this presentation rule after the E76 native comparison. Reducer events, their order, gameplay state changes and exact logical time remain represented. Version 1 retains its original confirmed-cut step behavior. Coalescing changes no persistent input or H1 provenance.
 
+## Verified complete-state persistence root
+
+Owner decision and independent disposition, 2026-12-16 (disposition SHA-256 `c827aa6765c001b68b4dfd812c104de4525f96b62b7f7d7d091d34561a67dc37`). This section authorizes a verified, lossless complete-state persistence root. It is a clarification of the regeneration and rebase paragraphs above, and the authorization rests on the conditions below, not on its name. A root qualifies only when all of the following hold:
+
+- **Independent causal verification before publication.** A fresh native validator replays the exact committed predecessor from its own authenticated root. A second fresh instance restores the candidate root. The restored complete coordinator and expedition state must equal the causal replay, and the regenerated confirmed primary must equal the predecessor's confirmed primary byte for byte. Only then can the canonical publication authority issue the root.
+- **Exact restoration.** Every root reader is strict, versioned and re-encodes byte for byte. Genuinely derived state is regenerated and checked, never read from the root.
+- **Existing H1 authority.** The root is one ordinary H1 publication with an expected predecessor receipt. Its `fine.h1.accepted-input.root-transition.v1` receipt binds the previous reference root and transcript and preserves the exact confirmed identity, accepted, processed and closed horizons, and wall boundary.
+- **Complete dependency preservation.** Reached trap obligations, consumed rights, admission captures, actual condition, pending effects, retained terminal receipts and every other irreducible fact cross the root unchanged.
+- **Equivalent future execution.** Continuing the new root under the same future inputs yields the same complete canonical gameplay state and exact outcomes as continuing the old root.
+
+Retired history cannot afterwards be replayed from genesis. Under the existing local integrity model, the verified root becomes the authenticated reconstruction boundary. Its retired predecessor survives only as the bound previous root and transcript digests and as hashes inside retained execution identities.
+
+The prohibitions remain in force: arbitrary snapshots, approximate checkpoints, unverified runtime restoration, H2, and live foreground capabilities recreated from disk. A root restores only the detached validator's coordinator. A live capability still comes only from the H1 lease after complete validation.
+
+Allocations:
+
+- **`fine.root.occupied.v1`.** Dispatched by the version-2 reference reader beside `fine.root.empty.v1`. It carries the floorless template primary, the confirmed primary, the scheduler funding revision, the first replayable run sequence, and a strict coordinator envelope. The envelope holds the complete clock, apparatus, runtime, counters, continuity, schedule state, the opportunity predecessor digest, and every live and retained expedition. It may be taken at any confirmed boundary. It needs no vacancy, admission suspension, completed recovery or forced termination. Unsupported root kinds still fail closed.
+- **Retention threshold.** A version-bound field in the fine content manifest, covered by its manifest digest and the native recovery context. Its value is set by measurement of record count, serialized bytes, root size and validation lag.
+- **Transitional native replay limitation** (owner decision 3). Detailed playback of runs admitted before a root may become unavailable. Completed-run reports, Analysis, Return Summary, progression, active execution state and applicable development evidence are preserved. Schema-23 production replay is unchanged.
+
+Publication follows the concurrent lineage protocol: verify at the current committed head; catch up incrementally under validation lag; publish only by compare-and-swap on the exact predecessor receipt; and re-authorize, never transplant, later inputs. A brief internal publication coordination boundary is allowed. No recruitment restriction or loss of eligible elapsed time is allowed. Numeric checkpoint format 6 remains unallocated.
+
 ## Delivery status
 
 PR #285 delivers this registry's native successor inactive. Production keeps the schema-23 authority, and the next dedicated PR owns retention and the single production activation. See the [2026-12-15 owner decision](../../../docs/planning/decisions/gameplay-decision-log.md#2026-12-15-pr-285-inactive-fine-geometry-delivery). The allocations above are unchanged.

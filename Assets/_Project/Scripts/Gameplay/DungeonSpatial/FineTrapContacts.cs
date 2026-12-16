@@ -135,6 +135,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineTrapContacts ForkCanonical() => new FineTrapContacts(this);
 
+        // The captured trigger set, for proving a regenerated set equals a retained one.
+        internal FineTrapTrigger[] Triggers => byCell.Values.SelectMany(list => list).Distinct()
+            .OrderBy(trigger => trigger.PlacementBinding, StringComparer.Ordinal).ToArray();
+
         internal void WriteCanonicalProjection(System.IO.BinaryWriter writer)
         {
             if (canAuthorize != null) throw new InvalidOperationException("fine.trap.fixture_cannot_fork");

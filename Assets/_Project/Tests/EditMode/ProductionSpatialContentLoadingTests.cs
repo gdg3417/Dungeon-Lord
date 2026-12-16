@@ -579,6 +579,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("FineGeometryIntroduction", @"\bFineGeometryIntroduction\b"),
                 ("RestoreRoot", @"\bRestoreRoot\b"),
                 ("CaptureConfirmedRoot", @"\bCaptureConfirmedRoot\b"),
+                ("TransitionOccupiedFineRoot", @"\bTransitionOccupiedFineRoot\s*\("),
+                ("OccupiedRootTransition", @"\bOccupiedRootTransition\b"),
+                ("CaptureOccupiedRoot", @"\bCaptureOccupiedRoot\b"),
+                ("RestoreOccupiedRoot", @"\bRestoreOccupiedRoot\b"),
             };
             var expected = new SortedDictionary<string, int>(StringComparer.Ordinal) {
                 ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
@@ -592,7 +596,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["new NativeCutLease|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation assignment|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs"] = 1,
-                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 17,
+                // Native retention (2026-12-16): +1 for the inactive occupied-root lease entry.
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 18,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonController.cs"] = 3,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonCorridorTraps.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonForeground.cs"] = 1,
@@ -621,6 +626,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 1,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 2,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 2,
+                // Native retention (2026-12-16): the inactive fine.root.occupied.v1 envelope and its
+                // independent validator. None is reachable from schema-23 production.
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 3,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
+                ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
+                ["TransitionOccupiedFineRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["OccupiedRootTransition|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["OccupiedRootTransition|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
+                ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
+                ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 3,
+                ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 1,
+                ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
             };
             var actual = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (string root in new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" })

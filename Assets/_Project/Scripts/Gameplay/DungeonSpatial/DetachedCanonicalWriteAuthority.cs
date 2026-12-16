@@ -622,6 +622,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return PublishFineBootstrap(path, files, bytes, next, context, limits, this);
             }
 
+            // Publish a verified occupied root by compare-and-swap on this exact head.
+            // A transition proven against an earlier head is stale and is refused.
+            internal NativeCanonicalSaveResult TransitionOccupiedRoot(FineNativeBootstrap.OccupiedRootTransition transition)
+            {
+                if (transition?.Proves(bytes) != true || !IsCurrent)
+                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+                if (OpenFineStarterDraft(path, files, session, context, limits).HasRetainedEvidence ||
+                    OpenFineRoomContentDraft(path, files, session, context, limits).HasRetainedEvidence ||
+                    OpenFineFloorLayoutDraft(path, files, session, context, limits).HasRetainedEvidence)
+                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
+                return PublishFineBootstrap(path, files, bytes, transition.Candidate, context, limits, this, transition.Evidence);
+            }
+
             internal NativeCanonicalSaveResult AcceptObservation(ForegroundObservation observation)
             {
                 var continuation = proof.AcceptObservation(observation, Binding.AccountedWall, out var next);
@@ -718,6 +731,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
                 return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
             try { return lease.TransitionEmptyRoot(); }
+            catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
+                error is InvalidOperationException || error is OverflowException)
+            { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
+        }
+
+        // Inactive in production: the native successor has no production caller.
+        internal static NativeCanonicalSaveResult TransitionOccupiedFineRoot(string path, ISpatialMigrationFileSystem files,
+            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            FineNativeBootstrap.OccupiedRootTransition transition)
+        {
+            var lease = session?.NativeFineContinuation;
+            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
+                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+            try { return lease.TransitionOccupiedRoot(transition); }
             catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
                 error is InvalidOperationException || error is OverflowException)
             { return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null); }
