@@ -55,7 +55,7 @@ Observation folding is not adopted. The verified reference-root transition appro
 
 Owner decisions recorded 2026-12-16 09:16 AM CT on the independent disposition of the native retention architecture (SHA-256 `c827aa6765c001b68b4dfd812c104de4525f96b62b7f7d7d091d34561a67dc37`):
 
-1. **Allocations.** Allocate `fine.root.occupied.v1` and a version-bound retention threshold configuration field. Measurement of record count, serialized bytes, root size and validation lag sets the threshold.
+1. **Allocations.** Allocate `fine.root.occupied.v1` and a version-bound retention threshold configuration field. Measurement of record count, serialized bytes, root size and validation lag sets the threshold. Measured 2026-12-16: 48 recorded inputs or 12,288 reference bytes, whichever comes first (cold open and validation about 0.19 s per recorded input; roots qualified at 43-49 inputs). This is not an owner-approved cold-open target and can be changed by a manifest row edit and digest-pin update alone.
 2. **No gameplay restrictions.** Do not suspend admissions, require vacancy, require completed recovery or force expeditions to terminate.
 3. **Transitional native replay limitation.** A root transition may make detailed playback of earlier expeditions unavailable. Completed-run reports, Analysis, Return Summary, progression, active execution state and applicable development evidence are preserved. Current schema-23 production replay is unchanged. Player-facing replay and manual initiation are removed after qualified live replacement and dependent workflow completion under W8/W10.
 4. **Two-PR split.** Complete sustainable native retention while production remains on schema 23. Native integration, responsiveness and the single activation follow in the next PR.
