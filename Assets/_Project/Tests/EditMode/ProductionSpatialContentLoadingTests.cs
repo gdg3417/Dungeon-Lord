@@ -579,7 +579,29 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(productionUi, Does.Not.Contain("LoadProductionSpatialContent("));
                 Assert.That(productionUi, Does.Not.Contain("ConfigureCanonical("));
             }
-            Assert.That(File.ReadAllText(replayUiPath), Does.Not.Contain("SaveService."), "Replay cannot invoke gameplay persistence");
+            // Replay may read the canonical session only to check and open a completed native replay.
+            // Any other persistence member, write authority or save mutation still fails here.
+            string replayUi = File.ReadAllText(replayUiPath);
+            CollectionAssert.AreEqual(new[] {
+                    "var lease = root.SaveService.CanonicalSession?.NativeFineContinuation;",
+                    "var session = root.SaveService.CanonicalSession;" },
+                replayUi.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("SaveService")).ToArray(),
+                "Replay cannot invoke gameplay persistence");
+            CollectionAssert.AreEqual(new[] { "OpenFineCompletedReplay" },
+                Regex.Matches(replayUi, @"\bDetachedCanonicalWriteAuthority\s*\.\s*(\w+)").Cast<Match>().Select(match => match.Groups[1].Value).ToArray(),
+                "Replay may open only a completed native replay");
+            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(" },
+                Regex.Matches(replayUi, @"\blease\b(?:\s*!=\s*null|\s*\.\s*\w+\s*\()?").Cast<Match>()
+                    .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
+                "The native lease is only checked for a completed replay");
+            CollectionAssert.AreEqual(new[] { "session", "session?.NativeFineContinuation != null", "(session," },
+                Regex.Matches(replayUi, @"\bsession\?\.NativeFineContinuation\s*!=\s*null|\(\s*session\s*,|\bsession\b").Cast<Match>()
+                    .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
+                "The canonical session only reaches the completed replay opener");
+            Assert.That(Regex.IsMatch(replayUi, @"\b(?:Commit|Write|Persist|Delete|TrySave|Save)\w*\s*\("), Is.False,
+                "Replay cannot call a write path");
+            Assert.That(Regex.IsMatch(replayUi, @"\broot\.Save\.[\w.]+\s*(?:=(?!=)|\+=|-=|\+\+|--)"), Is.False,
+                "Replay cannot mutate the gameplay save");
             string composition = File.ReadAllText(compositionPath);
             Assert.That(Regex.IsMatch(composition,
                 @"Content\.LoadSpatialLayoutCompatibilityProfiles[\s\S]{0,200}Content\.ProductionSpatialContent"),

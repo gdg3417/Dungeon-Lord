@@ -125,7 +125,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Read(TimeProvenance.LegacyJson, 17, 100, out _), Is.False);
             Assert.That(Read(Closed, CanonicalSaveSchemaVersions.ResearchTimingIntroduction, 100, out _), Is.True);
             Assert.That(Read(Closed, CanonicalSaveSchemaVersions.AuthoredRouteIntroduction, 100, out _), Is.True);
-            Assert.That(Read(Closed, CanonicalSaveSchemaVersions.CurrentWritableTarget + 1, 100, out _), Is.False);
+            Assert.That(Read(Closed, CanonicalSaveSchemaVersions.CurrentWritableTarget, 100, out _), Is.True);
+            // Schema 24 is the approved fine-geometry allocation; the next schema stays unknown.
+            Assert.That(CanonicalSaveSchemaVersions.FineGeometryIntroduction, Is.EqualTo(24));
+            Assert.That(Read(Closed, CanonicalSaveSchemaVersions.FineGeometryIntroduction, 100, out _), Is.True);
+            Assert.That(Read(Closed, CanonicalSaveSchemaVersions.FineGeometryIntroduction + 1, 100, out _), Is.False);
         }
         [TestCase("\"FormatVersion\":2", "\"FormatVersion\":1")]
         [TestCase("preciseRecovery", "unsupported")]
