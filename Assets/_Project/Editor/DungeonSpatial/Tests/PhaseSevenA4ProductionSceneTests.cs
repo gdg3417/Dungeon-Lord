@@ -381,6 +381,14 @@ namespace DungeonBuilder.M0.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            // Inactive delivery (gameplay decision log, 2026-12-15 PR #285 entry): no production scene path may
+            // open a native lease or persist the schema-24 successor. Captured before cleanup, asserted after it.
+            var inactiveService = GameRoot.Instance?.SaveService;
+            bool inactiveLease = inactiveService?.CanonicalSession?.NativeFineContinuation != null;
+            string inactivePath = inactiveService?.SavePath;
+            string inactiveSchema = inactivePath != null && File.Exists(inactivePath) ? System.Text.RegularExpressions.Regex.Match(
+                File.ReadAllText(inactivePath), "\"schemaVersion\"\\s*:\\s*(\\d+)").Groups[1].Value : null;
+            bool inactiveReceipt = inactivePath != null && File.Exists(inactivePath + ".fine-input.receipt");
             if (readOnlyBaselineProbe != null && GameRoot.Instance?.SaveService != null)
                 TraceReadOnlyBaselineDifference(readOnlyBaselineProbe, File.ReadAllBytes(GameRoot.Instance.SaveService.SavePath), "probe-after-test");
             bool failed = TestContext.CurrentContext.Result.Outcome.Status == NUnit.Framework.Interfaces.TestStatus.Failed;
@@ -415,6 +423,11 @@ namespace DungeonBuilder.M0.Tests
             SceneManager.sceneLoaded -= Isolate;
             if (filename != null && !failed)
                 foreach (string path in Directory.GetFiles(Application.persistentDataPath, filename + "*")) File.Delete(path);
+            Assert.That(inactiveLease, Is.False, "Production scene reached a native continuation lease.");
+            Assert.That(inactiveReceipt, Is.False, "Production scene wrote a native accepted-input receipt.");
+            if (!string.IsNullOrEmpty(inactiveSchema))
+                Assert.That(int.Parse(inactiveSchema, System.Globalization.CultureInfo.InvariantCulture),
+                    Is.LessThanOrEqualTo(CanonicalSaveSchemaVersions.CurrentWritableTarget), "Production scene persisted the schema-24 successor.");
         }
         [UnityTest]
         public IEnumerator NativeConstructionReachesUninvestedMiddleDoorway()

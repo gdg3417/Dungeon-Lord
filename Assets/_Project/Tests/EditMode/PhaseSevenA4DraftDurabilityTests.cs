@@ -13,6 +13,98 @@ namespace DungeonBuilder.M0.Tests.EditMode
 {
     public class PhaseSevenA4DraftDurabilityTests
     {
+        private static DungeonDraftJournal FineJournal() => new DungeonDraftJournal
+        {
+            FormatVersion = FineSuccessorRegistry.DraftJournal,
+            DraftId = new string('d', 32), BaselineFingerprint = new string('b', 64),
+            RuleIdentity = new string('a', 64), Commands = Array.Empty<DungeonDraftCommand>()
+        };
+
+        private static FileDungeonDraftStore FineStore(Fixture f, DungeonDraftJournal journal) =>
+            new FileDungeonDraftStore(f.ActivePath + ".editor-draft", f.FileSystem, f.Profile,
+                journal.BaselineFingerprint, journal.RuleIdentity);
+
+        private static byte[] AddFineEdit(DungeonDraftJournal journal)
+        {
+            journal.PrefixSequence = 1;
+            journal.Commands = new[]
+            {
+                new DungeonDraftCommand { Sequence = 1, Kind = DungeonDraftCommandKind.FineReposition,
+                    FineReposition = new FineDraftReposition { FloorInstanceId = "floor-instance", AssignmentId = "assigned-fixture",
+                        Source = new FineDraftLocation { RoomInstanceId = "room-instance", Segment = -1, X = 6, Y = 4 },
+                        Destination = new FineDraftLocation { EdgeId = "edge-instance", EdgeLineage = new string('e', 64),
+                            Segment = 1, X = 3, Y = 2, QuarterTurns = 1 } } }
+            };
+            return DungeonDraftFormat.Encode(journal);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FineDurabilityUsesExactCandidateAndAcknowledgmentAcrossInterruption(bool acknowledgmentSurvives)
+        {
+            var f = PhaseSevenA4TransactionalEditorTests.Content();
+            var journal = FineJournal();
+            var store = FineStore(f, journal);
+            byte[] canonical = f.FileSystem.ReadAllBytes(f.ActivePath), empty = DungeonDraftFormat.Encode(journal);
+            Assert.That(store.Write(null, empty), Is.True);
+            byte[] next = AddFineEdit(journal);
+            f.FileSystem.EnableTargetedFailure(Operation.Write, p => p[0].EndsWith(".000001.commit"),
+                1, acknowledgmentSurvives);
+            Assert.That(store.Write(empty, next), Is.False);
+            Assert.That(store.OutcomeUnknown, Is.True);
+            f.FileSystem.DisableFailure();
+            Assert.That(store.Write(empty, next), Is.False);
+            byte[] reopened = FineStore(f, journal).Read();
+            CollectionAssert.AreEqual(acknowledgmentSurvives ? next : empty, reopened);
+            var candidate = DungeonDraftFormat.Exact<FineDraftCandidateRecord>(f.FileSystem.ReadAllBytes(Entry(f, 1, "candidate")));
+            Assert.That(candidate.Version, Is.EqualTo(10));
+            Assert.That(candidate.JournalFormatVersion, Is.EqualTo(11));
+            Assert.That(candidate.Commands.Single().Reposition.Destination.EdgeLineage, Is.EqualTo(new string('e', 64)));
+            Assert.That(candidate.PredecessorCommit, Is.EqualTo(SpatialContractSha256.Compute(f.FileSystem.ReadAllBytes(Entry(f, 0, "commit")))));
+            if (acknowledgmentSurvives)
+                Assert.That(DungeonDraftFormat.Exact<DungeonDraftCommitRecord>(
+                    f.FileSystem.ReadAllBytes(Entry(f, 1, "commit"))).CandidateHash,
+                    Is.EqualTo(SpatialContractSha256.Compute(f.FileSystem.ReadAllBytes(Entry(f, 1, "candidate")))));
+            CollectionAssert.AreEqual(canonical, f.FileSystem.ReadAllBytes(f.ActivePath));
+        }
+
+        [TestCase("mixed-candidate")]
+        [TestCase("mixed-acknowledgment")]
+        [TestCase("missing-predecessor")]
+        [TestCase("stale-baseline")]
+        [TestCase("bad-lineage")]
+        public void FineDurabilityRefusesContradictoryEvidenceWithoutModification(string fault)
+        {
+            var f = PhaseSevenA4TransactionalEditorTests.Content();
+            var journal = FineJournal();
+            var store = FineStore(f, journal);
+            byte[] empty = DungeonDraftFormat.Encode(journal);
+            Assert.That(store.Write(null, empty), Is.True);
+            Assert.That(store.Write(empty, AddFineEdit(journal)), Is.True);
+            string candidatePath = Entry(f, 1, "candidate"), commitPath = Entry(f, 1, "commit");
+            var candidate = DungeonDraftFormat.Exact<FineDraftCandidateRecord>(f.FileSystem.ReadAllBytes(candidatePath));
+            var commit = DungeonDraftFormat.Exact<DungeonDraftCommitRecord>(f.FileSystem.ReadAllBytes(commitPath));
+            switch (fault)
+            {
+                case "mixed-candidate": candidate.JournalFormatVersion = 10; break;
+                case "mixed-acknowledgment": commit.Version = 9; commit.JournalFormatVersion = 10; break;
+                case "missing-predecessor": f.FileSystem.RemoveSeededEvidence(Entry(f, 0, "commit")); break;
+                case "stale-baseline": journal.BaselineFingerprint = new string('c', 64); break;
+                case "bad-lineage": candidate.Commands[0].Reposition.Destination.EdgeLineage = "bad"; break;
+            }
+            byte[] badCandidate = DungeonDraftFormat.Bytes(candidate);
+            commit.CandidateHash = SpatialContractSha256.Compute(badCandidate);
+            f.FileSystem.Seed(candidatePath, badCandidate);
+            f.FileSystem.Seed(commitPath, DungeonDraftFormat.Bytes(commit));
+            var snapshot = f.FileSystem.Paths.ToDictionary(path => path, f.FileSystem.ReadAllBytes);
+            var cold = FineStore(f, journal);
+            Assert.Throws<IOException>(() => cold.Read());
+            Assert.That(cold.Delete(null), Is.False);
+            Assert.Throws<IOException>(() => Store(f).Read());
+            Assert.That(f.FileSystem.Paths, Is.EquivalentTo(snapshot.Keys));
+            foreach (var pair in snapshot) CollectionAssert.AreEqual(pair.Value, f.FileSystem.ReadAllBytes(pair.Key));
+        }
+
         // Service bootstrap consumes the production foreground base budget. Author
         // the same budget before this isolated current owner is constructed.
         private static Fixture DeleteContent() => PhaseSevenA4TransactionalEditorTests.Content(

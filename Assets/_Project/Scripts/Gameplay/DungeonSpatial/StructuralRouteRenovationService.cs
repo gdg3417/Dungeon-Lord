@@ -83,11 +83,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static StructuralRouteRenovationPreview Preview(DungeonDraftContext context,
             DetachedCanonicalSpatialSaveState baseline, DetachedCanonicalSpatialSaveState presented,
-            StructuralRouteRenovation intent, string[] disconnectedRooms, IEnumerable<string> otherFloors)
+            StructuralRouteRenovation intent, string[] disconnectedRooms, IEnumerable<string> otherFloors,
+            bool nativeLayout = false)
         {
             if (intent?.HasExactPayload != true ||
                 !CanonicalEditFloorTarget.TryResolve(presented, intent.FloorInstanceId, out var before) ||
-                before.ActivationState != FloorActivationState.Active)
+                (!nativeLayout && before.ActivationState != FloorActivationState.Active))
                 return Fail(StructuralEditService.InvalidContextReason);
 
             var candidate = context.Copy(presented);
@@ -136,7 +137,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!IsLegalPartialRoute(floor.Layout))
                 return Fail(StructuralEditService.RequiredRouteReason);
             var configured = catalog.Floors.Single(value => value.FloorDefinitionId == floor.FloorDefinitionId);
-            var workload = new SpatialValidationWorkloadLimits(context.Limits.Canonical.Spatial.MaximumMaterializedTiles);
+            var workload = new SpatialValidationWorkloadLimits(context.SpatialLimits.Spatial.MaximumMaterializedTiles);
             var layout = FloorLayoutValidator.Validate(floor.Layout, configured, catalog.Rooms, catalog.Corridors,
                 workload, floor.FixedStructures, catalog.FixedStructures, CanonicalEditFloorTarget.Mode(floor));
             var issues = layout.Issues.Where(issue => !AllowsDuringRebuild(issue.Reason)).ToArray();
@@ -147,7 +148,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (issues.Any(issue => issue.Reason == FloorLayoutValidationReason.FootprintOverlap))
                 return Fail(StructuralEditService.CorridorOverlapReason);
             var rebuildingFloors = new HashSet<string>(otherFloors, StringComparer.Ordinal) { intent.FloorInstanceId };
-            if (issues.Length != 0 || !context.Validate(candidate, disconnectedRooms, rebuildingFloors))
+            if (issues.Length != 0 || !context.Validate(candidate, disconnectedRooms, rebuildingFloors, nativeRoomPlacement: nativeLayout))
                 return Fail(StructuralEditService.LayoutInvalidReason);
 
             return new StructuralRouteRenovationPreview

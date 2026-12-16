@@ -229,6 +229,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     internal static class DungeonDraftFormat
     {
         internal static byte[] Encode(DungeonDraftJournal journal) => journal == null ? null :
+            journal.FormatVersion == FineSuccessorRegistry.DraftJournal ? EncodeFine(journal) :
             journal.FormatVersion == 2 ? Bytes(new DungeonDraftV2Journal { FormatVersion = 2,
                 DraftId = journal.DraftId, BaselineFingerprint = journal.BaselineFingerprint,
                 PrefixSequence = journal.PrefixSequence, Commands = journal.Commands.Select(DungeonDraftV2Command.From).ToArray() })
@@ -253,6 +254,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static DungeonDraftJournal Parse(byte[] bytes)
         {
             var version = JsonUtility.FromJson<DungeonDraftJournal>(new UTF8Encoding(false, true).GetString(bytes));
+            if (version?.FormatVersion == FineSuccessorRegistry.DraftJournal)
+            {
+                if (TryExact<FineFloorLayoutJournal>(bytes, out var layout)) return layout.Expand();
+                if (TryExact<FineStarterDraftJournal>(bytes, out var starter)) return starter.Expand();
+                if (TryExact<FineRoomCustodyJournal>(bytes, out var custody)) return custody.Expand();
+                if (TryExact<FineRoomContentJournal>(bytes, out var content)) return content.Expand();
+                return Exact<FineDraftJournalRecord>(bytes).Expand();
+            }
             if (version?.FormatVersion == 2)
             {
                 var old = Exact<DungeonDraftV2Journal>(bytes);
@@ -277,6 +286,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (version?.FormatVersion != TransactionalDungeonDraft.RouteRenovationFormatVersion &&
                 version?.FormatVersion != TransactionalDungeonDraft.TrapDispositionFormatVersion) throw new ArgumentException();
             return Exact<DungeonDraftJournal>(bytes);
+        }
+
+        private static byte[] EncodeFine(DungeonDraftJournal journal)
+        {
+            var command = journal.Commands.Length == 1 ? journal.Commands[0] : null;
+            if (command?.Kind == DungeonDraftCommandKind.FineFloorLayout) return Bytes(FineFloorLayoutJournal.From(journal));
+            if (command?.Kind == DungeonDraftCommandKind.FineStarter) return Bytes(FineStarterDraftJournal.From(journal));
+            if (command?.FineRoomContent is FineRoomCustodyIntent custody) return Bytes(FineRoomCustodyJournal.From(journal, custody));
+            if (command?.Kind == DungeonDraftCommandKind.FineRoomContent) return Bytes(FineRoomContentJournal.From(journal));
+            return Bytes(FineDraftJournalRecord.From(journal));
+        }
+
+        internal static bool TryExact<T>(byte[] bytes, out T value) where T : class
+        {
+            try { value = Exact<T>(bytes); return true; }
+            catch (ArgumentException) { value = null; return false; }
         }
     }
 

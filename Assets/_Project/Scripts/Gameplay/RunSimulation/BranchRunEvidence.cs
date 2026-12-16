@@ -13,6 +13,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public string PrecedenceReason { get; internal set; }
         public bool Traversed { get; internal set; }
         public bool Returned { get; internal set; }
+        internal bool HasSurvivingWitness { get; set; }
         public string[] ReachedAssignments { get; internal set; } = Array.Empty<string>();
         public RunEncounterEvent[] Encounters { get; internal set; } = Array.Empty<RunEncounterEvent>();
         public int GeneratedLootValue { get; internal set; }

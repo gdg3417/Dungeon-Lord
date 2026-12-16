@@ -286,6 +286,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public bool IsCommittable => IsValid && IsAffordable;
     }
 
+    internal sealed class FineFloorConstructionRules
+    {
+        internal FloorConstructionProfileSnapshot Profiles { get; }
+        internal FloorConstructionResearchSnapshot Research { get; }
+        internal string Identity { get; }
+
+        internal FineFloorConstructionRules(byte[] profiles, byte[] researchNodes, byte[] researchTables,
+            ProductionSpatialContentSnapshot production, CanonicalSpatialSerializationLimits limits)
+        {
+            var utf8 = new UTF8Encoding(false, true);
+            if (profiles == null || researchNodes == null || researchTables == null ||
+                !FloorConstructionProfileSnapshot.TryParse(profiles, production, limits, out var profile) ||
+                !FloorConstructionResearchAuthority.TryParse(utf8.GetString(researchNodes), utf8.GetString(researchTables), limits, out var research))
+                throw new ArgumentException(FloorConstructionService.ProfileInvalidReason);
+            Profiles = profile;
+            Research = research;
+            Identity = SpatialContractSha256.Compute(RunSimulation.RunCheckpointCodec.Bytes(writer =>
+            {
+                writer.Write("fine.floor.construction.v1");
+                writer.Write(SpatialContractSha256.Compute(profiles));
+                writer.Write(SpatialContractSha256.Compute(researchNodes));
+                writer.Write(SpatialContractSha256.Compute(researchTables));
+            }));
+        }
+    }
+
     public static class FloorConstructionService
     {
         internal static string FloorIdentity(int floorIndex) =>
@@ -393,6 +419,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 runtime.structureRuntime.ManaReserve >= profile.ConstructionMana;
             if (!result.IsAffordable) result.Reason = InsufficientManaReason;
             return result;
+        }
+
+        internal static string PreparePayment(FloorConstructionPreview preview, double availableMana,
+            IReadOnlyList<StructuralInvestmentRecord> previousInvestment, out double resultingMana,
+            out StructuralInvestmentRecord[] investment)
+        {
+            resultingMana = availableMana;
+            investment = null;
+            if (preview?.IsCommittable != true || previousInvestment == null)
+                return preview?.Reason ?? InvalidContextReason;
+
+            double balance = availableMana - preview.Profile.ConstructionMana;
+            if (!StructuralEconomySnapshot.Nonnegative(balance)) return InsufficientManaReason;
+            var prior = previousInvestment.ToDictionary(value => value.StructureId, StringComparer.Ordinal);
+            var revised = StructuralInvestment.Zero(preview.Candidate)
+                .Select(value => prior.TryGetValue(value.StructureId, out var retained) ? retained.Copy() : value).ToArray();
+            string shellId = StructuralInvestment.ShellId(preview.FloorInstanceId);
+            var shell = revised.Where(value => value.StructureId == shellId).ToArray();
+            if (shell.Length != 1 || prior.ContainsKey(shellId)) return IdentityInvalidReason;
+            shell[0].ConstructionMana = preview.Profile.ConstructionMana;
+            resultingMana = balance;
+            investment = revised;
+            return null;
         }
 
         private static FloorConstructionPreview Fail(FloorConstructionPreview result, string reason)

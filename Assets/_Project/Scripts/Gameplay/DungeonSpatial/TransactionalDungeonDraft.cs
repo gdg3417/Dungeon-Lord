@@ -8,7 +8,7 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     public enum DraftDurability { Acknowledged, Pending, Failed, Unknown }
-    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9 }
+    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9, FineReposition = 10, FineStarter = 11, FineRoomContent = 12, FineFloorLayout = 13 }
 
     [Serializable]
     public sealed class DungeonDraftConstruction
@@ -62,6 +62,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public StructuralRouteRenovation[] RouteRenovations = Array.Empty<StructuralRouteRenovation>();
         [NonSerialized] internal DungeonDraftCorridorTrap CorridorTrap;
         [NonSerialized] internal MonsterDraftIntent Monster;
+        [NonSerialized] internal FineDraftReposition FineReposition;
+        [NonSerialized] internal FineStarterIntent FineStarter;
+        [NonSerialized] internal FineRoomContentIntent FineRoomContent;
+        [NonSerialized] internal FineFloorLayoutIntent FineFloorLayout;
         internal StructuralRouteRenovation RouteRenovation => RouteRenovations?.Length == 1 ? RouteRenovations[0] : null;
         internal DungeonDraftRouteInsertion RouteInsertion => RouteInsertions?.Length == 1 ? RouteInsertions[0] : null;
         internal DungeonDraftIndependentRoomPlacement IndependentRoomPlacement =>
@@ -74,6 +78,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var copy = JsonUtility.FromJson<DungeonDraftCommand>(JsonUtility.ToJson(this));
             copy.CorridorTrap = CorridorTrap?.Copy();
             copy.Monster = Monster?.Copy();
+            copy.FineReposition = FineReposition?.Copy();
+            copy.FineStarter = FineStarter?.Copy();
+            copy.FineRoomContent = FineRoomContent?.Copy();
+            copy.FineFloorLayout = FineFloorLayout?.Copy();
             return copy;
         }
         internal bool HasExactPayload
@@ -85,7 +93,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     RouteRenovations == null ||
                     ContentRepositions.Length + RoomMovements.Length + RoomConstructions.Length +
                     RoomContentChanges.Length + IndependentRoomPlacements.Length + RouteInsertions.Length +
-                    RouteRenovations.Length + (CorridorTrap == null ? 0 : 1) + (Monster == null ? 0 : 1) != 1) return false;
+                    RouteRenovations.Length + (CorridorTrap == null ? 0 : 1) + (Monster == null ? 0 : 1) +
+                    (FineReposition == null ? 0 : 1) + (FineStarter == null ? 0 : 1) + (FineRoomContent == null ? 0 : 1) +
+                    (FineFloorLayout == null ? 0 : 1) != 1) return false;
                 switch (Kind)
                 {
                     case DungeonDraftCommandKind.ContentReposition: return ContentReposition != null;
@@ -103,6 +113,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     case DungeonDraftCommandKind.RouteRenovation: return RouteRenovation?.HasExactPayload == true;
                     case DungeonDraftCommandKind.CorridorTrap: return CorridorTrap?.HasExactPayload == true;
                     case DungeonDraftCommandKind.Monster: return Monster?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.FineReposition: return FineReposition?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.FineStarter: return FineStarter?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.FineRoomContent: return FineRoomContent?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.FineFloorLayout: return FineFloorLayout?.HasExactPayload == true;
                     default: return false;
                 }
             }
@@ -127,26 +141,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal readonly RunSimulationConfig Configuration;
         internal readonly RoomContentSpatialOccupancySnapshot Occupancy;
         internal readonly SaveSpatialMigrationLimitsProfile Limits;
+        internal CanonicalSpatialSerializationLimits SpatialLimits { get; }
         internal readonly SpatialLayoutCompatibilitySnapshot Compatibility;
         internal readonly StructuralContentRemovalPolicySnapshot RemovalPolicy;
         public DungeonDraftContext(ProductionSpatialContentSnapshot production,
             RunSimulationConfig configuration, RoomContentSpatialOccupancySnapshot occupancy,
             SaveSpatialMigrationLimitsProfile limits, SpatialLayoutCompatibilitySnapshot compatibility = null,
             StructuralContentRemovalPolicySnapshot removalPolicy = null)
-        { Production = production; Configuration = configuration; Occupancy = occupancy; Limits = limits; Compatibility = compatibility; RemovalPolicy = removalPolicy; }
+        { Production = production; Configuration = configuration; Occupancy = occupancy; Limits = limits; SpatialLimits = limits?.Canonical ?? default; Compatibility = compatibility; RemovalPolicy = removalPolicy; }
+
+        internal DungeonDraftContext(DetachedCurrentTargetValidationContext context)
+        {
+            Production = context.Production; Configuration = context.RecoveryInputs.Configuration;
+            Occupancy = context.RoomContentOccupancy; SpatialLimits = context.Limits;
+            Compatibility = context.Compatibility;
+        }
 
         internal bool Validate(DetachedCanonicalSpatialSaveState state, string[] disconnectedRooms = null,
-            IReadOnlyCollection<string> rebuildingFloors = null) => Limits != null &&
-            CanonicalSpatialSaveContracts.Validate(state, Limits.Canonical.Spatial).IsValid &&
+            IReadOnlyCollection<string> rebuildingFloors = null, bool nativeRoomPlacement = false) => SpatialLimits.IsValid &&
+            CanonicalSpatialSaveContracts.Validate(state, SpatialLimits.Spatial).IsValid &&
             DetachedCanonicalProductionSemanticValidation.Validate(state, Production, Configuration,
-                Limits.Canonical.Spatial, Occupancy, true, disconnectedRooms, rebuildingFloors).IsValid;
+                SpatialLimits.Spatial, Occupancy, true, disconnectedRooms, rebuildingFloors,
+                nativeRoomPlacement: nativeRoomPlacement).IsValid;
 
         public string Fingerprint(DetachedCanonicalSpatialSaveState state) => Limits != null &&
             StructuralEditService.TryFingerprint(state, Limits.Canonical, out string fingerprint)
                 ? fingerprint : null;
 
         internal DetachedCanonicalSpatialSaveState Copy(DetachedCanonicalSpatialSaveState state) =>
-            CanonicalSpatialSaveContracts.TryCanonicalize(state, Limits.Canonical.Spatial,
+            CanonicalSpatialSaveContracts.TryCanonicalize(state, SpatialLimits.Spatial,
                 out DetachedCanonicalSpatialSaveState copy) ? copy : null;
 
         internal bool Move(DetachedCanonicalSpatialSaveState state, DungeonDraftCommand command,

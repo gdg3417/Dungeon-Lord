@@ -36,6 +36,17 @@ namespace DungeonBuilder.M0.Economy
             prices = config.Prices.ToDictionary(p => p.OptionId, p => p.Mana, StringComparer.Ordinal);
         }
         public double StartingMana { get; }
+        internal string Identity => SpatialContractSha256.Compute(Gameplay.RunSimulation.RunCheckpointCodec.Bytes(writer =>
+        {
+            writer.Write("fine.content.prices");
+            writer.Write(StartingMana);
+            writer.Write(orderedOptionIds.Length);
+            foreach (var option in orderedOptionIds)
+            {
+                writer.Write(option);
+                writer.Write(prices[option]);
+            }
+        }));
         public IReadOnlyList<string> OrderedOptionIds => Array.AsReadOnly(orderedOptionIds);
         public bool TryPrice(string categoryId, string optionId, out double mana)
         {

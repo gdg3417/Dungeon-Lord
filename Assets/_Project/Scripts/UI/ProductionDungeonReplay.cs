@@ -1,4 +1,7 @@
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.RunSimulation;
+using System.Globalization;
+using System.IO;
 using UnityEngine;
 using UnityEngine.UIElements;
 using System.Collections.Generic;
@@ -9,6 +12,13 @@ namespace DungeonBuilder.M0
     public sealed partial class ProductionDungeonController
     {
         private DungeonRunReplay replay;
+        private FineNativeBootstrap.ColdValidation.CompletedReplay fineReplay;
+        private FineDetachedForeground.NativeReplayFrame fineFrame, nextFineFrame;
+        private SavedSpatialFloor fineFrameFloor, nextFineFloor;
+        private IReadOnlyDictionary<string, IReadOnlyList<FineCell>> fineFrameFootprints;
+        private int fineReplayGeometry;
+        private bool fineReplayPaused, fineReplayStep;
+        private double fineReplaySeconds;
         private RunOutcomeRecord replayOutcome, replayAvailableOutcome;
         private string replayReason = DungeonRunReplay.Missing;
         private string replayAvailabilityFingerprint;
@@ -49,6 +59,13 @@ namespace DungeonBuilder.M0
         private void RefreshReplayAvailability()
         {
             var available = root.Save.runHistory.LatestOutcome;
+            var lease = root.SaveService.CanonicalSession?.NativeFineContinuation;
+            if (lease != null)
+            {
+                replayAvailableOutcome = available;
+                replayReason = lease.CanReplay(FineRunSequence(available?.RunId)) ? null : DungeonRunReplay.Missing;
+                return;
+            }
             var fingerprint = draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState);
             RunTransientEvidence.TryCorridorFingerprint(available, root.Save.corridorContent,
                 root.SaveSpatialMigrationLimits.Canonical, out var corridorFingerprint);
@@ -74,7 +91,27 @@ namespace DungeonBuilder.M0
         }
         public bool StartReplay()
         {
-            if (!initialized || !HasCanonicalRuntime() || IsEditing || recoveryBytes != null || recoveryReason != null) return false;
+            if (!initialized || !HasCanonicalRuntime() || IsEditing || fineRoomEditor != null || recoveryBytes != null || recoveryReason != null) return false;
+            var session = root.SaveService.CanonicalSession;
+            if (session?.NativeFineContinuation != null)
+            {
+                var recorded = root.Save.runHistory.LatestOutcome;
+                var opened = DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(session, FineRunSequence(recorded?.RunId));
+                if (opened == null) return false;
+                replay?.Close();
+                replay = null;
+                replayOutcome = recorded;
+                fineReplay = opened;
+                fineFrame = nextFineFrame = null;
+                fineFrameFloor = nextFineFloor = null;
+                fineReplayPaused = fineReplayStep = false;
+                fineReplaySeconds = 0;
+                fineReplayGeometry = -1;
+                world.HideReplay();
+                world.PresentFineForeground(null);
+                CloseSheet(); PresentReplayControls(); Layout();
+                return true;
+            }
             RunTransientEvidence.TryCorridorFingerprint(root.Save.runHistory.LatestOutcome, root.Save.corridorContent,
                 root.SaveSpatialMigrationLimits.Canonical, out var corridorFingerprint);
             if (!DungeonRunReplay.TryCreate(root.Save.runHistory.LatestOutcome, root.Save.validatedCanonicalSpatialState,
@@ -87,13 +124,91 @@ namespace DungeonBuilder.M0
             CloseSheet(); PresentReplayControls(); world.PresentReplay(replay, IsEditing); Layout(); return true;
         }
         public void ToggleReplayPause()
-        { if (!HasCanonicalRuntime() || IsEditing) return; replay?.TogglePause(); PresentReplayControls(); }
+        {
+            if (!HasCanonicalRuntime() || IsEditing) return;
+            if (fineReplay != null) fineReplayPaused = !fineReplayPaused;
+            else replay?.TogglePause();
+            PresentReplayControls();
+        }
+
         public void NextReplay()
-        { if (!HasCanonicalRuntime() || IsEditing) return; replay?.Next(); PresentReplayControls(); world.PresentReplay(replay,false); }
+        {
+            if (!HasCanonicalRuntime() || IsEditing) return;
+            if (fineReplay != null) { fineReplayPaused = true; fineReplayStep = true; return; }
+            replay?.Next(); PresentReplayControls(); world.PresentReplay(replay, false);
+        }
+
         public void CloseReplay()
-        { replay?.Close(); replay = null; replayOutcome = null; world?.HideReplay(); HideReplayFeedback(); if (initialized) { PresentReplayControls(); Layout(); } }
+        {
+            bool restoreNativeMap = fineReplay != null;
+            fineReplay = null; fineFrame = nextFineFrame = null; fineFrameFloor = nextFineFloor = null; fineFrameFootprints = null;
+            replay?.Close(); replay = null; replayOutcome = null; world?.HideReplay(); HideReplayFeedback();
+            if (initialized)
+            {
+                if (restoreNativeMap) RebuildFloor(false);
+                PresentReplayControls(); Layout();
+            }
+        }
+
+        private static int FineRunSequence(string run) =>
+            run != null && run.StartsWith("run-", System.StringComparison.Ordinal) &&
+            int.TryParse(run.Substring(4), NumberStyles.None, CultureInfo.InvariantCulture, out var sequence) &&
+            RunSimulationService.RunId(sequence) == run ? sequence : 0;
+
+        private void UpdateFineReplay()
+        {
+            if (IsEditing || legacy) { CloseReplay(); return; }
+            if (fineFrame != null && fineReplayGeometry != world.ReconstructionCount) PaintFineReplayFrame(true);
+            if (fineFrame?.Terminal == true) return;
+            if (fineReplayPaused && !fineReplayStep) return;
+            try
+            {
+                if (nextFineFrame == null)
+                {
+                    nextFineFrame = fineReplay.Continue(8);
+                    if (nextFineFrame != null) nextFineFloor = fineReplay.CapturedFloor;
+                }
+                if (nextFineFrame == null) return;
+                fineReplaySeconds += Time.unscaledDeltaTime;
+                double interval = fineFrame == null ? 0 : nextFineFrame.At.ElapsedSince(fineFrame.At) / 1_000_000d;
+                if (!fineReplayStep && fineReplaySeconds < interval) return;
+                fineReplaySeconds = fineReplayStep || fineReplay.Version == FineSuccessorRegistry.EnvelopeVersion
+                    ? 0 : fineReplaySeconds - interval;
+                fineReplayStep = false;
+                bool render = fineFrame?.FloorId != nextFineFrame.FloorId || fineReplayGeometry != world.ReconstructionCount;
+                fineFrame = nextFineFrame;
+                fineFrameFloor = nextFineFloor;
+                fineFrameFootprints = fineReplay.CapturedFootprints;
+                nextFineFrame = null;
+                PaintFineReplayFrame(render);
+                PresentReplayControls();
+            }
+            catch (InvalidDataException)
+            {
+                replayReason = DungeonRunReplay.Missing;
+                CloseReplay();
+            }
+        }
+
+        private void PaintFineReplayFrame(bool renderFloor)
+        {
+            if (renderFloor)
+            {
+                world.PresentFineForeground(null);
+                world.Render(fineFrameFloor, root.ProductionSpatialContent, draftContext.Occupancy,
+                    root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles,
+                    floorPresentationLimits.MaximumMaterializedTiles, false);
+                world.PresentFineContents(fineFrameFootprints);
+                fineReplayGeometry = world.ReconstructionCount;
+                viewport.Configure(world.LegalBounds, worldCamera.pixelRect, false);
+                ApplyCamera();
+            }
+            world.PresentFineForeground(fineFrame.Occupied);
+        }
+
         private void UpdateReplay()
         {
+            if (fineReplay != null) { UpdateFineReplay(); return; }
             if (replay == null) { HideReplayFeedback(); return; }
             if (IsEditing || legacy) replay.Suspend();
             bool damageBefore = replay.DamageApplied;
@@ -155,14 +270,31 @@ namespace DungeonBuilder.M0
             var ui = document.rootVisualElement;
             ui.Q("replayDetails").style.maxHeight = presentationPolicy.ReplayDescriptionHeight;
             ui.Q("replayLegend").style.display = !IsEditing && replay != null ? DisplayStyle.Flex : DisplayStyle.None;
-            ui.Q("replayPanel").style.display = !IsEditing && replay != null ? DisplayStyle.Flex : DisplayStyle.None;
+            bool playing = replay != null || fineReplay != null;
+            ui.Q("replayPanel").style.display = !IsEditing && playing ? DisplayStyle.Flex : DisplayStyle.None;
             var start = ui.Q<Button>("replayRun");
-            start.style.display = !IsEditing && replay == null ? DisplayStyle.Flex : DisplayStyle.None;
+            start.style.display = !IsEditing && !playing ? DisplayStyle.Flex : DisplayStyle.None;
             start.SetEnabled(replayReason == null && recoveryBytes == null && recoveryReason == null);
             start.tooltip = Text(replayReason ?? "ui.dungeon.replay.start");
             ui.Q<Label>("replayAvailability").text = Text(replayReason ?? "ui.dungeon.replay.ready");
-            ui.Q("replayAvailability").style.display = !IsEditing && replay == null &&
+            ui.Q("replayAvailability").style.display = !IsEditing && !playing &&
                 !string.IsNullOrEmpty(replayAvailableOutcome?.RunId) ? DisplayStyle.Flex : DisplayStyle.None;
+            if (fineReplay != null)
+            {
+                bool complete = fineFrame?.Terminal == true;
+                var finePause = ui.Q<Button>("pauseReplay");
+                finePause.text = Text(fineReplayPaused ? "ui.dungeon.replay.resume" : "ui.dungeon.replay.pause");
+                finePause.SetEnabled(!complete);
+                ui.Q<Button>("nextReplay").SetEnabled(!complete);
+                ui.Q("nextReplay").style.display = DisplayStyle.Flex;
+                ui.Q("replayPositions").style.display = DisplayStyle.None;
+                ui.Q<Label>("replayEvent").text = complete
+                    ? Format("ui.dungeon.replay.fine_complete", Text(fineFrame.Outcome), fineFrame.ExtractedLoot)
+                    : fineFrame == null ? Text("ui.dungeon.replay.fine_pending")
+                    : Format("ui.dungeon.replay.fine_at", replayOutcome.RunId,
+                        fineFrameFloor.FloorIndex + 1, fineFrame.At.Milliseconds, fineFrame.At.SubMillisecond);
+                return;
+            }
             if (replay == null) return;
             var frame = replay.Current;
             var pause = ui.Q<Button>("pauseReplay");

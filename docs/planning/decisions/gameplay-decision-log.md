@@ -21,6 +21,36 @@ The owner ratified the final W1–9 registers, W10 v1.0 and Lore Reconciliation 
 | [World lore amendment](workshops-1-10-world-lore-amendment.md) | W10 L1–L5 and the verbatim L3g amendment control approved successor lore interpretation. The canonical world manuscript is external. Owner application remains pending. Approved lore carries no extra runtime system. |
 | [AI development authority](../../../Docs/process/AI_Model_Selection_Policy.md#authority-and-role-boundaries) | W10 G1.01/G4.01–06 replace v2.2's universal Codex-only scope and automatic permanent-review triggers while preserving the active Codex defaults and normal focused future maintenance. |
 
+## PR #285 owner decision on native accepted-input provenance
+
+Approve a bounded independent H1 publication receipt under the local fault model. Preserve System Spec 25, authentic clock credit, exact causal reconstruction and one canonical writer. Device-held keys, backend verification and comprehensive adversarial tamper resistance remain deferred. See the [native registry and acceptance boundary](phase-8-fine-native-registry.md#owner-amendment-to-the-phase-8-native-accepted-input-integrity-boundary).
+
+
+## PR #285 owner amendment to DL-GAME-030 and DL-GAME-042
+
+The fine-geometry successor covers all five enabled ordinary adventurer classes, Goblin, Skeleton, their supported actual levels, current traps and reusable loot nodes. Shield Brace, Precision Shot, Shaman Support, Rallying Order and Dread Presence enter implementation and activation in the subsequent playable combat and progression expansion. Their approved designs, authored identities, disabled production profiles, MVP roadmap placement and future acceptance requirements remain in force. The successor retains separate ability reach, delivery, action selection, effects and cooldown boundaries for that expansion. This amendment approves no new tuning manifest.
+
+## 2026-12-15 PR #285 inactive fine-geometry delivery
+
+Owner decision, 2026-12-15 7:24 PM CT. PR #285 delivers an independently qualified **inactive** fine-geometry spatial foundation. Production stays on the existing schema-23 executable and save authority. Normal production boot, load, save, construction, run, replay and recovery cannot reach the schema-24 successor, the fine opener or a native continuation lease. Only explicit qualification-only entries can reach them. This changes PR delivery sequencing only. It does not reduce the spatial milestone or the MVP requirements, and the spatial successor milestone is not complete.
+
+The next dedicated PR owns:
+
+- sustained transcript retention;
+- the remaining native integration;
+- production responsiveness;
+- the single production activation.
+
+Until then, the inactive native path keeps its 5,392-record transcript limit as a fail-closed bound.
+
+The implementation review against the native registry and the verified reference-root transition found no conflict in the inactive paths. It records these deferrals, with no safety requirement weakened:
+
+- **Occupied-root restoration components.** These are the confirmed-root capture and restore readers for fine motion, trap contacts, actual combat, withdrawal and placed room content. They have no production caller and no root kind dispatches to them. Registry § Verified reference-root transition keeps occupied complete-state decoding and replay retention open. Any root that uses them must still meet the registry's regeneration rule: regenerate endogenous state at confirmed A/P/C and never create a live foreground capability from disk. It must also meet the rebase rule: independent validation and no compact checkpoint. The static production-caller guard pins them as unreachable.
+- **Sustained transcript retention and native qualification.** These registry requirements move to the next dedicated PR. Until then, the inactive path refuses at its real transcript limit without effect.
+- **Windows player native lifecycle.** The inactive player cannot reach schema 24. Its Windows lifecycle evidence covers the schema-23 paths. The isolated native fixture is qualified by Windows EditMode, including cold reopen, receipt interruption and the real-limit refusal.
+
+Observation folding is not adopted. The verified reference-root transition approved in the [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#verified-reference-root-transition) remains a valid retention candidate, subject to its full integrity and qualification conditions. The recorded two-observation folding counterexample remains preserved. It failed its exact predecessor proof under the current contract; see root-transition proposal SHA-256 `f66b74e85447bcf9353e72c06bfe9ac821a35e81c0cf7d820a493d391f02d2f1`. This decision allocates no format and changes no registry discriminator.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
@@ -119,6 +149,8 @@ A legal round can change only effects or cooldowns and remain valid. Specify det
 ### DL-GAME-031 Architecture permits, shells, Core and analysis
 
 **Source and status:** A1.01–04, A3.03, A4.01–04, A5.01–02 · approved 2026-11-30 with provisional numerical inputs.
+
+**PR #285 qualification scope.** The owner approved an isolated native qualification fixture with an explicitly seeded completed `ac_100` entitlement. Exercise the existing canonical construction, activation and 450-mana shell purchase authorities in that fixture, followed by concurrent expeditions, transfer, recovery, persistence and cold reconstruction. The fixture confers no production entitlement. Playable permit acquisition remains in the Architecture milestone.
 
 Start each ranked permit after the preceding rank is claimed and the preceding floor is constructed and active. Later deactivation does not cancel already-paid work or revoke earned permission. Claim grants permission only. Revalidate construction, access and activation through existing transactions and active-prefix rules. Keep earlier-floor envelopes and structural capacity fixed for MVP. Author shell prices separately from permits and later layout/content purchases. Show cost, eligibility, affordability and activation requirements before purchase. Reveal exact envelope and capacity only once built. Preserve no whole-floor demolition/refund, no direct floor difficulty multiplier, legal optional branches and protected reserve. One paid permanent Core rank per constructed floor, including Floor 1, with sequential claim and no requirement to activate that floor. Claim alone grants rank, and deactivation cannot revoke it. One effective rank drives wallet capacity and passive Core contribution. Provisional caps for ranks 1–6 are 1,000/1,500/2,200/3,200/4,500/6,000. Advanced analysis is separate General Research after Core 3 and claimed introductory Analysis, superseding the floor-only gate. Preserve essential/aggregate information and report genuine per-floor evidence, denominators and unknowns without inventing terminal floor attribution or new analytics.
 
@@ -240,6 +272,16 @@ For ineffective-combat withdrawal, living adventurers retrace the previously wal
 The fallback completes the triggering round and preserves actual positions and condition. Defenders hold position during withdrawal and permit passage on previously walked traversable tiles. Resolve already-reached pending traps at the initiating tile through event-time authorization. Prior trap decisions stand. Preserve earned carried loot and earlier floor evidence. An interrupted room earns no clear and the interrupted floor earns no completion knowledge.
 
 Same-room pursuit was optional. The fixed-anchor encounter resolves as a single staged interaction and has no pursuit timing or bounded re-engagement rules. Pursuit is deferred until post-MVP. Pursuit outside a monster’s stationed room is excluded from MVP.
+
+#### 2026-12-11 owner amendment to DL-GAME-042 for fine geometry
+
+**Scope and precedence.** The owner approved the Protected Retreat MVP policy for isolated fine-geometry execution in PR #285. For that successor it supersedes the reverse-only and advance-feasibility clauses of the December 2 amendment above, Workshop 3 S3.07a–i and S4.09, and the Stage A spatial contract. Historical coarse executables, captures, policies and source-specific verdicts retain their original meaning. The amendment neither activates fine geometry in production nor qualifies the original failed search campaigns.
+
+- Complete the triggering round and retain committed positions, condition, effects, carried loot and reached obligations. Make the occupied floor's Entrance Hall the party objective. Use actual individual movement along the fastest known lawful route by estimated travel time, including a known authenticated shortcut before first traversal. Preserve known optional egress and exclude new optional exploration, hidden connections and new loot objectives.
+- Disable new monster attacks and pursuit. Living monsters cooperate where the retreat path is obstructed. They may move proactively within their stationed rooms, with full-body sweep clearance, exclusive occupancy and positive movement time. Local coordination, waiting and legitimate replanning are lawful. Global minimum defender travel, preflight checks, complete inverse witnesses, ordinary movement vetoes and a complete return guarantee before movement are superseded.
+- Resolve reached contacts and applicable traps with their existing authorization, clocks, actual effects and casualties. Keep corpse terrain, all-survivor entrance regrouping, wipe precedence, floor occupancy, atomic transfer and exact-once settlement. Missing knowledge, physical blockage, unresolved local coordination and technical exhaustion retain authentic state. None confers arrival or settlement.
+- Admit the versioned authored policy `retreat.protected` version `1` with the execution rules and keep that selection pinned for deterministic reconstruction. Unsupported identities or versions fail explicitly. Contested retreat, player settings and successor persistence remain outside this scope.
+
 
 ### DL-GAME-043 Combat and recruitment qualification and source precedence
 

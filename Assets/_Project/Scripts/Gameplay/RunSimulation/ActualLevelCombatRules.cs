@@ -126,14 +126,28 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     Number(p.MagicalInnate, 0, 100), 10), p.Action, p.Subtype, p.Range, p.Category, p.Positioning == "Adjacent");
         }
 
-        internal TypedAttack ResolveAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target, int remaining)
+        internal TypedAttack ResolveAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target, int remaining) =>
+            ResolveAttack(actor, targetProfile, target, remaining, 0m);
+
+        internal TypedAttack ResolveSpatialAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target,
+            int remaining, int incomingTacticalPercent)
+        {
+            if (remaining <= 0 || incomingTacticalPercent < 100)
+                throw new ArgumentOutOfRangeException(nameof(incomingTacticalPercent));
+            return ResolveAttack(actor, targetProfile, target, remaining, (incomingTacticalPercent - 100) / 100m);
+        }
+
+        private TypedAttack ResolveAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target,
+            int remaining, decimal tacticalPenalty)
         {
             int subtype = Array.IndexOf(Subtypes, actor.Subtype);
             int defense = actor.Category == "Physical" ? target.PhysicalDefense : target.MagicalDefense;
             decimal weakness = (decimal)data.WeaknessCap;
             decimal reduction = (decimal)profiles[targetProfile].SubtypeReductions[subtype];
             reduction = Math.Max(-weakness, Math.Min((decimal)data.SubtypeCap, reduction));
-            decimal applied = Math.Max(-weakness, Math.Min((decimal)data.CombinedCap, reduction));
+            // Apply the eligible terrain disadvantage once with other incoming
+            // tactical modifiers, then use the existing combined cap and HP rounding.
+            decimal applied = Math.Max(-weakness, Math.Min((decimal)data.CombinedCap, reduction - tacticalPenalty));
             int damage = Math.Min(remaining, Round(Math.Max(0, actor.Attack - defense) / 10m * (1m - applied), 1));
             return new TypedAttack(actor.Action, actor.Subtype, actor.Category, actor.Level, actor.Attack, defense, reduction, applied, damage);
         }

@@ -26,7 +26,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCanonicalSpatialSaveState state, ProductionSpatialContentSnapshot production,
             RunSimulationConfig configuration, CanonicalSpatialSaveWorkloadLimits limits,
             RoomContentSpatialOccupancySnapshot occupancy = null, bool requirePositions = false,
-            string[] disconnectedRoomIds = null, IReadOnlyCollection<string> rebuildingFloors = null)
+            string[] disconnectedRoomIds = null, IReadOnlyCollection<string> rebuildingFloors = null,
+            bool nativeRoomPlacement = false)
         {
             var issues = new List<DetachedCanonicalProductionSemanticIssue>();
             if (state == null || production == null || configuration == null || !limits.IsValid ||
@@ -82,7 +83,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         layoutIssues, floor.FixedStructures))
                     issues.Add(DetachedCanonicalProductionSemanticIssue.FloorLayout);
                 ValidateAssignments(floor, roomByInstance, configured, limits, occupancy,
-                    requirePositions, issues);
+                    requirePositions, issues, nativeRoomPlacement);
             }
             return new DetachedCanonicalProductionSemanticValidationResult(issues);
         }
@@ -167,7 +168,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             IReadOnlyDictionary<string, RoomSpatialDefinition> rooms, HashSet<string> configured,
             CanonicalSpatialSaveWorkloadLimits limits,
             RoomContentSpatialOccupancySnapshot occupancy, bool requirePositions,
-            ICollection<DetachedCanonicalProductionSemanticIssue> issues)
+            ICollection<DetachedCanonicalProductionSemanticIssue> issues, bool nativeRoomPlacement)
         {
             RoomContentAssignment[] assignments = floor.RoomContents?.Assignments ?? Array.Empty<RoomContentAssignment>();
             var occupied = new Dictionary<TileCoordinate, List<RoomContentSpatialOccupancyRecord>>();
@@ -179,6 +180,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 { issues.Add(DetachedCanonicalProductionSemanticIssue.AssignmentOption); continue; }
                 if (category != value.CategoryId) issues.Add(DetachedCanonicalProductionSemanticIssue.AssignmentCategory);
                 if (!configured.Contains(value.OptionId)) issues.Add(DetachedCanonicalProductionSemanticIssue.AssignmentOption);
+                if (nativeRoomPlacement)
+                {
+                    if (!rooms.ContainsKey(value.RoomInstanceId)) issues.Add(DetachedCanonicalProductionSemanticIssue.AssignmentPosition);
+                    continue;
+                }
                 if (!requirePositions) continue;
                 if (!rooms.TryGetValue(value.RoomInstanceId, out RoomSpatialDefinition room) ||
                     !RoomContentSpatialOccupancyAuthority.TryResolve(occupancy, value.CategoryId,
@@ -218,6 +224,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if (!valid) issues.Add(DetachedCanonicalProductionSemanticIssue.AssignmentPosition);
             }
+            if (nativeRoomPlacement) return; // Native commands validate exact fine footprints and weighted capacity.
             foreach (KeyValuePair<string, RoomSpatialDefinition> room in rooms)
             {
                 if (assignments.Count(value => value?.RoomInstanceId == room.Key && value.CategoryId ==

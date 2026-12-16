@@ -223,7 +223,8 @@ namespace DungeonBuilder.M0.Tests
                 return point; });
             var actors = originals.ToDictionary(p => p.Key, p => controller.World.GetComponentsInChildren<SpriteRenderer>(true)
                 .Single(v => v.name == "Content" && v.gameObject.activeSelf && (Vector2)v.transform.localPosition == p.Value));
-            var bytes = File.ReadAllBytes(root.SaveService.SavePath); var live = JsonUtility.ToJson(root.Save);
+            byte[] bytes = null;
+            string live = null;
             bool StartHistoricalPresentation()
             {
                 // Existing transient presentation-input seam, held only during
@@ -241,6 +242,14 @@ namespace DungeonBuilder.M0.Tests
             foreach (var size in new[] { new Vector2Int(1920,1080), new Vector2Int(1280,720), new Vector2Int(720,1280) })
             {
                 DungeonBuilder.M0.EditorTools.ProductionDungeonScreenshots.SetGameViewSize(size.x, size.y);
+                // Switching the Editor view can deliver focus callbacks before playback begins.
+                yield return null;
+                PumpSceneToClosed();
+                var afterResize = root.Save.runHistory.LatestOutcome;
+                Assert.That(afterResize.RunId, Is.EqualTo(canonicalOutcome.RunId));
+                canonicalOutcome = afterResize;
+                bytes = File.ReadAllBytes(root.SaveService.SavePath);
+                live = JsonUtility.ToJson(root.Save);
                 Assert.That(StartHistoricalPresentation(), Is.True); controller.ToggleReplayPause();
                 int views = controller.World.GetComponentsInChildren<SpriteRenderer>(true).Length;
                 foreach (var pair in originals) Assert.That((Vector2)actors[pair.Key].transform.localPosition, Is.EqualTo(pair.Value));

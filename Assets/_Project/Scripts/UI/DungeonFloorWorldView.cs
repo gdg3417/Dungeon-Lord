@@ -44,6 +44,7 @@ namespace DungeonBuilder.M0
         public int InvalidFootprintTileCount { get; private set; }
         private readonly List<SpriteRenderer> pool = new List<SpriteRenderer>();
         private readonly List<RoomContentAssignment> identities = new List<RoomContentAssignment>();
+        private IReadOnlyDictionary<string, IReadOnlyList<FineCell>> fineContentFootprints;
         private readonly List<(SpriteRenderer Track, SpriteRenderer Fill)> monsterHealthPool =
             new List<(SpriteRenderer Track, SpriteRenderer Fill)>();
         private readonly Dictionary<string, MonsterContinuityRecord> monsterHealthById =
@@ -135,6 +136,7 @@ namespace DungeonBuilder.M0
             ReconstructionCount++;
             HideReplay();
             floor = selected; this.production = production; this.occupancy = occupancy;
+            fineContentFootprints = null;
             this.maximumTiles = maximumTiles; invalidIntents = Array.Empty<DungeonDraftInvalidMovement>(); invalidRooms.ClearAllTiles(); InvalidFootprintTileCount = 0;
             this.maximumGridTiles = maximumGridTiles;
             rooms.ClearAllTiles(); fixedStructures.ClearAllTiles(); corridors.ClearAllTiles(); grid.ClearAllTiles();
@@ -264,6 +266,40 @@ namespace DungeonBuilder.M0
             }
             SetEdit(edit);
         }
+        internal void PresentFineContents(IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints)
+        {
+            fineContentFootprints = footprints;
+            if (footprints == null) return;
+            for (int i = 0; i < identities.Count; i++)
+                if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
+                    pool[i].transform.localPosition = FineContentCenter(cells);
+        }
+
+        internal RoomContentAssignment SelectFineRoomContent(Vector2 point)
+        {
+            if (fineContentFootprints == null) return null;
+            var cell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
+            return identities.FirstOrDefault(item => fineContentFootprints.TryGetValue(item.AssignmentId, out var cells) && cells.Contains(cell));
+        }
+
+        internal CorridorContentAssignment SelectFineCorridorContent(Vector2 point, IEnumerable<CorridorContentAssignment> contents)
+        {
+            if (fineContentFootprints == null) return null;
+            var cell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
+            return contents.FirstOrDefault(item => item.FloorInstanceId == FloorInstanceId &&
+                fineContentFootprints.TryGetValue(item.AssignmentId, out var cells) && cells.Contains(cell));
+        }
+
+        internal void SelectFineContentFootprint(string assignment)
+        {
+            if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment, out var cells))
+                PresentFinePlacementPreview(FloorInstanceId, cells, policy.SelectionColor);
+        }
+
+        private static Vector3 FineContentCenter(IReadOnlyList<FineCell> cells) =>
+            new Vector3((cells.Min(cell => cell.X) + cells.Max(cell => cell.X) + 1f) * .5f / FineProjection.Scale,
+                (cells.Min(cell => cell.Y) + cells.Max(cell => cell.Y) + 1f) * .5f / FineProjection.Scale);
+
         internal void PresentCorridorContents(IEnumerable<CorridorContentAssignment> assignments, TrapApparatusState state)
         {
             int index = 0;
@@ -274,7 +310,9 @@ namespace DungeonBuilder.M0
                 var view = corridorContentPool[index++];
                 bool trap = assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId;
                 view.sprite = art?.Resolve(assignment.CategoryId, assignment.OptionId) ?? sprite;
-                view.transform.localPosition = new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
+                view.transform.localPosition = fineContentFootprints != null &&
+                    fineContentFootprints.TryGetValue(assignment.AssignmentId, out var cells)
+                    ? FineContentCenter(cells) : new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
                 view.transform.localScale = Vector3.one * policy.EntitySize;
                 view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
                 var color = art != null ? Color.white : trap ? policy.TrapColor : policy.LootColor;
@@ -704,13 +742,83 @@ namespace DungeonBuilder.M0
                 constructionPreview.SetTile(new Vector3Int(cell.X, cell.Y, 0), valid ? moveAnchorTile : invalidIntentTile);
         }
 
-        public void ClearPreview() { if (highlight != null) highlight.gameObject.SetActive(false); selectedRoom?.ClearAllTiles(); constructionPreview?.ClearAllTiles(); ConstructionPreviewTileCount = 0; ClearRoomPlacementGrid(); }
+        public void ClearPreview()
+        {
+            if (highlight != null) highlight.gameObject.SetActive(false);
+            selectedRoom?.ClearAllTiles(); constructionPreview?.ClearAllTiles(); ConstructionPreviewTileCount = 0;
+            foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
+            ClearRoomPlacementGrid();
+        }
+
+        private readonly List<SpriteRenderer> finePlacementPreview = new List<SpriteRenderer>();
+
+        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint, Color? color = null)
+        {
+            foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
+            if (floorId != FloorInstanceId || footprint == null) return;
+            float size = 1f / FineProjection.Scale;
+            for (int i = 0; i < footprint.Count; i++)
+            {
+                var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", 7);
+                var cell = footprint[i];
+                view.sprite = sprite;
+                view.color = color ?? policy.ValidColor;
+                view.transform.localScale = new Vector3(size, size, 1);
+                view.transform.localPosition = new Vector3((cell.X + .5f) * size, (cell.Y + .5f) * size);
+                view.gameObject.SetActive(true);
+            }
+        }
+
+        private bool finePlacementGrid;
 
         public void ClearRoomPlacementGrid()
-        { roomPlacementGrid?.ClearAllTiles(); RoomPlacementGridTileCount = 0; RoomPlacementGridTarget = null; }
+        {
+            if (roomPlacementGrid != null)
+            {
+                roomPlacementGrid.ClearAllTiles();
+                roomPlacementGrid.transform.localScale = Vector3.one;
+            }
+            RoomPlacementGridTileCount = 0;
+            RoomPlacementGridTarget = null;
+            finePlacementGrid = false;
+        }
+
+        internal void PresentFineRoomPlacementGrid(string roomId)
+        {
+            var room = floor?.Layout.Rooms.SingleOrDefault(item => item.RoomInstanceId == roomId);
+            if (room != null) PresentFinePlacementGrid(roomId, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+        }
+
+        internal void PresentFineCorridorPlacementGrid(string edgeId)
+        {
+            var edge = floor?.Layout.Edges.SingleOrDefault(item => item.EdgeId == edgeId);
+            var passage = edge?.AuthoredGeometry?.Passage;
+            if (passage != null) PresentFinePlacementGrid(edgeId, passage);
+        }
+
+        private void PresentFinePlacementGrid(string site, IReadOnlyList<TileCoordinate> structural)
+        {
+            if (finePlacementGrid && RoomPlacementGridTarget == site) return;
+            ClearRoomPlacementGrid();
+            if (!GridVisible || structural.Count > maximumGridTiles) return;
+
+            int scale = FineProjection.Scale;
+            roomPlacementGrid.transform.localScale = new Vector3(1f / scale, 1f / scale, 1);
+            var tile = Tile(policy.RoomPlacementGridColor, policy.GridTileSize, placementGridSprite);
+            foreach (var cell in structural)
+            {
+                var origin = FineProjection.Origin(cell);
+                for (int x = 0; x < scale; x++)
+                    for (int y = 0; y < scale; y++)
+                        roomPlacementGrid.SetTile(new Vector3Int(origin.X + x, origin.Y + y, 0), tile);
+            }
+            RoomPlacementGridTileCount = checked(structural.Count * scale * scale);
+            RoomPlacementGridTarget = site;
+            finePlacementGrid = true;
+        }
         public void PresentRoomPlacementGrid(string roomId)
         {
-            if (RoomPlacementGridTarget == roomId) return;
+            if (!finePlacementGrid && RoomPlacementGridTarget == roomId) return;
             ClearRoomPlacementGrid();
             var room = floor?.Layout.Rooms.SingleOrDefault(r => r.RoomInstanceId == roomId);
             if (room == null || !GridVisible) return;

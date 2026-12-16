@@ -159,6 +159,23 @@ namespace DungeonBuilder.M0
                 MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest
             }
             : null;
+        internal NativeCanonicalSaveResult CommitFineRoomEditor(DetachedCanonicalWriteAuthority.NativeFineRoomDraft draft,
+            GateEvaluationInput permission)
+        {
+            var time = _validationContext?.FineObservationOwner;
+            if (draft?.BelongsTo(_canonicalSession) != true || time?.FineClockFor(_canonicalSession) == null)
+                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
+            var result = draft.Commit(permission);
+            if (result.IsSuccess)
+            {
+                time.AdoptFineForeground(result);
+                _undo = null;
+                _canonicalSession = result.Session;
+                CanonicalRuntimePublished?.Invoke(result.RuntimeProjection);
+            }
+            return result;
+        }
+
         public bool TryRoomConstructionBaseCost(string definitionId, out double cost)
         { cost = 0; return _economy != null && _economy.TryRoom(definitionId, out cost); }
         public bool TryContentAcquisitionCost(string categoryId, string optionId, out double cost)

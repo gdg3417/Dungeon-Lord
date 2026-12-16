@@ -42,6 +42,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return (int)Math.Round(minimum + (maximum - (double)minimum) * bounded, MidpointRounding.AwayFromZero);
         }
 
+        internal static int MitigateTrapDamage(int raw, double coefficient, double expertise)
+        {
+            double multiplier = Math.Max(0d, Math.Min(1d, 1d - coefficient * expertise));
+            return (int)Math.Round(raw * multiplier, MidpointRounding.AwayFromZero);
+        }
+
         public static RunEncounterEvent Resolve(RunParty party, PhaseFiveBConfig config,
             RunRoomAssignment assignment, int floorIndex, int roomIndex, double severity)
         {
@@ -52,8 +58,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             int raw = Interpolate(profile.MinimumDamage, profile.MaximumDamage, severity);
             bool trap = assignment.CategoryId == MvpDungeonPlacementIds.TrapCategoryId;
             double expertise = trap ? party.ActiveTrapExpertise : 0d;
-            double multiplier = trap ? Math.Max(0d, Math.Min(1d, 1d - config.TrapMitigationCoefficient * expertise)) : 1d;
-            int damage = (int)Math.Round(raw * multiplier, MidpointRounding.AwayFromZero);
+            int damage = trap ? MitigateTrapDamage(raw, config.TrapMitigationCoefficient, expertise) : raw;
             int before = target.CurrentHealth;
             target.ApplyDamage(damage);
             return new RunEncounterEvent { RuleSourceId = config.EncounterRuleSourceId, FloorIndex = floorIndex, RoomIndex = roomIndex,

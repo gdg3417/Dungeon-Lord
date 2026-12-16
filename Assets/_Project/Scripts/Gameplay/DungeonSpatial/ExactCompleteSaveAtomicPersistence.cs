@@ -6,7 +6,7 @@ using System.Linq;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     /// <summary>Shared exact-byte atomic replacement authority for canonical saves and legacy repair.</summary>
-    internal static class ExactCompleteSaveAtomicPersistence
+    internal static partial class ExactCompleteSaveAtomicPersistence
     {
         internal static string Persist(string activePath, ISpatialMigrationFileSystem fileSystem,
             byte[] original, byte[] candidate, int maximumEvidence, Func<byte[], bool> validateReadback = null)

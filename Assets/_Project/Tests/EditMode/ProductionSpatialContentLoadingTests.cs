@@ -553,6 +553,100 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(schemaSixJson, Does.Not.Contain("spatialFloors"));
         }
 
+        // Inactive delivery (gameplay decision log, 2026-12-15 PR #285 entry): the schema-24 native successor
+        // is reachable only through explicit qualification-only entries. Every production reference to an
+        // opener, lease or schema-24 token is pinned here by file and count; a new caller fails until reviewed.
+        [Test]
+        public void InactiveNativeSuccessorHasNoNewProductionCaller()
+        {
+            var patterns = new (string Name, string Pattern)[] {
+                ("CreateFinePrecise", @"\bCreateFinePrecise\s*\("),
+                ("BindFineNative", @"\bBindFineNative\s*\("),
+                ("OpenFineBootstrap", @"\bOpenFineBootstrap\s*\("),
+                ("PublishFineBootstrapCreation", @"\bPublishFineBootstrapCreation\s*\("),
+                ("FineNativeBootstrap.Initial", @"\bFineNativeBootstrap\.Initial\s*\("),
+                ("new FineColdOpen", @"\bnew\s+FineColdOpen\s*\("),
+                ("new NativeCutLease", @"\bnew\s+NativeCutLease\s*\("),
+                ("NativeFineContinuation assignment", @"\bNativeFineContinuation\s*=(?!=)"),
+                ("NativeFineContinuation", @"\bNativeFineContinuation\b"),
+                ("AcceptFineBootstrapObservation", @"\bAcceptFineBootstrapObservation\s*\("),
+                ("ProcessFineNativeCut", @"\bProcessFineNativeCut\s*\("),
+                ("TransitionEmptyFineRoot", @"\bTransitionEmptyFineRoot\s*\("),
+                ("AdoptFineForeground", @"\bAdoptFineForeground\s*\("),
+                ("OpenFineRoomEditor", @"\bOpenFineRoomEditor\s*\("),
+                ("OpenFineCompletedReplay", @"\bOpenFineCompletedReplay\s*\("),
+                ("CommitFineRoomEditor", @"\bCommitFineRoomEditor\s*\("),
+                ("FineGeometryIntroduction", @"\bFineGeometryIntroduction\b"),
+                ("RestoreRoot", @"\bRestoreRoot\b"),
+                ("CaptureConfirmedRoot", @"\bCaptureConfirmedRoot\b"),
+            };
+            var expected = new SortedDictionary<string, int>(StringComparer.Ordinal) {
+                ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 1,
+                ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["FineNativeBootstrap.Initial|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["new FineColdOpen|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["new NativeCutLease|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["NativeFineContinuation assignment|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs"] = 1,
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 17,
+                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonController.cs"] = 3,
+                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonCorridorTraps.cs"] = 1,
+                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonForeground.cs"] = 1,
+                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonReplay.cs"] = 2,
+                ["AcceptFineBootstrapObservation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["ProcessFineNativeCut|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["TransitionEmptyFineRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["AdoptFineForeground|Assets/_Project/Scripts/Services/SaveService.cs"] = 1,
+                ["AdoptFineForeground|Assets/_Project/Scripts/Services/TimeService.Foreground.cs"] = 1,
+                ["OpenFineRoomEditor|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["OpenFineRoomEditor|Assets/_Project/Scripts/UI/ProductionDungeonRoomContent.cs"] = 1,
+                ["OpenFineCompletedReplay|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["OpenFineCompletedReplay|Assets/_Project/Scripts/UI/ProductionDungeonReplay.cs"] = 1,
+                ["CommitFineRoomEditor|Assets/_Project/Scripts/Services/SaveService.cs"] = 1,
+                ["CommitFineRoomEditor|Assets/_Project/Scripts/UI/ProductionDungeonRoomContent.cs"] = 1,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 3,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 3,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/MvpDungeonPlacements/CanonicalMvpRouteProjection.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineMotion.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeRoomContent.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineTrapContacts.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 1,
+                ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 2,
+                ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 2,
+            };
+            var actual = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (string root in new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" })
+                foreach (string file in Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
+                {
+                    string path = file.Replace('\\', '/');
+                    if (path.Contains("/Tests/")) continue;
+                    string text = File.ReadAllText(file);
+                    foreach (var (name, pattern) in patterns)
+                    {
+                        int count = Regex.Matches(text, pattern).Count;
+                        if (count > 0) actual[name + "|" + path] = count;
+                    }
+                }
+            CollectionAssert.AreEqual(expected.Select(e => e.Key + "=" + e.Value).ToArray(),
+                actual.Select(e => e.Key + "=" + e.Value).ToArray(),
+                "A production native-successor reference changed; inactive delivery requires review.");
+            // The only lease is constructed inside the verified opener, and only the creator binds a fine context.
+            string authority = File.ReadAllText("Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs");
+            Assert.That(authority, Does.Contain("internal static NativeCanonicalSaveResult OpenFineBootstrap("));
+            Assert.That(File.ReadAllText("Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"),
+                Does.Contain("internal static NativeCanonicalSaveResult CreateFinePrecise("));
+            Assert.That(File.ReadAllText("Assets/_Project/Scripts/Services/SaveService.cs"),
+                Does.Not.Match(@"\bCreateFinePrecise\b|\bOpenFineBootstrap\b|\bBindFineNative\b"));
+        }
+
         [Test]
         public void ProductionPublicationHasOnlyApprovedCanonicalRuntimeConsumers()
         {
@@ -579,7 +673,29 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(productionUi, Does.Not.Contain("LoadProductionSpatialContent("));
                 Assert.That(productionUi, Does.Not.Contain("ConfigureCanonical("));
             }
-            Assert.That(File.ReadAllText(replayUiPath), Does.Not.Contain("SaveService."), "Replay cannot invoke gameplay persistence");
+            // Replay may read the canonical session only to check and open a completed native replay.
+            // Any other persistence member, write authority or save mutation still fails here.
+            string replayUi = File.ReadAllText(replayUiPath);
+            CollectionAssert.AreEqual(new[] {
+                    "var lease = root.SaveService.CanonicalSession?.NativeFineContinuation;",
+                    "var session = root.SaveService.CanonicalSession;" },
+                replayUi.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("SaveService")).ToArray(),
+                "Replay cannot invoke gameplay persistence");
+            CollectionAssert.AreEqual(new[] { "OpenFineCompletedReplay" },
+                Regex.Matches(replayUi, @"\bDetachedCanonicalWriteAuthority\s*\.\s*(\w+)").Cast<Match>().Select(match => match.Groups[1].Value).ToArray(),
+                "Replay may open only a completed native replay");
+            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(" },
+                Regex.Matches(replayUi, @"\blease\b(?:\s*!=\s*null|\s*\.\s*\w+\s*\()?").Cast<Match>()
+                    .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
+                "The native lease is only checked for a completed replay");
+            CollectionAssert.AreEqual(new[] { "session", "session?.NativeFineContinuation != null", "(session," },
+                Regex.Matches(replayUi, @"\bsession\?\.NativeFineContinuation\s*!=\s*null|\(\s*session\s*,|\bsession\b").Cast<Match>()
+                    .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
+                "The canonical session only reaches the completed replay opener");
+            Assert.That(Regex.IsMatch(replayUi, @"\b(?:Commit|Write|Persist|Delete|TrySave|Save)\w*\s*\("), Is.False,
+                "Replay cannot call a write path");
+            Assert.That(Regex.IsMatch(replayUi, @"\broot\.Save\.[\w.]+\s*(?:=(?!=)|\+=|-=|\+\+|--)"), Is.False,
+                "Replay cannot mutate the gameplay save");
             string composition = File.ReadAllText(compositionPath);
             Assert.That(Regex.IsMatch(composition,
                 @"Content\.LoadSpatialLayoutCompatibilityProfiles[\s\S]{0,200}Content\.ProductionSpatialContent"),
