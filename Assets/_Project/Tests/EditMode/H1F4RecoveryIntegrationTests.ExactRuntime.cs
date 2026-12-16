@@ -106,10 +106,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Throws.InstanceOf<EndOfStreamException>().Or.InstanceOf<InvalidDataException>(), "Truncated table");
             Assert.That(() => ExactRead(record.Concat(BitConverter.GetBytes(0L)).ToArray()),
                 Throws.InstanceOf<EndOfStreamException>().Or.InstanceOf<InvalidDataException>(), "Trailing bytes after the table");
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.ApplyFloats(new object[] { ExactRuntime(1, 2) }, new long[] { 1 }),
-                "Fewer values than the decoded shape");
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.ApplyFloats(new object[] { ExactRuntime(1, 2) }, new long[100000]),
-                "More values than the decoded shape");
+            var table = FineExactRuntime.Collect(new[] { ((object)ExactRuntime(1, 2), (object)ExactRuntime(1, 2)) });
+            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
+                new FineExactRuntime.Table(new long[] { 1 }, table.Nulls)), "Fewer values than the decoded shape");
+            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
+                new FineExactRuntime.Table(new long[100000], table.Nulls)), "More values than the decoded shape");
+            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
+                new FineExactRuntime.Table(table.Floats, table.Nulls.Take(1).ToArray())), "Fewer null flags than the decoded shape");
+            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
+                new FineExactRuntime.Table(table.Floats, table.Nulls.Concat(new[] { false }).ToArray())), "More null flags than the decoded shape");
+            // One table has one encoding: a set padding bit in the packed null flags is refused.
+            var stream = new MemoryStream();
+            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+            { writer.Write(0); writer.Write(1); writer.Write((byte)0x02); }
+            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Read(new BinaryReader(new MemoryStream(stream.ToArray())), 1024));
 
             live.livingDungeon = new LivingDungeonState();
             Assert.Throws<InvalidOperationException>(() => ExactRecord(live), "A coordinator runtime never holds the host living dungeon");
@@ -120,6 +130,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
             restored.structureRuntime.Heat = 2.5;
             restored.runHistory.LatestOutcome = new RunOutcomeRecord { RunId = "run.x" };
             Assert.That(FineExactRuntime.Difference(live, restored), Does.StartWith("runtime.runHistory.LatestOutcome"));
+        }
+
+        // JsonUtility reads every nested null string, array, list or class back as a non-null value. Sustained
+        // play reached such a state (runHistory.LatestOutcome.AdventurerAttractionSummary, run 41), which the
+        // codec-independent check refused at capture. The exact table now carries the nulls.
+        [Test]
+        public void NestedNullsAreRestoredExactlyByTheRootAndByEveryFork()
+        {
+            var live = ExactRuntime(1.0520000000001327, 2.5);
+            live.runHistory.LatestOutcome = new RunOutcomeRecord { RunId = "run.null-summary", AdventurerAttractionSummary = null };
+            live.runHistory.RecentOutcomes = new[] { live.runHistory.LatestOutcome, new RunOutcomeRecord { RunId = null } };
+            var text = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(live));
+            Assert.That(text.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Not.Null, "The codec alone cannot hold the null");
+            Assert.That(text.runHistory.RecentOutcomes[1].RunId, Is.EqualTo(string.Empty), "The codec alone cannot hold a null string");
+
+            var restored = ExactRead(ExactRecord(live));
+            Assert.That(restored.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Null);
+            Assert.That(restored.runHistory.RecentOutcomes[1].RunId, Is.Null);
+            Assert.That(FineExactRuntime.Difference(live, restored), Is.Null);
+            CollectionAssert.AreEqual(ExactRecord(live), ExactRecord(restored), "Re-capture of a restoration is byte-identical");
+
+            // The null is part of the root identity.
+            var present = ExactRuntime(1.0520000000001327, 2.5);
+            present.runHistory.LatestOutcome = new RunOutcomeRecord { RunId = "run.null-summary", AdventurerAttractionSummary = new RunAdventurerAttractionSummary() };
+            present.runHistory.RecentOutcomes = new[] { present.runHistory.LatestOutcome, new RunOutcomeRecord { RunId = null } };
+            CollectionAssert.AreNotEqual(ExactRecord(live), ExactRecord(present));
+            Assert.That(FineExactRuntime.Difference(live, present), Does.StartWith("runtime.runHistory.LatestOutcome.AdventurerAttractionSummary"));
+
+            // Every live-path fork (CopyRuntime) is exact too: bits and nulls.
+            var fork = ExactInvoke<SaveData>("CopyRuntime", live);
+            Assert.That(FineExactRuntime.Difference(live, fork), Is.Null);
+            Assert.That(ExactBits(fork.structureRuntime.ManaReserve), Is.EqualTo(ExactBits(1.0520000000001327)));
+            Assert.That(fork.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Null);
+            Assert.That(ReferenceEquals(fork.runHistory, live.runHistory), Is.False, "A fork shares no mutable state with its source");
+            foreach (double lossy in ExactCodecLosses(4))
+            {
+                var source = ExactRuntime(lossy, lossy);
+                Assert.That(FineExactRuntime.Difference(source, ExactInvoke<SaveData>("CopyRuntime", source)), Is.Null, lossy.ToString("R"));
+            }
         }
 
         // Every field reachable from SaveData is serialized by the codec, carried by its own root channel,

@@ -2933,6 +2933,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 copy.sharedBranchKnowledge = JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(JsonUtility.ToJson(source.sharedBranchKnowledge));
             if (source.sharedFloorKnowledge != null)
                 copy.sharedFloorKnowledge = JsonUtility.FromJson<SharedFloorKnowledgeAuthority>(JsonUtility.ToJson(source.sharedFloorKnowledge));
+            // Native retention (2026-12-16): the text copies are not exact (last-bit doubles, nested nulls). Every
+            // fork restores the live bits and nulls, so a fork equals its source field for field. The corridor is
+            // a member-wise canonical copy, not a text copy, and needs no correction.
+            FineExactRuntime.Exact(new (object, object)[] {
+                (copy, source), (spatial, source.validatedCanonicalSpatialState),
+                (copy.sharedBranchKnowledge, source.sharedBranchKnowledge), (copy.sharedFloorKnowledge, source.sharedFloorKnowledge) });
             return copy;
         }
 

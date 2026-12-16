@@ -76,10 +76,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             string corridor = runtime.corridorContent == null ? null : JsonUtility.ToJson(runtime.corridorContent);
             string branch = runtime.sharedBranchKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedBranchKnowledge);
             string floor = runtime.sharedFloorKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedFloorKnowledge);
-            // The text alone is not exact: carry the bits of every serialized floating-point value,
-            // read from the live runtime along the shape a decode of this text reproduces.
+            // The text alone is not exact: carry the bits of every serialized floating-point value and the
+            // nulls the text cannot express, read from the live runtime along the shape a decode of this text
+            // reproduces.
             var decoded = DecodeRuntime(main, pending, progress, blueprint, summary, place, corridor, branch, floor);
-            long[] exact = FineExactRuntime.CollectFloats(ExactRoots(decoded).Zip(ExactRoots(runtime), (d, l) => (d, l)));
+            var exact = FineExactRuntime.Collect(ExactRoots(decoded).Zip(ExactRoots(runtime), (d, l) => (d, l)));
             return RunCheckpointCodec.Bytes(writer =>
             {
                 RunCheckpointCodec.Text(writer, main);
@@ -89,7 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 RunCheckpointCodec.Text(writer, corridor);
                 RunCheckpointCodec.Text(writer, branch);
                 RunCheckpointCodec.Text(writer, floor);
-                FineExactRuntime.WriteFloats(writer, exact);
+                FineExactRuntime.Write(writer, exact);
             });
         }
 
@@ -106,11 +107,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool blueprint = RunCheckpointCodec.Flag(reader), summary = RunCheckpointCodec.Flag(reader);
             string spatial = RunCheckpointCodec.Text(reader), corridor = RunCheckpointCodec.Text(reader);
             string branch = RunCheckpointCodec.Text(reader), floor = RunCheckpointCodec.Text(reader);
-            long[] exact = FineExactRuntime.ReadFloats(reader, bytes.Length / sizeof(long));
+            var exact = FineExactRuntime.Read(reader, bytes.Length);
             RunCheckpointCodec.End(reader);
             var runtime = DecodeRuntime(main, pending, progress, blueprint, summary, spatial, corridor, branch, floor);
-            FineExactRuntime.ApplyFloats(ExactRoots(runtime), exact);
-            // Strict: the record must be the exact encoding of what it restores, bits included.
+            FineExactRuntime.Apply(ExactRoots(runtime), exact);
+            // Strict: the record must be the exact encoding of what it restores, bits and nulls included.
             if (!bytes.AsSpan().SequenceEqual(RecordRuntime(runtime))) throw new InvalidDataException(RootInvalid);
             return runtime;
         }
@@ -142,8 +143,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static byte[] RecordExactRuntime(SaveData runtime)
         {
             byte[] record = RecordRuntime(runtime);
-            if (FineExactRuntime.Difference(runtime, ReadRuntime(record)) != null) throw new InvalidOperationException(RootInvalid);
-            return record;
+            string difference = FineExactRuntime.Difference(runtime, ReadRuntime(record));
+            if (difference == null) return record;
+            // The reason stays the stable code; the differing field path is developer diagnostic data only.
+            var refusal = new InvalidOperationException(RootInvalid);
+            refusal.Data[FineExactRuntime.DifferenceKey] = difference;
+            throw refusal;
         }
 
         private ContractJsonNode ParseRootNode(byte[] bytes)

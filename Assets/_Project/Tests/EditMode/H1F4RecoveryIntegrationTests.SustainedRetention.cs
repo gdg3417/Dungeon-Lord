@@ -85,7 +85,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             internal readonly OccupiedRootBench Bench;
             FineNativeBootstrap.OccupiedRootTransition transition;
-            int preparedAt;
+            int preparedAt, preparedStep, lastRootStep;
+            double verificationMs;
+            internal int Abandoned;
+            internal readonly List<(int Records, int IntervalSteps, int VerificationSteps, double VerificationMs, int Lag, int SaveBytes)> RootCosts =
+                new List<(int, int, int, double, int, int)>();
             internal int Steps, Extensions, AdmissionsDuringValidation, ObservationsDuringValidation, StepsValidating, MaximumLagRecords;
             internal long CumulativeRecords;
             internal readonly Dictionary<string, int> StepsWithState = new Dictionary<string, int>();
@@ -101,10 +105,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             internal void Step(bool admit)
             {
+                // Publication coordination boundary: between inputs, a candidate is sliced, caught up to the
+                // committed head and published. Inputs are never refused or delayed by it.
+                if (transition != null) Advance();
                 int admissions = Bench.Admissions;
+                bool validating = transition != null;
                 if (admit) Bench.Admit();
                 Bench.Observe(1);
                 Steps++;
+                if (validating)
+                {
+                    StepsValidating++;
+                    AdmissionsDuringValidation += Bench.Admissions - admissions;
+                    ObservationsDuringValidation++;
+                }
                 var coordinator = Bench.Coordinator();
                 foreach (string state in ExpeditionStates(coordinator))
                     StepsWithState[state] = StepsWithState.TryGetValue(state, out int n) ? n + 1 : 1;
@@ -112,19 +126,35 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 {
                     transition = new FineNativeBootstrap.OccupiedRootTransition(Bench.Live.Session.GetCurrentBytes(), Bench.Context);
                     preparedAt = Bench.Reference.Inputs.Count;
-                    return;
+                    preparedStep = Steps;
+                    verificationMs = 0;
                 }
-                if (transition == null) return;
-                StepsValidating++;
-                AdmissionsDuringValidation += Bench.Admissions - admissions;
-                ObservationsDuringValidation++;
-                for (int grant = 0; grant < GrantsPerStep && !transition.Verified; grant++) transition.Continue(16);
-                if (!transition.Verified) return;
-                byte[] head = Bench.Live.Session.GetCurrentBytes();
-                if (transition.Proves(head)) { Publish(); return; }
-                MaximumLagRecords = Math.Max(MaximumLagRecords, Bench.Reference.Inputs.Count - preparedAt);
-                if (!transition.Extend(head)) { transition = null; return; }
-                Extensions++;
+            }
+
+            void Advance()
+            {
+                var watch = Stopwatch.StartNew();
+                try
+                {
+                    for (int grant = 0; grant <= GrantsPerStep; grant++)
+                    {
+                        if (transition.Verified)
+                        {
+                            byte[] head = Bench.Live.Session.GetCurrentBytes();
+                            if (transition.Proves(head)) { verificationMs += watch.Elapsed.TotalMilliseconds; watch = null; Publish(); return; }
+                            MaximumLagRecords = Math.Max(MaximumLagRecords, Bench.Reference.Inputs.Count - preparedAt);
+                            if (!transition.Extend(head)) { transition = null; Abandoned++; return; }
+                            Extensions++;
+                        }
+                        if (grant < GrantsPerStep) transition.Continue(16);
+                    }
+                }
+                catch (InvalidOperationException error) when (error.Data.Contains(FineExactRuntime.DifferenceKey))
+                {
+                    Assert.Fail($"{error.Message} at step {Steps}, root {Bench.Roots + 1}, records {Bench.Reference.Inputs.Count}: " +
+                        $"{error.Data[FineExactRuntime.DifferenceKey]}; states {string.Join("+", ExpeditionStates(Bench.Coordinator()).OrderBy(x => x, StringComparer.Ordinal))}");
+                }
+                finally { if (watch != null) verificationMs += watch.Elapsed.TotalMilliseconds; }
             }
 
             void Publish()
@@ -148,6 +178,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var now = LiveSequences(Bench.Coordinator());
                 ExpeditionsAcrossARoot += liveAtLastRoot.Count(sequence => !now.Contains(sequence));
                 liveAtLastRoot = now;
+                RootCosts.Add((records, Steps - lastRootStep, Steps - preparedStep, verificationMs, records - preparedAt, published.Session.GetCurrentBytes().Length));
+                lastRootStep = Steps;
                 Roots.Add($"records={records} states={string.Join("+", states.OrderBy(s => s, StringComparer.Ordinal))} after={published.Session.GetCurrentBytes().Length}B");
                 Assert.That(Bench.Reference.Inputs, Is.Empty, "No later input is transplanted into the root.");
                 Assert.That(Due, Is.False, "A fresh root is not immediately due again.");
@@ -337,6 +369,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine("STEPSWITHSTATE " + string.Join(" ", driver.StepsWithState.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
             TestContext.WriteLine("ROOTSWITHSTATE " + string.Join(" ", driver.RootsWithState.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
             foreach (string root in driver.Roots) TestContext.WriteLine("ROOT " + root);
+            foreach (var cost in driver.RootCosts)
+                TestContext.WriteLine($"ROOTCOST records={cost.Records} intervalSteps={cost.IntervalSteps} verificationSteps={cost.VerificationSteps} " +
+                    $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes}");
+            Assert.That(driver.Abandoned, Is.Zero, "A candidate that cannot be extended must not be silently abandoned.");
             Assert.That(driver.RootsWithLiveParties, Is.EqualTo(bench.Roots), "Every root was taken with parties present: no vacancy was required.");
             Assert.That(driver.AdmissionsDuringValidation, Is.GreaterThan(0), "New parties were admitted while a root was being validated.");
             Assert.That(driver.ObservationsDuringValidation, Is.GreaterThan(0), "Observations were accepted while a root was being validated.");
