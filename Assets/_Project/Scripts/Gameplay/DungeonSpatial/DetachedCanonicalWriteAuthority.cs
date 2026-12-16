@@ -765,6 +765,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
 
+        // Native retention (2026-12-16). Read-only: whether the committed head is due a verified occupied
+        // root under the version-bound retention policy. It changes nothing and never gates admission or
+        // elapsed time; a due root is still published only after independent verification.
+        internal static bool FineRetentionDue(DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context,
+            SaveSpatialMigrationLimitsProfile limits)
+        {
+            var reference = session?.NativeFineContinuation?.Binding?.Reference;
+            if (reference == null || context?.IsFineNative != true) return false;
+            var serialized = limits.Canonical.Serialized;
+            return FineRetentionPolicy.Read(context.GetFineManifest(), serialized)
+                .IsDue(reference.Inputs.Count, reference.Encode(serialized).Length);
+        }
+
         internal static PendingNativeFineCut PrepareFineNativeCut(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             session?.NativeFineContinuation?.Prepare(path, files, session, context, limits);

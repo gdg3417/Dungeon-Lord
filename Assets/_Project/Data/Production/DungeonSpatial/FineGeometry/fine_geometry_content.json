@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
-    "Version": 3,
-    "SourceSha256": "ebd800d5ce9a3450c72434857f493bd311916c8cc26694c28e974fea20da61b3",
+    "Version": 4,
+    "SourceSha256": "ea597e698a073ab7cb529285cb5d6265a05028cb512068d14065a254f284f618",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -221,6 +221,15 @@
                 60,
                 18,
                 12
+            ]
+        },
+        {
+            "Id": "retention.occupied.v1",
+            "Kind": "RetentionPolicy",
+            "ProfileId": "",
+            "Values": [
+                64,
+                16384
             ]
         },
         {

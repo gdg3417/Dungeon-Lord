@@ -599,8 +599,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["new NativeCutLease|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation assignment|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs"] = 1,
-                // Native retention (2026-12-16): +1 for the inactive occupied-root lease entry.
-                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 18,
+                // Native retention (2026-12-16): +1 for the inactive occupied-root lease entry, +1 for the
+                // read-only FineRetentionDue query (never gates admission or elapsed time).
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 19,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonController.cs"] = 3,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonCorridorTraps.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonForeground.cs"] = 1,

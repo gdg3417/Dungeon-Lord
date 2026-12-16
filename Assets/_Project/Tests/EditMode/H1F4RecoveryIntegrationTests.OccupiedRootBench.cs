@@ -29,7 +29,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal FineFloorConstructionRules Floors;
             internal ContentAcquisitionEconomySnapshot Acquisition;
             internal string Path;
-            internal ObservedFileSystem Files;
+            internal RecordingFileSystem Files;
             internal Clock Wall = new Clock();
             internal TimeService Time;
             internal DetachedCurrentTargetValidationContext Context;
@@ -78,7 +78,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 b.Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(directory, "save.json"));
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(b.Path);
                 Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-                b.Files = new ObservedFileSystem(preflight.FileSystem);
+                b.Files = new RecordingFileSystem(preflight.FileSystem);
                 var started = NativeCanonicalSaveCreator.CreateFinePrecise(b.Path, b.Files, initial, b.Fixture.Production,
                     b.Fixture.Profile, b.Acquisition, b.Inputs, new UnixTimePoint(100, 0), b.Manifest, b.Floors);
                 Assert.That(started.IsSuccess, Is.True, started.Reason);
@@ -437,7 +437,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 t.Path = System.IO.Path.Combine(directory, System.IO.Path.GetFileName(Path));
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(t.Path);
                 Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-                t.Files = new ObservedFileSystem(preflight.FileSystem);
+                t.Files = new RecordingFileSystem(preflight.FileSystem);
                 t.Wall.Seconds = Wall.Seconds; t.Wall.Fraction = Wall.Fraction;
                 t.Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds,
                     Inputs.Bootstrap.timeRules.detectClockSkewSeconds, t.Wall, () => t.Wall.Seconds - 100d + t.Wall.Fraction / 10000000d);
