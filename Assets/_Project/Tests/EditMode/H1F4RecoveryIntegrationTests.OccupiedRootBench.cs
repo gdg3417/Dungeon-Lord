@@ -38,6 +38,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal SaveSpatialMigrationLimitsProfile Profile => Fixture.Profile;
             internal SpatialSerializedInputLimits Limits => Fixture.Profile.Canonical.Serialized;
             internal int Roots, Admissions;
+            // The last admission sequence before the first root: every later manual admission binds the
+            // rooted lineage's own committed predecessor, so its identity differs from a no-root twin's.
+            internal int? LastSequenceBeforeRoot;
 
             internal FineDetachedForeground.NativeExecution Execution => Live.Validation.FinePublication.Execution;
             internal FineForegroundReference Reference => Live.Validation.FinePublication.Reference;
@@ -231,6 +234,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 while (!transition.Continue(16)) { report.Grants++; Assert.That(report.Grants, Is.LessThan(200000)); }
                 report.ValidationMs = watch.Elapsed.TotalMilliseconds;
                 watch.Restart();
+                LastSequenceBeforeRoot ??= ConfirmedExpeditions(Coordinator()).Keys.Cast<int>().DefaultIfEmpty(0).Max();
                 var published = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(Path, Files, Live.Session, Context, Profile, transition);
                 report.PublishMs = watch.Elapsed.TotalMilliseconds;
                 Assert.That(published.IsSuccess, Is.True, published.Reason);
@@ -255,6 +259,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
 
             // Where the bytes of the current save go. Sizes only; nothing here changes state.
+            // The canonical primary text of the committed head (test diagnostics only).
+            internal string PrimaryText()
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+                var root = (ContractJsonNode)typeof(FineNativeBootstrap).GetMethod("ReadRoot", any).Invoke(null, new object[] { Live.Session.GetCurrentBytes(), Limits, true });
+                var writer = new ContractJsonWriter(new SpatialSerializedInputLimits(int.MaxValue / 4, 1000000, 1000000, int.MaxValue / 4, 8));
+                DetachedCompleteSaveContract.WriteCanonicalNode(writer, root.Fields[2].Value);
+                return Encoding.UTF8.GetString(writer.Finish());
+            }
+
+            internal static string FirstDifference(string x, string y)
+            {
+                if (x == y) return null;
+                int at = 0, n = Math.Min(x.Length, y.Length);
+                while (at < n && x[at] == y[at]) at++;
+                string Cut(string v) => v.Substring(Math.Max(0, at - 200), Math.Min(v.Length - Math.Max(0, at - 200), 400));
+                return $"length {x.Length}/{y.Length} at {at}: twin[{Cut(x)}] rooted[{Cut(y)}]";
+            }
+
             internal string Breakdown()
             {
                 const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
@@ -316,26 +339,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 internal ColdValidationHandle(FineDetachedForeground coordinator, byte[] envelope) { Coordinator = coordinator; Envelope = envelope; }
             }
 
-            // Root verification failure analysis: evaluate each comparison of the independent proof
-            // separately, so a refusal names the exact component. Test-only reflection; no state changes.
-            internal string ExplainProof()
+            // Each comparison of the independent proof, evaluated separately for two coordinators.
+            internal static string Components(FineDetachedForeground a, FineDetachedForeground b)
             {
                 const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
                 object Get(object target, string name) => target.GetType().GetField(name, any)?.GetValue(target) ??
                     target.GetType().GetProperty(name, any)?.GetValue(target);
                 object Call(object target, string name, params object[] args) => target.GetType().GetMethod(name, any).Invoke(target, args);
-                var limits = Limits;
-                var context = NewContext(Time);
-                var head = Live.Session.GetCurrentBytes();
-                var causal = new FineNativeBootstrap.ColdValidation(head, context);
-                while (!causal.Continue(64)) { }
-                var candidate = causal.CreateOccupiedTransition();
-                var restored = new FineNativeBootstrap.ColdValidation(candidate, context);
-                while (!restored.Continue(64)) { }
                 var report = new StringBuilder();
-                report.Append($"causal.IsExactHead={causal.IsExactHead} restored.IsExactHead={restored.IsExactHead} ");
-                var a = (FineDetachedForeground)Get(Get(causal, "replay"), "Coordinator");
-                var b = (FineDetachedForeground)Get(Get(restored, "replay"), "Coordinator");
+                report.Append($"currentIdle={Get(a, "current") == null}/{Get(b, "current") == null} ");
+                report.Append($"boundary={Get(Get(Get(a, "confirmed"), "Clock"), "IsConfirmedBoundary")}/{Get(Get(Get(b, "confirmed"), "Clock"), "IsConfirmedBoundary")} ");
                 var fd = typeof(FineDetachedForeground);
                 foreach (string field in new[] { "sequence", "opportunityPredecessor", "nativeScheduleSeeded", "scheduleProfile", "admitImmediately", "automaticMovement", "reversePartyEnumeration" })
                     report.Append($"{field}={Equals(Get(a, field), Get(b, field))} ");
@@ -369,8 +382,36 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 {
                     bool present = pb.Contains(pair.Key);
                     bool same = present && ((byte[])Call(a, "DerivedIdentity", pair.Value)).AsSpan().SequenceEqual((byte[])Call(b, "DerivedIdentity", pb[pair.Key]));
-                    report.Append($"party{pair.Key}:present={present},derived={same} ");
+                    bool sameAs = present && (bool)Call(pair.Value, "SameAs", pb[pair.Key]);
+                    report.Append($"party{pair.Key}:present={present},derived={same},sameAs={sameAs} ");
                 }
+                report.Append($"exactDifference={FineExactRuntime.Difference(ra, rb) ?? "none"} ");
+                report.Append($"envelope={a.CaptureOccupiedRoot().AsSpan().SequenceEqual(b.CaptureOccupiedRoot())} ");
+                report.Append($"same={a.SameOccupiedState(b)}");
+                return report.ToString();
+            }
+
+            // Root verification failure analysis: evaluate each comparison of the independent proof
+            // separately, so a refusal names the exact component. Test-only reflection; no state changes.
+            internal string ExplainProof()
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+                object Get(object target, string name) => target.GetType().GetField(name, any)?.GetValue(target) ??
+                    target.GetType().GetProperty(name, any)?.GetValue(target);
+                object Call(object target, string name, params object[] args) => target.GetType().GetMethod(name, any).Invoke(target, args);
+                var limits = Limits;
+                var context = NewContext(Time);
+                var head = Live.Session.GetCurrentBytes();
+                var causal = new FineNativeBootstrap.ColdValidation(head, context);
+                while (!causal.Continue(64)) { }
+                var candidate = causal.CreateOccupiedTransition();
+                var restored = new FineNativeBootstrap.ColdValidation(candidate, context);
+                while (!restored.Continue(64)) { }
+                var report = new StringBuilder();
+                report.Append($"causal.IsExactHead={causal.IsExactHead} restored.IsExactHead={restored.IsExactHead} ");
+                var a = (FineDetachedForeground)Get(Get(causal, "replay"), "Coordinator");
+                var b = (FineDetachedForeground)Get(Get(restored, "replay"), "Coordinator");
+                report.Append(Components(a, b));
                 report.Append($"envelope={a.CaptureOccupiedRoot().AsSpan().SequenceEqual(b.CaptureOccupiedRoot())} ");
                 var identity = typeof(FineNativeBootstrap).GetMethod("Identity", any);
                 var cursorA = Get(causal, "replay"); var cursorB = Get(restored, "replay");
@@ -383,6 +424,157 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 report.Append($"starter={sameStarter.Invoke(null, new[] { Get(cursorA, "Starter"), Get(cursorB, "Starter"), limits })} ");
                 report.Append($"proves={causal.ProvesOccupiedTransition(restored)}");
                 return report.ToString();
+            }
+
+            // A no-root twin: an exact copy of the committed head and its receipt, opened cold and
+            // driven through identical wall time. It never takes a root.
+            internal OccupiedRootBench Twin()
+            {
+                var t = new OccupiedRootBench { Fixture = Fixture, Inputs = Inputs, Manifest = Manifest, Floors = Floors, Acquisition = Acquisition };
+                string source = System.IO.Path.GetDirectoryName(Path), directory = source + "-twin";
+                Directory.CreateDirectory(directory);
+                foreach (string file in Directory.GetFiles(source)) File.Copy(file, System.IO.Path.Combine(directory, System.IO.Path.GetFileName(file)));
+                t.Path = System.IO.Path.Combine(directory, System.IO.Path.GetFileName(Path));
+                var preflight = SpatialMigrationFileSystemSelector.Evaluate(t.Path);
+                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+                t.Files = new ObservedFileSystem(preflight.FileSystem);
+                t.Wall.Seconds = Wall.Seconds; t.Wall.Fraction = Wall.Fraction;
+                t.Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds,
+                    Inputs.Bootstrap.timeRules.detectClockSkewSeconds, t.Wall, () => t.Wall.Seconds - 100d + t.Wall.Fraction / 10000000d);
+                t.Context = t.NewContext(t.Time);
+                t.Live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(t.Path, t.Files, t.Context, t.Profile);
+                Assert.That(t.Live.IsSuccess, Is.True, t.Live.Reason);
+                CollectionAssert.AreEqual(Live.Session.GetCurrentBytes(), t.Live.Session.GetCurrentBytes());
+                t.Time.AdoptFineForeground(t.Live);
+                return t;
+            }
+
+            // The validated head coordinator the current lease holds (test-only reflection).
+            internal FineDetachedForeground Coordinator()
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+                object lease = Live.Session.NativeFineContinuation;
+                object proof = lease.GetType().GetField("proof", any).GetValue(lease);
+                object replay = proof.GetType().GetField("replay", any).GetValue(proof);
+                return (FineDetachedForeground)replay.GetType().GetProperty("Coordinator", any).GetValue(replay);
+            }
+
+            internal static SaveData RuntimeOf(FineDetachedForeground coordinator)
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+                object state = typeof(FineDetachedForeground).GetField("confirmed", any).GetValue(coordinator);
+                return (SaveData)state.GetType().GetField("Runtime", any).GetValue(state);
+            }
+
+            // Continuation is bit-identical: the rooted branch and its no-root twin hold the same
+            // coordinator, compared field by field (floating point by bits) and by its exact envelope.
+            // Legitimate differences: publication sequence (+1 per root), root identity, transcript.
+            // The rooted branch against a no-root twin. Expected differences, each asserted:
+            // - publication sequence: one more per root;
+            // - root identity and transcript length (the root retires the transcript prefix);
+            // - admission identity, exactly for manual admissions after the first root. A manual admission
+            //   binds the SHA-256 of the committed predecessor save (genuine input authorization), and the
+            //   rooted lineage's predecessor saves differ from the twin's. The identity is a commitment only:
+            //   no gameplay rule reads it. With those identities exchanged, the complete coordinator state,
+            //   the execution commitment and the exact envelope must be identical.
+            internal void AssertSameExecution(OccupiedRootBench twin)
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Instance;
+                var mine = Coordinator();
+                var other = twin.Coordinator();
+                Assert.That(FineExactRuntime.Difference(RuntimeOf(other), RuntimeOf(mine)), Is.Null, "Runtime, field by field");
+                var stateType = typeof(FineDetachedForeground).GetNestedType("State", BindingFlags.NonPublic);
+                object Confirmed(FineDetachedForeground c) => typeof(FineDetachedForeground).GetField("confirmed", any).GetValue(c);
+                var expeditionsField = stateType.GetField("Expeditions", any | BindingFlags.Public);
+                var mineParties = (System.Collections.IDictionary)expeditionsField.GetValue(Confirmed(mine));
+                var otherParties = (System.Collections.IDictionary)expeditionsField.GetValue(Confirmed(other));
+                Assert.That(mineParties.Keys.Cast<int>(), Is.EquivalentTo(otherParties.Keys.Cast<int>()), "Same expeditions");
+                var expeditionType = typeof(FineDetachedForeground).GetNestedType("Expedition", BindingFlags.NonPublic);
+                var identityField = expeditionType.GetField("Identity", any | BindingFlags.Public);
+                string executionMine = (string)typeof(FineDetachedForeground).GetMethod("NativeExecutionIdentity", any).Invoke(mine, new[] { Confirmed(mine) });
+                string executionOther = (string)typeof(FineDetachedForeground).GetMethod("NativeExecutionIdentity", any).Invoke(other, new[] { Confirmed(other) });
+                var o = twin.Live.Validation.FinePublication;
+                var n = Live.Validation.FinePublication;
+                Assert.That(n.Execution?.Identity, Is.EqualTo(n.Execution == null ? null : executionMine), "Published execution binds the rooted coordinator");
+                Assert.That(o.Execution?.Identity, Is.EqualTo(o.Execution == null ? null : executionOther), "Published execution binds the twin coordinator");
+                var exchanged = new List<(object Party, string Identity)>();
+                try
+                {
+                    foreach (int key in mineParties.Keys.Cast<int>().OrderBy(k => k))
+                    {
+                        object a = mineParties[key], b = otherParties[key];
+                        string ia = (string)identityField.GetValue(a), ib = (string)identityField.GetValue(b);
+                        bool provenance = LastSequenceBeforeRoot.HasValue && key > LastSequenceBeforeRoot.Value;
+                        if (!provenance) { Assert.That(ia, Is.EqualTo(ib), $"Admission identity of run {key} (before any root)"); continue; }
+                        Assert.That(ia, Is.Not.EqualTo(ib), $"Admission identity of run {key} binds the rooted lineage's predecessor");
+                        exchanged.Add((a, ia));
+                        identityField.SetValue(a, ib);
+                    }
+                    if (!other.SameOccupiedState(mine)) Assert.Fail("Complete coordinator state: " + Components(other, mine));
+                    CollectionAssert.AreEqual(other.CaptureOccupiedRoot(), mine.CaptureOccupiedRoot(), "Exact envelope");
+                    Assert.That((string)typeof(FineDetachedForeground).GetMethod("NativeExecutionIdentity", any).Invoke(mine, new[] { Confirmed(mine) }),
+                        Is.EqualTo(executionOther), "Execution commitment, admission provenance exchanged");
+                }
+                finally
+                {
+                    foreach (var (party, identity) in exchanged) identityField.SetValue(party, identity);
+                }
+                Assert.That(executionMine == executionOther, Is.EqualTo(exchanged.Count == 0), "Execution commitments differ only by admission provenance");
+                Assert.That(n.Execution?.TerminalCount, Is.EqualTo(o.Execution?.TerminalCount));
+                // The confirmed primary binds the execution commitment (fineConfirmedExecution), so it differs
+                // exactly by that commitment and is otherwise identical.
+                string primaryMine = PrimaryText(), primaryOther = twin.PrimaryText();
+                string Bound(string text, string execution)
+                {
+                    string field = "\"fineConfirmedExecution\":\"" + execution + "\"";
+                    Assert.That(text.Split(new[] { field }, StringSplitOptions.None).Length, Is.EqualTo(2), "Primary binds its own execution commitment");
+                    return text.Replace(field, "\"fineConfirmedExecution\":\"<execution>\"");
+                }
+                if (n.Execution != null)
+                {
+                    string difference = FirstDifference(Bound(primaryOther, executionOther), Bound(primaryMine, executionMine));
+                    if (difference != null) Assert.Fail("Confirmed primary beyond the execution commitment: " + difference);
+                }
+                Assert.That(n.Reference.ConfirmedIdentity == o.Reference.ConfirmedIdentity, Is.EqualTo(primaryMine == primaryOther), "Confirmed identity follows the primary");
+                Assert.That(n.Reference.AcceptedThrough, Is.EqualTo(o.Reference.AcceptedThrough));
+                Assert.That(n.Reference.ProcessedThrough, Is.EqualTo(o.Reference.ProcessedThrough));
+                Assert.That(n.Reference.ClosedThrough, Is.EqualTo(o.Reference.ClosedThrough));
+                // A projection holds no execution commitment; if it ever did, it would differ exactly by it.
+                Assert.That(JsonUtility.ToJson(Live.RuntimeProjection).Replace(executionMine, "<execution>"),
+                    Is.EqualTo(JsonUtility.ToJson(twin.Live.RuntimeProjection).Replace(executionOther, "<execution>")), "Runtime projection");
+                Assert.That(n.Sequence, Is.EqualTo(o.Sequence + Roots), "Publication sequence: one per root");
+                if (Roots > 0)
+                {
+                    Assert.That(n.Reference.RootIdentity, Is.Not.EqualTo(o.Reference.RootIdentity), "Root identity");
+                    Assert.That(n.Reference.Inputs.Count, Is.LessThan(o.Reference.Inputs.Count), "Transcript provenance");
+                }
+                ProvenanceExchanged = Math.Max(ProvenanceExchanged, exchanged.Count);
+            }
+
+            internal int ProvenanceExchanged;
+
+            internal static System.Collections.IDictionary ConfirmedExpeditions(FineDetachedForeground coordinator)
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+                object confirmed = typeof(FineDetachedForeground).GetField("confirmed", any).GetValue(coordinator);
+                return (System.Collections.IDictionary)confirmed.GetType().GetField("Expeditions", any).GetValue(confirmed);
+            }
+
+            // Size terms for the root-size formula: per spatial floor, history and the remaining primary.
+            internal string Terms()
+            {
+                var runtime = RuntimeOf(Coordinator());
+                var floors = runtime.validatedCanonicalSpatialState.Floors.Select(floor => JsonUtility.ToJson(floor).Length).ToArray();
+                var outcomes = runtime.runHistory.RecentOutcomes ?? Array.Empty<RunOutcomeRecord>();
+                int history = JsonUtility.ToJson(runtime.runHistory).Length;
+                int main = JsonUtility.ToJson(runtime).Length;
+                int lifecycle = JsonUtility.ToJson(runtime.validatedCanonicalSpatialState.LifecycleAndOwnership).Length;
+                return $"floors={floors.Length} spatialFloor=[{string.Join(",", floors)}] lifecycle={lifecycle} " +
+                    $"corridor={(runtime.corridorContent == null ? 0 : JsonUtility.ToJson(runtime.corridorContent).Length)} " +
+                    $"branchKnowledge={(runtime.sharedBranchKnowledge == null ? 0 : JsonUtility.ToJson(runtime.sharedBranchKnowledge).Length)} " +
+                    $"floorKnowledge={(runtime.sharedFloorKnowledge == null ? 0 : JsonUtility.ToJson(runtime.sharedFloorKnowledge).Length)} " +
+                    $"historyEntries={outcomes.Length} history={history} meanOutcome={(outcomes.Length == 0 ? 0 : outcomes.Sum(o => JsonUtility.ToJson(o).Length) / outcomes.Length)} " +
+                    $"mainOther={main - history}";
             }
 
             // A fresh restore of the head, from which the coordinator can be measured.

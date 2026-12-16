@@ -1460,7 +1460,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var config = inputs.Configuration;
             var rules = inputs.Progression.Combat;
             var snapshot = Capture(state.Runtime, state.Continuity);
-            byte[] admissionRuntime = native ? RecordRuntime(state.Runtime) : null;
+            byte[] admissionRuntime = native ? RecordExactRuntime(state.Runtime) : null;
             byte[] admissionContinuity = native ? ContinuityBytes(state.Continuity) : null;
             string runId = RunSimulationService.RunId(nextSequence);
             var roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);

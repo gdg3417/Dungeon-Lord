@@ -70,17 +70,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ReferenceEquals(runtime.canonicalSpatialAuthority, spatial.Authority) ||
                 !ReferenceEquals(runtime.spatialFloors, spatial.Floors))
                 throw new InvalidOperationException(RootInvalid);
+            string main = JsonUtility.ToJson(runtime), place = JsonUtility.ToJson(spatial);
+            bool pending = runtime.researchPending == null, progress = runtime.researchProgress == null;
+            bool blueprint = runtime.researchBlueprint == null, summary = runtime.lastOfflineSummary == null;
+            string corridor = runtime.corridorContent == null ? null : JsonUtility.ToJson(runtime.corridorContent);
+            string branch = runtime.sharedBranchKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedBranchKnowledge);
+            string floor = runtime.sharedFloorKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedFloorKnowledge);
+            // The text alone is not exact: carry the bits of every serialized floating-point value,
+            // read from the live runtime along the shape a decode of this text reproduces.
+            var decoded = DecodeRuntime(main, pending, progress, blueprint, summary, place, corridor, branch, floor);
+            long[] exact = FineExactRuntime.CollectFloats(ExactRoots(decoded).Zip(ExactRoots(runtime), (d, l) => (d, l)));
             return RunCheckpointCodec.Bytes(writer =>
             {
-                RunCheckpointCodec.Text(writer, JsonUtility.ToJson(runtime));
-                writer.Write(runtime.researchPending == null); writer.Write(runtime.researchProgress == null);
-                writer.Write(runtime.researchBlueprint == null); writer.Write(runtime.lastOfflineSummary == null);
-                RunCheckpointCodec.Text(writer, JsonUtility.ToJson(spatial));
-                RunCheckpointCodec.Text(writer, runtime.corridorContent == null ? null : JsonUtility.ToJson(runtime.corridorContent));
-                RunCheckpointCodec.Text(writer, runtime.sharedBranchKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedBranchKnowledge));
-                RunCheckpointCodec.Text(writer, runtime.sharedFloorKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedFloorKnowledge));
+                RunCheckpointCodec.Text(writer, main);
+                writer.Write(pending); writer.Write(progress);
+                writer.Write(blueprint); writer.Write(summary);
+                RunCheckpointCodec.Text(writer, place);
+                RunCheckpointCodec.Text(writer, corridor);
+                RunCheckpointCodec.Text(writer, branch);
+                RunCheckpointCodec.Text(writer, floor);
+                FineExactRuntime.WriteFloats(writer, exact);
             });
         }
+
+        // The serialized graphs of a runtime record, in record order.
+        private static object[] ExactRoots(SaveData runtime) => new object[] {
+            runtime, runtime.validatedCanonicalSpatialState, runtime.corridorContent,
+            runtime.sharedBranchKnowledge, runtime.sharedFloorKnowledge };
 
         private static SaveData ReadRuntime(byte[] bytes)
         {
@@ -90,7 +106,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool blueprint = RunCheckpointCodec.Flag(reader), summary = RunCheckpointCodec.Flag(reader);
             string spatial = RunCheckpointCodec.Text(reader), corridor = RunCheckpointCodec.Text(reader);
             string branch = RunCheckpointCodec.Text(reader), floor = RunCheckpointCodec.Text(reader);
+            long[] exact = FineExactRuntime.ReadFloats(reader, bytes.Length / sizeof(long));
             RunCheckpointCodec.End(reader);
+            var runtime = DecodeRuntime(main, pending, progress, blueprint, summary, spatial, corridor, branch, floor);
+            FineExactRuntime.ApplyFloats(ExactRoots(runtime), exact);
+            // Strict: the record must be the exact encoding of what it restores, bits included.
+            if (!bytes.AsSpan().SequenceEqual(RecordRuntime(runtime))) throw new InvalidDataException(RootInvalid);
+            return runtime;
+        }
+
+        private static SaveData DecodeRuntime(string main, bool pending, bool progress, bool blueprint, bool summary,
+            string spatial, string corridor, string branch, string floor)
+        {
             if (main == null || spatial == null) throw new InvalidDataException(RootInvalid);
             var runtime = JsonUtility.FromJson<SaveData>(main);
             if (runtime == null) throw new InvalidDataException(RootInvalid);
@@ -107,9 +134,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     JsonUtility.FromJson<CorridorContentAuthority>(corridor) ?? throw new InvalidDataException(RootInvalid));
             if (branch != null) runtime.sharedBranchKnowledge = JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(branch);
             if (floor != null) runtime.sharedFloorKnowledge = JsonUtility.FromJson<SharedFloorKnowledgeAuthority>(floor);
-            // Strict: the record must be the exact encoding of what it restores.
-            if (!bytes.AsSpan().SequenceEqual(RecordRuntime(runtime))) throw new InvalidDataException(RootInvalid);
             return runtime;
+        }
+
+        // The runtime record of a live runtime, refused unless its restoration equals the live runtime
+        // field by field (floating point by bits), whatever the codec writes.
+        private static byte[] RecordExactRuntime(SaveData runtime)
+        {
+            byte[] record = RecordRuntime(runtime);
+            if (FineExactRuntime.Difference(runtime, ReadRuntime(record)) != null) throw new InvalidOperationException(RootInvalid);
+            return record;
         }
 
         private ContractJsonNode ParseRootNode(byte[] bytes)
@@ -156,7 +190,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(visits.Length);
                 writer.Write(s.Clock.AcceptedThrough.Milliseconds);
                 WriteFineTime(writer, s.Clock.ProcessedThrough);
-                RunCheckpointCodec.Blob(writer, RecordRuntime(s.Runtime));
+                RunCheckpointCodec.Blob(writer, RecordExactRuntime(s.Runtime));
                 RunCheckpointCodec.Blob(writer, ApparatusBytes(s.Apparatus));
                 RunCheckpointCodec.Blob(writer, ContinuityBytes(s.Continuity));
                 writer.Write(s.TickOrdinal); writer.Write(s.FundingRevision); writer.Write(s.OpportunityOrdinal);
@@ -487,7 +521,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             var state = new State {
                 Clock = FineForegroundClock.RestoreConfirmed(accepted, processed), Apparatus = apparatus,
-                Runtime = CopyRuntime(runtime), Continuity = header.Continuity.Copy(),
+                // A second exact decode, not a codec copy: the restored runtime must equal the captured one bit for bit.
+                Runtime = ReadRuntime(runtimeBytes), Continuity = header.Continuity.Copy(),
                 TickOrdinal = reader.ReadInt64(), FundingRevision = reader.ReadInt64(), OpportunityOrdinal = reader.ReadInt64(),
                 TerminalCount = reader.ReadInt32(), NextOpportunity = ReadNullable(reader), LastOpportunity = ReadNullable(reader),
                 PendingMaintenance = ReadFineTime(reader), MaintenanceGeneration = reader.ReadInt32(),
@@ -760,7 +795,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !confirmed.Clock.IsConfirmedBoundary || !other.confirmed.Clock.IsConfirmedBoundary ||
                 !Matches(confirmed, other.confirmed) || NativeExecutionIdentity(confirmed) != other.NativeExecutionIdentity(other.confirmed) ||
                 !VisitIdentity().AsSpan().SequenceEqual(other.VisitIdentity()) ||
-                !RecordRuntime(confirmed.Runtime).AsSpan().SequenceEqual(RecordRuntime(other.confirmed.Runtime)))
+                !RecordRuntime(confirmed.Runtime).AsSpan().SequenceEqual(RecordRuntime(other.confirmed.Runtime)) ||
+                FineExactRuntime.Difference(confirmed.Runtime, other.confirmed.Runtime) != null)
                 return false;
             foreach (var pair in confirmed.Expeditions)
                 if (!DerivedIdentity(pair.Value).AsSpan().SequenceEqual(other.DerivedIdentity(other.confirmed.Expeditions[pair.Key])))

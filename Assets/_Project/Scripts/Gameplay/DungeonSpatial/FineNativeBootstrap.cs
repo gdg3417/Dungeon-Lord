@@ -231,9 +231,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var limits = context.Limits.Serialized;
                 var primary = cursor.Primary();
                 if (Identity(primary, limits) != reference.ConfirmedIdentity) throw new InvalidDataException(Invalid);
+                // The envelope is captured from the causal coordinator itself, never from a fork: a fork copies
+                // the runtime through the codec, which can move a double by one unit in the last place, and the
+                // restored coordinator must equal the causal one exactly. Capture is read-only.
                 var record = new OccupiedRootRecord {
-                    Template = cursor.Template, Primary = primary, Funding = cursor.Coordinator.RootFundingRevision,
-                    ReplayableFrom = cursor.Coordinator.NextSequence, Envelope = cursor.Coordinator.CaptureOccupiedRoot()
+                    Template = cursor.Template, Primary = primary, Funding = replay.Coordinator.RootFundingRevision,
+                    ReplayableFrom = replay.Coordinator.NextSequence, Envelope = replay.Coordinator.CaptureOccupiedRoot()
                 };
                 var prior = new FineReferenceRootTransition(reference.RootIdentity, SpatialContractSha256.Compute(reference.Encode(limits)));
                 var root = WriteOccupiedRoot(record, prior, limits);
