@@ -20,6 +20,8 @@ import xml.etree.ElementTree as ET
 import qualification_inputs as inputs
 import qualification_planned_stop as planned_stop
 import qualification_windows as win
+import storage_budget
+import storage_windows
 
 _detached_processes = []  # Keep launch handles alive; ownership is in durable records.
 
@@ -78,6 +80,7 @@ class Lease:
     def __init__(self, project):
         # Unity owns and may clear Temp during Editor startup. Reservation and
         # execution-lock identity must outlive that lifecycle, including failure.
+        self.project = project
         self.base = project / 'TestResults/qualification-supervisor-reservation'
         self.legacy_base = project / 'Temp/qualification-supervisor'
         inputs.no_redirect(self.base)
@@ -85,19 +88,26 @@ class Lease:
         self.base.mkdir(parents=True, exist_ok=True)
 
     def __enter__(self):
-        self.stream = (self.base / 'execution.lock').open('a+b')
-        self.stream.seek(0)
+        self.storage_lock = storage_windows.project_lock(self.project)
+        self.storage_lock.__enter__()
         try:
+            self.stream = (self.base / 'execution.lock').open('a+b')
+            self.stream.seek(0)
             msvcrt.locking(self.stream.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            self.stream.close()
-            raise ValueError('Another campaign supervisor owns this project') from None
+        except BaseException:
+            if getattr(self, 'stream', None):
+                self.stream.close()
+            self.storage_lock.__exit__(*sys.exc_info())
+            raise
         return self
 
     def __exit__(self, *unused):
-        self.stream.seek(0)
-        msvcrt.locking(self.stream.fileno(), msvcrt.LK_UNLCK, 1)
-        self.stream.close()
+        try:
+            self.stream.seek(0)
+            msvcrt.locking(self.stream.fileno(), msvcrt.LK_UNLCK, 1)
+        finally:
+            self.stream.close()
+            self.storage_lock.__exit__(None, None, None)
 
     def claim(self, campaign):
         legacy = self.legacy_base / 'active.json'
@@ -110,7 +120,11 @@ class Lease:
         atomic(path, dict(campaign=str(campaign)))
 
     def release(self, campaign):
-        atomic(self.base / 'active.json', dict(campaign=None, previous=str(campaign)))
+        path = self.base / 'active.json'
+        inputs.no_redirect(path)
+        if read(path).get('campaign') != str(campaign):
+            raise ValueError('Reservation ownership changed')
+        atomic(path, dict(campaign=None, previous=str(campaign)))
 
 
 def validate_plan(plan):
@@ -174,6 +188,8 @@ def create(project, plan, selection):
     project = Path(project).absolute()
     inputs.no_redirect(project)
     validate_plan(plan)
+    if plan['purpose'] == 'qualification':
+        storage_budget.warn(project)
     if git(project, 'rev-parse', 'HEAD') != plan['source_sha']:
         raise ValueError('Invalid source SHA')
     if not re.fullmatch('[0-9a-f]{40}', plan['source_sha']):
@@ -196,7 +212,9 @@ def create(project, plan, selection):
                      supervisor_tools={str(Path(__file__).resolve()): digest(__file__),
                                        str(Path(win.__file__).resolve()): digest(win.__file__),
                                        str(Path(planned_stop.__file__).resolve()): digest(planned_stop.__file__),
-                                       str(Path(inputs.__file__).resolve()): digest(inputs.__file__)})
+                                       str(Path(inputs.__file__).resolve()): digest(inputs.__file__),
+                                       str(Path(storage_budget.__file__).resolve()): digest(storage_budget.__file__),
+                                       str(Path(storage_windows.__file__).resolve()): digest(storage_windows.__file__)})
     # Validate before claiming project ownership; bad plans cannot strand a lease.
     paths = {s['command'][0] for s in ordered} | set(plan.get('tools', {}))
     state['tools'] = {str(Path(p).absolute()): digest(p) for p in paths}
@@ -450,6 +468,7 @@ def run(campaign):
     campaign, state = load(campaign)
     with Lease(Path(state['project'])) as lease:
         campaign, state = load(campaign)
+        require_open(campaign)
         if state['status'] in ('PASSED', 'FAILED', 'INCOMPLETE'):
             raise ValueError('Terminal/uncertain campaign cannot be relaunched; inspect status')
         lease.claim(campaign)
@@ -499,6 +518,14 @@ def status(campaign):
     campaign, state = load(campaign)
     result = dict(campaign=state['id'], path=str(campaign), recorded_status=state['status'],
                   status=state['status'], stages={})
+    marker = campaign / 'historical-abandonment.json'
+    inputs.no_redirect(marker)
+    if marker.exists():
+        disposition = read(marker)
+        if disposition['campaign_sha256'] != digest(campaign / 'campaign.json'):
+            raise ValueError('Original campaign changed after historical disposition')
+        result.update(status='INCOMPLETE', historical_disposition=disposition['status'])
+        return result
     try:
         if state['status'] == 'RUNNING' and not win.matches(state.get('supervisor_process')):
             result['status'] = 'INCOMPLETE'
@@ -547,6 +574,9 @@ def launch(campaign, resume=False):
     campaign, state = load(campaign)
     with Lease(Path(state['project'])) as lease:
         campaign, state = load(campaign)
+        require_open(campaign)
+        if state['plan']['purpose'] == 'qualification':
+            storage_budget.warn(state['project'])
         if state['status'] not in ('READY', 'RUNNING'):
             raise ValueError('Cannot launch terminal campaign')
         lease.claim(campaign)
@@ -588,12 +618,21 @@ def resume(campaign):
     return launch(campaign, resume=True)
 
 
+def require_open(campaign):
+    marker = campaign / 'historical-abandonment.json'
+    inputs.no_redirect(marker)
+    if marker.exists():
+        raise ValueError('Historical campaign has an abandonment record')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['create', 'launch', 'resume', 'run', 'status', 'cancel', '_host', '_dispatch'])
+    parser.add_argument('action', choices=['create', 'launch', 'resume', 'run', 'status', 'cancel',
+                                           'abandon', '_host', '_dispatch'])
     parser.add_argument('path')
     parser.add_argument('extra', nargs='?')
     parser.add_argument('--selection')
+    parser.add_argument('--authorization')
     args = parser.parse_args()
     try:
         if args.action == '_host': return child_host(args.path, args.extra)
@@ -602,6 +641,11 @@ def main():
             result = run(args.path)
             print(json.dumps(result, indent=2))
             return 0 if result['status'] == 'PASSED' else 1
+        if args.action == 'abandon':
+            import qualification_abandonment
+            result = qualification_abandonment.abandon(args.path, args.extra, args.authorization)
+            print(json.dumps(result, indent=2))
+            return 0
         if args.action == 'create':
             result = dict(campaign=str(create(args.path, read(args.extra), args.selection)))
         else: result = globals()[args.action](args.path)

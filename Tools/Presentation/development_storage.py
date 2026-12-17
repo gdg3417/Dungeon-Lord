@@ -1,0 +1,448 @@
+"""Plan and execute exact, owner-authorized Windows development artifact retirement."""
+import argparse
+from contextlib import ExitStack
+import datetime as dt
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+import qualification_inputs as inputs
+import storage_budget as budget
+import storage_windows as windows
+
+PERIODS = dict(success=14, failure=30, build=14, generated=0, worktree=0, archive=0)
+PROTECTED = {'active', 'retained', 'protected'}
+SAFE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}')
+SHA256 = re.compile(r'[a-f0-9]{64}')
+RESULT_ROOTS = {'TestResults', 'Builds', 'Logs', 'Temp'}
+RESERVATIONS = ('TestResults/qualification-supervisor-reservation', 'Temp/qualification-supervisor')
+
+
+def require(condition, reason, detail=''):
+    if not condition:
+        raise ValueError(f'{reason}: {detail}')
+
+
+def check_id(value):
+    require(isinstance(value, str) and SAFE_ID.fullmatch(value), 'invalid-id', value)
+
+
+def utc():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def timestamp(text):
+    value = dt.datetime.fromisoformat(text)
+    require(value.utcoffset() is not None, 'missing-timezone', text)
+    return value
+
+
+def path_at(text):
+    text = os.fspath(text)
+    path = Path(text)
+    require(re.fullmatch(r'[A-Za-z]:[\\/].+', text) and path.is_absolute()
+            and not re.search(r'(^|[\\/])\.{1,2}([\\/]|$)', text)
+            and all(not re.search(r'[<>:"|?*]|[ .]$', part) and not Path(part).is_reserved()
+                    for part in path.parts[1:]), 'unsafe-path', text)
+    inputs.no_redirect(path)
+    require(windows.local_drive(path) and path.resolve().parts[1:] == path.parts[1:],
+            'redirected-or-aliased-path', text)
+    return path
+
+
+def within(path, parent):
+    return path != parent and path.is_relative_to(parent)
+
+
+def overlap(left, right):
+    return left.is_relative_to(right) or right.is_relative_to(left)
+
+
+def deduplicate(paths):
+    selected = []
+    for path in sorted(set(paths), key=lambda item: (len(item.parts), item)):
+        if not any(path.is_relative_to(parent) for parent in selected):
+            selected.append(path)
+    return selected
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def unique_pairs(pairs):
+    data = {}
+    for key, value in pairs:
+        require(key not in data, 'duplicate-json-key', key)
+        data[key] = value
+    return data
+
+
+def read(path):
+    data = path_at(path).read_bytes()
+    return json.loads(data, object_pairs_hook=unique_pairs), hashlib.sha256(data).hexdigest()
+
+
+def classify(row, now):
+    disposition = row['disposition']
+    if disposition in PROTECTED:
+        return disposition
+    kind = row['kind']
+    require(kind in PERIODS and disposition == 'retire', 'invalid-disposition', disposition)
+    closed = timestamp(row['closed_utc'])
+    if now < closed + dt.timedelta(days=PERIODS[kind]):
+        return 'retained'
+    return {'generated': 'regenerable', 'archive': 'redundant'}.get(kind, 'expired')
+
+
+def git(project, *args, allowed=(0,)):
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith('GIT_')}
+    env['GIT_OPTIONAL_LOCKS'] = '0'
+    result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-C', str(project), *args],
+                            capture_output=True, env=env)
+    require(result.returncode in allowed, 'git-inspection-failed', result.stderr.decode(errors='replace'))
+    return result.stdout
+
+
+def worktrees(repo):
+    result = []
+    for block in git(repo, 'worktree', 'list', '--porcelain', '-z').split(b'\0\0'):
+        fields = {}
+        for field in filter(None, block.decode().split('\0')):
+            key, _, value = field.partition(' ')
+            fields[key] = value
+        if fields:
+            result.append(fields)
+    return result
+
+
+def source_check(entry, project, target, staged=None):
+    require(Path(os.fsdecode(git(project, 'rev-parse', '--show-toplevel').strip())) == project,
+            'not-project-root', project)
+    require(git(project, 'rev-parse', 'HEAD').decode().strip() == entry['head'],
+            'source-drift', project)
+    if entry['kind'] == 'worktree':
+        repo = path_at(entry['repository'])
+        records = worktrees(repo)
+        row = next((row for row in records[1:] if Path(row['worktree']) == project), {})
+        require(row.get('HEAD') == entry['head'] and not {'locked', 'prunable'} & row.keys(),
+                'not-removable-linked-worktree', project)
+        require(Path(records[0]['worktree']) == repo, 'require-primary-repository', repo)
+        require(not git(project, 'status', '--porcelain=v1', '-z', '--untracked-files=all',
+                        '--ignore-submodules=none'),
+                'worktree-has-local-material', project)
+        ignored = git(project, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z')
+        scopes = [path_at(project / name) for name in entry['reviewed_ignored_scopes']]
+        require(all(within(scope, project) for scope in scopes) and all(
+            any((project / os.fsdecode(name)).is_relative_to(scope) for scope in scopes)
+            for name in ignored.split(b'\0') if name), 'unreviewed-ignored-material', project)
+        require(all(line.startswith(b'H ') for line in git(project, 'ls-files', '-v', '-z').split(b'\0') if line)
+                and not any(line.startswith(b'160000 ') for line in git(
+                    project, 'ls-files', '--stage', '-z').split(b'\0')),
+                'worktree-has-hidden-index-state-or-submodules', project)
+        ref = entry['preserved_ref']
+        require(ref.startswith(('refs/heads/', 'refs/remotes/', 'refs/tags/')),
+                'invalid-preserved-ref', ref)
+        require(git(repo, 'rev-parse', '--verify', ref + '^{commit}').decode().strip() == entry['preserved_commit'],
+                'preserved-ref-drift', ref)
+        git(repo, 'merge-base', '--is-ancestor', entry['head'], entry['preserved_commit'])
+    else:
+        relative = target.relative_to(project).as_posix()
+        if entry['kind'] == 'generated':
+            require(relative in {'Library', 'Logs', 'obj'}, 'unrecognized-generated-scope', target)
+        else:
+            parts = Path(relative).parts
+            require(len(parts) >= 2 and parts[0] in RESULT_ROOTS
+                    and not parts[1].startswith('qualification-supervisor'),
+                    'unsafe-output-scope', target)
+            if entry['kind'] == 'archive':
+                require(target.suffix.lower() in {'.zip', '.7z', '.tar', '.gz'} and (staged or target).is_file(),
+                        'invalid-archive', target)
+        require(not any(Path(os.fsdecode(name)).is_relative_to(Path(relative))
+                        for name in git(project, 'ls-files', '-z').split(b'\0') if name),
+                'tracked-target', target)
+        require(git(project, 'check-ignore', '-z', '--', relative, allowed=(0, 1)),
+                'target-not-ignored', target)
+
+
+def inspect(path, *, hash_file=True):
+    info = path.lstat()
+    require(not budget.redirected(info), 'redirected-descendant', path)
+    identity = dict(device=info.st_dev, inode=info.st_ino)
+    if stat.S_ISDIR(info.st_mode):
+        return dict(identity, type='dir')
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, 'aliased-or-nonregular-file', path)
+    value = dict(identity, type='file', size=info.st_size, modified=info.st_mtime_ns)
+    if hash_file:
+        windows.assert_no_named_streams(path)
+        value['sha256'] = digest(path)
+        after = path.lstat()
+        require((after.st_ino, after.st_size, after.st_mtime_ns) ==
+                (info.st_ino, info.st_size, info.st_mtime_ns), 'changed-during-inventory', path)
+    return value
+
+
+def snapshot(target, git_worktree=False):
+    items = {}
+    pending = [target]
+    while pending:
+        path = pending.pop()
+        name = path.relative_to(target).as_posix()
+        # Directories are walked without following links. Git administers the
+        # sole worktree pointer via its supported remove command.
+        require((git_worktree and name == '.git' and path.is_file())
+                or '.git' not in (part.casefold() for part in path.relative_to(target).parts),
+                'nested-git-metadata', path)
+        require(path.name.casefold() != 'save_primary.json' and
+                (git_worktree or 'qualification-supervisor-reservation' not in path.parts),
+                'protected-material-path', path)
+        item = items[name] = inspect(path)
+        if item['type'] == 'dir':
+            pending.extend(sorted(path.iterdir(), reverse=True))
+    return items
+
+
+def references(rows, targets=()):
+    for row in rows:
+        path = path_at(row['path'])
+        require(path.is_file() and not any(overlap(path, target) for target in targets),
+                'missing-or-retiring-dependency', path)
+        require(SHA256.fullmatch(row['sha256']) and digest(path) == row['sha256'],
+                'dependency-drift', path)
+        require(row.get('role'), 'dependency-role-required', path)
+
+
+def check_entries(manifest, now):
+    require(manifest['schema'] == 1 and manifest['status'] in {'reviewable', 'sealed'},
+            'manifest-not-reviewable')
+    check_id(manifest['id'])
+    require(manifest['entries'], 'empty-manifest')
+    ids, scopes = set(), []
+    for entry in manifest['entries']:
+        check_id(entry['id'])
+        require(entry['id'] not in ids, 'duplicate-entry-id', entry['id'])
+        ids.add(entry['id'])
+        require(classify(entry, now) not in PROTECTED, 'ineligible-disposition', entry['id'])
+        target, root, project = (path_at(entry[key]) for key in ('path', 'allowed_root', 'project'))
+        is_worktree = entry['kind'] == 'worktree'
+        require(within(target, root) and (target == project if is_worktree else within(target, project)),
+                'target-outside-scope', target)
+        require(not any(part.casefold() == '.git' for part in target.parts)
+                and not Path(__file__).is_relative_to(target)
+                and not Path.cwd().is_relative_to(target), 'protected-execution-path', target)
+        require(entry.get('owner') and entry['owner'].strip().casefold() not in {'unknown', 'uncertain'}
+                and all(entry.get(key, '').strip() for key in (
+                    'reason', 'ownership_release', 'dependency_disposition', 'material_preservation')),
+                'unverified-closeout', target)
+        require('hold' not in entry and not any(overlap(target, path) for _, _, path in scopes),
+                'held-or-overlapping-target', target)
+        scopes.append((entry, project, target))
+    return scopes
+
+
+def authorize(manifest, sha, authorization, now):
+    require(authorization['manifest_sha256'] == sha and authorization['manifest_id'] == manifest['id']
+            and authorization['owner'].strip() and authorization['approval_record'].strip()
+            and timestamp(authorization['approved_utc']) <= now < timestamp(authorization['expires_utc']),
+            'authorization-invalid-or-expired')
+
+
+def reservations(project, stack):
+    for relative in RESERVATIONS:
+        directory = path_at(project / relative)
+        active = path_at(directory / 'active.json')
+        lock = path_at(directory / 'execution.lock')
+        stack.enter_context(windows.existing_lock(lock))
+        if active.exists():
+            row, _ = read(active)
+            require('campaign' in row and row['campaign'] is None, 'active-reservation', active)
+
+
+def save_json(path, value):
+    # Same-volume replace, with a flushed, exclusive temporary file.
+    import uuid
+    temp = path_at(path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp'))
+    with temp.open('x', encoding='utf-8', newline='\n') as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temp, path)
+
+
+def seal(manifest, now):
+    require(manifest['status'] == 'reviewable', 'expected-reviewable-manifest')
+    scopes = check_entries(manifest, now)
+    targets = [target for _, _, target in scopes]
+    for entry, project, target in scopes:
+        references(entry['retained'], targets)
+        with ExitStack() as stack:
+            stack.enter_context(windows.project_lock(project))
+            reservations(project, stack)
+            windows.assert_quiet(project, target, windows.process_snapshot())
+            source_check(entry, project, target)
+            entry['snapshot'] = snapshot(target, entry['kind'] == 'worktree')
+            entry['logical_bytes'] = sum(item.get('size', 0) for item in entry['snapshot'].values())
+    manifest['status'] = 'sealed'
+    manifest['sealed_utc'] = now.isoformat()
+    return manifest
+
+
+def execute(manifest, sha, authorization, receipt_dir, now):
+    require(manifest['status'] == 'sealed', 'manifest-unsealed')
+    authorize(manifest, sha, authorization, now)
+    scopes = check_entries(manifest, now)
+    targets = [target for _, _, target in scopes]
+    require(receipt_dir.is_dir() and not any(overlap(receipt_dir, target) for target in targets),
+            'unsafe-receipt-directory', receipt_dir)
+    results = []
+    for entry, project, target in scopes:
+        journal = receipt_dir / f'{manifest["id"]}-{entry["id"]}.json'
+        try:
+            with windows.project_lock(project):
+                results.append(retire(entry, project, target, sha, authorization, journal, targets))
+        except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
+            results.append(dict(path=str(target), status='blocked', reason=str(error), receipt=str(journal)))
+    return results
+
+
+def retire(entry, project, target, sha, authorization, journal, targets):
+    journal = path_at(journal)
+    existing = journal.exists()
+    state = read(journal)[0] if existing else {}
+    if existing:
+        require(state['sha256'] == sha and state['path'] == str(target)
+                and state['status'] in {'prepared', 'staged', 'removed'},
+                'receipt-mismatch', journal)
+    quarantine = path_at(target.with_name('.dl-retiring-' + journal.stem))
+    require(not any(overlap(quarantine, path) for path in targets), 'quarantine-conflict', quarantine)
+    require(not overlap(quarantine, journal), 'receipt-conflict', journal)
+    if state.get('status') == 'removed':
+        require(not target.exists() and not quarantine.exists(), 'recreated-target', target)
+        return state
+    references(entry['retained'], targets + [quarantine])
+    is_worktree = entry['kind'] == 'worktree'
+    with ExitStack() as stack:
+        reservations(project, stack)
+        windows.assert_quiet(project, target, windows.process_snapshot())
+        if not existing:
+            require(not quarantine.exists(), 'quarantine-already-exists', quarantine)
+            source_check(entry, project, target)
+            require(snapshot(target, is_worktree) == entry['snapshot'], 'target-drift', target)
+            state = dict(sha256=sha, path=str(target), id=entry['id'], kind=entry['kind'],
+                         quarantine=str(quarantine), reason=entry['reason'], retained=entry['retained'],
+                         dependency_disposition=entry['dependency_disposition'],
+                         original_identity=entry['snapshot']['.'], owner=authorization['owner'],
+                         approval_record=authorization['approval_record'], status='prepared',
+                         logical_bytes=entry['logical_bytes'], before=budget.capacity(target.parent),
+                         started_utc=utc().isoformat())
+            save_json(journal, state)
+        if is_worktree:
+            if target.exists():
+                source_check(entry, project, target)
+                require(snapshot(target, True) == entry['snapshot'], 'target-drift', target)
+                # Windows cannot remove its open lock file. The outer project
+                # mutex continues excluding current supervisors through removal.
+                stack.close()
+                git(path_at(entry['repository']), 'worktree', 'remove', '--', str(target))
+            require(not target.exists() and not any(
+                Path(row['worktree']) == target for row in worktrees(path_at(entry['repository']))),
+                'worktree-removal-incomplete', target)
+        else:
+            if target.exists():
+                require(state['status'] == 'prepared' and not quarantine.exists(), 'retry-conflict', target)
+                source_check(entry, project, target)
+                require(snapshot(target) == entry['snapshot'], 'target-drift', target)
+                target.rename(quarantine)
+            if state['status'] == 'prepared':
+                require(snapshot(quarantine) == entry['snapshot'], 'quarantine-drift', quarantine)
+                state['status'] = 'staged'
+                save_json(journal, state)
+            if quarantine.exists():
+                source_check(entry, project, target, staged=quarantine)
+                remove_staged(quarantine, entry['snapshot'])
+        state.update(status='removed', after=budget.capacity(target.parent), finished_utc=utc().isoformat())
+        state['free_bytes_delta'] = state['after']['free_bytes'] - state['before']['free_bytes']
+        save_json(journal, state)
+        return state
+
+
+def remove_staged(quarantine, expected):
+    current = snapshot(quarantine)
+    require(all(expected.get(name) == identity for name, identity in current.items()),
+            'staged-target-drift', quarantine)
+    for name in sorted(current, key=lambda value: (-len(Path(value).parts), value)):
+        path = path_at(quarantine / name)
+        require(inspect(path, hash_file=False) ==
+                {key: value for key, value in current[name].items() if key != 'sha256'},
+                'target-changed-before-removal', path)
+        if current[name]['type'] == 'dir':
+            path.rmdir()
+        else:
+            path.unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('inventory').add_argument('roots', nargs='+')
+    commands.add_parser('worktrees').add_argument('repository')
+    commands.add_parser('deduplicate').add_argument('paths', nargs='+')
+    for action in ('classify', 'seal', 'retire'):
+        command = commands.add_parser(action)
+        command.add_argument('manifest')
+        if action == 'seal':
+            command.add_argument('output')
+        if action == 'retire':
+            command.add_argument('--execute', action='store_true')
+            command.add_argument('--authorization')
+            command.add_argument('--receipts')
+    args = parser.parse_args()
+    try:
+        now = utc()
+        if args.action == 'inventory':
+            output = budget.inventory(deduplicate(path_at(path) for path in args.roots))
+        elif args.action == 'worktrees':
+            output = worktrees(path_at(args.repository))
+        elif args.action == 'deduplicate':
+            output = [str(path) for path in deduplicate(path_at(path) for path in args.paths)]
+        else:
+            manifest, sha = read(args.manifest)
+            if args.action == 'classify':
+                output = [dict(id=row['id'], path=row['path'], status=classify(row, now))
+                          for row in manifest['entries']]
+            elif args.action == 'seal':
+                destination = path_at(args.output)
+                require(not destination.exists() and not any(
+                    overlap(destination, path_at(row['path'])) for row in manifest['entries']),
+                    'unsafe-seal-output', destination)
+                sealed = seal(manifest, now)
+                with destination.open('x', encoding='utf-8', newline='\n') as stream:
+                    json.dump(sealed, stream, indent=2, sort_keys=True)
+                output = dict(path=str(destination), sha256=digest(destination))
+            elif args.execute:
+                require(args.authorization and args.receipts, 'authorization-and-receipts-required')
+                require(not any(overlap(path_at(file), path_at(row['path'])) for row in manifest['entries']
+                                for file in (args.manifest, args.authorization)), 'retiring-control-record')
+                output = execute(manifest, sha, read(args.authorization)[0], path_at(args.receipts), now)
+            else:
+                check_entries(manifest, now)
+                output = dict(dry_run=True, manifest_sha256=sha, status=manifest['status'],
+                              entries=[dict(path=row['path'], status=classify(row, now),
+                                            logical_bytes=row.get('logical_bytes'))
+                                       for row in manifest['entries']])
+        print(json.dumps(output, indent=2))
+        return int(args.action == 'retire' and args.execute and
+                   any(row['status'] != 'removed' for row in output))
+    except (ValueError, KeyError, OSError, TypeError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
