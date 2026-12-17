@@ -352,22 +352,37 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Mixed input well beyond the production record bound: bursts of admission with overlapping parties,
         // then stretches without admission while parties finish and the dungeon idles, repeated. Roots keep the
         // transcript far below the bound for the whole run; no admission is ever refused or paused.
-        [Test, Category("RetentionQualification"), Timeout(21600000)]
+        [Test, Category("RetentionQualification"), Category(TestTiers.Soak), Timeout(21600000)]
         public void H1FineSustainedMixedInputsWellBeyondTheRecordBoundStayBounded()
         {
+            TestTiers.RequireEditModeRunner();
             var bench = OccupiedRootBench.Build();
             var driver = new RetentionDriver(bench);
             int cap = bench.Limits.MaximumCollectionRecords;
-            long wanted = cap + cap / 4;
+            // Soak cost lever L3 (2026-12-17): the run needs inputs well beyond the bound (R3), at least three
+            // roots completed after the cumulative transcript passed it, and every authoritative expedition
+            // state reached at a root (R10, lever L4). The first target is cap + cap/20. The run continues past
+            // it only while one of the other two conditions is outstanding, never beyond the original ceiling.
+            long beyond = cap + cap / 20;
+            long ceiling = cap + cap / 4;
+            string[] requiredStates = { "collecting", "combat", "landed", "maintenance", "pendingTransfer", "transferDue", "waitingForVacancy" };
+            int rootsAfterCap = 0, rootsSeen = 0;
             var watch = Stopwatch.StartNew();
             int phase = 0;
-            while (driver.CumulativeRecords + bench.Reference.Inputs.Count < wanted)
+            while (driver.CumulativeRecords + bench.Reference.Inputs.Count < ceiling)
             {
                 // 240 steps admitting on every step, then 160 steps admitting nothing.
                 bool admit = phase % 400 < 240;
                 driver.Step(admit);
                 phase++;
                 Assert.That(bench.Reference.Inputs.Count, Is.LessThan(cap / 4), "The transcript stays far below the bound.");
+                if (bench.Roots != rootsSeen)
+                {
+                    rootsSeen = bench.Roots;
+                    if (driver.CumulativeRecords > cap) rootsAfterCap++;
+                }
+                if (driver.CumulativeRecords + bench.Reference.Inputs.Count >= beyond && rootsAfterCap >= 3 &&
+                    requiredStates.All(driver.RootsWithState.ContainsKey)) break;
                 if (driver.Steps % 500 == 0)
                     TestContext.WriteLine($"PROGRESS steps={driver.Steps} roots={bench.Roots} cumulative={driver.CumulativeRecords + bench.Reference.Inputs.Count} elapsedS={watch.Elapsed.TotalSeconds:F0}");
             }
@@ -381,6 +396,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 TestContext.WriteLine($"ROOTCOST records={cost.Records} intervalSteps={cost.IntervalSteps} verificationSteps={cost.VerificationSteps} " +
                     $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes}");
             Assert.That(driver.CumulativeRecords + bench.Reference.Inputs.Count, Is.GreaterThan(cap), "Inputs well beyond the record bound.");
+            Assert.That(driver.CumulativeRecords + bench.Reference.Inputs.Count, Is.GreaterThanOrEqualTo(beyond), "The run reached its first target beyond the bound.");
+            Assert.That(rootsAfterCap, Is.GreaterThanOrEqualTo(3), "At least three roots completed after the cumulative transcript passed the bound.");
+            foreach (string state in requiredStates)
+                Assert.That(driver.RootsWithState.ContainsKey(state), Is.True, "Every authoritative expedition state is reached at a root: " + state);
             Assert.That(bench.Roots, Is.GreaterThanOrEqualTo(3));
             Assert.That(driver.Abandoned, Is.Zero);
             Assert.That(driver.MaximumSaveBytes, Is.LessThan(bench.Limits.MaximumInputBytes), "Every save stays within the production byte limit.");
@@ -391,9 +410,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Continuous overlapping parties at the configured threshold: concurrent observations and commands while
         // each root validates, repeated roots, long-running unresolved expeditions carried across roots, and a
         // cold reopen after every root. Admission is attempted on every step and is never paused.
-        [Test, Category("RetentionQualification"), Timeout(7200000)]
+        [Test, Category("RetentionQualification"), Category(TestTiers.Soak), Timeout(7200000)]
         public void H1FineSustainedOverlappingPartiesTakeRepeatedRootsAtTheConfiguredThreshold()
         {
+            TestTiers.RequireEditModeRunner();
             var bench = OccupiedRootBench.Build();
             var driver = new RetentionDriver(bench);
             const int wantedRoots = 6;

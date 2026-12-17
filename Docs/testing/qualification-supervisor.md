@@ -74,6 +74,8 @@ Each stage has these fields:
 | `artifacts` | Other report/log filenames or artifact directories relative to the stage directory; required for build/report roles |
 | `input_identity` | Optional SHA256 of the exact input map for a reviewed transition; defaults to campaign snapshot |
 | `after_input_identity` | Optional predeclared input-map SHA256 after restoration/checkpointing; never learned from changed inputs |
+| `tier`, `platform` | Required together for a tiered `test` stage: `regular`, `soak` or `impacted`, and `EditMode` or `PlayMode`. The `soak` tier is EditMode only |
+| `category_filter`, `discovery_sha256`, `cases_sha256` | `!Soak` for `regular`, `Soak` for `soak`, absent for `impacted`; SHA256 of the discovery record that supplied `expected_tests` and of the exact sorted case names. Tiers of one platform in one selection share `discovery_sha256` and differ in `cases_sha256` |
 
 Arguments can contain literal `{project}`, `{campaign}`, `{stage}`, and `{id}`.
 Other braces remain literal. Every stage gets a fresh directory; artifacts must
@@ -108,7 +110,11 @@ For example, a selection might explicitly name:
 Each workload needs a direct preflight dependency. The selected final preservation
 stage must be last and depend on **every** selected preceding stage. Commands
 with identical executable/argument arrays and duplicate stage IDs are rejected.
-Selections never expand automatically. A passing `focused` campaign means only
+Selections never expand automatically. A selection that includes a `regular`
+stage and a `soak` stage must derive their counts from the same discovery record,
+and the two name sets must be disjoint (plan creation validates the declared
+hashes through [`qualification_tiers.py`](../../Tools/Presentation/qualification_tiers.py);
+the adapter checks the names at preparation). A passing `focused` campaign means only
 its selected gates passed; it never substitutes for mandatory final qualification.
 
 Use the existing campaign's `preflight`, checkpoint/restoration, `finish`, build
@@ -128,12 +134,16 @@ The disposable proof below demonstrates process orchestration, not new Unity
 qualification or automatic preparation of historical campaigns. Parameterizing
 frozen adapters would be a separately scoped follow-up.
 
-Focused plans must not select sustained profiles implicitly. Complete existing
-EditMode/PlayMode suites remain available as explicit stages and retain every
-mandatory test. Some existing full-suite methods include sustained 68-run profiles;
-this tool does not split methods, change fixtures or add skip/filter exceptions.
-Precise extraction of sustained workloads into separately selectable Unity methods
-requires a separate PR. Documentation-only changes do not select those workloads.
+Focused plans must not select the Soak tier implicitly. A full regression names
+its tier: `regular` stages run every discovered case outside category `Soak`; the
+`soak` stage runs every discovered case in category `Soak`, EditMode only. Tier
+selection uses `-testCategory` alone (`"!Soak"` or `"Soak"`), never combined with
+`-testFilter`, and each stage's `expected_tests` is the exact count derived from
+discovery. The existing 68-run production profiles carry binding performance
+thresholds and stay in the regular tier. Embedded sustained profiles that predate
+the category keep their current method until a PR marks them. Documentation-only
+changes do not select the Soak tier. See
+[two-tier regression and soak qualification](#two-tier-regression-and-soak-qualification).
 
 ## Qualification efficiency policy
 
@@ -177,6 +187,119 @@ documentation or source claim and runtime evidence is not required. Static revie
 does not replace required Unity execution, persistence, native filesystem, save
 lifecycle, reopen, or standalone checks.
 
+### Two-tier regression and soak qualification
+
+**Tiers.** The regular tier is every discovered case not in category `Soak`. The
+soak tier is every case in category `Soak` (long soak and measurement workloads).
+The soak tier runs only in EditMode and is excluded from PlayMode and from the
+regular suite by `-testCategory`. Its stage is not rerun when the applicability
+rule below holds. Target for a full regular regression: about 3 hours including
+EditMode, PlayMode, the native filesystem case and the applicable player campaign.
+Report the actual elapsed time and the ten slowest regular cases. Discovery
+records `Categories` per case (`H1F4QualificationInventory`); a discovery without
+them cannot derive a tier and fails closed.
+
+**Soak membership.** A case is Soak if it measured at least 300 s in each of two
+comparable Editor runs, is a measurement workload (it records numbers and has no
+timing assertion), or its proof requires cumulative scale such as exceeding a
+production bound. Each Soak case has a short-form regular counterpart that
+exercises the same logic at small scale, or a written reason why none exists
+(recorded in [`soak-dependencies.json`](soak-dependencies.json)). A regular case
+above 300 s triggers a reclassification review, not an automatic failure.
+**Changing soak membership** (adding a case, removing one, or moving one between
+tiers) requires independent review, and that review states that no PlayMode-only
+behavior loses its only coverage. The static guard
+[`check_soak_manifest.py`](../../Tools/Presentation/check_soak_manifest.py) keeps
+code and manifest consistent. A `Timeout` of 900000 ms or more is an upper bound,
+not a measurement, so such a test must be Soak or carry a reviewed reason in the
+manifest's `reviewed_regular_long_timeouts`.
+
+**Defense in depth.** The first statement of every Soak method is
+`TestTiers.RequireEditModeRunner()`. It fails at once with the stable diagnostic
+`soak.edit_mode_only` if `EditorApplication.isPlaying` is true, so a mistaken
+PlayMode run fails in seconds. A skip is deliberately not used: an unplanned skip
+is an authorization failure. The test sources compile into the predefined
+`Assembly-CSharp`, which is not Editor-only, and every test file is guarded by
+`#if UNITY_EDITOR`; the helper uses the same guard. (The `Tests 1` assembly
+definition is Editor-only but holds no sources.)
+
+**Soak applicability.** A soak result from an earlier execution remains applicable
+at a later candidate when all of the following hold.
+
+1. The earlier campaign PASSED with exact counts for the soak tier.
+2. The Unity version and execution configuration are identical, including the
+   code-optimization mode and the complete invocation.
+3. The dependency intersection is empty. Dependencies are declared at assembly
+   level in [`soak-dependencies.json`](soak-dependencies.json): every runtime
+   assembly the case loads, its assembly definitions, the configuration files,
+   the content manifest and its pin, the limits profile, the run-simulation
+   configuration, package and project settings, the Unity version and the
+   execution configuration. The diff between the earlier source SHA and the
+   candidate must touch no declared path and no behavior, reason code or contract
+   identifier the case references.
+4. Independent review records the applicability decision for the exact target.
+
+An empty dependency intersection is necessary, not sufficient. A change that
+reaches a case through an undeclared route is not applicable, and only review
+establishes that it does not. Because the test sources and the runtime share one
+assembly (`Assembly-CSharp`), an ordinary code change normally intersects every
+case; applicability then rests on review of the executed behavior and the
+decision is recorded rather than assumed. Record the outcome in the combined
+assessment as an applicable prior pass with the earlier source SHA.
+
+**Reuse timing and across PRs.** A soak run may take place at the UAT-readiness
+candidate. It counts at the merge candidate if none of its dependencies changed
+afterward, under the rule above. A passing soak result may be reused by a later PR
+when none of its dependencies changed, under the same rule and independent
+review; the later PR cites the earlier campaign, source SHA and review record.
+
+**A failed soak stage.** A failed, cancelled or incomplete soak stage supplies
+credit only for cases that executed and passed. Soak cases it did not execute stay
+outstanding in the combined assessment, and they must run. A correction reruns
+every unexecuted case and every executed case whose dependencies the correction
+touches. The original verdict is preserved.
+
+**Impacted-test selection.** Before declaring any merge candidate, derive the
+changed behaviors, reason codes and contracts from the diff (changed string
+identifiers matching the stable-code pattern, localization keys, manifest row ids,
+schema and root-kind names, changed public and internal symbols, content ids).
+Search the test sources, the helpers they call and the test data for references.
+Run every test found, fresh, in a stage with `tier: impacted`, in either tier. A
+soak case found this way runs in the soak stage. The selection tool
+([`impacted_tests.py`](../../Tools/Presentation/impacted_tests.py)) retains its
+output with its hash. It is a selection aid: it never reduces the regular suite,
+and an omission it makes is caught by the full regression. Windows limits a whole
+command line to 32,767 characters, so a large selection uses several `impacted`
+stages, each its own Unity launch with its own exact `expected_tests`, or
+fixture-level selection; the adapter checks the full command length and the union
+of the stages equals the selected set.
+
+**Order at the merge candidate.** (1) The impacted stage. (2) The regular
+regression. (3) The soak stage, or soak first when the PR's changed behavior lies
+inside the soak dependency set. Both tiers run on the same source SHA. After a
+failure, a correction reruns the regular tier and the soak cases described under
+"A failed soak stage".
+
+**Unity ownership during a campaign.** See
+[parallel development during campaigns](#parallel-development-during-campaigns).
+
+### Parallel development during campaigns
+
+A long campaign does not pause development. Only Unity execution is single-owner:
+the session that launched the campaign holds the reservation and execution lock.
+Other work happens in a separate non-Unity session, in a different worktree and on
+a different branch from the campaign's project root. That session may edit, commit
+and push its own branch, subject to the owner's push authorization, run git and
+Python tools, review, and read campaign `status`. It must not launch Unity in any
+mode, touch the campaign worktree, `TestResults`, the reservation or the branch
+checked out there, change the pinned source, restore, clean or stash anything it
+did not create, or run `gc`, `prune`, `worktree prune`, branch deletion or any ref
+update for the campaign branch. It records every worktree it creates. Code it
+changes is unverified by compilation until a Unity slot opens; record that, and
+make the first Unity slot after the campaign a compile and impacted-test run.
+Changes that fix a campaign failure land as a new commit after the campaign ends
+and form a new candidate.
+
 ### Readiness stages
 
 1. **Implementation iteration.** Compile when executable inputs change and use
@@ -197,7 +320,9 @@ lifecycle, reopen, or standalone checks.
 3. **Final merge readiness.** After owner acceptance, normally run the remaining
    expensive gates for player-facing work. Mark owner UAT Not Applicable for
    technical work when justified. Establish every applicable mandatory Unit, SIT,
-   UAT, build, persistence, platform, workload, performance and preservation gate.
+   UAT, build, persistence, platform, workload, performance and preservation gate:
+   the impacted-test stage, the regular regression, and the soak tier (run, or
+   applicable under [soak applicability](#two-tier-regression-and-soak-qualification)).
    Independent review may accept a [combined assessment](#selective-regression-qualification)
    for an eligible regression gate. After a correction, reconcile automated evidence
    and review the accepted interaction.
@@ -264,6 +389,9 @@ Keep five records distinct.
 4. **Combined qualification assessment** accounts for the entire required
    inventory. Each discovered case receives one applicable prior pass, fresh
    pass, authorized expected skip, or outstanding, failed or invalidated disposition.
+   A soak-tier case is accounted from the soak stage or from an applicable prior
+   soak pass; a regular stage that excluded it by category supplies no credit for
+   it and is not an unexpected skip.
 5. **Independent gate acceptance** determines whether the assessment satisfies
    the applicable regression gate. Record the review, exact target and scope.
    Report accepted combined coverage and each original suite verdict separately.
@@ -352,13 +480,16 @@ and native filesystem gates require their own execution evidence.
 
 Run benchmarks when a change affects a relevant workload, an explicit performance
 requirement applies, a measured regression exists, or necessary performance
-evidence is missing. Do not repeat successful comparable measurements solely
+evidence is missing. A measurement workload is soak tier. It reruns when its
+declared dependencies change; a binding performance threshold remains a gate in
+the tier that holds its case. Do not repeat successful comparable measurements solely
 because unrelated qualification metadata changed. Separate measurement-only
 results from binding performance gates and retain source, environment, sampling
 method, comparability, and measurement limitations. Do not infer improvement from
 non-comparable measurements. Existing mandatory performance gates remain intact.
 
-Report stage and campaign elapsed times from retained timestamps. Use NUnit
+Report stage and campaign elapsed times from retained timestamps. List the ten
+slowest cases per stage. Use NUnit
 case durations for expensive embedded workloads and identify distinct executions
 separately. Embedded durations are already inside their suite totals. Record
 executed versus reused gates and material reasons for retries. Where measured,
@@ -424,6 +555,22 @@ distinct failure-detection benefit, or build layers that only reverify earlier
 verification layers. If current tools cannot establish a required property,
 document the specific gap before proposing infrastructure. Do not implement a
 second qualification framework under this policy.
+
+**Gap statement for the two-tier tooling (2026-12-17).** The existing supervisor,
+adapters and reconciliation reader already guarantee exact discovery counts, exact
+case identities, named expected skips, terminal records and original verdicts, and
+this tooling reuses them unchanged. Four properties had no existing authority.
+(1) Nothing recorded a case's category, so no tool could derive an exact tier
+count; `Categories` joins the discovery record and `qualification_tiers.py` derives
+and checks the partition. (2) Nothing validated a `-testCategory` or `-testFilter`
+selection, so the supervisor validates the declared tier against the command.
+(3) No tool maps a diff to the existing tests that reference a changed contract:
+`impacted_tests.py` does, and only selects; the full regression remains the
+authority. (4) No check ties soak membership in code to a declared dependency
+entry: `check_soak_manifest.py` and `soak-dependencies.json` do. The dependency
+manifest is data the existing evidence-reuse rule ("Evidence identity and reuse")
+already requires reviewers to reason about; it records the declaration and does not
+replace the review.
 
 ### Concise reports and test-suite maintenance
 

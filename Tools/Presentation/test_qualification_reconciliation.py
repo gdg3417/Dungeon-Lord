@@ -17,6 +17,7 @@ RUNNER = r"C:\Tools\python.exe"
 UNITY = r"C:\Tools\Unity.exe"
 SUPERVISOR = {rf"C:\Tools\{name}.py": "c" * 64 for name in (
     "qualification_supervisor", "qualification_inputs", "qualification_windows", "qualification_planned_stop")}
+SUPERVISOR_WITH_TIERS = {**SUPERVISOR, r"C:\Tools\qualification_tiers.py": "c" * 64}
 CASE_NAMES = {"a": "Fixture.Case(1)", "b": "Fixture.Case(2)", "skip": "Fixture.WindowsOnly"}
 REVIEW = dict(reviewer="Fixture reviewer", reference="Disposable contract", rationale="Exact fixture evidence")
 
@@ -76,7 +77,8 @@ class ReconciliationTests(unittest.TestCase):
         self.saves = fixture / "saves"
         self.files = {f"{root}/test": "a" * 64 for root in INPUT_ROOTS}
         self.tools = {path: dict(version="1.0 revision", sha256="b" * 64) for path in (UNITY, RUNNER)}
-        self.inventory = [dict(Id=str(index), UniqueName=key, Name=value, State="Runnable", SkipReason="")
+        self.inventory = [dict(Id=str(index), UniqueName=key, Name=value, State="Runnable", SkipReason="",
+                               Categories=["Soak"] if key == "b" else [])
                           for index, (key, value) in enumerate(CASE_NAMES.items())]
         self.full = [("a", "Passed"), ("b", "Passed"), ("skip", "Skipped")]
         self.manifest = dict(schema=1, target=dict(repository="gdg3417/Dungeon-Lord", source=self.sha,
@@ -95,7 +97,7 @@ class ReconciliationTests(unittest.TestCase):
         return self.ref(path)
 
     def execution(self, product, day, rows=None, claim=(), *, prior=False, source=None, runtime=None,
-                  original=None, tools=None, additional=False):
+                  original=None, tools=None, additional=False, tier=None, category=None, platform="EditMode"):
         key = campaign_id(product)
         source = self.sha if source is None else source
         runtime = self.sha if runtime is None else runtime
@@ -129,8 +131,11 @@ class ReconciliationTests(unittest.TestCase):
                            "-h1F4Inventory", report]
             content = dict(Product=product, Project=self.project, UnityVersion="1.0", EditMode=self.inventory)
         else:
-            invocation += ["-runTests", "-testPlatform", "EditMode", "-testResults", report]
-            if len(rows) != len(self.inventory):
+            invocation += ["-runTests", "-testPlatform", platform]
+            if tier:
+                invocation += ["-testCategory", category or {"regular": "!Soak", "soak": "Soak"}[tier]]
+            invocation += ["-testResults", report]
+            if len(rows) != len(self.inventory) and not tier:
                 invocation += ["-testFilter", ";".join(CASE_NAMES.get(case, case) for case, _ in rows)]
             content, counts_by_stage[stage] = nunit_payload(rows, day, 1)
         report_ref = self.write(f"{key}/{stage}/{filename}", content)
@@ -198,7 +203,7 @@ class ReconciliationTests(unittest.TestCase):
                           tools_changes={}, original_changes={}, prepared_changes={}, affected_cases=[])
         return dict(campaign=self.write(f"{key}/campaign.json", campaign), stage=stage, report=report_ref,
                     original_inputs=original_ref, preservation=preservation, review=review,
-                    selection="all" if discovery or len(rows) == len(self.inventory) else [k for k, _ in rows],
+                    selection=tier or ("all" if discovery or len(rows) == len(self.inventory) else [k for k, _ in rows]),
                     credit="prior" if prior else "fresh", claim=list(claim), aliases=[])
 
     def assess(self, *runs):
@@ -365,6 +370,52 @@ class ReconciliationTests(unittest.TestCase):
                 self.mutate_record(run, lambda _, campaign: campaign.update(supervisor_tools=chain))
                 with self.assertRaisesRegex(ValueError, "supervisor toolchain identity"):
                     self.assess(run)
+
+    def test_tiers_derive_exact_sets_from_discovery_and_the_exact_invocation(self):
+        regular = self.execution("regular", 1, [("a", "Passed"), ("skip", "Skipped")], ["a", "skip"], tier="regular")
+        soak = self.execution("soak", 2, [("b", "Passed")], ["b"], tier="soak")
+        matrix = self.assess(regular, soak)
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", matrix["status"])
+        self.assertEqual(("regular", "soak"), (matrix["executions"][campaign_id("regular")]["selection"],
+                                              matrix["executions"][campaign_id("soak")]["selection"]))
+        # A regular stage supplies no credit for the soak case, and the soak case is not an unexpected skip.
+        self.assertEqual("outstanding", self.assess(regular)["cases"]["b"]["disposition"])
+
+    def test_tier_selection_rejects_wrong_category_filter_platform_and_missing_categories(self):
+        for tier, category, platform, message in (
+                ("regular", "Soak", "EditMode", "Invocation category differs"),
+                ("soak", "!Soak", "EditMode", "Invocation category differs"),
+                ("soak", "Soak", "PlayMode", "Wrong NUnit invocation|EditMode only")):
+            with self.subTest(tier=tier, category=category, platform=platform):
+                rows = [("b", "Passed")] if tier == "soak" else [("a", "Passed"), ("skip", "Skipped")]
+                run = self.execution(tier + category + platform, 1, rows, [k for k, _ in rows], tier=tier,
+                                     category=category, platform=platform)
+                with self.assertRaisesRegex(ValueError, message):
+                    self.assess(run)
+        run = self.execution("both", 1, [("a", "Passed"), ("skip", "Skipped")], ["a", "skip"], tier="regular")
+        self.mutate_record(run, lambda _, campaign: None)
+        for row in self.inventory: del row["Categories"]
+        self.manifest["discovery"] = self.execution("discovery-b", 0, additional=True)
+        with self.assertRaisesRegex(ValueError, "does not record Categories"):
+            self.assess(run)
+
+    def test_a_tier_cannot_be_declared_for_a_filtered_report_and_all_stays_unfiltered(self):
+        run = self.execution("regular-as-all", 1, [("a", "Passed"), ("skip", "Skipped"), ("b", "Passed")],
+                             list(CASE_NAMES), tier="regular")
+        run["selection"] = "all"
+        with self.assertRaisesRegex(ValueError, "Filtered invocation cannot be declared a full suite"):
+            self.assess(run)
+
+    def test_tier_helper_joins_the_complete_supervisor_identity_without_breaking_historical_chains(self):
+        run = self.all_pass()
+        for entry in (run, self.manifest["discovery"]):
+            self.mutate_record(entry, lambda _, campaign: campaign.update(supervisor_tools=SUPERVISOR_WITH_TIERS))
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", self.assess(run)["status"])
+        run = self.all_pass()
+        partial = {k: v for k, v in SUPERVISOR_WITH_TIERS.items() if "inputs" not in k}
+        self.mutate_record(run, lambda _, campaign: campaign.update(supervisor_tools=partial))
+        with self.assertRaisesRegex(ValueError, "supervisor toolchain identity"):
+            self.assess(run)
 
     def test_selected_dependency_order_and_final_coverage(self):
         discovery = self.manifest["discovery"]

@@ -52,6 +52,8 @@ Maintain a per-PR artifact inventory in the evidence packet or preparation manif
 | Source | Qualified source/build identity and fixture origin where applicable |
 | Retention status | Active, preserve, unresolved, retained evidence, eligible for cleanup, or cleaned |
 
+Soak runs create disposable fixture directories (for example `fine-bench-<guid>` under the product save location). Record them in the artifact inventory with owner, purpose and retention, and clean only verified, owned directories after the soak result is retained.
+
 Preserve owner saves and recovery data, active or uncertain processes, qualified builds, historical evidence and any unresolved failure-reproduction state. Keep raw logs and private save evidence in their approved local locations. Publish only sanitized evidence when required. A successful quit/save marker or a closed window does not establish process exit. Verify the actual process and relevant children, including crash handlers, through the existing authority before reusing a save lease or launching a replacement.
 
 Use the supervisor's exact process ownership, source/input identity, read-only status and [bounded recovery rules](qualification-supervisor.md#bounded-operational-recovery). Keep qualified builds sealed, failed verdicts intact and uncertain work preserved. Existing launchers may perform only their documented exact-identity process handling. For example, the PR #249 launcher has a specific saved-process exit procedure and retains any failed graceful exit as failed. A launcher STOP blocks the affected operation while Codex investigates. Use exceptional authorization when ownership or recovery remains uncertain.

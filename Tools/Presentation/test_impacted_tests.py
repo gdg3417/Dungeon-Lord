@@ -1,0 +1,148 @@
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+import impacted_tests as impacted
+
+RUNTIME = """namespace Game {
+public static class Retention {
+    public const string Reason = "retention.cap.refused";
+    public static int Threshold() { return 48; }
+}
+}
+"""
+RUNTIME_CHANGED = RUNTIME.replace("return 48;", "return 49;")
+HELPER = """namespace Game.Tests {
+public static class Bench {
+    public static int Observe() { return Game.Retention.Threshold(); }
+}
+}
+"""
+TEST_SOURCE = """namespace Game.Tests {
+public class RetentionTests {
+    [Test]
+    public void DirectlyReferencesTheThreshold() { Assert.AreEqual(48, Game.Retention.Threshold()); }
+
+    [Test]
+    public void UsesTheHelper() { Assert.Greater(Bench.Observe(), 0); }
+
+    [Test]
+    public void IsUnrelated() { Assert.AreEqual(1, 1); }
+
+    [Test, Category("Soak")]
+    public void SoakCaseUsingTheThreshold() { Game.Retention.Threshold(); }
+}
+}
+"""
+MANIFEST = {
+    "common": {"assemblies": {"Assembly-CSharp": {"include": ["Assets/**/*.cs"], "exclude": ["Assets/**/Editor/**"]}},
+               "assembly_definitions": ["Assets/**/*.asmdef"], "paths": ["Packages/manifest.json"],
+               "configuration_files": ["Assets/Data/limits.json"]},
+    "cases": [{"case": "Game.Tests.RetentionTests.SoakCaseUsingTheThreshold",
+               "edit_mode_names": ["Game.EditorTools.Contract.SoakCaseUsingTheThreshold"],
+               "play_mode_names_excluded": ["Game.Tests.RetentionTests.SoakCaseUsingTheThreshold"],
+               "paths": ["Assets/Data/limits.json"], "identifiers": ["retention.cap.refused"]}],
+}
+INVENTORY = {"Cases": [
+    {"Name": "Game.Tests.RetentionTests.DirectlyReferencesTheThreshold", "Categories": []},
+    {"Name": "Game.Tests.RetentionTests.UsesTheHelper", "Categories": []},
+    {"Name": "Game.Tests.RetentionTests.IsUnrelated", "Categories": []},
+    {"Name": "Game.Tests.RetentionTests.SoakCaseUsingTheThreshold", "Categories": ["Soak"]},
+]}
+
+
+def git(repository, *arguments):
+    subprocess.run(["git", "-C", repository, "-c", "user.email=t@t", "-c", "user.name=t", *arguments],
+                   check=True, capture_output=True)
+
+
+class ImpactedTests(unittest.TestCase):
+    def repository(self, runtime=RUNTIME):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = directory.name
+        for path, text in {"Assets/Game/Retention.cs": runtime,
+                           "Assets/Tests/EditMode/Bench.cs": HELPER,
+                           "Assets/Tests/EditMode/RetentionTests.cs": TEST_SOURCE}.items():
+            os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+            with open(os.path.join(root, path), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        git(root, "init", "-q")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "base")
+        return root
+
+    def change(self, root, path, text):
+        with open(os.path.join(root, path), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    def test_changed_behavior_selects_direct_and_helper_callers_but_not_unrelated_cases(self):
+        root = self.repository()
+        self.change(root, "Assets/Game/Retention.cs", RUNTIME_CHANGED)
+        report = impacted.analyze(root, "HEAD", None, INVENTORY, MANIFEST)
+        self.assertEqual(report["selected_cases"], [
+            "Game.Tests.RetentionTests.DirectlyReferencesTheThreshold",
+            "Game.Tests.RetentionTests.UsesTheHelper"])
+        self.assertNotIn("IsUnrelated", " ".join(report["selected_cases"]))
+
+    def test_soak_cases_are_reported_not_selected_unless_requested(self):
+        root = self.repository()
+        self.change(root, "Assets/Game/Retention.cs", RUNTIME_CHANGED)
+        report = impacted.analyze(root, "HEAD", None, INVENTORY, MANIFEST)
+        self.assertEqual(report["soak_cases_touched_not_selected"],
+                         ["Game.Tests.RetentionTests.SoakCaseUsingTheThreshold"])
+        included = impacted.analyze(root, "HEAD", None, INVENTORY, MANIFEST, include_soak=True)
+        self.assertIn("Game.Tests.RetentionTests.SoakCaseUsingTheThreshold", included["selected_cases"])
+
+    def test_stable_code_strings_on_changed_lines_are_identifiers(self):
+        root = self.repository()
+        self.change(root, "Assets/Game/Retention.cs", RUNTIME.replace("retention.cap.refused", "retention.cap.refused.v2"))
+        report = impacted.analyze(root, "HEAD", None, INVENTORY, MANIFEST)
+        self.assertIn("retention.cap.refused.v2", report["identifiers"])
+
+    def test_unmatched_methods_are_reported_and_the_command_line_stays_under_the_limit(self):
+        root = self.repository()
+        self.change(root, "Assets/Game/Retention.cs", RUNTIME_CHANGED)
+        report = impacted.analyze(root, "HEAD", None, {"Cases": []}, MANIFEST)
+        self.assertEqual(report["selected_cases"], [])
+        self.assertEqual(sorted(report["unresolved_methods"]),
+                         ["DirectlyReferencesTheThreshold", "SoakCaseUsingTheThreshold", "UsesTheHelper"])
+
+    def test_many_names_split_into_stages_below_the_windows_limit(self):
+        names = ["Game.Tests.Fixture%03d.Case%03d_%s" % (i % 40, i, "x" * 60) for i in range(900)]
+        base = ["Unity.exe", "-batchmode", "-runTests", "-testPlatform", "EditMode"]
+        stages = impacted.plan_stages(names, "EditMode", base, {})
+        self.assertGreater(len(stages), 1)
+        self.assertEqual(sorted(name for stage in stages for name in stage["cases"]), sorted(names))
+        for stage in stages:
+            self.assertLessEqual(impacted.tiers.command_line_length([*base, "-testFilter", impacted.tiers.name_filter(stage["cases"])]), 32767)
+
+    def test_one_oversized_name_falls_back_to_fixture_selection(self):
+        name = "Game.Tests.Fixture." + "x" * 40000
+        stages = impacted.plan_stages([name], "EditMode", ["Unity.exe"], {name: "Game.Tests.Fixture"})
+        self.assertEqual(stages[0]["selection"], "fixtures")
+        self.assertEqual(stages[0]["fixtures"], ["Game.Tests.Fixture"])
+
+    def test_soak_intersection_reports_assembly_config_and_package_changes(self):
+        hits = impacted.soak_intersection(MANIFEST, ["Assets/Game/Retention.cs", "Packages/manifest.json",
+                                                      "Assets/Data/limits.json", "Docs/readme.md",
+                                                      "Assets/Game/Editor/Tool.cs"])
+        self.assertEqual(hits["common_hits"], ["Assets/Data/limits.json", "Assets/Game/Retention.cs", "Packages/manifest.json"])
+        self.assertEqual(hits["cases"][0]["own_path_hits"], ["Assets/Data/limits.json"])
+        self.assertEqual(impacted.soak_intersection(MANIFEST, ["Docs/readme.md"])["common_hits"], [])
+
+    def test_a_changed_test_method_selects_itself(self):
+        root = self.repository()
+        self.change(root, "Assets/Tests/EditMode/RetentionTests.cs",
+                    TEST_SOURCE.replace("Assert.AreEqual(1, 1)", "Assert.AreEqual(2, 2)")
+                    .replace("public void IsUnrelated()", "public void IsUnrelatedChanged()"))
+        report = impacted.analyze(root, "HEAD", None,
+                                  {"Cases": [{"Name": "Game.Tests.RetentionTests.IsUnrelatedChanged", "Categories": []}]},
+                                  MANIFEST)
+        self.assertIn("Game.Tests.RetentionTests.IsUnrelatedChanged", report["selected_cases"])
+
+
+if __name__ == "__main__":
+    unittest.main()

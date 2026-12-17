@@ -107,6 +107,7 @@ Requirements:
 - Any cross-system flow must include SIT coverage.
 - Any player-facing flow must include UAT evidence when applicable.
 - Use the [qualification supervisor](../../Docs/testing/qualification-supervisor.md#readiness-stages) to select checks for implementation iteration, owner UAT readiness and final merge readiness. Diagnose, correct and requalify ordinary failures within approved scope. Pause affected work at the documented owner decision, blocker, authorization or independent-review boundary.
+- Mark a test `Soak` only when it meets the soak admission rule in the [supervisor](../../Docs/testing/qualification-supervisor.md#two-tier-regression-and-soak-qualification). Give it a dependency entry in `Docs/testing/soak-dependencies.json`. Changing soak membership requires independent review. The PR summary lists Unit/SIT/UAT and Soak applicability, and the impacted-test result.
 - Build promotion must follow the [build-promotion policy](../planning/build-promotion-policy.md).
 - Use the [selective regression policy](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification) for proposed combined regression assessments. Keep original verdicts and adverse evidence intact. Independent review decides gate acceptance.
 - Sprint closeout must follow the relevant sprint closeout checklist.
@@ -153,6 +154,6 @@ After coding, Codex must summarize:
 4. Tuning/config entries added or referenced.
 5. Feature flags added or referenced.
 6. Tests added or updated.
-7. Unit/SIT/UAT results or Not Applicable rationale.
+7. Unit/SIT/UAT and Soak results or Not Applicable rationale, and impacted tests run.
 8. Known limitations.
 9. Follow-up work, if any.

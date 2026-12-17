@@ -38,7 +38,7 @@ A PR can merge only when:
 2. Required governance checklist items for the active sprint are PASS.
 3. No unresolved blocker defects exist for included ticket scope.
 4. Build gate items marked blocker are all PASS.
-5. All applicable final Unit, SIT, UAT, build, persistence, platform, performance and preservation gates are satisfied.
+5. All applicable final Unit, SIT, UAT, build, persistence, platform, performance and preservation gates are satisfied, including the impacted-test stage, the regular regression and the soak tier (run, reused under the reviewed applicability rule, or not applicable).
 6. Independent final review approves the exact applicable change and evidence. The owner performs the merge.
 
 An independently accepted [combined regression assessment](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification)

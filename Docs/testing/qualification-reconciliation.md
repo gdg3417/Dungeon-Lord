@@ -74,8 +74,10 @@ classification and a complete NUnit report. The Unity `Failed(Child)` root
 spelling is accepted by this reader only when independently corroborated by
 the complete failed campaign evidence. Supervisor semantics are unchanged.
 
-Each execution also has `selection` (`"all"` for a full unfiltered suite or
-an array of exact selected inventory keys), `credit` (`"prior"` or `"fresh"`),
+Each execution also has `selection` (`"all"` for a full unfiltered suite,
+`"regular"` or `"soak"` for a tier selected by category with the exact set
+derived from the recorded discovery, or an array of exact selected inventory
+keys), `credit` (`"prior"` or `"fresh"`),
 `claim` (the specific inventory keys credited from that report), and `aliases`.
 Keep overlapping observations and claim each case once. Use fresh credit only
 for exact target source, executable identity and original inputs. A focused
