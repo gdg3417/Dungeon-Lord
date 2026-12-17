@@ -326,7 +326,8 @@ class RetirementTests(unittest.TestCase):
         campaign.mkdir(parents=True)
         original = campaign / 'campaign.json'
         source = dict(id=campaign.name, project=str(self.project), campaign=str(campaign),
-                      status='INCOMPLETE', source_sha=self.entry['head'], stages={}, selected=[])
+                      status='INCOMPLETE', source_sha=self.entry['head'], stages={}, selected=[],
+                      host=dict(python='fixture Python host', platform='win32'))
         raw = json.dumps(source).encode()
         original.write_bytes(raw)
         copy = self.root / 'original-campaign.json'
@@ -383,6 +384,21 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual('blocked', report['disposition'])
         self.assertTrue(any('missing-dispatch-identity' in row['reason'] for row in report['blockers']))
         self.assertEqual(before, (lease.base / 'active.json').read_bytes())
+        self.assertFalse((campaign / 'historical-abandonment.json').exists())
+
+    def test_readiness_checks_recorded_dispatch_even_when_host_visibility_is_blocked(self):
+        campaign, request, _, _ = self.abandon_fixture()
+        dispatch = campaign / 'launch.json'
+        identity = dict(pid=42, created=100, executable='fixture.exe')
+        dispatch.write_text(json.dumps(dict(process=identity)))
+        with patch.object(windows, 'assert_quiet', side_effect=ValueError('host-unverified')), \
+                patch.object(abandonment.win, 'matches', return_value=True) as matches:
+            report = abandonment.abandon(campaign, request)
+        matches.assert_called_once_with(identity)
+        self.assertEqual(storage.digest(dispatch), report['observed_process_evidence']['launch.json'])
+        blockers = {item['check'] for item in report['blockers']}
+        self.assertEqual({'host-process-visibility', 'recorded-processes-and-jobs',
+                          'retained-review'}, blockers)
         self.assertFalse((campaign / 'historical-abandonment.json').exists())
 
     def test_abandonment_expiry_after_pending_receipt_and_interrupted_release_retry(self):

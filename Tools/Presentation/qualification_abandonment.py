@@ -42,7 +42,11 @@ def process_records(campaign, state):
             path = directory / name
             if storage.path_at(path).exists():
                 paths.add(path)
-    records = [state, *state['stages'].values()]
+    # Campaign host metadata describes the platform. The supervisor process
+    # is the only process identity owned directly by the campaign envelope.
+    records = [*state['stages'].values()]
+    if 'supervisor_process' in state:
+        records.append(dict(supervisor_process=state['supervisor_process']))
     inventory = {}
     for path in sorted(paths):
         relative = path.relative_to(campaign).as_posix()
@@ -59,9 +63,7 @@ def process_records(campaign, state):
     return records, inventory
 
 
-def ensure_quiet(campaign, state, records):
-    project = storage.path_at(state['project'])
-    windows.assert_quiet(project, campaign, windows.process_snapshot())
+def ensure_recorded_quiet(records):
     for record in records:
         if 'job' in record:
             job = record['job']
@@ -152,7 +154,10 @@ def assess(campaign, request, sha, original_sha, state, lease, marker, locked):
         blockers.append(dict(check='original-campaign', reason='unsupported-original-status'))
     records, inventory = check('recorded-processes', lambda: process_records(campaign, state),
                                ([], None))
-    check('live-processes-and-jobs', lambda: ensure_quiet(campaign, state, records))
+    check('host-process-visibility', lambda: windows.assert_quiet(
+        lease.project, campaign, windows.process_snapshot()))
+    if inventory is not None:
+        check('recorded-processes-and-jobs', lambda: ensure_recorded_quiet(records))
     if inventory is not None:
         check('retained-review', lambda: retained_review(request, campaign, original_sha, inventory))
     disposition = ('already-released' if prior and prior['status'] == 'ABANDONED'
