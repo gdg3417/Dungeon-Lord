@@ -287,6 +287,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         internal void WriteTraps(BinaryWriter w) => trapInputs.Write(w);
+        internal bool HasTrapInputs => trapInputs != null;
         internal CapturedTrap TrapCandidate(string assignmentId) => trapInputs?.Find(assignmentId);
         internal IReadOnlyDictionary<TileCoordinate, CapturedTrap> TrapsOnConnection(string floor, string edge) =>
             trapInputs?.OnConnection(floor, edge);

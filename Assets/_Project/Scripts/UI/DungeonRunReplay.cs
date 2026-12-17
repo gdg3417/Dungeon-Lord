@@ -42,6 +42,8 @@ namespace DungeonBuilder.M0
         public const string Missing = "ui.dungeon.replay.unavailable";
         public const string NoRun = "ui.dungeon.replay.no_run";
         public const string Historical = "ui.dungeon.replay.historical";
+        // A completed run whose playback history was condensed into a verified root; its report is unchanged.
+        public const string Retired = "ui.dungeon.replay.retired";
         public const string Invalid = "ui.dungeon.replay.invalid_evidence";
         public const string Capacity = "ui.dungeon.replay.capacity";
         public const string Layout = "ui.dungeon.replay.layout_changed";

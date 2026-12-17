@@ -579,6 +579,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("FineGeometryIntroduction", @"\bFineGeometryIntroduction\b"),
                 ("RestoreRoot", @"\bRestoreRoot\b"),
                 ("CaptureConfirmedRoot", @"\bCaptureConfirmedRoot\b"),
+                ("TransitionOccupiedFineRoot", @"\bTransitionOccupiedFineRoot\s*\("),
+                ("OccupiedRootTransition", @"\bOccupiedRootTransition\b"),
+                ("CaptureOccupiedRoot", @"\bCaptureOccupiedRoot\b"),
+                ("RestoreOccupiedRoot", @"\bRestoreOccupiedRoot\b"),
+                // Native retention (2026-12-16) carried follow-up 1: the controlled foreground opener.
+                ("OpenDetachedFineForeground", @"\bOpenDetachedFineForeground\b"),
+                ("FineDetachedForeground.Open", @"\bFineDetachedForeground\.Open\s*\("),
             };
             var expected = new SortedDictionary<string, int>(StringComparer.Ordinal) {
                 ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
@@ -592,7 +599,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["new NativeCutLease|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation assignment|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs"] = 1,
-                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 17,
+                // Native retention (2026-12-16): +1 for the inactive occupied-root lease entry, +1 for the
+                // read-only FineRetentionDue query (never gates admission or elapsed time).
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 19,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonController.cs"] = 3,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonCorridorTraps.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonForeground.cs"] = 1,
@@ -621,6 +630,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 1,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 2,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 2,
+                // Native retention (2026-12-16): the inactive fine.root.occupied.v1 envelope and its
+                // independent validator. None is reachable from schema-23 production.
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 3,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
+                ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
+                ["TransitionOccupiedFineRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["OccupiedRootTransition|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["OccupiedRootTransition|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
+                ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
+                ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 3,
+                ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 1,
+                ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
+                ["OpenDetachedFineForeground|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
+                ["FineDetachedForeground.Open|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
             };
             var actual = new SortedDictionary<string, int>(StringComparer.Ordinal);
             foreach (string root in new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" })
@@ -684,7 +707,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { "OpenFineCompletedReplay" },
                 Regex.Matches(replayUi, @"\bDetachedCanonicalWriteAuthority\s*\.\s*(\w+)").Cast<Match>().Select(match => match.Groups[1].Value).ToArray(),
                 "Replay may open only a completed native replay");
-            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(" },
+            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(", "lease.ReplayRetired(" },
                 Regex.Matches(replayUi, @"\blease\b(?:\s*!=\s*null|\s*\.\s*\w+\s*\()?").Cast<Match>()
                     .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
                 "The native lease is only checked for a completed replay");

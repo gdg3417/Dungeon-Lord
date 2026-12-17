@@ -5,6 +5,7 @@ using System.Text;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Linq;
+using System.Text.RegularExpressions;
 using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
@@ -16,7 +17,7 @@ using Faults = DungeonBuilder.M0.Tests.EditMode.Gd66DetachedSpatialMigrationTran
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    public class H1F4RecoveryIntegrationTests : H1F4RecoveryClockTests
+    public partial class H1F4RecoveryIntegrationTests : H1F4RecoveryClockTests
     {
         sealed class Clock : IPreciseTimeSource
         {
@@ -4110,10 +4111,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase(true, true, 2, TestName = "H1FineNativeReplayAuthenticationSplitIdleObservation")]
         [TestCase(true, true, 3, TestName = "H1FineNativeReplayV2DirectIdleObservation")]
         [TestCase(true, true, 4, TestName = "H1FineNativeReplayV2SplitIdleObservation")]
+        [TestCase(true, true, 5, TestName = "H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation")]
         public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled, bool concurrent, int idleProbe)
         {
             if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
-            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+            // The occupied root carries complete coordinator state; it is sized against the
+            // production serialization profile rather than the small shared test profile.
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true,
+                workloadProfile: idleProbe == 5 ? SaveSpatialMigrationLimitsLoader.Load(
+                    File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile : null);
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             const string research = "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/";
             var floors = new FineFloorConstructionRules(
@@ -4440,6 +4446,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             destinationRecovered |= live.Validation.TrapApparatus.IsReady(secondTrap);
                         }
                     }
+                    if (idleProbe == 5 && overlapSeen && bounds == 1 && Execution().OccupiedFloors.Count == 2)
+                    {
+                        QualifyOccupiedRoot();
+                        return;
+                    }
                 }
                 Assert.That(overlapSeen, Is.True, "No two-floor overlap was reached in the authored workload.");
                 Assert.That(bounds, Is.EqualTo(1));
@@ -4492,6 +4503,248 @@ namespace DungeonBuilder.M0.Tests.EditMode
                                 $"{move.StartedAt.Milliseconds}.{move.StartedAt.SubMillisecond:D3}/" +
                                 $"{move.DueAt.Milliseconds}.{move.DueAt.SubMillisecond:D3}"
                             : "none")).ToArray();
+
+                // Native retention (fine.root.occupied.v1): retire the transcript at a confirmed
+                // boundary while two expeditions occupy both floors, then run the old-root and
+                // new-root saves side by side through identical wall time.
+                void QualifyOccupiedRoot()
+                {
+                    var limits = fixture.Profile.Canonical.Serialized;
+                    var head = live;
+                    var headBytes = head.Session.GetCurrentBytes();
+                    var headReference = head.Validation.FinePublication.Reference;
+                    Assert.That(headReference.ClosedThrough, Is.EqualTo(headReference.AcceptedThrough));
+                    Assert.That(Execution().OccupiedFloors.Count, Is.EqualTo(2));
+                    var transition = new FineNativeBootstrap.OccupiedRootTransition(headBytes, liveContext);
+                    int grants = 1;
+                    while (!transition.Continue(16)) Assert.That(++grants, Is.LessThan(50000));
+                    Assert.That(transition.Proves(headBytes), Is.True);
+
+                    // Validation lag: a later observation and its cuts commit before publication.
+                    wall.Seconds++;
+                    live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
+                        fixture.Profile, time.CaptureForegroundObservation(live.Session));
+                    Assert.That(live.IsSuccess, Is.True, live.Reason);
+                    time.AdoptFineForeground(live);
+                    live = Drain(live, liveContext, time);
+                    var later = live;
+                    var laterBytes = later.Session.GetCurrentBytes();
+                    var laterReference = later.Validation.FinePublication.Reference;
+                    Assert.That(laterReference.Inputs.Count, Is.EqualTo(headReference.Inputs.Count + 1));
+                    Assert.That(transition.Proves(laterBytes), Is.False);
+                    Assert.That(DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, later.Session, liveContext,
+                        fixture.Profile, transition).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason),
+                        "A root proven against an earlier head is never retargeted.");
+                    Assert.That(DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, head.Session, liveContext,
+                        fixture.Profile, transition).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
+                    CollectionAssert.AreEqual(laterBytes, files.ReadAllBytes(path));
+                    Assert.That(transition.Extend(laterBytes), Is.True);
+                    Assert.That(transition.Extensions, Is.EqualTo(1));
+                    while (!transition.Continue(16)) Assert.That(++grants, Is.LessThan(50000));
+                    Assert.That(transition.Proves(laterBytes), Is.True);
+                    var candidate = transition.Candidate;
+
+                    // The independent causal validator of the committed predecessor.
+                    var causal = new FineNativeBootstrap.ColdValidation(laterBytes, liveContext);
+                    while (!causal.Continue(64)) { }
+                    Assert.That(causal.IsExactHead, Is.True);
+                    Assert.That(causal.ProvesOccupiedTransition(Restored(candidate)), Is.True);
+                    Assert.That(causal.ProvesOccupiedTransition(Restored(Forge(candidate, liveContext,
+                        text => Regex.Replace(text, "\"PriorTranscript\":\"[0-9a-f]{64}\"", "\"PriorTranscript\":\"" + new string('f', 64) + "\"")))),
+                        Is.False, "A self-consistent root bound to another transcript is refused.");
+                    Assert.That(Refused(Forge(candidate, liveContext, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
+                        "fine.root.occupied.v2"))), Is.True, "Unknown root kinds fail closed.");
+                    Assert.That(Refused(Forge(candidate, liveContext, text => Regex.Replace(text, "\"Funding\":(\\d+)",
+                        match => "\"Funding\":" + (long.Parse(match.Groups[1].Value) + 1)))), Is.True);
+                    Assert.That(Refused(Forge(candidate, liveContext, text => Regex.Replace(text, "\"ReplayableFrom\":(\\d+)",
+                        match => "\"ReplayableFrom\":" + (int.Parse(match.Groups[1].Value) + 1)))), Is.True);
+                    Assert.That(Refused(Envelope(candidate, bytes => bytes.Concat(new byte[] { 0 }).ToArray())), Is.True, "Trailing bytes");
+                    Assert.That(Refused(Envelope(candidate, bytes => bytes.Take(bytes.Length - 1).ToArray())), Is.True, "Truncation");
+                    var envelopeLength = Envelope(candidate, null).Length;
+                    foreach (int offset in new[] { 40, envelopeLength / 3, envelopeLength / 2, envelopeLength * 2 / 3, envelopeLength - 2 })
+                        Assert.That(Refused(Envelope(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; })),
+                            Is.True, $"Envelope byte {offset} of {envelopeLength}");
+
+                    // The old-root branch: an exact copy of the committed predecessor and its receipt.
+                    string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
+                    Directory.CreateDirectory(oldDirectory);
+                    foreach (string file in Directory.GetFiles(Path.GetDirectoryName(path)))
+                        File.Copy(file, Path.Combine(oldDirectory, Path.GetFileName(file)));
+                    string oldPath = Path.Combine(oldDirectory, Path.GetFileName(path));
+                    var oldPreflight = SpatialMigrationFileSystemSelector.Evaluate(oldPath);
+                    Assert.That(oldPreflight.IsSupported, Is.True, oldPreflight.Reason);
+                    var oldFiles = new ObservedFileSystem(oldPreflight.FileSystem);
+                    var oldTime = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds,
+                        inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall, () => wall.Seconds - 100d + wall.Fraction / 10000000d);
+                    var oldContext = Context(floors, oldTime);
+                    var old = DetachedCanonicalWriteAuthority.OpenFineBootstrap(oldPath, oldFiles, oldContext, fixture.Profile);
+                    Assert.That(old.IsSuccess, Is.True, old.Reason);
+                    CollectionAssert.AreEqual(laterBytes, old.Session.GetCurrentBytes());
+                    oldTime.AdoptFineForeground(old);
+
+                    // An interrupted receipt promotion recovers exactly the committed root.
+                    string receiptPath = path + ".fine-input.receipt";
+                    byte[] priorReceipt = files.ReadAllBytes(receiptPath);
+                    files.BeforeReplace = destination =>
+                    {
+                        if (string.Equals(destination, receiptPath, StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("Qualification interrupted the occupied-root receipt promotion.");
+                    };
+                    try
+                    {
+                        var interrupted = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, later.Session,
+                            liveContext, fixture.Profile, transition);
+                        Assert.That(interrupted.IsSuccess, Is.False);
+                        Assert.That(interrupted.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+                    }
+                    finally { files.BeforeReplace = null; }
+                    CollectionAssert.AreEqual(priorReceipt, files.ReadAllBytes(receiptPath));
+                    CollectionAssert.AreEqual(candidate, files.ReadAllBytes(path));
+                    liveContext = Context(floors, time);
+                    var reopened = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, liveContext, fixture.Profile);
+                    grants = 1;
+                    while (!reopened.Continue(11)) Assert.That(++grants, Is.LessThan(50000));
+                    Assert.That(reopened.Result.IsSuccess, Is.True, reopened.Result.Reason);
+                    live = reopened.Result;
+                    time.AdoptFineForeground(live);
+                    CollectionAssert.AreEqual(candidate, live.Session.GetCurrentBytes());
+                    var receipt = FineAcceptedInputReceipt.Read(files.ReadAllBytes(receiptPath));
+                    Assert.That(receipt.RootTransition.PriorRoot, Is.EqualTo(laterReference.RootIdentity));
+                    Assert.That(receipt.RootTransition.PriorTranscript, Is.EqualTo(SpatialContractSha256.Compute(laterReference.Encode(limits))),
+                        "The retired transcript is bound as committed, never recomputed.");
+                    var rooted = live.Validation.FinePublication;
+                    Assert.That(rooted.Reference.Inputs, Is.Empty, "No later input is transplanted into the root.");
+                    Assert.That(rooted.Reference.SegmentRoot.Sequence, Is.EqualTo(rooted.Sequence));
+                    Assert.That(transition.Extend(candidate), Is.False, "A head of another root is not an extension.");
+                    Assert.That(DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, later.Session, liveContext,
+                        fixture.Profile, transition).IsSuccess, Is.False, "The consumed predecessor cannot publish twice.");
+                    CollectionAssert.AreEqual(candidate, files.ReadAllBytes(path));
+                    Equivalent(old, live, 1);
+                    Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(live.Session, incumbent), Is.Null,
+                        "Transitional limitation: runs admitted before the root keep reports, not playback.");
+                    Assert.That(live.Session.NativeFineContinuation.CanReplay(incumbent), Is.False);
+                    Assert.That(live.Session.NativeFineContinuation.ReplayRetired(incumbent), Is.True,
+                        "The player is told playback was condensed, not that evidence is missing.");
+                    Assert.That(old.Session.NativeFineContinuation.ReplayRetired(incumbent), Is.False, "No root, nothing retired.");
+
+                    // Continuation: identical wall time gives identical gameplay on both branches.
+                    int roots = 1, terminals = Execution().TerminalCount;
+                    for (int step = 0; step < 200 && (Execution().OccupiedFloors.Count > 0 || roots < 2); step++)
+                    {
+                        wall.Seconds++;
+                        old = Drain(Observe(old, oldPath, oldFiles, oldContext, oldTime), oldContext, oldTime, oldPath, oldFiles);
+                        live = Drain(Observe(live, path, files, liveContext, time), liveContext, time);
+                        Equivalent(old, live, roots);
+                        if (step == 3)
+                        {
+                            var repeated = new FineNativeBootstrap.OccupiedRootTransition(live.Session.GetCurrentBytes(), liveContext);
+                            while (!repeated.Continue(16)) Assert.That(++grants, Is.LessThan(100000));
+                            Assert.That(causal.ProvesOccupiedTransition(Restored(repeated.Candidate)), Is.False,
+                                "A root of another head does not prove this transition.");
+                            var second = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, live.Session,
+                                liveContext, fixture.Profile, repeated);
+                            Assert.That(second.IsSuccess, Is.True, second.Reason);
+                            live = second;
+                            time.AdoptFineForeground(live);
+                            roots++;
+                            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors, time), fixture.Profile);
+                            Assert.That(cold.IsSuccess, Is.True, cold.Reason);
+                            CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), cold.Session.GetCurrentBytes());
+                            Equivalent(old, live, roots);
+                        }
+                    }
+                    Assert.That(roots, Is.EqualTo(2));
+                    Assert.That(Execution().OccupiedFloors, Is.Empty, "Both expeditions must finish.");
+                    Assert.That(Execution().TerminalCount, Is.EqualTo(terminals + 2));
+                    var finalNew = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+                    var finalOld = DetachedCanonicalWriteAuthority.OpenFineBootstrap(oldPath, oldFiles, Context(floors), fixture.Profile);
+                    Assert.That(finalNew.IsSuccess && finalOld.IsSuccess, Is.True);
+                    CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finalNew.Session.GetCurrentBytes());
+                    CollectionAssert.AreEqual(old.Session.GetCurrentBytes(), finalOld.Session.GetCurrentBytes());
+                    Equivalent(finalOld, finalNew, roots);
+                    Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalOld.Session, incoming), Is.Not.Null);
+                    Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalNew.Session, incoming), Is.Null);
+                    Assert.That(finalNew.Session.NativeFineContinuation.ReplayRetired(incoming), Is.True);
+                    Assert.That(finalOld.Session.NativeFineContinuation.ReplayRetired(incoming), Is.False);
+                    TestContext.WriteLine($"occupied root: runs={incumbent},{incoming}, envelope={envelopeLength} bytes, " +
+                        $"root save={candidate.Length} bytes vs predecessor={laterBytes.Length} bytes, " +
+                        $"final old={old.Session.GetCurrentBytes().Length} bytes/{old.Validation.FinePublication.Reference.Inputs.Count} inputs, " +
+                        $"final new={live.Session.GetCurrentBytes().Length} bytes/{live.Validation.FinePublication.Reference.Inputs.Count} inputs, " +
+                        $"grants={grants}, old dir={oldDirectory}");
+
+                    FineNativeBootstrap.ColdValidation Restored(byte[] bytes)
+                    {
+                        var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext);
+                        while (!restored.Continue(64)) { }
+                        return restored;
+                    }
+
+                    bool Refused(byte[] bytes)
+                    {
+                        try
+                        {
+                            var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext);
+                            for (int i = 0; i < 100000; i++) if (restored.Continue(64)) return !restored.IsExactHead;
+                            return false;
+                        }
+                        catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
+                            error is InvalidOperationException || error is OverflowException || error is FormatException ||
+                            error is KeyNotFoundException || error is IndexOutOfRangeException) { return true; }
+                    }
+
+                    byte[] Envelope(byte[] bytes, Func<byte[], byte[]> change)
+                    {
+                        const string member = "\"Coordinator\":\"([A-Za-z0-9+/=]+)\"";
+                        if (change == null)
+                            return Convert.FromBase64String(Regex.Match(Encoding.UTF8.GetString(bytes), member).Groups[1].Value);
+                        return Forge(bytes, liveContext, text => Regex.Replace(text, member, match => "\"Coordinator\":\"" +
+                            Convert.ToBase64String(change(Convert.FromBase64String(match.Groups[1].Value))) + "\""));
+                    }
+                }
+
+                NativeCanonicalSaveResult Observe(NativeCanonicalSaveResult current, string target, ObservedFileSystem store,
+                    DetachedCurrentTargetValidationContext context, TimeService clock)
+                {
+                    var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(target, store, current.Session, context,
+                        fixture.Profile, clock.CaptureForegroundObservation(current.Session));
+                    Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
+                    clock.AdoptFineForeground(accepted);
+                    return accepted;
+                }
+
+                NativeCanonicalSaveResult Drain(NativeCanonicalSaveResult current, DetachedCurrentTargetValidationContext context,
+                    TimeService clock, string target = null, ObservedFileSystem store = null)
+                {
+                    for (int i = 0; current.Validation.FinePublication.Reference.ClosedThrough <
+                        current.Validation.FinePublication.Reference.AcceptedThrough; i++)
+                    {
+                        Assert.That(i, Is.LessThan(2000));
+                        current = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(target ?? path, store ?? files, current.Session,
+                            context, fixture.Profile);
+                        Assert.That(current.IsSuccess, Is.True, current.Reason);
+                        clock.AdoptFineForeground(current);
+                    }
+                    return current;
+                }
+
+                // Legitimate differences: publication sequence (one per root), root identity and the
+                // retained transcript. Everything else, the complete canonical gameplay state, matches.
+                void Equivalent(NativeCanonicalSaveResult before, NativeCanonicalSaveResult after, int roots)
+                {
+                    var o = before.Validation.FinePublication;
+                    var n = after.Validation.FinePublication;
+                    Assert.That(n.Reference.ConfirmedIdentity, Is.EqualTo(o.Reference.ConfirmedIdentity), "Complete canonical gameplay state");
+                    Assert.That(n.Execution?.Identity, Is.EqualTo(o.Execution?.Identity), "Confirmed execution commitment");
+                    Assert.That(n.Execution?.TerminalCount, Is.EqualTo(o.Execution?.TerminalCount));
+                    Assert.That(n.Reference.AcceptedThrough, Is.EqualTo(o.Reference.AcceptedThrough));
+                    Assert.That(n.Reference.ProcessedThrough, Is.EqualTo(o.Reference.ProcessedThrough));
+                    Assert.That(n.Reference.ClosedThrough, Is.EqualTo(o.Reference.ClosedThrough));
+                    Assert.That(n.AccountedWall, Is.EqualTo(o.AccountedWall));
+                    Assert.That(JsonUtility.ToJson(after.RuntimeProjection), Is.EqualTo(JsonUtility.ToJson(before.RuntimeProjection)));
+                    Assert.That(n.Sequence, Is.EqualTo(o.Sequence + roots), "Publication sequence: one per root");
+                    Assert.That(n.Reference.RootIdentity, Is.Not.EqualTo(o.Reference.RootIdentity), "Root identity");
+                    Assert.That(n.Reference.Inputs.Count, Is.LessThan(o.Reference.Inputs.Count), "Transcript provenance");
+                }
 
                 void AcceptIdle(int wallFraction, long through)
                 {
@@ -4898,6 +5151,33 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 clock.AdoptFineForeground(result);
                 return (result, clock, context);
             }
+        }
+
+        // Test-only forger: a self-consistent publication whose occupied root record differs
+        // from the verified one. It bypasses no reader; every forged root still has to
+        // pass the strict root, envelope and regenerated-primary checks.
+        static byte[] Forge(byte[] candidate, DetachedCurrentTargetValidationContext context, Func<string, string> mutate)
+        {
+            var limits = context.Limits.Serialized;
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+            object Call(string name, params object[] args) => typeof(FineNativeBootstrap).GetMethod(name, flags).Invoke(null, args);
+            var root = (ContractJsonNode)Call("ReadRoot", candidate, limits, true);
+            var primary = root.Fields[2].Value;
+            var owner = root.Fields[3].Value;
+            Assert.That(ContractJson.String(owner.Fields[1].Value, out string id), Is.True);
+            long sequence = long.Parse(owner.Fields[2].Value.Text, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.That(ContractJson.String(owner.Fields[4].Value, out string encoded), Is.True);
+            Assert.That(FineForegroundReference.TryDecode(Convert.FromBase64String(encoded), limits, out var reference), Is.True);
+            var writer = new ContractJsonWriter(limits);
+            DetachedCompleteSaveContract.WriteCanonicalNode(writer, owner.Fields[3].Value);
+            string text = Encoding.UTF8.GetString(writer.Finish());
+            string changed = mutate(text);
+            Assert.That(changed, Is.Not.EqualTo(text), "The forgery must change the root record.");
+            var forged = (ContractJsonNode)Call("Parse", Encoding.UTF8.GetBytes(changed), limits);
+            var next = FineForegroundReference.Create((string)Call("Identity", forged, limits), reference.RecoveryContext,
+                reference.ConfirmedIdentity, reference.AcceptedThrough, reference.ProcessedThrough, reference.ClosedThrough,
+                reference.Inputs, limits, reference.SegmentRoot);
+            return (byte[])Call("Encode", primary, forged, id, sequence, next, limits);
         }
 
         [Test]
@@ -6966,7 +7246,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Transcript-limit refusal at the real production serialized limit (gameplay decision log, 2026-12-15
         // PR #285 entry). Genuine authenticated observations fill the accepted-input transcript to its record
         // limit. The next observation is refused without any file, canonical, time or effect change, and the
-        // retained publication cold reopens exactly. Retention beyond this bound belongs to the next PR.
+        // retained publication cold reopens exactly. Since native retention the refusal carries the player-facing
+        // capacity reason; recovery from the cap by a root is covered in H1F4RecoveryIntegrationTests.RetentionCap.cs.
         [Test, Timeout(10800000)]
         public void InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens()
         {
@@ -7045,7 +7326,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var refused = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session,
                     context, fixture.Profile, over);
                 Assert.That(refused.IsSuccess, Is.False);
-                Assert.That(refused.Reason, Is.EqualTo(RecoveryEpisode.Invalid));
+                // Native retention: the transcript cap is a capacity refusal with a player-facing reason,
+                // not an invalid recovery state.
+                Assert.That(refused.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RetentionCapacityReason));
                 Assert.That(refused.Session, Is.Null);
                 CollectionAssert.AreEqual(session, live.Session.GetCurrentBytes());
                 // The clock only observed the new wall horizon. Accepted time stays at the retained publication.

@@ -129,6 +129,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         internal string Room => room;
 
+        // Root capture keeps each participant's admitted binding and side.
+        internal (Binding Binding, bool Defender)[] RootBindings => participants.Values
+            .OrderBy(item => item.Binding.Id, StringComparer.Ordinal).Select(item => (item.Binding, item.Defender)).ToArray();
+
         internal FineActualCombat ForkCanonical(FineMotion replacement)
         {
             var candidate = (FineActualCombat)MemberwiseClone();

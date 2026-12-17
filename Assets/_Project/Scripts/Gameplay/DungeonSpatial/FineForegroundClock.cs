@@ -52,6 +52,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private Cut? openingEvent;
 
         internal FineForegroundClock Fork() => (FineForegroundClock)MemberwiseClone();
+        internal bool IsConfirmedBoundary => !InProgress.IsInitialized && !LastApplied.HasValue && !openingEvent.HasValue;
 
         internal static FineForegroundClock RestoreConfirmed(long accepted, FineOuterTime processed)
         {

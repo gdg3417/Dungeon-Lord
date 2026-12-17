@@ -63,7 +63,8 @@ namespace DungeonBuilder.M0
             if (lease != null)
             {
                 replayAvailableOutcome = available;
-                replayReason = lease.CanReplay(FineRunSequence(available?.RunId)) ? null : DungeonRunReplay.Missing;
+                int run = FineRunSequence(available?.RunId);
+                replayReason = lease.CanReplay(run) ? null : lease.ReplayRetired(run) ? DungeonRunReplay.Retired : DungeonRunReplay.Missing;
                 return;
             }
             var fingerprint = draftContext.Fingerprint(root.Save.validatedCanonicalSpatialState);

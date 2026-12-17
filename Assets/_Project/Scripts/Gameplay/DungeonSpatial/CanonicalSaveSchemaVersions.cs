@@ -61,6 +61,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Replay = "fine.replay";
         internal const string Scheduler = "fine.scheduler.exact.v1";
         internal const string Executable = "fine.foreground.starter.v4";
-        internal const string ManifestSha256 = "4681a8d24d7065f9aeb057d5db0523916c806d1956bf70dc3fd742fa4a023a8b";
+        internal const string ManifestSha256 = "f5470975e47ba870c115469fceb6fc53c5a54eef22d05f5a429dbad0ebb4ca2d";
     }
 }
