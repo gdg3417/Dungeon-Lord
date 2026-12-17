@@ -65,6 +65,10 @@ class TierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not both"):
             t.unity_test_arguments("EditMode", "impacted", names=["a"], fixtures=["b"])
 
+    def test_impacted_cases_in_discovery_are_returned_sorted(self):
+        self.assertEqual(["N.Fixture.Param(1)", "N.Fixture.Quick"],
+                         t.tier_cases(inventory(), "EditMode", "impacted", ["N.Fixture.Quick", "N.Fixture.Param(1)"]))
+
     def test_impacted_cases_must_exist_in_discovery(self):
         with self.assertRaisesRegex(ValueError, "not in discovery"):
             t.tier_cases(inventory(), "EditMode", "impacted", ["N.Missing.Case"])

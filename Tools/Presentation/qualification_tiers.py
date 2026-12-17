@@ -59,7 +59,7 @@ def tier_cases(inventory, platform, tier, names=None):
         require(names, "An impacted stage names its cases")
         known = {row["Name"] for row in inventory[platform]}
         missing = sorted(set(names) - known)
-        require(not missing, "Impacted case is not in discovery: " + missing[0])
+        require(not missing, "Impacted case is not in discovery: " + (missing[0] if missing else ""))
         return sorted(names)
     parts = partition(inventory, platform)
     if tier == "soak":
