@@ -12,6 +12,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
     {
         public const string Soak = "Soak";
 
+        // Fixture exports are written under a supervisor stage directory. The tiered stages are named after
+        // their tier and platform ("regular-edit", "impacted-play-2", "soak"); the earlier names stay valid.
+        public static bool IsQualificationStage(string name) =>
+            name == "full-edit" || name == "full-play" || name == "soak" ||
+            (name != null && (name.StartsWith("regular-") || name.StartsWith("impacted-")));
+
         // Defense in depth behind the category filter: a Soak case that is started by a PlayMode runner, or
         // while the Editor is in Play Mode, fails at once with a stable reason instead of running for hours.
         public static void RequireEditModeRunner()
