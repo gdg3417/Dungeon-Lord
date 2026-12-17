@@ -11,6 +11,7 @@ $unity = 'C:/Users/gdg34/AppData/Local/Unity/bin/unity.exe'
 $python = 'C:/Users/gdg34/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe'
 $evidence = Join-Path $taskRoot 'TestResults/combat-c2'
 Set-Location -LiteralPath $taskRoot
+& $python -B (Join-Path $PSScriptRoot 'storage_budget.py') $taskRoot
 $runs = @()
 function Invoke-QualifiedStage([string]$Name, [string[]]$Arguments, [string]$Xml) {
     $record = [ordered]@{ name=$Name; executable=$unity; arguments=$Arguments; project=$project; startedUtc=[DateTime]::UtcNow.ToString('O') }

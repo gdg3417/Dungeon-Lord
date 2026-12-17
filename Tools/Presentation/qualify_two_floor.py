@@ -19,8 +19,6 @@ source = source.replace("'profile-two': 'LivingDungeonTwoFloorEditorProductionPr
 source = source.replace("'closed-terminal': 'TerminalPrefixOnlyFitsAnUnclosedV2Boundary'", "'closed-terminal': 'TerminalPrefixOnlyFitsAnUnclosedV2Boundary', 'layout-two': 'LivingDungeonTwoFloorWaitingSelectedFloorLayoutsPreserveCanonicalState'")
 source = source.replace("'layout-two': 'LivingDungeonTwoFloorWaitingSelectedFloorLayoutsPreserveCanonicalState'", "'layout-two': 'LivingDungeonTwoFloorWaitingSelectedFloorLayoutsPreserveCanonicalState', 'production-exit': 'AutomaticProductionPartyCanChooseASurvivingFloorOneExitWithTwoCapturedFloors'")
 source = source.replace("'LivingDungeonB3B2;Graphical", "'DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests.LivingDungeonTwoFloor;LivingDungeonB3B2;Graphical")
-source = source.replace("p=Path(row['path']);z.write(p,p.relative_to(ROOT/'TestResults').as_posix())",
-    "p=Path(row['path']);\n            if p.suffix.lower() != '.zip': z.write(p,p.relative_to(ROOT/'TestResults').as_posix())")
 source = source.replace("elif mode=='smoke':", "elif mode=='two-floor-smoke':\n    from qualify_two_floor_native import launch\n    launch(m,sys.argv[2],sys.argv[3],sys.argv[4])\nelif mode=='smoke':")
 source = source.replace("elif mode=='smoke':", "elif mode=='golden-capture':\n    from qualify_two_floor_compat import capture\n    capture(m,sys.argv[2])\nelif mode=='smoke':")
 source = source.replace("exec(compile(source,m.__file__,'exec'),m.__dict__)",
