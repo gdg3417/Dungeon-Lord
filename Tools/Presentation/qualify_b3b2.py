@@ -103,9 +103,7 @@ mode=sys.argv[1]
 if mode=='prepare':
     if list(m.q.SAVE.glob(m.q.NAMESPACE+'*')): raise ValueError('Save namespace already used')
     m.q.prepare();m.q.isolate_evidence();m.q.isolate_fixtures();m.isolate_starter()
-    with zipfile.ZipFile(m.q.OUT/'historical-evidence-preserved.zip','x',zipfile.ZIP_DEFLATED) as z:
-        for row in json.loads((m.q.OUT/'historical-evidence-before.json').read_text()):
-            p=Path(row['path']);z.write(p,p.relative_to(ROOT/'TestResults').as_posix())
+    m.q.historical_evidence.prepare(ROOT/'TestResults',m.q.OUT)
     m.isolate_product()
     m.q.write('adapter.json',dict(source='Tools/Presentation/qualify_b3b1.py',
         sha256=hashlib.sha256((ROOT/'Tools/Presentation/qualify_b3b1.py').read_bytes()).hexdigest(),replacements=replacements))

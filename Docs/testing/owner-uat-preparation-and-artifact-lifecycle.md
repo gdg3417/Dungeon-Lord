@@ -48,18 +48,14 @@ Maintain a per-PR artifact inventory in the evidence packet or preparation manif
 | --- | --- |
 | Path or identity | Exact absolute path or product/save/process identity |
 | Owner | Codex, the qualification supervisor, an existing approved launcher, or owner-held |
-| Purpose | Scenario, qualified build, active session, raw evidence, sanitized evidence, or other use |
+| Purpose | Scenario, qualified build, active session, raw evidence, sanitized evidence, soak fixture directory, or other use |
 | Source | Qualified source/build identity and fixture origin where applicable |
 | Retention status | Active, preserve, unresolved, retained evidence, eligible for cleanup, or cleaned |
 
-Soak runs create disposable fixture directories (for example `fine-bench-<guid>` under the product save location). Record them in the artifact inventory with owner, purpose and retention, and clean only verified, owned directories after the soak result is retained.
-
-Preserve owner saves and recovery data, active or uncertain processes, qualified builds, historical evidence and any unresolved failure-reproduction state. Keep raw logs and private save evidence in their approved local locations. Publish only sanitized evidence when required. A successful quit/save marker or a closed window does not establish process exit. Verify the actual process and relevant children, including crash handlers, through the existing authority before reusing a save lease or launching a replacement.
+Preserve owner saves and required recovery data, active or uncertain process state, supported builds, original historical verdicts and material evidence. Keep raw logs and private save evidence in their approved local locations for the required retention period. Publish only sanitized evidence when required. A successful quit/save marker or a closed window does not establish process exit. Verify the actual process and relevant children, including crash handlers, through the existing authority before reusing a save lease or launching a replacement.
 
 Use the supervisor's exact process ownership, source/input identity, read-only status and [bounded recovery rules](qualification-supervisor.md#bounded-operational-recovery). Keep qualified builds sealed, failed verdicts intact and uncertain work preserved. Existing launchers may perform only their documented exact-identity process handling. For example, the PR #249 launcher has a specific saved-process exit procedure and retains any failed graceful exit as failed. A launcher STOP blocks the affected operation while Codex investigates. Use exceptional authorization when ownership or recovery remains uncertain.
 
 ## Cleanup gate
 
-Cleanup is allowed only after the applicable qualification succeeded, required evidence was retained, and the artifact inventory confirms the exact target is disposable, owned by this campaign, and no longer needed. Before cleanup, verify path containment and exact artifact identity against its recorded inventory; ensure no active process, save lease, unresolved failure, or evidence dependency remains. Retain sanitized reports and required historical evidence.
-
-Clean only those verified campaign-owned disposable artifacts. Never clean owner saves, active or uncertain processes, qualified builds, historical evidence, or unresolved failure states under this procedure. If ownership, identity, path, process state, retention need, or cleanup impact is unknown or uncertain, stop and obtain owner approval before cleanup. Record the cleaned path and outcome in the inventory.
+Apply the [December 17 retention decision](../../docs/planning/decisions/development-storage-retention-2026-12-17.md) at closeout, including failed or formally abandoned campaigns. Seal a manifest only once the artifact is eligible, ownership and active use are resolved, and continuing evidence and recovery dependencies are verified. A qualification closure and its original verdict belong in the closeout manifest. An independent review and owner authorization of the exact retirement manifest precede execution. Revalidate the manifest, paths, leases, repository and process state immediately before use and retain the retirement receipt. The [operations procedure](../../docs/development/development-storage-operations.md) specifies the tool entry points and supported Git and application boundaries.

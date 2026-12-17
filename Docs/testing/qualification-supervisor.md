@@ -284,6 +284,14 @@ inside the soak dependency set. Both tiers run on the same source SHA. After a
 failure, a correction reruns the regular tier and the soak cases described under
 "A failed soak stage".
 
+**Soak fixture directories.** Soak and bench workloads create fixture directories
+(for example `fine-bench-<guid>` under the isolated product's save location). They
+follow the [artifact inventory and the storage retention decision](owner-uat-preparation-and-artifact-lifecycle.md#cleanup-gate)
+like every other artifact: no separate rule. Record each directory's exact path,
+owner, purpose and disposition at closeout; the routine-output window and verified
+ownership then decide eligibility, and retirement needs the exact manifest authorized
+as that decision requires.
+
 **Unity ownership during a campaign.** See
 [parallel development during campaigns](#parallel-development-during-campaigns).
 
@@ -410,7 +418,10 @@ assertions and unchanged executable dependencies and reconcile multiple
 focused executions when useful. Explicitly authorize each expected skip by
 exact identity, condition and rationale for the gate.
 
-Retain original reports and preservation receipts. Disposition every relevant
+Retain original reports and preservation receipts while the assessment or any
+continuing gate relies on them. After closeout apply the
+[storage retention decision](../../docs/planning/decisions/development-storage-retention-2026-12-17.md)
+and keep the original verdict and required evidence. Disposition every relevant
 adverse result, including failures from executions that supply no credit.
 Record investigation findings, correction and targeted qualification, or
 residual uncertainty and risk for independent review. A later pass alone
@@ -658,8 +669,8 @@ No kill-on-close policy is installed: a supervisor crash preserves live work.
 Cancellation of abandoned jobs is deliberately refused; a job's named handle may
 disappear when its supervisor dies even while descendants survive.
 
-Keep normal owner saves outside qualification and preserve active or uncertain
-processes, historical evidence and qualified builds. Exceptional preservation
+Keep normal owner saves outside qualification. Preserve active or uncertain
+process state, required historical evidence and supported builds. Exceptional preservation
 substitutions and orphan termination require explicit owner approval under the
 existing authority. The supervisor runs trusted qualification code and cannot
 sandbox arbitrary Python.
@@ -729,6 +740,25 @@ through recovery. After safe resolution, Codex may create a fresh applicable pla
 with an unused output identity within approved scope. The supervisor never
 restarts an interrupted workload automatically. Verified completed-stage resume
 remains governed by the existing rules above.
+
+### Historical abandonment and evidence retirement
+
+Record a separate, owner-authorized historical abandonment when the campaign
+no longer serves an active purpose. Keep its exact original campaign record,
+recorded and observed disposition, implementation identity, material findings,
+and continuing dependencies. Abandonment supplies no qualification credit.
+Use the existing lease, ownership and positive quiescence gates above to release
+only the matching reservation. Unverifiable releases remain individual holds.
+The [storage operations procedure](../../docs/development/development-storage-operations.md)
+describes the supervised command and recovery receipt.
+
+Exact active input, seal, rollback and restoration requirements apply for as long
+as the relevant dependency continues. At closeout, a historical receipt may
+refer to a subsequently retired container. Keep the receipt and verdict unchanged
+and record the original identity, continuing evidence and intentional retirement
+in a separate record. For new preparations, use verified references for immutable
+earlier containers and preserve exact rollback bytes for anything that may be
+changed. An unresolved active dependency stops preparation and retirement.
 
 ### Existing authority and capability limits
 

@@ -23,8 +23,6 @@ for old, new in (
     ('living-dungeon-b3b2-owner-uat-starter-', 'living-dungeon-b3b2-live-' + variant + '-owner-uat-starter-'),
     ('BuildLivingDungeonB3B2Windows', 'BuildLivingDungeonB3B2Live' + variant.title() + 'Windows'),
 ): source = source.replace(old, new)
-source = source.replace("p=Path(row['path']);z.write(p,p.relative_to(ROOT/'TestResults').as_posix())",
-    "p=Path(row['path']);\n            if p.suffix.lower() != '.zip': z.write(p,p.relative_to(ROOT/'TestResults').as_posix())")
 source = source.replace("IDENTITY_TEST=", "m.q.OUTPUT_TESTS.append('Assets/_Project/Editor/DungeonSpatial/Tests/ProductionDungeonForegroundSceneTests.cs')\nIDENTITY_TEST=")
 source = source.replace("'focused': 'LivingDungeonB3B2'", "'probe': 'TerminalSettlementPreservesTheCurrentSavedBoundary;LivingDungeonB3B2LiveLabelsSessionReplayAndLargeLayoutsObserveOnlyCommittedState', 'profile': 'ForegroundPerformanceSustainedProduction68Runs', 'readability': 'VisualRun;CombatC1;LivingDungeonB3B1;TimeService;SimulationClock', 'focused': 'LivingDungeonB3B2'")
 source = source.replace("('admit','settle','finish')", "('admit','settle','finish','profile')")
@@ -37,10 +35,7 @@ if variant == 'marker':
     # original archive/manifest stays intact; normal preflight rechecks hashes.
     source = source.replace("elif mode=='run':", """elif mode=='complete-preparation':
     m.q.applicability('preparation-resumed')
-    with zipfile.ZipFile(m.q.OUT/'historical-evidence-preserved.zip','x',zipfile.ZIP_DEFLATED) as z:
-        for row in json.loads((m.q.OUT/'historical-evidence-before.json').read_text()):
-            p=Path(row['path'])
-            if p.suffix.lower() != '.zip': z.write(p,p.relative_to(ROOT/'TestResults').as_posix())
+    m.q.historical_evidence.prepare(ROOT/'TestResults',m.q.OUT)
     m.isolate_product()
 elif mode=='run':""")
 # This file owns a documented capture substitution, but its committed tests can

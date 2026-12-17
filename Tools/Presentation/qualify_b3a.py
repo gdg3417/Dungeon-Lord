@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib, json, shutil, subprocess, sys, uuid, zipfile
 import io
 import qualification_inputs as inputs
+import historical_evidence
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'TestResults/living-dungeon-b3a-20261017'
@@ -19,7 +20,7 @@ FIXTURE_TESTS = ['Assets/_Project/Tests/EditMode/BootstrapOverlayPagingTests.cs'
                  'Assets/_Project/Tests/EditMode/MvpCanonicalJourneyIntegrationTests.cs',
                  'Assets/_Project/Tests/EditMode/RunSimulationTests.cs']
 
-def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+def sha(p): return historical_evidence.identity(p)
 def write(name, value):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT/name).write_text(json.dumps(value, indent=2), encoding='utf-8')
@@ -109,8 +110,11 @@ def applicability(label):
     print(len(rows),'Unity inputs match committed source plus documented save/evidence substitutions and five preserved local assets')
 def isolate_evidence():
     if (OUT/'historical-evidence-before.json').exists(): raise ValueError('Evidence namespace already installed')
-    rows=[dict(path=str(p),sha256=sha(p)) for p in (ROOT/'TestResults').rglob('*')
-          if p.is_file() and OUT not in p.parents]
+    rows=[]
+    for path in (ROOT/'TestResults').rglob('*'):
+        if OUT not in path.parents:
+            inputs.no_redirect(path)
+            if path.is_file(): rows.append(dict(path=str(path),sha256=sha(path)))
     write('historical-evidence-before.json',rows)
     with zipfile.ZipFile(OUT/'root-inputs-before.zip') as source:
         for name in OUTPUT_TESTS:
@@ -179,13 +183,9 @@ def repair_evidence():
     write('missing-original-screenshots.json',[r for r in result if not r['restored']])
     if missing: raise ValueError('Restored available exact originals; still missing: '+str(sorted(missing)))
     print(len(result),'original screenshots restored from independently retained, exact-hash copies; new captures preserved')
-def backup_historical_current():
-    rows=json.loads((OUT/'historical-evidence-before.json').read_text())
-    with zipfile.ZipFile(OUT/'historical-evidence-after-incident.zip','x',zipfile.ZIP_DEFLATED) as z:
-        for row in rows:
-            p=Path(row['path'])
-            if p.is_file(): z.write(p,p.relative_to(ROOT/'TestResults').as_posix())
-    print(len(rows),'current historical-evidence files backed up; original hash manifest remains unchanged')
+def backup_historical_current(incident_copies=None):
+    historical_evidence.prepare(ROOT/'TestResults', OUT, incident=True, incident_copies=incident_copies)
+    print('Current loose evidence backed up and archive identities recorded; original manifest remains unchanged')
 def baseline_ui(begin):
     changed=['Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs',
              'Assets/_Project/Editor/DungeonVisualBuildQualification.cs']
@@ -243,6 +243,8 @@ if __name__=='__main__':
     mode=sys.argv[1]
     if mode=='preflight':
         import b3a_preservation_preflight
+        from storage_budget import warn
+        warn(ROOT)
         try:
             print(json.dumps(b3a_preservation_preflight.validate(ROOT, OUT, SAVE, sys.argv[2], sys.argv[3])))
         except (ValueError, OSError, KeyError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
@@ -257,7 +259,9 @@ if __name__=='__main__':
     elif mode=='normalize-fixtures': normalize_fixture_sources()
     elif mode=='isolate-shared-capture': isolate_shared_capture()
     elif mode=='repair-evidence': repair_evidence()
-    elif mode=='backup-historical-current': backup_historical_current()
+    elif mode=='backup-historical-current':
+        copies = json.loads(Path(sys.argv[2]).read_bytes()) if len(sys.argv) > 2 else None
+        backup_historical_current(copies)
     elif mode=='begin-baseline-ui': baseline_ui(True)
     elif mode=='end-baseline-ui': baseline_ui(False)
     else: raise ValueError(mode)
