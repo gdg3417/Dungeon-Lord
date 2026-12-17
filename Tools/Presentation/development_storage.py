@@ -21,6 +21,10 @@ SAFE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}')
 SHA256 = re.compile(r'[a-f0-9]{64}')
 RESULT_ROOTS = {'TestResults', 'Builds', 'Logs', 'Temp'}
 RESERVATIONS = ('TestResults/qualification-supervisor-reservation', 'Temp/qualification-supervisor')
+CAMPAIGN_RECORD_ROLES = {
+    'campaign.json': {'original-campaign', 'original-verdict'},
+    'historical-abandonment.json': {'abandonment-receipt'},
+}
 
 
 def require(condition, reason, detail=''):
@@ -184,11 +188,12 @@ def source_check(entry, project, target, staged=None):
         git(repo, 'merge-base', '--is-ancestor', entry['head'], entry['preserved_commit'])
     else:
         relative = target.relative_to(project).as_posix()
+        require(not any(Path(row['worktree']).is_relative_to(target) for row in worktrees(project)),
+                'nested-registered-worktree', target)
         for ancestor in target.parents:
             if ancestor == project:
                 break
-            require(not (ancestor / '.git').exists() and not (ancestor / 'ProjectSettings').is_dir(),
-                    'nested-project-boundary', ancestor)
+            require(not project_boundary(ancestor), 'nested-project-boundary', ancestor)
         if entry['kind'] == 'generated':
             require(relative in {'Library', 'Logs', 'obj'}, 'unrecognized-generated-scope', target)
         else:
@@ -224,6 +229,14 @@ def inspect(path, *, hash_file=True):
     return value
 
 
+def project_boundary(path, names=None):
+    if names is None:
+        names = {child.name.casefold() for child in path.iterdir()}
+    return ('.git' in names or ('projectsettings' in names and (
+        'assets' in names or 'packages' in names or (path / 'ProjectSettings/ProjectVersion.txt').exists()))
+        or ({'assets', 'packages'} <= names and (path / 'Packages/manifest.json').exists()))
+
+
 def snapshot(target, git_worktree=False):
     items = {}
     pending = [target]
@@ -240,7 +253,11 @@ def snapshot(target, git_worktree=False):
                 'protected-material-path', path)
         item = items[name] = inspect(path)
         if item['type'] == 'dir':
-            pending.extend(sorted(path.iterdir(), reverse=True))
+            children = sorted(path.iterdir(), reverse=True)
+            names = {child.name.casefold() for child in children}
+            require((git_worktree and name == '.') or not project_boundary(path, names),
+                    'nested-project-boundary', path)
+            pending.extend(children)
     return items
 
 
@@ -252,6 +269,39 @@ def references(rows, targets=()):
         require(SHA256.fullmatch(row['sha256']) and digest(path) == row['sha256'],
                 'dependency-drift', path)
         require(row.get('role'), 'dependency-role-required', path)
+
+
+def campaign_records(entry, target, inventory):
+    """Bind each exact source record to a reviewed, byte-identical survivor."""
+    mapped = {}
+    for row in entry['retained']:
+        if 'original_path' in row:
+            original = path_at(row['original_path'])
+            require(original not in mapped, 'duplicate-original-record-mapping', original)
+            mapped[original] = row
+    for relative, item in inventory.items():
+        original = target / relative
+        roles = CAMPAIGN_RECORD_ROLES.get(original.name.casefold())
+        if item['type'] == 'file' and roles:
+            row = mapped.get(original, {})
+            require(row.get('role') in roles and row.get('sha256') == item['sha256'],
+                    'unpreserved-campaign-record', original)
+
+
+def registered_dependencies(manifest, targets):
+    pin = manifest['dependency_register']
+    path = path_at(pin['path'])
+    require(not any(overlap(path, target) for target in targets), 'retiring-dependency-register', path)
+    register, sha = read(path)
+    require(register.get('schema') == 1 and sha == pin['sha256'], 'dependency-register-drift', path)
+    for hold in register['protected']:
+        protected = path_at(hold['path'])
+        mode = hold.get('mode', 'scope')
+        require(hold.get('reason') and mode in {'scope', 'exact-target'} and not any(
+            protected.is_relative_to(target) or (mode == 'scope' and target.is_relative_to(protected))
+            for target in targets),
+                'protected-by-dependency-register', protected)
+    return [*register['retained'], *manifest.get('retained', [])]
 
 
 def check_entries(manifest, now):
@@ -296,9 +346,14 @@ def authorize(manifest, sha, authorization, now):
 def reservations(project, stack):
     for relative in RESERVATIONS:
         directory = path_at(project / relative)
-        active = path_at(directory / 'active.json')
         lock = path_at(directory / 'execution.lock')
         stack.enter_context(windows.existing_lock(lock))
+    assert_reservations_clear(project)
+
+
+def assert_reservations_clear(project):
+    for relative in RESERVATIONS:
+        active = path_at(project / relative / 'active.json')
         if active.exists():
             row, _ = read(active)
             require('campaign' in row and row['campaign'] is None, 'active-reservation', active)
@@ -319,6 +374,7 @@ def seal(manifest, now):
     require(manifest['status'] == 'reviewable', 'expected-reviewable-manifest')
     scopes = check_entries(manifest, now)
     targets = [target for _, _, target in scopes]
+    references(registered_dependencies(manifest, targets), targets)
     for entry, project, target in scopes:
         references(entry['retained'], targets)
         with ExitStack() as stack:
@@ -327,14 +383,7 @@ def seal(manifest, now):
             windows.assert_quiet(project, target, windows.process_snapshot())
             source_check(entry, project, target)
             entry['snapshot'] = snapshot(target, entry['kind'] == 'worktree')
-            if entry['kind'] == 'worktree':
-                retained_campaigns = {row['sha256'] for row in entry['retained']
-                                      if row['role'] in {'original-campaign', 'original-verdict'}}
-                require(all(item['sha256'] in retained_campaigns
-                            for relative, item in entry['snapshot'].items()
-                            if relative.startswith('TestResults/qualification-supervisor/')
-                            and relative.endswith('/campaign.json')),
-                        'worktree-has-unpreserved-original-campaign', target)
+            campaign_records(entry, target, entry['snapshot'])
             entry['logical_bytes'] = sum(item.get('size', 0) for item in entry['snapshot'].values())
     manifest['status'] = 'sealed'
     manifest['sealed_utc'] = now.isoformat()
@@ -346,7 +395,7 @@ def execute(manifest, sha, authorization, receipt_dir, now):
     authorize(manifest, sha, authorization, now)
     scopes = check_entries(manifest, now)
     targets = [target for _, _, target in scopes]
-    references(manifest.get('retained', []), targets)
+    registered_dependencies(manifest, targets)
     require(receipt_dir.is_dir() and not any(overlap(receipt_dir, target) for target in targets),
             'unsafe-receipt-directory', receipt_dir)
     results = []
@@ -355,7 +404,7 @@ def execute(manifest, sha, authorization, receipt_dir, now):
         try:
             with windows.project_lock(project):
                 authorize(manifest, sha, authorization, utc())
-                results.append(retire(entry, project, target, sha, authorization, journal, targets))
+                results.append(retire(entry, project, target, manifest, sha, authorization, journal, targets))
         except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
             result = dict(path=str(target), status='blocked', reason=str(error), receipt=str(journal))
             try:
@@ -366,7 +415,7 @@ def execute(manifest, sha, authorization, receipt_dir, now):
     return results
 
 
-def retire(entry, project, target, sha, authorization, journal, targets):
+def retire(entry, project, target, manifest, sha, authorization, journal, targets):
     journal = path_at(journal)
     existing = journal.exists()
     state = read(journal)[0] if existing else {}
@@ -380,7 +429,17 @@ def retire(entry, project, target, sha, authorization, journal, targets):
     if state.get('status') == 'removed':
         require(not target.exists() and not quarantine.exists(), 'recreated-target', target)
         return state
-    references(entry['retained'], targets + [quarantine])
+    campaign_records(entry, target, entry['snapshot'])
+    deadline = timestamp(authorization['expires_utc'])
+
+    def revalidate(staged=None):
+        scopes = targets + [quarantine]
+        references(registered_dependencies(manifest, scopes), scopes)
+        references(entry['retained'], scopes)
+        assert_reservations_clear(project)
+        windows.assert_quiet(project, staged or target, windows.process_snapshot())
+        authorize(manifest, sha, authorization, utc())
+
     is_worktree = entry['kind'] == 'worktree'
     with ExitStack() as stack:
         reservations(project, stack)
@@ -401,11 +460,10 @@ def retire(entry, project, target, sha, authorization, journal, targets):
             if target.exists():
                 source_check(entry, project, target)
                 require(snapshot(target, True) == entry['snapshot'], 'target-drift', target)
-                require(utc() < timestamp(authorization['expires_utc']), 'authorization-window-closed')
-                windows.assert_quiet(project, target, windows.process_snapshot())
                 # Windows cannot remove its open lock file. The outer project
                 # mutex continues excluding current supervisors through removal.
                 stack.close()
+                revalidate()
                 git(path_at(entry['repository']), 'worktree', 'remove', '--', str(target))
             require(not target.exists() and not any(
                 Path(row['worktree']) == target for row in worktrees(path_at(entry['repository']))),
@@ -415,8 +473,7 @@ def retire(entry, project, target, sha, authorization, journal, targets):
                 require(state['status'] == 'prepared' and not quarantine.exists(), 'retry-conflict', target)
                 source_check(entry, project, target)
                 require(snapshot(target) == entry['snapshot'], 'target-drift', target)
-                require(utc() < timestamp(authorization['expires_utc']), 'authorization-window-closed')
-                windows.assert_quiet(project, target, windows.process_snapshot())
+                revalidate()
                 target.rename(quarantine)
             if state['status'] == 'prepared':
                 require(snapshot(quarantine) == entry['snapshot'], 'quarantine-drift', quarantine)
@@ -424,22 +481,25 @@ def retire(entry, project, target, sha, authorization, journal, targets):
                 save_json(journal, state)
             if quarantine.exists():
                 source_check(entry, project, target, staged=quarantine)
-                remove_staged(quarantine, entry['snapshot'])
-        state.update(status='removed', after=budget.capacity(target.parent), finished_utc=utc().isoformat())
+                remove_staged(quarantine, entry['snapshot'], lambda: revalidate(quarantine), deadline)
+        state.update(status='removed', after=budget.capacity(target.parent), finished_utc=utc().isoformat(),
+                     completion_owner=authorization['owner'], completion_approval=authorization['approval_record'])
         state['free_bytes_delta'] = state['after']['free_bytes'] - state['before']['free_bytes']
         save_json(journal, state)
         return state
 
 
-def remove_staged(quarantine, expected):
+def remove_staged(quarantine, expected, before_removal, deadline):
     current = snapshot(quarantine)
     require(all(expected.get(name) == identity for name, identity in current.items()),
             'staged-target-drift', quarantine)
+    before_removal()
     for name in sorted(current, key=lambda value: (-len(Path(value).parts), value)):
         path = path_at(quarantine / name)
         require(inspect(path, hash_file=False) ==
                 {key: value for key, value in current[name].items() if key != 'sha256'},
                 'target-changed-before-removal', path)
+        require(utc() < deadline, 'authorization-window-closed', path)
         if current[name]['type'] == 'dir':
             path.rmdir()
         else:

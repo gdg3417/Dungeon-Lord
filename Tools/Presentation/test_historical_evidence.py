@@ -52,6 +52,39 @@ class HistoricalEvidenceTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             history.verify(self.root, self.out)
 
+    def test_rollback_member_corruption_fails_even_with_recomputed_container_digest(self):
+        history.prepare(self.root, self.out)
+        rollback = self.out / history.ROLLBACK
+        with zipfile.ZipFile(rollback, 'w') as archive:
+            archive.writestr('report.xml', b'valid ZIP with wrong bytes')
+        manifest = self.out / history.INVENTORY
+        proof = json.loads(manifest.read_bytes())
+        proof['rollback_sha256'] = history.identity(rollback)
+        manifest.write_text(json.dumps(proof))
+        with self.assertRaisesRegex(ValueError, 'Historical rollback member changed'):
+            history.verify(self.root, self.out)
+
+    def test_incident_pins_independent_exact_changed_archive_without_copying_it(self):
+        original_sha = history.identity(self.prior)
+        changed = b'exact changed archive bytes retained after an incident'
+        self.prior.write_bytes(changed)
+        with self.assertRaisesRegex(ValueError, 'requires an independent exact incident copy'):
+            history.prepare(self.root, self.out, incident=True)
+        copy = self.root / 'incident-copy.zip'
+        copy.write_bytes(changed)
+        with self.assertRaisesRegex(ValueError, 'Invalid independent incident copy'):
+            history.prepare(self.root, self.out, incident=True, incident_copies={'prior.zip': self.prior})
+        history.prepare(self.root, self.out, incident=True, incident_copies={'prior.zip': copy})
+        proof = json.loads((self.out / 'historical-evidence-after-incident-references.json').read_bytes())
+        pin = proof['changed_archives']['prior.zip']
+        self.assertEqual(original_sha, pin['original_sha256'])
+        self.prior.unlink()
+        retained = Path(pin['path'])
+        self.assertEqual(pin['sha256'], history.identity(retained))
+        self.assertEqual(changed, retained.read_bytes())
+        with zipfile.ZipFile(self.out / 'historical-evidence-after-incident.zip') as archive:
+            self.assertEqual(['report.xml'], archive.namelist())
+
     def test_legacy_zip_remains_readable(self):
         with zipfile.ZipFile(self.out / history.LEGACY, 'x') as archive:
             archive.writestr('prior.zip', self.prior.read_bytes())

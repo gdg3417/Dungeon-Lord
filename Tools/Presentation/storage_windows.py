@@ -60,11 +60,13 @@ def project_lock(project):
 
 
 @contextmanager
-def existing_lock(path):
+def existing_lock(path, *, required=False, read_only=False):
     if not path.exists():
+        if required:
+            raise ValueError(f'missing-execution-lock: {path}')
         yield
         return
-    with path.open('r+b') as stream:
+    with path.open('rb' if read_only else 'r+b') as stream:
         msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         try:
             yield

@@ -183,8 +183,8 @@ def repair_evidence():
     write('missing-original-screenshots.json',[r for r in result if not r['restored']])
     if missing: raise ValueError('Restored available exact originals; still missing: '+str(sorted(missing)))
     print(len(result),'original screenshots restored from independently retained, exact-hash copies; new captures preserved')
-def backup_historical_current():
-    historical_evidence.prepare(ROOT/'TestResults', OUT, incident=True)
+def backup_historical_current(incident_copies=None):
+    historical_evidence.prepare(ROOT/'TestResults', OUT, incident=True, incident_copies=incident_copies)
     print('Current loose evidence backed up and archive identities recorded; original manifest remains unchanged')
 def baseline_ui(begin):
     changed=['Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs',
@@ -259,7 +259,9 @@ if __name__=='__main__':
     elif mode=='normalize-fixtures': normalize_fixture_sources()
     elif mode=='isolate-shared-capture': isolate_shared_capture()
     elif mode=='repair-evidence': repair_evidence()
-    elif mode=='backup-historical-current': backup_historical_current()
+    elif mode=='backup-historical-current':
+        copies = json.loads(Path(sys.argv[2]).read_bytes()) if len(sys.argv) > 2 else None
+        backup_historical_current(copies)
     elif mode=='begin-baseline-ui': baseline_ui(True)
     elif mode=='end-baseline-ui': baseline_ui(False)
     else: raise ValueError(mode)

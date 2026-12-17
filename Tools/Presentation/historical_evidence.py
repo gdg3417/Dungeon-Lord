@@ -42,7 +42,7 @@ def rows(root, out, *, allow_missing=False):
     return result
 
 
-def prepare(root, out, *, incident=False):
+def prepare(root, out, *, incident=False, incident_copies=None):
     """Create no nested archive payloads. Original preservation inventory stays intact."""
     no_redirect(root)
     no_redirect(out)
@@ -59,7 +59,7 @@ def prepare(root, out, *, incident=False):
         if (out / name).exists():
             raise ValueError(f'Preservation artifact already exists: {name}')
     expected = rows(root, out, allow_missing=incident)
-    references, rollback = {}, {}
+    references, rollback, changed_archives = {}, {}, {}
     unavailable = []
     for name, digest in expected.items():
         path = root / name
@@ -70,7 +70,18 @@ def prepare(root, out, *, incident=False):
         if not incident and current != digest:
             raise ValueError(f'Historical evidence changed before preservation: {name}')
         if path.suffix.lower() in ARCHIVE_SUFFIXES or zipfile.is_zipfile(path):
-            references[name] = current
+            if incident and current != digest:
+                copies = incident_copies or {}
+                if name not in copies:
+                    raise ValueError(f'Changed archive requires an independent exact incident copy: {name}')
+                copy = Path(copies[name])
+                no_redirect(copy)
+                if (not copy.is_absolute() or not copy.is_file() or copy.samefile(path)
+                        or copy.resolve().is_relative_to(out.resolve()) or identity(copy) != current):
+                    raise ValueError(f'Invalid independent incident copy: {name}')
+                changed_archives[name] = dict(path=str(copy), sha256=current, original_sha256=digest)
+            else:
+                references[name] = current
         else:
             rollback[name] = current
     with zipfile.ZipFile(out / zip_name, 'x', zipfile.ZIP_DEFLATED) as archive:
@@ -83,6 +94,7 @@ def prepare(root, out, *, incident=False):
     with (out / references_name).open('x', encoding='utf-8') as stream:
         json.dump(dict(schema=1, baseline_sha256=identity(out / BASELINE), references=references,
                        rollback=rollback, unavailable=unavailable,
+                       changed_archives=changed_archives,
                        rollback_sha256=identity(out / zip_name)), stream, indent=2)
 
 
@@ -94,7 +106,14 @@ def verify(root, out):
     if not (out / INVENTORY).exists() and not (out / ROLLBACK).exists():
         if not zipfile.is_zipfile(out / LEGACY):
             raise ValueError('Historical backup is incomplete')
-        # Frozen legacy campaigns keep their prior backup and baseline checks.
+        # Legacy archive membership varied by adapter. Verify every member the
+        # recorded backup actually supplied against the original inventory.
+        expected = rows(root, out)
+        with zipfile.ZipFile(out / LEGACY) as archive:
+            names = archive.namelist()
+            if len(names) != len(set(names)) or not set(names) <= expected.keys():
+                raise ValueError('Historical legacy rollback membership changed')
+            verify_members(archive, names, expected)
         return set()
     proof = json.loads((out / INVENTORY).read_bytes())
     expected = rows(root, out)
@@ -106,7 +125,15 @@ def verify(root, out):
     with zipfile.ZipFile(out / ROLLBACK) as archive:
         if sorted(archive.namelist()) != sorted(rollback):
             raise ValueError('Historical rollback membership changed')
+        verify_members(archive, rollback, expected)
     for name, expected_sha in references.items():
         if identity(root / name) != expected_sha:
             raise ValueError(f'Historical archive reference changed: {name}')
     return {root / name for name in references}
+
+
+def verify_members(archive, names, expected):
+    for name in names:
+        with archive.open(name) as member:
+            if sha256(member) != expected[name]:
+                raise ValueError(f'Historical rollback member changed: {name}')

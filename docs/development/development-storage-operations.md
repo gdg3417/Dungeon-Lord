@@ -76,8 +76,15 @@ can still have dirty source, ignored assets, a newer session or a binding lease.
 A candidate register is a planning input. Select one nonoverlapping batch of
 reviewed scopes. Use `deduplicate <absolute-path> ...` for accounting only.
 Choosing a parent directory still requires review of every retained child.
-Use `status: "reviewable"`, `schema: 1`, an `id`, and exact `entries` for
-sealing. Each entry has the following fields.
+Use `status: "reviewable"`, `schema: 1`, an `id`, exact `entries`, and a
+`dependency_register` with the exact `path` and `sha256` of the common private
+register. Reconcile all batches against the same register. A version 1 register
+contains `protected` paths with a `reason` and `retained` identity references.
+The default protection covers the entire scope. Use `mode: "exact-target"`
+for an independently protected parent whose separately reviewed children may
+retire. Register changes require resealing affected manifests. Pin archive
+carriers, required original records and preservation artifacts before sealing
+any consuming or overlapping batch. Each entry has the following fields.
 
 | Field | Purpose |
 | --- | --- |
@@ -88,9 +95,13 @@ sealing. Each entry has the following fields.
 | `repository`, `preserved_ref`, `preserved_commit`, `reviewed_ignored_scopes` | Extra worktree fields for the primary repository path, durable full ref and exact current tip, and allowed exact ignored files/subtrees within the linked worktree |
 
 For a redundant archive include a retained `original-receipt` or reviewed
-`evidence-disposition` reference. For a worktree containing supervisor
-campaigns, pin each exact original campaign record outside the worktree
-with the `original-campaign` role.
+`evidence-disposition` reference. For every target that contains a
+`campaign.json` or `historical-abandonment.json`, pin an exact surviving copy
+outside the batch and set `original_path` to the exact retiring source.
+Use `original-campaign` or `original-verdict` for the first and
+`abandonment-receipt` for the second. Ordinary output scopes cannot retire
+registered worktrees or trees that contain nested Git or copied Unity projects.
+Use the applicable implementation-preservation procedure for those projects.
 
 1. Enter a maintenance window with the target applications, Unity and players
    closed and no legacy supervisor dispatches or writes in progress. Verify
@@ -120,7 +131,10 @@ with the `original-campaign` role.
    exact staging name before removal. At retry the receipt and surviving file
    identities must agree with the same sealed manifest. A new file or changed
    identity stops the affected target. If the authorized window closes, renew
-   approval for the same digest. Review interruptions to non-force Git removal
+   approval for the same digest. The tool checks the deadline before each
+   staged removal and rechecks dependencies, reservations and active use before
+   each destructive operation and retry. The staged receipt remains available
+   when the deadline interrupts a batch. Review interruptions to non-force Git removal
    using Git's reported state. Do not force removal or prune all registrations.
 
 Read the actual free-byte delta from receipts. Concurrent host activity,
@@ -130,7 +144,10 @@ logical snapshots separately from the observed free-space change.
 ## Historical abandonment
 
 Use `qualification_supervisor.py abandon <campaign-dir> <request.json>` to
-check a reviewed request without releasing the lease. When independently approved
+check a request without creating a lock file, editing the campaign or releasing
+its reservation. The result distinguishes request structure from live release
+readiness and reports current and legacy reservation dispositions and individual
+blockers. When independently approved
 and authorized, add `--authorization <approval.json>` using the same exact
 digest and execution window format. The request needs `schema: 1`, `id`,
 `operation: "historical-abandonment"`, `campaign`, `campaign_sha256`,
@@ -138,7 +155,12 @@ digest and execution window format. The request needs `schema: 1`, `id`,
 `restoration_disposition`, `material_findings`, `continuing_dependencies`, and
 `retained` references. Include a byte-identical `original-campaign` and a
 reviewed `quiescence-record` with the process/job, descendant and ownership
-inspection, both outside the historical campaign. Exact retained dependencies
+inspection, both outside the historical campaign. The quiescence record has
+`schema: 1`, the exact `campaign` and `campaign_sha256`, the reviewed
+`process_evidence` map of relative paths to SHA-256, `descendants_clear: true`,
+and the verified `descendant_basis`. Reconcile the process evidence against the
+dry-run observations and complete the independent descendant review before
+requesting release. Exact retained dependencies
 are verified by their hashes. Preserve a copy of the separate abandonment
 receipt before later retirement of the campaign directory.
 
@@ -147,7 +169,10 @@ campaign, checks current and recorded dispatch, host, child and job identities,
 and releases only the matching reservation. The positively verified descendant
 review is required alongside tool checks. A vanished job name alone is
 insufficient. An unavailable or mismatched record blocks only that campaign.
-An abandonment receipt is recoverable across a partial release and confers no
+Legacy or uncertain holds require their own reviewed recovery. Expiry stops
+reservation release even after the pending receipt has been written. Renew
+authorization for the same request hash to resume. An abandonment receipt is
+recoverable across a partial release and confers no
 qualification credit. Preserve any historical failed or incomplete verdict in
 its original form.
 
@@ -156,8 +181,12 @@ its original form.
 The B3B1/B3B2 adapter family records immutable prior archive paths and digests
 and keeps a scoped loose-file rollback archive. Before dispatch compare the
 reference and rollback manifests against the original inventory, and verify
-retained bytes. Output redirections, source checks, exact loose rollback inputs,
+each rollback member against its original SHA-256. Output redirections, source checks, exact loose rollback inputs,
 owner fixture preservation and after-run verification remain mandatory. If a
 future workload must change historical container bytes, declare and pin an
-independent exact rollback copy in its reviewed preparation. Use the original
+independent exact rollback copy in its reviewed preparation. For B3A incident
+preservation, pass `backup-historical-current <copies.json>` with a mapping of
+historical relative archive paths to independently retained exact local copies.
+Changed archives without such a copy block incident preparation. Unchanged
+archives remain references. Use the original
 source-pinned tool for frozen historical recovery and preserve old manifests.

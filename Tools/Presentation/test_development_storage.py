@@ -41,6 +41,7 @@ class RetirementTests(unittest.TestCase):
                           ownership_release='released fixture', dependency_disposition='fixture only',
                           material_preservation='no material input', retained=[])
         self.manifest = dict(schema=1, id='fixture', status='reviewable', entries=[self.entry])
+        self.set_register()
         self.approval = dict(manifest_id='fixture', manifest_sha256='exact-test-manifest', owner='Fixture',
                              approval_record='fixture-only approval',
                              approved_utc=(self.now - dt.timedelta(minutes=1)).isoformat(),
@@ -52,8 +53,15 @@ class RetirementTests(unittest.TestCase):
     def git(self, *args):
         return storage.git(self.project, *args)
 
+    def set_register(self, protected=(), retained=()):
+        path = self.root / 'dependency-register.json'
+        path.write_text(json.dumps(dict(schema=1, protected=protected, retained=retained)))
+        self.manifest['dependency_register'] = dict(path=str(path), sha256=storage.digest(path))
+        return path
+
     def run_retire(self):
-        return storage.execute(self.manifest, 'exact-test-manifest', self.approval, self.receipts, self.now)[0]
+        return storage.execute(self.manifest, 'exact-test-manifest', self.approval,
+                               self.receipts, storage.utc())[0]
 
     def test_valid_retirement_and_idempotent_receipt(self):
         storage.seal(self.manifest, self.now)
@@ -157,6 +165,112 @@ class RetirementTests(unittest.TestCase):
         self.assertTrue((staged / second.name).exists())
         self.assertEqual('removed', self.run_retire()['status'])
 
+    def test_evidence_directory_preserves_exact_original_and_abandonment_bytes(self):
+        target = self.project / 'TestResults' / 'campaign'
+        target.mkdir(parents=True)
+        self.entry.update(path=str(target), kind='failure')
+        (target / 'obsolete.log').write_bytes(b'diagnostics')
+        original = target / 'campaign.json'
+        original.write_bytes(b'{"status":"INCOMPLETE"}')
+        abandonment_receipt = target / 'historical-abandonment.json'
+        abandonment_receipt.write_bytes(b'{"status":"ABANDONED"}')
+        for path, role in [(original, 'original-campaign'), (abandonment_receipt, 'abandonment-receipt')]:
+            with self.assertRaisesRegex(ValueError, 'unpreserved-campaign-record'):
+                storage.seal(self.manifest, self.now)
+            copy = self.root / path.name
+            copy.write_bytes(path.read_bytes())
+            self.entry['retained'].append(dict(path=str(copy), original_path=str(path),
+                                               sha256=storage.digest(copy), role=role))
+        row = self.entry['retained'][0]
+        row['original_path'] = str(self.root / original.name)
+        with self.assertRaisesRegex(ValueError, 'unpreserved-campaign-record'):
+            storage.seal(self.manifest, self.now)
+        row['original_path'] = str(original)
+        storage.seal(self.manifest, self.now)
+        self.assertEqual('removed', self.run_retire()['status'])
+        self.assertEqual(b'{"status":"INCOMPLETE"}', (self.root / original.name).read_bytes())
+        self.assertEqual(b'{"status":"ABANDONED"}', (self.root / abandonment_receipt.name).read_bytes())
+        self.assertFalse(target.exists())
+
+    def test_cross_batch_register_protects_survivor_and_rejects_drift(self):
+        keep = self.payload
+        register = self.set_register(protected=[dict(path=str(keep), reason='needed by another batch')])
+        with self.assertRaisesRegex(ValueError, 'protected-by-dependency-register'):
+            storage.seal(self.manifest, self.now)
+        register = self.set_register(protected=[dict(path=str(self.project), mode='exact-target',
+                                                     reason='primary root')])
+        storage.seal(self.manifest, self.now)
+        register.write_text('{}')
+        with self.assertRaisesRegex((ValueError, KeyError), 'schema|dependency-register'):
+            self.run_retire()
+        self.assertTrue(keep.exists())
+
+    def test_ordinary_cleanup_rejects_registered_and_standalone_project_boundaries(self):
+        output = self.project / 'TestResults' / 'output'
+        output.mkdir(parents=True)
+        copied = output / 'copied-unity'
+        (copied / 'ProjectSettings').mkdir(parents=True)
+        (copied / 'ProjectSettings/ProjectVersion.txt').write_text('fixture version')
+        self.entry.update(path=str(copied), kind='success')
+        with self.assertRaisesRegex(ValueError, 'nested-project-boundary'):
+            storage.seal(self.manifest, self.now)
+        self.entry['path'] = str(output)
+        with self.assertRaisesRegex(ValueError, 'nested-project-boundary'):
+            storage.seal(self.manifest, self.now)
+        copied.rename(self.root / copied.name)
+        linked = output / 'linked'
+        self.git('worktree', 'add', '-qb', 'fixture-nested', str(linked))
+        for target in (linked, output):
+            self.entry['path'] = str(target)
+            with self.assertRaisesRegex(ValueError, 'nested-registered-worktree'):
+                storage.seal(self.manifest, self.now)
+        self.git('worktree', 'remove', '--', str(linked))
+        (output / 'obsolete.log').write_bytes(b'fixture')
+        self.entry['path'] = str(output)
+        storage.seal(self.manifest, self.now)
+        self.assertEqual('removed', self.run_retire()['status'])
+        self.assertTrue((self.root / copied.name).is_dir())
+
+    def test_staged_removal_revalidates_dependency_and_time_then_allows_renewed_retry(self):
+        dependency = self.root / 'dependency'
+        dependency.write_bytes(b'exact')
+        self.entry['retained'] = [dict(path=str(dependency), sha256=storage.digest(dependency), role='prior')]
+        storage.seal(self.manifest, self.now)
+        rename = Path.rename
+
+        def drift_on_stage(path, dest):
+            renamed = rename(path, dest)
+            dependency.write_bytes(b'drift')
+            return renamed
+
+        with patch.object(Path, 'rename', drift_on_stage):
+            result = self.run_retire()
+        self.assertIn('dependency-drift', result['reason'])
+        receipt = Path(result['receipt'])
+        staged = Path(storage.read(receipt)[0]['quarantine'])
+        self.assertTrue((staged / self.payload.name).exists())
+        dependency.write_bytes(b'exact')
+        snapshot = storage.snapshot
+        clock = self.now
+
+        def expire_after_inventory(*args):
+            nonlocal clock
+            value = snapshot(*args)
+            clock = self.now + dt.timedelta(hours=2)
+            return value
+
+        with patch.object(storage, 'utc', side_effect=lambda: clock), \
+                patch.object(storage, 'snapshot', side_effect=expire_after_inventory):
+            self.assertIn('authorization-invalid-or-expired', self.run_retire()['reason'])
+            self.assertTrue((staged / self.payload.name).exists())
+            self.assertEqual('staged', storage.read(receipt)[0]['status'])
+        with patch.object(storage, 'utc', return_value=clock):
+            with self.assertRaisesRegex(ValueError, 'authorization-invalid-or-expired'):
+                self.run_retire()
+            self.approval['expires_utc'] = (clock + dt.timedelta(hours=1)).isoformat()
+            self.approval['approval_record'] = 'renewed approval for the same manifest'
+            self.assertEqual('removed', self.run_retire()['status'])
+
     def test_worktree_unique_tracked_untracked_ignored_and_committed(self):
         linked = self.root / 'linked'
         self.git('worktree', 'add', '-qb', 'fixture-linked', str(linked))
@@ -207,7 +321,7 @@ class RetirementTests(unittest.TestCase):
         self.entry.update(kind='failure', closed_utc=self.now.isoformat())
         self.assertEqual('retained', storage.classify(self.entry, self.now))
 
-    def test_abandonment_never_claims_qualification_and_is_retryable(self):
+    def abandon_fixture(self):
         campaign = self.project / 'TestResults' / 'qualification-supervisor' / ('a' * 32)
         campaign.mkdir(parents=True)
         original = campaign / 'campaign.json'
@@ -217,8 +331,10 @@ class RetirementTests(unittest.TestCase):
         original.write_bytes(raw)
         copy = self.root / 'original-campaign.json'
         copy.write_bytes(raw)
-        process_record = self.root / 'process-review.txt'
-        process_record.write_bytes(b'fixture with no spawned workload')
+        process_record = self.root / 'process-review.json'
+        process_record.write_text(json.dumps(dict(schema=1, campaign=str(campaign),
+            campaign_sha256=storage.digest(original), process_evidence={},
+            descendants_clear=True, descendant_basis='fixture with no spawned workload')))
         with supervisor.Lease(self.project) as lease:
             lease.claim(campaign)
         request = self.root / 'abandonment.json'
@@ -232,17 +348,75 @@ class RetirementTests(unittest.TestCase):
         auth = self.root / 'authorization.json'
         self.approval['manifest_sha256'] = storage.digest(request)
         auth.write_text(json.dumps(self.approval))
-        self.assertTrue(abandonment.abandon(campaign, request)['dry_run'])
+        return campaign, request, auth, raw
+
+    def test_abandonment_never_claims_qualification_and_is_retryable(self):
+        campaign, request, auth, raw = self.abandon_fixture()
+        ready = abandonment.abandon(campaign, request)
+        self.assertTrue(ready['dry_run'])
+        self.assertEqual('ready-for-authorized-release', ready['disposition'], ready)
         with patch.object(windows, 'assert_quiet', side_effect=ValueError('live-fixture')):
+            blocked = abandonment.abandon(campaign, request)
+            self.assertTrue(blocked['structurally_valid'])
+            self.assertEqual('blocked', blocked['disposition'])
             with self.assertRaisesRegex(ValueError, 'live-fixture'):
                 abandonment.abandon(campaign, request, auth)
         self.assertFalse((campaign / 'historical-abandonment.json').exists())
         result = abandonment.abandon(campaign, request, auth)
         self.assertEqual('ABANDONED', result['status'])
         self.assertFalse(result['qualification_credit'])
-        self.assertEqual(raw, original.read_bytes())
+        self.assertEqual(raw, (campaign / 'campaign.json').read_bytes())
         self.assertEqual('INCOMPLETE', supervisor.status(campaign)['status'])
         self.assertEqual(result, abandonment.abandon(campaign, request, auth))
+
+    def test_readiness_reports_legacy_hold_and_unverified_dispatch_without_writes(self):
+        campaign, request, _, _ = self.abandon_fixture()
+        lease = supervisor.Lease(self.project)
+        legacy = lease.legacy_base / 'active.json'
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text(json.dumps(dict(campaign=str(campaign))))
+        (campaign / 'launch.claim').write_text('claim without receipt')
+        before = (lease.base / 'active.json').read_bytes()
+        report = abandonment.abandon(campaign, request)
+        self.assertEqual('matching', report['legacy_reservation'])
+        self.assertEqual('matching', report['current_reservation'])
+        self.assertEqual('blocked', report['disposition'])
+        self.assertTrue(any('missing-dispatch-identity' in row['reason'] for row in report['blockers']))
+        self.assertEqual(before, (lease.base / 'active.json').read_bytes())
+        self.assertFalse((campaign / 'historical-abandonment.json').exists())
+
+    def test_abandonment_expiry_after_pending_receipt_and_interrupted_release_retry(self):
+        campaign, request, auth, _ = self.abandon_fixture()
+        marker = campaign / 'historical-abandonment.json'
+        atomic = supervisor.atomic
+        clock = self.now
+
+        def expire_on_pending(path, data):
+            nonlocal clock
+            atomic(path, data)
+            if path == marker:
+                clock = self.now + dt.timedelta(hours=2)
+
+        with patch.object(storage, 'utc', side_effect=lambda: clock), \
+                patch.object(supervisor, 'atomic', side_effect=expire_on_pending):
+            with self.assertRaisesRegex(ValueError, 'authorization-invalid-or-expired'):
+                abandonment.abandon(campaign, request, auth)
+        self.assertEqual('RELEASE_PENDING', storage.read(marker)[0]['status'])
+        self.assertEqual('matching', abandonment.abandon(campaign, request)['current_reservation'])
+        self.approval['expires_utc'] = (clock + dt.timedelta(hours=1)).isoformat()
+        auth.write_text(json.dumps(self.approval))
+
+        def interrupt_after_release(path, data):
+            if path == marker and data['status'] == 'ABANDONED':
+                raise OSError('fixture interrupted final receipt')
+            atomic(path, data)
+
+        with patch.object(storage, 'utc', return_value=clock):
+            with patch.object(supervisor, 'atomic', side_effect=interrupt_after_release):
+                with self.assertRaisesRegex(OSError, 'interrupted final receipt'):
+                    abandonment.abandon(campaign, request, auth)
+            self.assertEqual('ready-to-finalize', abandonment.abandon(campaign, request)['disposition'])
+            self.assertEqual('ABANDONED', abandonment.abandon(campaign, request, auth)['status'])
 
 
 if __name__ == '__main__':
