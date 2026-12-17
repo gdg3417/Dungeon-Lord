@@ -7246,7 +7246,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Transcript-limit refusal at the real production serialized limit (gameplay decision log, 2026-12-15
         // PR #285 entry). Genuine authenticated observations fill the accepted-input transcript to its record
         // limit. The next observation is refused without any file, canonical, time or effect change, and the
-        // retained publication cold reopens exactly. Retention beyond this bound belongs to the next PR.
+        // retained publication cold reopens exactly. Since native retention the refusal carries the player-facing
+        // capacity reason; recovery from the cap by a root is covered in H1F4RecoveryIntegrationTests.RetentionCap.cs.
         [Test, Timeout(10800000)]
         public void InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens()
         {
@@ -7325,7 +7326,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var refused = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session,
                     context, fixture.Profile, over);
                 Assert.That(refused.IsSuccess, Is.False);
-                Assert.That(refused.Reason, Is.EqualTo(RecoveryEpisode.Invalid));
+                // Native retention: the transcript cap is a capacity refusal with a player-facing reason,
+                // not an invalid recovery state.
+                Assert.That(refused.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RetentionCapacityReason));
                 Assert.That(refused.Session, Is.Null);
                 CollectionAssert.AreEqual(session, live.Session.GetCurrentBytes());
                 // The clock only observed the new wall horizon. Accepted time stays at the retained publication.
