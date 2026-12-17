@@ -98,6 +98,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             HashSet<int> liveAtLastRoot = new HashSet<int>();
             internal readonly List<string> Roots = new List<string>();
             internal int GrantsPerStep = 4;
+            internal int MaximumTranscript, MaximumSaveBytes;
 
             internal RetentionDriver(OccupiedRootBench bench) { Bench = bench; }
 
@@ -113,6 +114,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 if (admit) Bench.Admit();
                 Bench.Observe(1);
                 Steps++;
+                MaximumTranscript = Math.Max(MaximumTranscript, Bench.Reference.Inputs.Count);
+                MaximumSaveBytes = Math.Max(MaximumSaveBytes, Bench.Live.Session.GetCurrentBytes().Length);
                 if (validating)
                 {
                     StepsValidating++;
@@ -344,6 +347,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(refusal, Is.Not.Null, "A save written under one threshold is not opened under another.");
             TestContext.WriteLine("THRESHOLD-BOUND refusal=" + refusal);
             CollectionAssert.AreEqual(before, File.ReadAllBytes(bench.Path), "A refused open changes nothing.");
+        }
+
+        // Mixed input well beyond the production record bound: bursts of admission with overlapping parties,
+        // then stretches without admission while parties finish and the dungeon idles, repeated. Roots keep the
+        // transcript far below the bound for the whole run; no admission is ever refused or paused.
+        [Test, Category("RetentionQualification"), Timeout(21600000)]
+        public void H1FineSustainedMixedInputsWellBeyondTheRecordBoundStayBounded()
+        {
+            var bench = OccupiedRootBench.Build();
+            var driver = new RetentionDriver(bench);
+            int cap = bench.Limits.MaximumCollectionRecords;
+            long wanted = cap + cap / 4;
+            var watch = Stopwatch.StartNew();
+            int phase = 0;
+            while (driver.CumulativeRecords + bench.Reference.Inputs.Count < wanted)
+            {
+                // 240 steps admitting on every step, then 160 steps admitting nothing.
+                bool admit = phase % 400 < 240;
+                driver.Step(admit);
+                phase++;
+                Assert.That(bench.Reference.Inputs.Count, Is.LessThan(cap / 4), "The transcript stays far below the bound.");
+                if (driver.Steps % 500 == 0)
+                    TestContext.WriteLine($"PROGRESS steps={driver.Steps} roots={bench.Roots} cumulative={driver.CumulativeRecords + bench.Reference.Inputs.Count} elapsedS={watch.Elapsed.TotalSeconds:F0}");
+            }
+            TestContext.WriteLine($"MIXED steps={driver.Steps} roots={bench.Roots} cumulativeRecords={driver.CumulativeRecords + bench.Reference.Inputs.Count} " +
+                $"maximumTranscript={driver.MaximumTranscript} maximumSaveBytes={driver.MaximumSaveBytes} extensions={driver.Extensions} " +
+                $"admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount} expeditionsAcrossARoot={driver.ExpeditionsAcrossARoot} " +
+                $"admissionsDuringValidation={driver.AdmissionsDuringValidation} coldReopens={driver.ColdReopens} elapsedS={watch.Elapsed.TotalSeconds:F0}");
+            TestContext.WriteLine("STEPSWITHSTATE " + string.Join(" ", driver.StepsWithState.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
+            TestContext.WriteLine("ROOTSWITHSTATE " + string.Join(" ", driver.RootsWithState.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
+            foreach (var cost in driver.RootCosts)
+                TestContext.WriteLine($"ROOTCOST records={cost.Records} intervalSteps={cost.IntervalSteps} verificationSteps={cost.VerificationSteps} " +
+                    $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes}");
+            Assert.That(driver.CumulativeRecords + bench.Reference.Inputs.Count, Is.GreaterThan(cap), "Inputs well beyond the record bound.");
+            Assert.That(bench.Roots, Is.GreaterThanOrEqualTo(3));
+            Assert.That(driver.Abandoned, Is.Zero);
+            Assert.That(driver.MaximumSaveBytes, Is.LessThan(bench.Limits.MaximumInputBytes), "Every save stays within the production byte limit.");
+            Assert.That(driver.ExpeditionsAcrossARoot, Is.GreaterThan(0));
+            Assert.That(driver.AdmissionsDuringValidation, Is.GreaterThan(0));
         }
 
         // Continuous overlapping parties at the configured threshold: concurrent observations and commands while
