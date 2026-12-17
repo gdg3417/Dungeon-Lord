@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: gdg3417
-  productName: Dungeon Lord B3B2 Smoke H1F4 20261027 tp-ie
+  productName: Dungeon Lord
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
@@ -166,8 +166,8 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
-    Android: com.gdg3417.dungeonlord
     Standalone: com.gdg3417.dungeonlord
+    Android: com.gdg3417.dungeonlord
   buildNumber:
     Standalone: 0
     VisionOS: 0
