@@ -143,6 +143,15 @@ class ImpactedTests(unittest.TestCase):
                                   MANIFEST)
         self.assertIn("Game.Tests.RetentionTests.IsUnrelatedChanged", report["selected_cases"])
 
+    def test_the_supervisor_inventory_per_platform_lists_are_read(self):
+        root = self.repository()
+        self.change(root, "Assets/Tests/EditMode/RetentionTests.cs",
+                    TEST_SOURCE.replace("Assert.AreEqual(1, 1)", "Assert.AreEqual(2, 2)"))
+        case = {"Name": "Game.Tests.RetentionTests.IsUnrelated", "Categories": ["Uncategorized"]}
+        report = impacted.analyze(root, "HEAD", None, {"EditMode": [case], "PlayMode": []}, MANIFEST, "EditMode")
+        self.assertIn(case["Name"], report["selected_cases"])
+        self.assertEqual([], impacted.inventory_cases({"EditMode": [case]}, "PlayMode"))
+
 
 if __name__ == "__main__":
     unittest.main()

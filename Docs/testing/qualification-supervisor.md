@@ -267,8 +267,12 @@ Search the test sources, the helpers they call and the test data for references.
 Run every test found, fresh, in a stage with `tier: impacted`, in either tier. A
 soak case found this way runs in the soak stage. The selection tool
 ([`impacted_tests.py`](../../Tools/Presentation/impacted_tests.py)) retains its
-output with its hash. It is a selection aid: it never reduces the regular suite,
-and an omission it makes is caught by the full regression. Windows limits a whole
+output with its hash. It reads identifiers only from changed behavior files
+(`Assets`, `Packages`, `ProjectSettings`), never from documents or tooling, matches
+whole words, and reports under `generic_identifiers_not_used` any name found in more
+than 30 test sources, because such a name does not tell which tests a change
+touches. It is a selection aid: it never reduces the regular suite, and an omission
+it makes is caught by the full regression. Windows limits a whole
 command line to 32,767 characters, so a large selection uses several `impacted`
 stages, each its own Unity launch with its own exact `expected_tests`, or
 fixture-level selection; the adapter checks the full command length and the union

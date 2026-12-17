@@ -52,6 +52,11 @@ NOISE = {
 }
 TEST_PATH = re.compile(r"(^|/)(Tests?|Editor/[^/]+/Tests|EditMode|PlayMode)(/|\.cs$)|Tests?\.cs$|/Tests?[ /]")
 SOURCE_SUFFIXES = (".cs", ".json", ".asmdef", ".asmref")
+# Only these locations hold behavior that a Unity test can exercise. Documents, tooling and policy
+# files change the repository but do not select Unity tests.
+BEHAVIOR_PREFIXES = ("Assets/", "Packages/", "ProjectSettings/")
+# A name that appears in more than this many test sources says nothing about which tests a change touches.
+GENERIC_SOURCE_LIMIT = 30
 
 
 def run_git(repository, *arguments):
@@ -88,13 +93,16 @@ def declared_names(line):
     names = []
     for match in DECLARATION.finditer(line):
         names += [group for group in match.groups() if group]
-    return [name for name in names if len(name) > 3 and name not in NOISE]
+    # Locals, parameters and private fields are lower case; the contract a test can name is not.
+    return [name for name in names if len(name) > 3 and name not in NOISE and name[0].isupper()]
 
 
 def identifiers_for_change(diff_entries, manifest, changed_paths):
     """Return {identifier: reason}."""
     found = {}
     for path, _context, lines in diff_entries:
+        if not path.startswith(BEHAVIOR_PREFIXES) or path.endswith(".meta"):
+            continue
         stem = os.path.splitext(os.path.basename(path))[0]
         if path.endswith(".cs") and not TEST_PATH.search(path):
             found.setdefault(stem.split(".")[0], "changed source file " + path)
@@ -104,8 +112,9 @@ def identifiers_for_change(diff_entries, manifest, changed_paths):
             if path.endswith(".cs"):
                 for name in declared_names(line):
                     found.setdefault(name, "declared on a changed line of " + path)
+    behavior = {path for path in changed_paths if path.startswith(BEHAVIOR_PREFIXES) and not path.endswith(".meta")}
     for entry in manifest.get("cases", []):
-        if set(entry.get("paths", [])) & set(changed_paths):
+        if set(entry.get("paths", [])) & behavior:
             for identifier in entry.get("identifiers", []):
                 found.setdefault(identifier, "manifest identifier of a changed dependency path")
     return found
@@ -201,6 +210,22 @@ def methods_in(text):
     return found
 
 
+def token_pattern(tokens):
+    ordered = sorted(tokens, key=len, reverse=True)
+    return re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(token) for token in ordered) + r")(?![A-Za-z0-9_])")
+
+
+def generic_identifiers(sources, identifiers, limit=GENERIC_SOURCE_LIMIT):
+    """Names that appear in more than `limit` test sources: too common to select by."""
+    generic = {}
+    for name in identifiers:
+        pattern = token_pattern([name])
+        count = sum(1 for text in sources.values() if pattern.search(text))
+        if count > limit:
+            generic[name] = count
+    return generic
+
+
 def select_methods(sources, identifiers):
     """Return {path: sorted test method names that reference an identifier, directly or through helpers}."""
     selected = {}
@@ -210,10 +235,11 @@ def select_methods(sources, identifiers):
         marked, changed = set(), True
         while changed:
             changed = False
+            pattern = token_pattern(tokens) if tokens else None
             for name, is_test, body in methods:
                 if name in marked:
                     continue
-                if name in tokens or any(token in body for token in tokens):
+                if name in tokens or (pattern is not None and pattern.search(body)):
                     marked.add(name)
                     changed = True
                     if not is_test:
@@ -229,10 +255,11 @@ def helper_closure(sources, identifiers, depth):
     identifiers = dict(identifiers)
     for _ in range(depth):
         added = False
+        pattern = token_pattern(identifiers) if identifiers else None
         for path, text in sources.items():
             if methods_in(text) and any(is_test for _, is_test, _ in methods_in(text)):
                 continue
-            if any(token in text for token in identifiers):
+            if pattern is not None and pattern.search(text):
                 for name in re.findall(r"\b(?:class|struct|enum|interface)\s+([A-Za-z_]\w{3,})", text):
                     if name not in identifiers and name not in NOISE:
                         identifiers[name] = "helper type declared in " + path
@@ -242,12 +269,18 @@ def helper_closure(sources, identifiers, depth):
     return identifiers
 
 
-def resolve_cases(selection, inventory):
+def inventory_cases(inventory, platform="EditMode"):
+    """The cases of a discovery inventory: a Cases array, or the supervisor inventory's per-platform lists."""
+    inventory = inventory or {}
+    return inventory.get("Cases") or inventory.get(platform) or []
+
+
+def resolve_cases(selection, inventory, platform="EditMode"):
     """Map selected method names to the full case names a discovery inventory records."""
     names, unresolved = set(), []
     methods = {method for tests in selection.values() for method in tests}
     index = {}
-    for case in (inventory or {}).get("Cases", []):
+    for case in inventory_cases(inventory, platform):
         full = case.get("Name") or case.get("FullName")
         if not full:
             continue
@@ -295,11 +328,13 @@ def analyze(repository, base, head, inventory=None, manifest=None, platform="Edi
     identifiers = identifiers_for_change(entries, manifest, changed_paths)
     sources = gather_sources(repository)
     identifiers = helper_closure(sources, identifiers, depth)
+    generic = generic_identifiers(sources, identifiers)
+    identifiers = {name: reason for name, reason in identifiers.items() if name not in generic}
     selection = select_methods(sources, identifiers)
-    names, unresolved = resolve_cases(selection, inventory)
+    names, unresolved = resolve_cases(selection, inventory, platform)
     soak_names = set()
     case_by_name = {}
-    for case in (inventory or {}).get("Cases", []):
+    for case in inventory_cases(inventory, platform):
         full = case.get("Name") or case.get("FullName")
         case_by_name[full] = case
         if tiers.SOAK in (case.get("Categories") or []):
@@ -317,6 +352,7 @@ def analyze(repository, base, head, inventory=None, manifest=None, platform="Edi
         "base": base, "head": head or "working tree",
         "changed_paths": changed_paths,
         "identifiers": {key: identifiers[key] for key in sorted(identifiers)},
+        "generic_identifiers_not_used": {key: generic[key] for key in sorted(generic)},
         "test_sources": {path: selection[path] for path in sorted(selection)},
         "unresolved_methods": unresolved,
         "selected_cases": selected,
