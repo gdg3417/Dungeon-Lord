@@ -14,7 +14,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // to a series of transcript lengths. At each, record count, serialized bytes, cold-open cost and
         // the cost, candidate size and grants of verifying (not publishing) a root at that length.
         // Nothing here chooses the threshold; the evidence document derives it from these rows.
-        [Test, Explicit("Diagnostic measurement bench (about 25 minutes); its results are recorded evidence, not a regression gate."), Category("RetentionMeasurement"), Timeout(10800000)]
+        [Test, Category("RetentionMeasurement"), Timeout(10800000)]
         public void H1FineRetentionThresholdMeasurement()
         {
             var bench = OccupiedRootBench.Build();
