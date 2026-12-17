@@ -52,6 +52,11 @@ For documentation-only planning PRs, Unit and SIT evidence may be marked Not App
 A sprint can close only when:
 1. Sprint closeout checklist is complete.
 2. Required Unit, SIT, UAT, and Build Gate evidence artifacts are linked.
+
+Keep active promotion and release artifacts, their seals and continuing recovery
+dependencies under this policy. Apply the [development storage retention
+decision](decisions/development-storage-retention-2026-12-17.md) to superseded
+development builds after all applicable dependencies are resolved.
 3. Any conditional checks are either PASS or marked Not Applicable with justification.
 4. Sprint signoff fields include approver name and date.
 
