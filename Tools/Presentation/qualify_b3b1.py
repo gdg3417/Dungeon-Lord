@@ -110,13 +110,14 @@ def preflight(label):
     if (q.OUT/'substitutions-restored.json').exists(): raise ValueError('Isolation is inactive')
     for name in ['baseline.json', 'historical-evidence-before.json', 'fixture-substitutions.json']:
         if not (q.OUT/name).is_file(): raise ValueError('Missing preservation prerequisite '+name)
-    if not zipfile.is_zipfile(q.OUT/'historical-evidence-preserved.zip'): raise ValueError('Historical backup is incomplete')
+    verified_references = q.historical_evidence.verify(ROOT/'TestResults', q.OUT)
     q.applicability(label)
     for name, key in [('baseline.json', 'protected'), ('historical-evidence-before.json', None)]:
         rows = json.loads((q.OUT/name).read_text())
         if key: rows = rows[key]
         for row in rows:
             p = Path(row['path']); q.inputs.no_redirect(p)
+            if key is None and p in verified_references: continue
             if not p.is_file() or q.sha(p) != row['sha256']:
                 if key and accepted_cache_exception(row): continue
                 raise ValueError('Protected file changed: '+str(p))
@@ -176,9 +177,7 @@ if __name__ == '__main__':
     if mode == 'prepare':
         if list(q.SAVE.glob(q.NAMESPACE+'*')): raise ValueError('Save namespace already exists; preserve it and select a fresh campaign')
         q.prepare(); q.isolate_evidence(); q.isolate_fixtures(); isolate_starter()
-        with zipfile.ZipFile(q.OUT/'historical-evidence-preserved.zip', 'x', zipfile.ZIP_DEFLATED) as z:
-            for row in json.loads((q.OUT/'historical-evidence-before.json').read_text()):
-                p = Path(row['path']); z.write(p, p.relative_to(ROOT/'TestResults').as_posix())
+        q.historical_evidence.prepare(ROOT/'TestResults', q.OUT)
     elif mode == 'checkpoint': checkpoint(sys.argv[2])
     elif mode == 'isolate-starter': isolate_starter()
     elif mode == 'isolate-product': isolate_product()

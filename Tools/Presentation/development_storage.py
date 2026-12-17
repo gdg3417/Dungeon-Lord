@@ -101,6 +101,36 @@ def classify(row, now):
     return {'generated': 'regenerable', 'archive': 'redundant'}.get(kind, 'expired')
 
 
+def closeout(record, destination, now):
+    """Record completed work and its dispositions without authorizing deletion."""
+    require(record['schema'] == 1 and record['status'] == 'reviewable', 'invalid-closeout')
+    check_id(record['id'])
+    require(all(record.get(key, '').strip() for key in ('source', 'owner', 'closeout_basis')),
+            'incomplete-closeout')
+    require(record['verdict'] in {'PASSED', 'FAILED', 'INCOMPLETE', 'DEVELOPMENT_ONLY'},
+            'invalid-original-verdict')
+    require(record['verdict'] == 'DEVELOPMENT_ONLY' or any(
+        row['role'] == 'original-verdict' for row in record['retained']), 'original-verdict-not-pinned')
+    require(timestamp(record['closed_utc']) <= now, 'future-closeout')
+    entries = record['entries']
+    paths = [path_at(row['path']) for row in entries]
+    require(not destination.exists() and not any(overlap(destination, path) for path in paths),
+            'unsafe-closeout-output', destination)
+    for row in entries:
+        check_id(row['id'])
+        if 'hold' in row:
+            require(all(row['hold'].get(key, '').strip() for key in ('reason', 'owner', 'review_utc')),
+                    'invalid-retention-hold', row['id'])
+            timestamp(row['hold']['review_utc'])
+        row['classification_at_closeout'] = classify(row, now)
+    references(record['retained'], [path for row, path in zip(entries, paths)
+                                    if row['disposition'] == 'retire'])
+    record['recorded_utc'] = now.isoformat()
+    with destination.open('x', encoding='utf-8', newline='\n') as stream:
+        json.dump(record, stream, indent=2, sort_keys=True)
+    return dict(path=str(destination), sha256=digest(destination))
+
+
 def git(project, *args, allowed=(0,)):
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith('GIT_')}
     env['GIT_OPTIONAL_LOCKS'] = '0'
@@ -154,6 +184,11 @@ def source_check(entry, project, target, staged=None):
         git(repo, 'merge-base', '--is-ancestor', entry['head'], entry['preserved_commit'])
     else:
         relative = target.relative_to(project).as_posix()
+        for ancestor in target.parents:
+            if ancestor == project:
+                break
+            require(not (ancestor / '.git').exists() and not (ancestor / 'ProjectSettings').is_dir(),
+                    'nested-project-boundary', ancestor)
         if entry['kind'] == 'generated':
             require(relative in {'Library', 'Logs', 'obj'}, 'unrecognized-generated-scope', target)
         else:
@@ -167,7 +202,8 @@ def source_check(entry, project, target, staged=None):
         require(not any(Path(os.fsdecode(name)).is_relative_to(Path(relative))
                         for name in git(project, 'ls-files', '-z').split(b'\0') if name),
                 'tracked-target', target)
-        require(git(project, 'check-ignore', '-z', '--', relative, allowed=(0, 1)),
+        ignored_path = relative + '/' if (staged or target).is_dir() else relative
+        require(git(project, 'check-ignore', '--', ignored_path, allowed=(0, 1)),
                 'target-not-ignored', target)
 
 
@@ -236,12 +272,16 @@ def check_entries(manifest, now):
         require(not any(part.casefold() == '.git' for part in target.parts)
                 and not Path(__file__).is_relative_to(target)
                 and not Path.cwd().is_relative_to(target), 'protected-execution-path', target)
-        require(entry.get('owner') and entry['owner'].strip().casefold() not in {'unknown', 'uncertain'}
+        require(entry.get('owner', '').strip()
+                and entry['owner'].strip().casefold() not in {'unknown', 'uncertain', 'unverified'}
                 and all(entry.get(key, '').strip() for key in (
                     'reason', 'ownership_release', 'dependency_disposition', 'material_preservation')),
                 'unverified-closeout', target)
         require('hold' not in entry and not any(overlap(target, path) for _, _, path in scopes),
                 'held-or-overlapping-target', target)
+        if entry['kind'] == 'archive':
+            require(any(row['role'] in {'original-receipt', 'evidence-disposition'}
+                        for row in entry['retained']), 'archive-disposition-not-pinned', target)
         scopes.append((entry, project, target))
     return scopes
 
@@ -287,6 +327,14 @@ def seal(manifest, now):
             windows.assert_quiet(project, target, windows.process_snapshot())
             source_check(entry, project, target)
             entry['snapshot'] = snapshot(target, entry['kind'] == 'worktree')
+            if entry['kind'] == 'worktree':
+                retained_campaigns = {row['sha256'] for row in entry['retained']
+                                      if row['role'] in {'original-campaign', 'original-verdict'}}
+                require(all(item['sha256'] in retained_campaigns
+                            for relative, item in entry['snapshot'].items()
+                            if relative.startswith('TestResults/qualification-supervisor/')
+                            and relative.endswith('/campaign.json')),
+                        'worktree-has-unpreserved-original-campaign', target)
             entry['logical_bytes'] = sum(item.get('size', 0) for item in entry['snapshot'].values())
     manifest['status'] = 'sealed'
     manifest['sealed_utc'] = now.isoformat()
@@ -298,6 +346,7 @@ def execute(manifest, sha, authorization, receipt_dir, now):
     authorize(manifest, sha, authorization, now)
     scopes = check_entries(manifest, now)
     targets = [target for _, _, target in scopes]
+    references(manifest.get('retained', []), targets)
     require(receipt_dir.is_dir() and not any(overlap(receipt_dir, target) for target in targets),
             'unsafe-receipt-directory', receipt_dir)
     results = []
@@ -305,9 +354,15 @@ def execute(manifest, sha, authorization, receipt_dir, now):
         journal = receipt_dir / f'{manifest["id"]}-{entry["id"]}.json'
         try:
             with windows.project_lock(project):
+                authorize(manifest, sha, authorization, utc())
                 results.append(retire(entry, project, target, sha, authorization, journal, targets))
         except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
-            results.append(dict(path=str(target), status='blocked', reason=str(error), receipt=str(journal)))
+            result = dict(path=str(target), status='blocked', reason=str(error), receipt=str(journal))
+            try:
+                result['observed_after'] = budget.capacity(target.parent)
+            except OSError:
+                pass
+            results.append(result)
     return results
 
 
@@ -346,6 +401,8 @@ def retire(entry, project, target, sha, authorization, journal, targets):
             if target.exists():
                 source_check(entry, project, target)
                 require(snapshot(target, True) == entry['snapshot'], 'target-drift', target)
+                require(utc() < timestamp(authorization['expires_utc']), 'authorization-window-closed')
+                windows.assert_quiet(project, target, windows.process_snapshot())
                 # Windows cannot remove its open lock file. The outer project
                 # mutex continues excluding current supervisors through removal.
                 stack.close()
@@ -358,6 +415,8 @@ def retire(entry, project, target, sha, authorization, journal, targets):
                 require(state['status'] == 'prepared' and not quarantine.exists(), 'retry-conflict', target)
                 source_check(entry, project, target)
                 require(snapshot(target) == entry['snapshot'], 'target-drift', target)
+                require(utc() < timestamp(authorization['expires_utc']), 'authorization-window-closed')
+                windows.assert_quiet(project, target, windows.process_snapshot())
                 target.rename(quarantine)
             if state['status'] == 'prepared':
                 require(snapshot(quarantine) == entry['snapshot'], 'quarantine-drift', quarantine)
@@ -391,12 +450,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('inventory').add_argument('roots', nargs='+')
-    commands.add_parser('worktrees').add_argument('repository')
+    tree_command = commands.add_parser('worktrees')
+    tree_command.add_argument('repository')
+    tree_command.add_argument('--closeout', action='append', default=[])
     commands.add_parser('deduplicate').add_argument('paths', nargs='+')
-    for action in ('classify', 'seal', 'retire'):
+    for action in ('classify', 'closeout', 'seal', 'retire'):
         command = commands.add_parser(action)
         command.add_argument('manifest')
-        if action == 'seal':
+        if action in ('seal', 'closeout'):
             command.add_argument('output')
         if action == 'retire':
             command.add_argument('--execute', action='store_true')
@@ -409,6 +470,15 @@ def main():
             output = budget.inventory(deduplicate(path_at(path) for path in args.roots))
         elif args.action == 'worktrees':
             output = worktrees(path_at(args.repository))
+            completed = {}
+            for closeout_path in args.closeout:
+                record, _ = read(closeout_path)
+                for row in record['entries']:
+                    if row['kind'] == 'worktree' and classify(row, now) == 'expired':
+                        completed[path_at(row['path'])] = row['head']
+            for row in output:
+                row['completed_for_review'] = ('locked' not in row and 'prunable' not in row
+                                               and completed.get(Path(row['worktree'])) == row['HEAD'])
         elif args.action == 'deduplicate':
             output = [str(path) for path in deduplicate(path_at(path) for path in args.paths)]
         else:
@@ -416,6 +486,8 @@ def main():
             if args.action == 'classify':
                 output = [dict(id=row['id'], path=row['path'], status=classify(row, now))
                           for row in manifest['entries']]
+            elif args.action == 'closeout':
+                output = closeout(manifest, path_at(args.output), now)
             elif args.action == 'seal':
                 destination = path_at(args.output)
                 require(not destination.exists() and not any(

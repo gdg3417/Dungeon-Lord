@@ -1,5 +1,4 @@
 """Owner-authorized, separate historical abandonment and lease release."""
-from pathlib import Path
 import ctypes
 import re
 
@@ -12,6 +11,8 @@ import storage_windows as windows
 def ensure_quiet(campaign, state):
     project = storage.path_at(state['project'])
     windows.assert_quiet(project, campaign, windows.process_snapshot())
+    storage.require(state['status'] != 'RUNNING' or state.get('supervisor_process'),
+                    'missing-running-supervisor-identity', campaign)
     records = [state, *state['stages'].values()]
     for claim in [campaign / 'launch.claim', *campaign.glob('resume-*.claim')]:
         if claim.exists():

@@ -85,15 +85,22 @@ class Lease:
         self.legacy_base = project / 'Temp/qualification-supervisor'
         inputs.no_redirect(self.base)
         inputs.no_redirect(self.legacy_base)
-        self.base.mkdir(parents=True, exist_ok=True)
 
     def __enter__(self):
         self.storage_lock = storage_windows.project_lock(self.project)
-        self.storage_lock.__enter__()
         try:
+            self.storage_lock.__enter__()
+        except ValueError as error:
+            raise ValueError('Another campaign supervisor or storage maintenance owns this project') from error
+        try:
+            self.base.mkdir(parents=True, exist_ok=True)
+            inputs.no_redirect(self.base / 'execution.lock')
             self.stream = (self.base / 'execution.lock').open('a+b')
             self.stream.seek(0)
-            msvcrt.locking(self.stream.fileno(), msvcrt.LK_NBLCK, 1)
+            try:
+                msvcrt.locking(self.stream.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as error:
+                raise ValueError('Another campaign supervisor owns this project') from error
         except BaseException:
             if getattr(self, 'stream', None):
                 self.stream.close()

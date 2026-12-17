@@ -6,7 +6,6 @@ import hashlib
 import json
 import msvcrt
 import os
-from pathlib import Path
 import subprocess
 
 import qualification_windows as win
@@ -103,7 +102,7 @@ def assert_quiet(project, target, rows):
             or command.endswith('\\unity hub\\resources\\unity.exe" serve'))
         if broker:
             continue
-        if name == 'unity.exe' or name.startswith(('dungeon lord', 'unitycrashhandler')):
+        if name == 'unity.exe' or name.startswith(('dungeon lord', 'unitycrashhandler', 'unity.ilpp')):
             raise ValueError(f'active-unity-or-player: {row["ProcessId"]}')
         for location in locations:
             if executable.startswith(location + '\\') or location + '\\' in command or (
