@@ -152,6 +152,69 @@ class ImpactedTests(unittest.TestCase):
         self.assertIn(case["Name"], report["selected_cases"])
         self.assertEqual([], impacted.inventory_cases({"EditMode": [case]}, "PlayMode"))
 
+    def test_a_pure_rename_reports_the_old_and_the_new_path(self):
+        text = ("diff --git a/Assets/Game/Old.cs b/Assets/Game/New.cs\nsimilarity index 100%\n"
+                "rename from Assets/Game/Old.cs\nrename to Assets/Game/New.cs\n")
+        self.assertEqual([("Assets/Game/New.cs", "", []), ("Assets/Game/Old.cs", "", [])], impacted.parse_diff(text))
+        edited = text.replace("similarity index 100%", "similarity index 90%") + \
+            "--- a/Assets/Game/Old.cs\n+++ b/Assets/Game/New.cs\n@@ -1 +1 @@\n-int Old;\n+int New;\n"
+        self.assertEqual([("Assets/Game/New.cs", "", ["int Old;", "int New;"]), ("Assets/Game/Old.cs", "", [])],
+                         impacted.parse_diff(edited))
+
+    def test_a_renamed_runtime_file_selects_the_tests_that_use_it(self):
+        root = self.repository()
+        git(root, "mv", "Assets/Game/Retention.cs", "Assets/Game/Moved.cs")
+        git(root, "commit", "-q", "-m", "rename")
+        diff = impacted.run_git(root, "diff", "-U0", "--no-color", "HEAD~1", "HEAD")
+        self.assertIn("rename from", diff)
+        self.assertNotIn("+++ b/", diff)
+        self.assertEqual({"Assets/Game/Moved.cs", "Assets/Game/Retention.cs"},
+                         {path for path, _, _ in impacted.parse_diff(diff)})
+        report = impacted.analyze(root, "HEAD~1", "HEAD", INVENTORY, MANIFEST)
+        self.assertEqual(["Assets/Game/Moved.cs", "Assets/Game/Retention.cs"], report["changed_paths"])
+        self.assertIn("Game.Tests.RetentionTests.DirectlyReferencesTheThreshold", report["selected_cases"])
+
+    def test_methods_in_reads_expression_bodies_and_helpers_without_an_access_modifier(self):
+        text = """class Bench {
+    [Test]
+    public void Direct() { Marker(); }
+    public int Total() => Alpha() + Beta();
+    static int Quiet(int value) => value * 2;
+    IEnumerable<int> Items() { yield return Gamma(); }
+    async Task Wait() { await Delta(); }
+    public abstract void Declared();
+    private int Next() { return 1; }
+    void Helper() { Zeta(); }
+    [Test] public void Expression() => Assert.AreEqual(1, Epsilon());
+    public Bench(int a) : base(a) { Eta(); }
+    void Calls() { Foo(Bar(1)); if (x) { Baz(); } }
+}"""
+        methods = {name: (is_test, " ".join(body.split())) for name, is_test, body in impacted.methods_in(text)}
+        self.assertEqual("Alpha() + Beta()", methods["Total"][1])
+        self.assertEqual("value * 2", methods["Quiet"][1])
+        self.assertIn("Gamma", methods["Items"][1])
+        self.assertIn("Delta", methods["Wait"][1])
+        self.assertIn("Zeta", methods["Helper"][1])
+        self.assertIn("Eta", methods["Bench"][1])
+        self.assertEqual((True, "Assert.AreEqual(1, Epsilon())"), (methods["Expression"][0], methods["Expression"][1]))
+        self.assertTrue(methods["Direct"][0])
+        # An expression body must not borrow the next method's block; a declaration without a body is skipped.
+        self.assertNotIn("Return", methods["Total"][1])
+        self.assertNotIn("Declared", methods)
+        for call in ("Foo", "Bar", "Baz"):
+            self.assertNotIn(call, methods)
+        self.assertNotIn("if", methods)
+
+    def test_an_expression_bodied_helper_links_the_test_that_calls_it_to_the_changed_name(self):
+        source = """class Probe {
+    static int Seen() => Changed.Value();
+    static int Other() { return 7; }
+    [Test] public void UsesSeen() { Assert.AreEqual(1, Seen()); }
+    [Test] public void UsesOther() { Assert.AreEqual(7, Other()); }
+}"""
+        selected = impacted.select_methods({"Assets/Tests/EditMode/Probe.cs": source}, {"Changed": "test"})
+        self.assertEqual({"Assets/Tests/EditMode/Probe.cs": ["UsesSeen"]}, selected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,8 @@ UNITY = r"C:\Tools\Unity.exe"
 SUPERVISOR = {rf"C:\Tools\{name}.py": "c" * 64 for name in (
     "qualification_supervisor", "qualification_inputs", "qualification_windows", "qualification_planned_stop")}
 SUPERVISOR_WITH_TIERS = {**SUPERVISOR, r"C:\Tools\qualification_tiers.py": "c" * 64}
+SUPERVISOR_WITH_STORAGE = {**SUPERVISOR_WITH_TIERS, **{rf"C:\Tools\{name}.py": "c" * 64
+                                                      for name in ("storage_budget", "storage_windows")}}
 CASE_NAMES = {"a": "Fixture.Case(1)", "b": "Fixture.Case(2)", "skip": "Fixture.WindowsOnly"}
 REVIEW = dict(reviewer="Fixture reviewer", reference="Disposable contract", rationale="Exact fixture evidence")
 
@@ -416,6 +418,39 @@ class ReconciliationTests(unittest.TestCase):
         self.mutate_record(run, lambda _, campaign: campaign.update(supervisor_tools=partial))
         with self.assertRaisesRegex(ValueError, "supervisor toolchain identity"):
             self.assess(run)
+
+    def test_storage_helpers_join_the_complete_supervisor_identity_only_as_a_pair(self):
+        run = self.all_pass()
+        for entry in (run, self.manifest["discovery"]):
+            self.mutate_record(entry, lambda _, campaign: campaign.update(supervisor_tools=SUPERVISOR_WITH_STORAGE))
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", self.assess(run)["status"])
+        run = self.all_pass()
+        half = {k: v for k, v in SUPERVISOR_WITH_STORAGE.items() if "storage_windows" not in k}
+        self.mutate_record(run, lambda _, campaign: campaign.update(supervisor_tools=half))
+        with self.assertRaisesRegex(ValueError, "supervisor toolchain identity"):
+            self.assess(run)
+
+    def pin_supervisor_module(self, entry, digest):
+        """List a supervisor module in the plan's own tool pins as well, with the given digest."""
+        module = r"C:\Tools\qualification_supervisor.py"
+
+        def pin(_, campaign):
+            campaign["plan"]["tools"][module] = dict(sha256=digest, version="fixture")
+            campaign["tools"][module] = digest
+
+        self.mutate_record(entry, pin)
+
+    def test_a_plan_tool_that_overlaps_a_supervisor_module_needs_the_supervisors_digest(self):
+        run = self.all_pass()
+        self.pin_supervisor_module(run, "d" * 64)
+        with self.assertRaisesRegex(ValueError, "Invalid pinned tool identity"):
+            self.assess(run)
+
+    def test_a_plan_tool_that_overlaps_a_supervisor_module_with_the_same_digest_is_accepted(self):
+        run = self.all_pass()
+        for entry in (run, self.manifest["discovery"]):
+            self.pin_supervisor_module(entry, "c" * 64)
+        self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", self.assess(run)["status"])
 
     def test_selected_dependency_order_and_final_coverage(self):
         discovery = self.manifest["discovery"]

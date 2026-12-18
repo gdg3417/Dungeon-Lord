@@ -67,13 +67,27 @@ def run_git(repository, *arguments):
 
 
 def parse_diff(text):
-    """Yield (path, hunk_context, changed_lines) from `git diff -U0` output."""
-    path, context, lines, out = None, "", [], []
+    """Yield (path, hunk_context, changed_lines) from `git diff -U0` output.
+
+    A rename yields the new path with its changed lines and the old path with none, so a pure rename
+    (which has no ---/+++ lines) still reports both ends.
+    """
+    path, old, context, lines, out = None, None, "", [], []
+
+    def flush():
+        if path:
+            out.append((path, context, lines))
+        if old and old != path:
+            out.append((old, "", []))
+
     for line in text.splitlines():
         if line.startswith("diff --git "):
-            if path:
-                out.append((path, context, lines))
-            path, context, lines = None, "", []
+            flush()
+            path, old, context, lines = None, None, "", []
+        elif line.startswith("rename from "):
+            old = line[len("rename from "):]
+        elif line.startswith("rename to "):
+            path = line[len("rename to "):]
         elif line.startswith("+++ b/"):
             path = line[6:]
         elif line.startswith("--- a/") and path is None:
@@ -84,8 +98,7 @@ def parse_diff(text):
                 lines.append(tail)
         elif line[:1] in "+-" and not line.startswith(("+++", "---")):
             lines.append(line[1:])
-    if path:
-        out.append((path, context, lines))
+    flush()
     return out
 
 
@@ -192,21 +205,88 @@ def brace_block(text, start):
     return text[index:]
 
 
+ACCESS = r"(?:public|internal|private|protected)"
+MODIFIERS = r"(?:static|async|override|virtual|abstract|sealed|extern|unsafe|partial|readonly|new)"
+TYPE = r"[A-Za-z_][\w.]*(?:<[^()\n;{}=]*>)?(?:\[[, ]*\])*\??"
+DECLARATION_START = re.compile(
+    r"(?m)^[ \t]*((?:\[[^\]\n]*\][ \t]*(?:\r?\n[ \t]*)?)*)"
+    r"((?:(?:" + ACCESS + "|" + MODIFIERS + r")[ \t]+)*)"
+    r"(?:(" + TYPE + r")[ \t]+)?([A-Za-z_]\w*)[ \t]*\(")
+NOT_METHODS = {"if", "for", "while", "switch", "using", "lock", "catch", "foreach", "fixed", "return", "new",
+               "await", "throw", "yield", "case", "else", "typeof", "nameof", "sizeof", "default", "checked"}
+
+
+def skip_literal(text, index):
+    """Index just past a string or character literal that starts at text[index]."""
+    quote = text[index]
+    index += 1
+    while index < len(text) and text[index] != quote:
+        index += 2 if text[index] == "\\" else 1
+    return index + 1
+
+
+def scan_to(text, start, stops):
+    """Index of the first character in `stops` at bracket depth 0, from `start`, or -1."""
+    depth = 0
+    index = start
+    while index < len(text):
+        char = text[index]
+        if char in "\"'":
+            index = skip_literal(text, index)
+            continue
+        if depth == 0 and char in stops:
+            return index
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth < 0:
+                return -1
+        index += 1
+    return -1
+
+
+def declaration_body(text, after_paren):
+    """The body of a method whose parameter list opens just before after_paren, or None.
+
+    Returns None for a call or a declaration without a body (abstract, interface or extern). An expression
+    body is the expression itself, up to its terminating semicolon.
+    """
+    close = scan_to(text, after_paren, ")")
+    if close < 0:
+        return None
+    rest = re.compile(r"\s*(?:where\b[^{;=]*|:[^{;]*?\([^{;]*\)\s*)?(\{|=>|;)").match(text, close + 1)
+    if rest is None:
+        return None
+    if rest.group(1) == "{":
+        return brace_block(text, rest.start(1))
+    if rest.group(1) == "=>":
+        end = scan_to(text, rest.end(1), ";")
+        return text[rest.end(1):end if end >= 0 else len(text)]
+    return None
+
+
 def methods_in(text):
-    """Return [(name, is_test, body)] for the methods declared in a source file."""
+    """Return [(name, is_test, body)] for the methods declared in a source file.
+
+    Handles block and expression bodies, constructors, and helpers without an access modifier (where a
+    block or expression body must follow the parameter list, which keeps calls out).
+    """
     text = strip_comments(text)
     found = []
-    for match in re.finditer(r"(?m)^[ \t]*((?:\[[^\]\n]*\][ \t]*(?:\r?\n[ \t]*)?)*)"
-                             r"((?:public|internal|private|protected)[\w \t<>\[\],.?]*?\b([A-Za-z_]\w*)[ \t]*\()", text):
-        attributes, _, name = match.groups()
-        if name in {"if", "for", "while", "switch", "using", "lock", "catch", "foreach"}:
+    for match in DECLARATION_START.finditer(text):
+        attributes, modifiers, return_type, name = match.groups()
+        words = modifiers.split()
+        if name in NOT_METHODS or (return_type or "") in NOT_METHODS or words == ["new"]:
             continue
-        body = brace_block(text, match.end())
-        if not body and "=>" not in text[match.end():match.end() + 400].split(";")[0]:
+        if not words and not return_type:
+            continue
+        body = declaration_body(text, match.end())
+        if body is None:
             continue
         previous = text[max(0, match.start() - 400):match.start()]
         is_test = bool(ATTRIBUTE.search(attributes) or ATTRIBUTE.search(previous.splitlines()[-1] if previous.splitlines() else ""))
-        found.append((name, is_test, body or text[match.end():match.end() + 400]))
+        found.append((name, is_test, body))
     return found
 
 

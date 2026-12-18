@@ -21,7 +21,10 @@ SUPERVISOR_FILES = {
 }
 # Campaigns created after the two-tier policy also pin the tier helper. Historical campaigns keep the
 # four-file chain; both identities are complete, and neither may be partial.
-SUPERVISOR_CHAINS = (SUPERVISOR_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"})
+# Campaigns created after the storage retention decision (#287) also pin its two storage helpers.
+STORAGE_FILES = {"storage_budget.py", "storage_windows.py"}
+SUPERVISOR_CHAINS = (SUPERVISOR_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"},
+                     SUPERVISOR_FILES | STORAGE_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"} | STORAGE_FILES)
 TIER_SELECTIONS = {"regular": "!Soak", "soak": "Soak"}
 EMPTY_TEST_COUNTS = dict.fromkeys(("discovered", "passed", "failed", "skipped"))
 
@@ -226,8 +229,10 @@ def pinned_tools(campaign, selected):
     recorded = campaign["tools"]
     expected = {*tools, *(stage["command"][0] for stage in selected)}
     paths = [windows_path(path) for path in recorded]
+    # A plan may also pin a supervisor module, but only with the digest the supervisor itself recorded.
+    supervisor_digest = {windows_path(path): digest for path, digest in supervisor.items()}
     require(tools and recorded.keys() == expected and len(paths) == len(set(paths))
-            and set(paths).isdisjoint(chain)
+            and all(supervisor_digest.get(path, digest) == digest for path, digest in zip(paths, recorded.values()))
             and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in recorded.values())
             and all(pin["sha256"] == recorded[path] and text(pin["version"]) for path, pin in tools.items()),
             "Invalid pinned tool identity")
