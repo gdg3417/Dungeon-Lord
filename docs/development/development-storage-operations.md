@@ -134,8 +134,22 @@ Use the applicable implementation-preservation procedure for those projects.
    approval for the same digest. The tool checks the deadline before each
    staged removal and rechecks dependencies, reservations and active use before
    each destructive operation and retry. The staged receipt remains available
-   when the deadline interrupts a batch. Review interruptions to non-force Git removal
-   using Git's reported state. Do not force removal or prune all registrations.
+   when the deadline interrupts a batch. Worktree sealing hashes reservation
+   lock files through the handles that hold the exclusive locks. The inventory
+   still binds their exact contents and file identities. Git commands enable
+   Windows long-path support per invocation without changing repository configuration.
+
+   If Git interrupts a non-force worktree removal, review its registration,
+   the prepared receipt and the surviving files. A worktree that remains
+   registered must pass the normal clean-worktree checks. When Git has
+   unregistered the worktree and removed its Git pointer, the same sealed
+   manifest and prepared receipt can support an exact residual retry. The tool
+   verifies the durable source ref, original root identity and every surviving
+   file against the sealed snapshot, then revalidates the authorization,
+   dependencies, ownership and absence of a Git registration or pointer before
+   removal. A changed or additional residual file blocks recovery. Renew the
+   exact authorization if the previous window expired. Do not force removal or
+   prune all registrations.
 
 Read the actual free-byte delta from receipts. Concurrent host activity,
 filesystem allocation and released handles can affect recovery timing. Report

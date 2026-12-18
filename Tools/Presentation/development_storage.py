@@ -138,7 +138,8 @@ def closeout(record, destination, now):
 def git(project, *args, allowed=(0,)):
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith('GIT_')}
     env['GIT_OPTIONAL_LOCKS'] = '0'
-    result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-C', str(project), *args],
+    result = subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.longpaths=true',
+                             '-C', str(project), *args],
                             capture_output=True, env=env)
     require(result.returncode in allowed, 'git-inspection-failed', result.stderr.decode(errors='replace'))
     return result.stdout
@@ -156,18 +157,29 @@ def worktrees(repo):
     return result
 
 
+def preserved_worktree(entry):
+    repo = path_at(entry['repository'])
+    records = worktrees(repo)
+    require(records and Path(records[0]['worktree']) == repo, 'require-primary-repository', repo)
+    ref = entry['preserved_ref']
+    require(ref.startswith(('refs/heads/', 'refs/remotes/', 'refs/tags/')),
+            'invalid-preserved-ref', ref)
+    require(git(repo, 'rev-parse', '--verify', ref + '^{commit}').decode().strip() == entry['preserved_commit'],
+            'preserved-ref-drift', ref)
+    git(repo, 'merge-base', '--is-ancestor', entry['head'], entry['preserved_commit'])
+    return repo, records
+
+
 def source_check(entry, project, target, staged=None):
     require(Path(os.fsdecode(git(project, 'rev-parse', '--show-toplevel').strip())) == project,
             'not-project-root', project)
     require(git(project, 'rev-parse', 'HEAD').decode().strip() == entry['head'],
             'source-drift', project)
     if entry['kind'] == 'worktree':
-        repo = path_at(entry['repository'])
-        records = worktrees(repo)
+        _, records = preserved_worktree(entry)
         row = next((row for row in records[1:] if Path(row['worktree']) == project), {})
         require(row.get('HEAD') == entry['head'] and not {'locked', 'prunable'} & row.keys(),
                 'not-removable-linked-worktree', project)
-        require(Path(records[0]['worktree']) == repo, 'require-primary-repository', repo)
         require(not git(project, 'status', '--porcelain=v1', '-z', '--untracked-files=all',
                         '--ignore-submodules=none'),
                 'worktree-has-local-material', project)
@@ -180,12 +192,6 @@ def source_check(entry, project, target, staged=None):
                 and not any(line.startswith(b'160000 ') for line in git(
                     project, 'ls-files', '--stage', '-z').split(b'\0')),
                 'worktree-has-hidden-index-state-or-submodules', project)
-        ref = entry['preserved_ref']
-        require(ref.startswith(('refs/heads/', 'refs/remotes/', 'refs/tags/')),
-                'invalid-preserved-ref', ref)
-        require(git(repo, 'rev-parse', '--verify', ref + '^{commit}').decode().strip() == entry['preserved_commit'],
-                'preserved-ref-drift', ref)
-        git(repo, 'merge-base', '--is-ancestor', entry['head'], entry['preserved_commit'])
     else:
         relative = target.relative_to(project).as_posix()
         require(not any(Path(row['worktree']).is_relative_to(target) for row in worktrees(project)),
@@ -212,7 +218,7 @@ def source_check(entry, project, target, staged=None):
                 'target-not-ignored', target)
 
 
-def inspect(path, *, hash_file=True):
+def inspect(path, *, hash_file=True, locked_stream=None):
     info = path.lstat()
     require(not budget.redirected(info), 'redirected-descendant', path)
     identity = dict(device=info.st_dev, inode=info.st_ino)
@@ -222,7 +228,20 @@ def inspect(path, *, hash_file=True):
     value = dict(identity, type='file', size=info.st_size, modified=info.st_mtime_ns)
     if hash_file:
         windows.assert_no_named_streams(path)
-        value['sha256'] = digest(path)
+        if locked_stream is None:
+            value['sha256'] = digest(path)
+        else:
+            # An independent handle cannot read the locked byte on Windows.
+            # Hash the same file through the handle that owns the reservation.
+            held = os.fstat(locked_stream.fileno())
+            require((held.st_dev, held.st_ino, held.st_size, held.st_mtime_ns) ==
+                    (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns),
+                    'reservation-lock-identity-changed', path)
+            locked_stream.seek(0)
+            try:
+                value['sha256'] = hashlib.file_digest(locked_stream, 'sha256').hexdigest()
+            finally:
+                locked_stream.seek(0)
         after = path.lstat()
         require((after.st_ino, after.st_size, after.st_mtime_ns) ==
                 (info.st_ino, info.st_size, info.st_mtime_ns), 'changed-during-inventory', path)
@@ -237,8 +256,9 @@ def project_boundary(path, names=None):
         or ({'assets', 'packages'} <= names and (path / 'Packages/manifest.json').exists()))
 
 
-def snapshot(target, git_worktree=False):
+def snapshot(target, git_worktree=False, locked_files=None):
     items = {}
+    locked_files = locked_files or {}
     pending = [target]
     while pending:
         path = pending.pop()
@@ -251,7 +271,7 @@ def snapshot(target, git_worktree=False):
         require(path.name.casefold() != 'save_primary.json' and
                 (git_worktree or 'qualification-supervisor-reservation' not in path.parts),
                 'protected-material-path', path)
-        item = items[name] = inspect(path)
+        item = items[name] = inspect(path, locked_stream=locked_files.get(path))
         if item['type'] == 'dir':
             children = sorted(path.iterdir(), reverse=True)
             names = {child.name.casefold() for child in children}
@@ -344,11 +364,15 @@ def authorize(manifest, sha, authorization, now):
 
 
 def reservations(project, stack):
+    locked_files = {}
     for relative in RESERVATIONS:
         directory = path_at(project / relative)
         lock = path_at(directory / 'execution.lock')
-        stack.enter_context(windows.existing_lock(lock))
+        stream = stack.enter_context(windows.existing_lock(lock))
+        if stream is not None:
+            locked_files[lock] = stream
     assert_reservations_clear(project)
+    return locked_files
 
 
 def assert_reservations_clear(project):
@@ -379,10 +403,10 @@ def seal(manifest, now):
         references(entry['retained'], targets)
         with ExitStack() as stack:
             stack.enter_context(windows.project_lock(project))
-            reservations(project, stack)
+            locked_files = reservations(project, stack)
             windows.assert_quiet(project, target, windows.process_snapshot())
             source_check(entry, project, target)
-            entry['snapshot'] = snapshot(target, entry['kind'] == 'worktree')
+            entry['snapshot'] = snapshot(target, entry['kind'] == 'worktree', locked_files)
             campaign_records(entry, target, entry['snapshot'])
             entry['logical_bytes'] = sum(item.get('size', 0) for item in entry['snapshot'].values())
     manifest['status'] = 'sealed'
@@ -442,12 +466,12 @@ def retire(entry, project, target, manifest, sha, authorization, journal, target
 
     is_worktree = entry['kind'] == 'worktree'
     with ExitStack() as stack:
-        reservations(project, stack)
+        locked_files = reservations(project, stack)
         windows.assert_quiet(project, target, windows.process_snapshot())
         if not existing:
             require(not quarantine.exists(), 'quarantine-already-exists', quarantine)
             source_check(entry, project, target)
-            require(snapshot(target, is_worktree) == entry['snapshot'], 'target-drift', target)
+            require(snapshot(target, is_worktree, locked_files) == entry['snapshot'], 'target-drift', target)
             state = dict(sha256=sha, path=str(target), id=entry['id'], kind=entry['kind'],
                          quarantine=str(quarantine), reason=entry['reason'], retained=entry['retained'],
                          dependency_disposition=entry['dependency_disposition'],
@@ -458,13 +482,43 @@ def retire(entry, project, target, manifest, sha, authorization, journal, target
             save_json(journal, state)
         if is_worktree:
             if target.exists():
-                source_check(entry, project, target)
-                require(snapshot(target, True) == entry['snapshot'], 'target-drift', target)
-                # Windows cannot remove its open lock file. The outer project
-                # mutex continues excluding current supervisors through removal.
-                stack.close()
-                revalidate()
-                git(path_at(entry['repository']), 'worktree', 'remove', '--', str(target))
+                repo, records = preserved_worktree(entry)
+                if any(Path(row['worktree']) == target for row in records):
+                    source_check(entry, project, target)
+                    require(snapshot(target, True, locked_files) == entry['snapshot'], 'target-drift', target)
+                    # Windows cannot remove an open reservation lock. The outer
+                    # project mutex continues excluding current supervisors.
+                    stack.close()
+                    source_check(entry, project, target)
+                    revalidate()
+                    git(repo, 'worktree', 'remove', '--', str(target))
+                else:
+                    # Git for Windows may unregister a worktree and then report
+                    # a partial filesystem removal. Only a previously prepared
+                    # exact retirement can recover that unregistered residual.
+                    require(existing and state['status'] == 'prepared' and
+                            state.get('kind') == 'worktree' and state.get('id') == entry['id'] and
+                            state.get('original_identity') == entry['snapshot']['.'] and
+                            state.get('logical_bytes') == entry['logical_bytes'] and
+                            state.get('quarantine') == str(quarantine) and not (target / '.git').exists(),
+                            'unregistered-worktree-residual-unverified', target)
+                    current = snapshot(target, True, locked_files)
+                    require(current.get('.') == entry['snapshot']['.'] and all(
+                        entry['snapshot'].get(name) == identity for name, identity in current.items()),
+                        'worktree-residual-drift', target)
+                    state['worktree_recovery'] = 'unregistered-exact-residual'
+                    save_json(journal, state)
+                    stack.close()
+
+                    def revalidate_residual():
+                        revalidate(target)
+                        _, current_records = preserved_worktree(entry)
+                        require(not (target / '.git').exists() and not any(
+                            Path(row['worktree']) == target for row in current_records),
+                            'worktree-residual-reassociated', target)
+
+                    remove_staged(target, entry['snapshot'], revalidate_residual, deadline,
+                                  git_worktree=True)
             require(not target.exists() and not any(
                 Path(row['worktree']) == target for row in worktrees(path_at(entry['repository']))),
                 'worktree-removal-incomplete', target)
@@ -489,8 +543,8 @@ def retire(entry, project, target, manifest, sha, authorization, journal, target
         return state
 
 
-def remove_staged(quarantine, expected, before_removal, deadline):
-    current = snapshot(quarantine)
+def remove_staged(quarantine, expected, before_removal, deadline, *, git_worktree=False):
+    current = snapshot(quarantine, git_worktree)
     require(all(expected.get(name) == identity for name, identity in current.items()),
             'staged-target-drift', quarantine)
     before_removal()
