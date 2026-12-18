@@ -308,6 +308,142 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual('removed', result['status'], result)
         self.assertEqual(self.entry['head'], self.git('rev-parse', 'fixture-linked').strip().decode())
 
+    def linked_fixture(self, ignored=()):
+        linked = self.root / 'linked'
+        self.git('worktree', 'add', '-qb', 'fixture-linked', str(linked))
+        ref = 'refs/heads/' + self.git('branch', '--show-current').strip().decode()
+        self.entry.update(path=str(linked), project=str(linked), kind='worktree',
+                          repository=str(self.project), preserved_ref=ref,
+                          preserved_commit=self.entry['head'], reviewed_ignored_scopes=list(ignored))
+        return linked
+
+    def test_worktree_seal_hashes_held_reservation_lock_and_retires(self):
+        linked = self.linked_fixture(['TestResults/qualification-supervisor-reservation'])
+        with supervisor.Lease(linked) as lease:
+            pass
+        lock = lease.base / 'execution.lock'
+        lock.write_bytes(b'nonempty lock fixture')
+        expected = storage.digest(lock)
+        with windows.existing_lock(lock):
+            with self.assertRaises(OSError):
+                storage.seal(self.manifest, self.now)
+        storage.seal(self.manifest, self.now)
+        relative = lock.relative_to(linked).as_posix()
+        self.assertEqual(expected, self.entry['snapshot'][relative]['sha256'])
+        self.assertEqual(expected, storage.digest(lock))
+        result = self.run_retire()
+        self.assertEqual('removed', result['status'], result)
+        self.assertFalse(linked.exists())
+
+    def test_worktree_reservation_lock_byte_drift_blocks_retirement(self):
+        linked = self.linked_fixture(['TestResults/qualification-supervisor-reservation'])
+        with supervisor.Lease(linked) as lease:
+            pass
+        lock = lease.base / 'execution.lock'
+        lock.write_bytes(b'nonempty lock fixture')
+        storage.seal(self.manifest, self.now)
+        lock.write_bytes(b'changed lock fixture')
+        self.assertIn('target-drift', self.run_retire()['reason'])
+        self.assertTrue(linked.exists())
+        self.assertEqual(b'changed lock fixture', lock.read_bytes())
+
+    def test_worktree_removal_supports_long_windows_path(self):
+        linked = self.linked_fixture(['Library'])
+        payload = linked / 'Library' / ('a' * 80) / ('b' * 80) / ('c' * 80) / 'generated.bin'
+        payload.parent.mkdir(parents=True)
+        payload.write_bytes(b'long path fixture')
+        self.assertGreater(len(str(payload)), 260)
+        storage.seal(self.manifest, self.now)
+        result = self.run_retire()
+        self.assertEqual('removed', result['status'], result)
+        self.assertFalse(linked.exists())
+
+    def run_partial_git_fixture(self, *, drift=False):
+        linked = self.linked_fixture(['Library', 'TestResults'])
+        library = linked / 'Library'
+        library.mkdir()
+        payload = library / 'generated.bin'
+        payload.write_bytes(b'residual fixture')
+        campaign = linked / 'TestResults' / 'historical' / 'campaign.json'
+        campaign.parent.mkdir(parents=True)
+        original = b'{"status":"INCOMPLETE"}'
+        campaign.write_bytes(original)
+        retained = self.root / 'original-campaign.json'
+        retained.write_bytes(original)
+        self.entry['retained'] = [dict(path=str(retained), original_path=str(campaign),
+                                      sha256=storage.digest(retained), role='original-campaign')]
+        storage.seal(self.manifest, self.now)
+        original_git = storage.git
+        original_worktrees = storage.worktrees
+        unregistered = False
+
+        def partial_git(project, *args, **kwargs):
+            nonlocal unregistered
+            if args[:2] == ('worktree', 'remove'):
+                # Simulate the observed Git failure against disposable fixtures
+                # only: Git removed its pointer and some files before failing.
+                (linked / '.git').unlink()
+                (linked / 'source.txt').unlink()
+                unregistered = True
+                raise ValueError('git-inspection-failed: fixture partial removal')
+            return original_git(project, *args, **kwargs)
+
+        def registered(repo):
+            return [row for row in original_worktrees(repo)
+                    if not unregistered or Path(row['worktree']) != linked]
+
+        with patch.object(storage, 'git', side_effect=partial_git), \
+                patch.object(storage, 'worktrees', side_effect=registered):
+            initial = self.run_retire()
+            self.assertIn('fixture partial removal', initial['reason'])
+            self.assertTrue(payload.exists())
+            receipt = Path(initial['receipt'])
+            prepared = receipt.read_bytes()
+            state = storage.read(receipt)[0]
+            self.assertEqual('prepared', state['status'])
+            if drift:
+                state['original_identity']['inode'] = -1
+                storage.save_json(receipt, state)
+                self.assertIn('unregistered-worktree-residual-unverified', self.run_retire()['reason'])
+                self.assertTrue(payload.exists())
+                receipt.write_bytes(prepared)
+                payload.write_bytes(b'unapproved changed residual')
+                blocked = self.run_retire()
+                self.assertIn('worktree-residual-drift', blocked['reason'])
+                self.assertEqual(b'unapproved changed residual', payload.read_bytes())
+            else:
+                expires = self.approval['expires_utc']
+                self.approval['expires_utc'] = (storage.utc() - dt.timedelta(seconds=1)).isoformat()
+                with self.assertRaisesRegex(ValueError, 'authorization-invalid-or-expired'):
+                    self.run_retire()
+                self.assertTrue(payload.exists())
+                self.approval['expires_utc'] = expires
+                retained.write_bytes(b'drift')
+                self.assertIn('dependency-drift', self.run_retire()['reason'])
+                self.assertTrue(payload.exists())
+                retained.write_bytes(original)
+                self.assertEqual('removed', self.run_retire()['status'])
+                self.assertFalse(linked.exists())
+                self.assertEqual(original, retained.read_bytes())
+
+    def test_exact_unregistered_worktree_residual_retry(self):
+        self.run_partial_git_fixture()
+
+    def test_unregistered_worktree_residual_drift_is_protected(self):
+        self.run_partial_git_fixture(drift=True)
+
+    def test_unregistered_worktree_without_prepared_receipt_is_protected(self):
+        linked = self.linked_fixture()
+        storage.seal(self.manifest, self.now)
+        (linked / '.git').unlink()
+        records = [row for row in storage.worktrees(self.project)
+                   if Path(row['worktree']) != linked]
+        with patch.object(storage, 'worktrees', return_value=records):
+            blocked = self.run_retire()
+        self.assertEqual('blocked', blocked['status'])
+        self.assertTrue((linked / 'source.txt').exists())
+        self.assertFalse(Path(blocked['receipt']).exists())
+
     def test_closeout_classification_and_original_verdict(self):
         original = self.root / 'original.json'
         original.write_bytes(b'{"status":"FAILED"}')

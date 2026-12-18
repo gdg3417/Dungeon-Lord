@@ -69,7 +69,7 @@ def existing_lock(path, *, required=False, read_only=False):
     with path.open('rb' if read_only else 'r+b') as stream:
         msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         try:
-            yield
+            yield stream
         finally:
             stream.seek(0)
             msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
