@@ -11,39 +11,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
     // the structural backstop, not the sustained-operation answer: retention keeps the transcript far below it.
     public partial class H1F4RecoveryIntegrationTests
     {
-        [Test, Category("RetentionQualification"), Timeout(14400000)]
+        [Test, Category("RetentionQualification"), Category(TestTiers.Soak), Timeout(14400000)]
         public void H1FineTranscriptCapRefusesWithAPlayerFacingReasonChangesNothingAndStaysRecoverable()
         {
-            var bench = OccupiedRootBench.Build();
+            TestTiers.RequireEditModeRunner();
+            // The fill is shared with the inherited #285 cap case (lever L7); see H1F4RecoveryIntegrationTests.CapFill.cs.
+            var state = BenchAtTheCap();
+            var bench = state.Bench;
             int cap = bench.Limits.MaximumCollectionRecords;
             string receiptPath = bench.Path + ".fine-input.receipt";
-            NativeCanonicalSaveResult refusal = null;
-            byte[] lastSave = bench.Live.Session.GetCurrentBytes(), lastReceipt = File.ReadAllBytes(receiptPath);
-            int steps = 0;
-            var watch = Stopwatch.StartNew();
-            while (refusal == null)
-            {
-                Assert.That(++steps, Is.LessThan(40000), "The cap must be reached.");
-                bench.Wall.Seconds += 1;
-                var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(bench.Path, bench.Files, bench.Live.Session,
-                    bench.Context, bench.Profile, bench.Time.CaptureForegroundObservation(bench.Live.Session));
-                if (!accepted.IsSuccess) { refusal = accepted; break; }
-                bench.Live = accepted; bench.Time.AdoptFineForeground(bench.Live);
-                while (bench.Reference.ClosedThrough < bench.Reference.AcceptedThrough)
-                {
-                    // Remember the state before each cut, so a refused cut can be compared with it exactly.
-                    lastSave = bench.Live.Session.GetCurrentBytes(); lastReceipt = File.ReadAllBytes(receiptPath);
-                    var next = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(bench.Path, bench.Files, bench.Live.Session, bench.Context, bench.Profile);
-                    if (!next.IsSuccess) { refusal = next; break; }
-                    bench.Live = next; bench.Time.AdoptFineForeground(bench.Live);
-                }
-                if (refusal == null && bench.Reference.Inputs.Count >= cap - 64)
-                { lastSave = bench.Live.Session.GetCurrentBytes(); lastReceipt = File.ReadAllBytes(receiptPath); }
-                if (steps % 250 == 0) TestContext.WriteLine($"PROGRESS steps={steps} records={bench.Reference.Inputs.Count} elapsedS={watch.Elapsed.TotalSeconds:F0}");
-            }
-            TestContext.WriteLine($"CAP steps={steps} records={bench.Reference.Inputs.Count} cap={cap} reason={refusal.Reason} elapsedS={watch.Elapsed.TotalSeconds:F0}");
-            Assert.That(refusal.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RetentionCapacityReason));
-            Assert.That(refusal.Reason, Is.EqualTo("ui.living.retention_capacity"));
+            byte[] lastSave = state.LastSave, lastReceipt = state.LastReceipt;
+            TestContext.WriteLine($"CAPSTATE restored={state.Restored} steps={state.Steps} records={bench.Reference.Inputs.Count} fillS={state.FillSeconds:F0}");
+            Assert.That(state.RefusalReason, Is.EqualTo(DetachedCanonicalWriteAuthority.RetentionCapacityReason));
+            Assert.That(state.RefusalReason, Is.EqualTo("ui.living.retention_capacity"));
             Assert.That(bench.Reference.Inputs.Count, Is.LessThanOrEqualTo(cap));
             Assert.That(bench.Reference.Inputs.Count, Is.GreaterThan(cap - 64), "The cap is genuinely what was reached.");
             // Nothing changed: the committed save and its receipt are exactly what they were before the refused step.
@@ -65,7 +45,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bench.Observe(1);
             bench.Observe(1);
             Assert.That(bench.Reference.Inputs.Count, Is.GreaterThan(0).And.LessThan(cap / 100));
-            TestContext.WriteLine($"RECOVERED grants={grants} validationS={validationS:F0} rootBytes={rooted.Session.GetCurrentBytes().Length} afterRecords={bench.Reference.Inputs.Count}");
+            TestContext.WriteLine($"RECOVERED grants={grants} validationS={validationS:F0} rootBytes={rooted.Session.GetCurrentBytes().Length} " +
+                $"rootFileBytes={new FileInfo(bench.Path).Length} afterRecords={bench.Reference.Inputs.Count}");
         }
     }
 }

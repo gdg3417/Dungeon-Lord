@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 
 import qualification_inputs as inputs
 import qualification_planned_stop as planned_stop
+import qualification_tiers as tiers
 import qualification_windows as win
 import storage_budget
 import storage_windows
@@ -174,12 +175,14 @@ def validate_plan(plan):
             raise ValueError('Build/report stage needs artifacts')
         if 'planned_stop' in stage:
             planned_stop.validate(stage, plan)
+        tiers.validate_stage(stage)
         for name in [*stage.get('artifacts', []), *([stage['xml']] if 'xml' in stage else [])]:
             if not name or Path(name).is_absolute() or '..' in Path(name).parts or ':' in name:
                 raise ValueError('Artifact must belong to its own fresh stage directory')
     for selection in plan['selections'].values():
         if not selection or len(set(selection)) != len(selection) or not set(selection).issubset(by_id):
             raise ValueError('Invalid explicit stage selection')
+        tiers.validate_selection([by_id[sid] for sid in selection])
     if plan['purpose'] == 'qualification':
         if not plan.get('tools') or not plan.get('isolation') or not plan.get('approved_substitutions'):
             raise ValueError('Qualification needs pinned tools, isolation and approved substitutions')
@@ -219,6 +222,7 @@ def create(project, plan, selection):
                      supervisor_tools={str(Path(__file__).resolve()): digest(__file__),
                                        str(Path(win.__file__).resolve()): digest(win.__file__),
                                        str(Path(planned_stop.__file__).resolve()): digest(planned_stop.__file__),
+                                       str(Path(tiers.__file__).resolve()): digest(tiers.__file__),
                                        str(Path(inputs.__file__).resolve()): digest(inputs.__file__),
                                        str(Path(storage_budget.__file__).resolve()): digest(storage_budget.__file__),
                                        str(Path(storage_windows.__file__).resolve()): digest(storage_windows.__file__)})

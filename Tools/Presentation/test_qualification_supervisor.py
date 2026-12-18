@@ -372,6 +372,27 @@ class SupervisorTests(unittest.TestCase):
             value['stages'][0]['xml'] = name
             with self.assertRaisesRegex(ValueError, 'Artifact'): q.validate_plan(value)
 
+    def test_tiered_plans_validate_tier_fields_selection_and_pin_the_tier_helper(self):
+        value = plan(self.root, ('ok', 'ok'))
+        base = dict(platform='EditMode', discovery_sha256='a' * 64)
+        value['stages'][0].update(base, tier='regular', category_filter='!Soak', cases_sha256='1' * 64)
+        value['stages'][1].update(base, tier='soak', category_filter='Soak', cases_sha256='2' * 64)
+        q.validate_plan(value)
+        campaign = q.create(self.root, value, 'focused')
+        pinned = q.read(campaign / 'campaign.json')['supervisor_tools']
+        self.assertIn(str(Path(q.tiers.__file__).resolve()), pinned)
+        for change, message in (
+                (lambda v: v['stages'][1].update(platform='PlayMode'), 'EditMode only'),
+                (lambda v: v['stages'][0].update(category_filter='Soak'), 'category_filter must be'),
+                (lambda v: v['stages'][1].update(discovery_sha256='b' * 64), 'same discovery record'),
+                (lambda v: v['stages'][1].update(cases_sha256='1' * 64), 'disjoint'),
+                (lambda v: v['stages'][0]['command'].extend(['-testCategory', '!Soak', '-testFilter', 'x']), 'cannot be combined'),
+                (lambda v: v['stages'][0].update(tier='bogus'), 'Tier is valid only')):
+            changed = copy.deepcopy(value)
+            change(changed)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                q.validate_plan(changed)
+
     def test_qualification_selection_requires_gates_and_final_preservation(self):
         value = plan(self.root)
         value['purpose'] = 'qualification'

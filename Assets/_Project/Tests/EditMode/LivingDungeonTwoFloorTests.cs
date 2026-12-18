@@ -1156,7 +1156,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // This current-schema producer must not write into retained historical
             // inputs. The explicit supervisor stage owns this fresh output root.
             var output = DungeonBuilder.M0.EditorTools.H1F4QualificationArtifacts.RequireOutputRoot();
-            Assert.That(output.Parent.Name, Is.EqualTo("living-regressions").Or.EqualTo("full-edit").Or.EqualTo("full-play").Or.EqualTo("waiting-scene"));
+            Assert.That(output.Parent.Name == "living-regressions" || output.Parent.Name == "waiting-scene" || TestTiers.IsQualificationStage(output.Parent.Name), Is.True, output.Parent.Name);
             string parent = Path.Combine(output.FullName, "two-floor");
             Directory.CreateDirectory(parent);
             Assert.That((new DirectoryInfo(parent).Attributes & FileAttributes.ReparsePoint) == 0, Is.True);

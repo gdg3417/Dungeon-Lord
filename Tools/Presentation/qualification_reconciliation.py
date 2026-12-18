@@ -19,6 +19,13 @@ SUPERVISOR_FILES = {
     "qualification_supervisor.py", "qualification_inputs.py",
     "qualification_windows.py", "qualification_planned_stop.py",
 }
+# Campaigns created after the two-tier policy also pin the tier helper. Historical campaigns keep the
+# four-file chain; both identities are complete, and neither may be partial.
+# Campaigns created after the storage retention decision (#287) also pin its two storage helpers.
+STORAGE_FILES = {"storage_budget.py", "storage_windows.py"}
+SUPERVISOR_CHAINS = (SUPERVISOR_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"},
+                     SUPERVISOR_FILES | STORAGE_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"} | STORAGE_FILES)
+TIER_SELECTIONS = {"regular": "!Soak", "soak": "Soak"}
 EMPTY_TEST_COUNTS = dict.fromkeys(("discovered", "passed", "failed", "skipped"))
 
 
@@ -215,16 +222,17 @@ def selected_plans(campaign):
 def pinned_tools(campaign, selected):
     tools, supervisor = campaign["plan"]["tools"], campaign["supervisor_tools"]
     chain = [windows_path(path) for path in supervisor]
-    require(len(chain) == len(SUPERVISOR_FILES)
-            and {path.name.lower() for path in chain} == SUPERVISOR_FILES
+    require({path.name.lower() for path in chain} in SUPERVISOR_CHAINS and len(chain) in map(len, SUPERVISOR_CHAINS)
             and len({path.parent for path in chain}) == 1
             and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in supervisor.values()),
             "Missing or invalid supervisor toolchain identity")
     recorded = campaign["tools"]
     expected = {*tools, *(stage["command"][0] for stage in selected)}
     paths = [windows_path(path) for path in recorded]
+    # A plan may also pin a supervisor module, but only with the digest the supervisor itself recorded.
+    supervisor_digest = {windows_path(path): digest for path, digest in supervisor.items()}
     require(tools and recorded.keys() == expected and len(paths) == len(set(paths))
-            and set(paths).isdisjoint(chain)
+            and all(supervisor_digest.get(path, digest) == digest for path, digest in zip(paths, recorded.values()))
             and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in recorded.values())
             and all(pin["sha256"] == recorded[path] and text(pin["version"]) for path, pin in tools.items()),
             "Invalid pinned tool identity")
@@ -477,6 +485,28 @@ def core_references(entry):
     return {key: entry[key] for key in ("campaign", "report", "original_inputs", "preservation")}
 
 
+def tier_selection(tier, invocation, inventory):
+    """Exact inventory keys of a tier, derived from the recorded discovery and the exact invocation.
+
+    A regular selection needs -testCategory "!Soak" and a soak selection -testCategory "Soak", each
+    with no -testFilter and no other filter. The discovery must record Categories for every case.
+    """
+    require(invocation.count("-testCategory") == 1 and "-testFilter" not in invocation
+            and not any(flag in invocation for flag in ("-assemblyNames", "-groupNames")),
+            "A tier selection requires exactly -testCategory and no other filter")
+    require(invocation[invocation.index("-testCategory") + 1] == TIER_SELECTIONS[tier],
+            "Invocation category differs from the declared tier")
+    require(tier != "soak" or invocation[invocation.index("-testPlatform") + 1] == "EditMode",
+            "The soak tier is EditMode only")
+    for case in inventory.values():
+        require(isinstance(case.get("Categories"), list) and all(isinstance(item, str) for item in case["Categories"]),
+                "Discovery does not record Categories; a tier cannot be derived")
+    soak = {key for key, case in inventory.items() if "Soak" in case["Categories"]}
+    selected = soak if tier == "soak" else inventory.keys() - soak
+    require(selected, "The declared tier selects no discovered case")
+    return selected
+
+
 def reconcile(manifest, evidence_root, repository):
     evidence = Evidence(evidence_root)
     target = manifest["target"]
@@ -552,9 +582,13 @@ def reconcile(manifest, evidence_root, repository):
                           and run["original"] == discovery["original"] and not affected
                           and campaign["status"] == "PASSED"), "Fresh credit requires applicable target execution")
         rows = match_cases(verify_nunit(run["report"], run["plan"], run["result"]), inventory, entry["aliases"])
-        require(isinstance(entry["selection"], list) or entry["selection"] == "all",
-                "Expected a named case list or complete selection")
-        selected = inventory.keys() if entry["selection"] == "all" else unique(entry["selection"])
+        tiered = isinstance(entry["selection"], str) and entry["selection"] in TIER_SELECTIONS
+        require(isinstance(entry["selection"], list) or entry["selection"] == "all" or tiered,
+                "Expected a named case list, a complete selection or a recorded tier")
+        if tiered:
+            selected = tier_selection(entry["selection"], run["invocation"], inventory)
+        else:
+            selected = inventory.keys() if entry["selection"] == "all" else unique(entry["selection"])
         require(entry["selection"] != "all" or not any(flag in run["invocation"] for flag in
                 ("-testFilter", "-testCategory", "-assemblyNames", "-groupNames")),
                 "Filtered invocation cannot be declared a full suite")
@@ -586,7 +620,8 @@ def reconcile(manifest, evidence_root, repository):
                          generated_inputs=run["input_changes"],
                          evidence=core_references(entry),
                          credit_kind=entry["credit"],
-                         selection=sorted(selected) if entry["selection"] != "all" else "all", review=review,
+                         selection=entry["selection"] if entry["selection"] == "all" or tiered else sorted(selected),
+                         review=review,
                          aliases=sorted(entry["aliases"], key=lambda row: row["id"]))
 
     dispositions = {}

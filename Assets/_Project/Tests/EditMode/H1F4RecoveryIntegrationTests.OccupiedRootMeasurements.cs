@@ -12,9 +12,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // root the rooted branch must hold exactly the coordinator of a no-root twin driven through the
         // same wall time (bit-identical continuation over hundreds of cuts). It also records where the
         // bytes go and what each publication writes, for the retention threshold.
-        [Test, Category("RetentionMeasurement"), Timeout(3600000)]
+        [Test, Category("RetentionMeasurement"), Category(TestTiers.Soak), Timeout(3600000)]
         public void H1FineOccupiedRootGrowthPublishesEveryRootAndContinuesExactly()
         {
+            TestTiers.RequireEditModeRunner();
             var bench = OccupiedRootBench.Build();
             var twin = bench.Twin();
             const int rounds = 8, perRound = 40;

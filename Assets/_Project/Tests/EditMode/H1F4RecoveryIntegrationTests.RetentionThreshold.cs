@@ -14,12 +14,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // to a series of transcript lengths. At each, record count, serialized bytes, cold-open cost and
         // the cost, candidate size and grants of verifying (not publishing) a root at that length.
         // Nothing here chooses the threshold; the evidence document derives it from these rows.
-        [Test, Category("RetentionMeasurement"), Timeout(10800000)]
+        [Test, Category("RetentionMeasurement"), Category(TestTiers.Soak), Timeout(10800000)]
         public void H1FineRetentionThresholdMeasurement()
         {
+            TestTiers.RequireEditModeRunner();
             var bench = OccupiedRootBench.Build();
             var limits = bench.Limits;
-            int[] marks = { 25, 50, 100, 200, 400, 800 };
+            // Soak cost lever L5 (2026-12-17): the default marks stop at 200 inputs. The slope is established by four
+            // marks (retained run 29), and the threshold decision it supports is recorded. The 400 and 800 marks stay
+            // runnable on request: set DUNGEON_H1F4_RETENTION_MARKS=extended, for example when the per-input cost or
+            // the root content changes.
+            bool extended = string.Equals(Environment.GetEnvironmentVariable("DUNGEON_H1F4_RETENTION_MARKS"), "extended", StringComparison.Ordinal);
+            int[] marks = extended ? new[] { 25, 50, 100, 200, 400, 800 } : new[] { 25, 50, 100, 200 };
             int mark = 0, steps = 0, previousSteps = 0;
             long largest = 0;
             var watch = Stopwatch.StartNew();
@@ -46,6 +52,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 TestContext.WriteLine($"MARK records={records} steps={steps} stepMs={stepMs:F0} save={head.Length} reference={referenceBytes} " +
                     $"largestWrite={largest} coldOpenMs={coldMs:F0} coldGrants={cold} validationMs={validationMs:F0} validationGrants={grants} " +
                     $"candidateRootSave={candidate} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount}");
+                // Sizes are deterministic and are asserted; timings stay measurements. Calibrated from retained run 29
+                // (six marks): the reference is 4,650 B plus 93 B per recorded input within 0.2%, and a candidate root
+                // stays at or under the fitted two-floor upper bound of 605 KiB (measured 559 to 595 KiB at the plateau).
+                double expectedReference = 4650 + 93.0 * records;
+                Assert.That(referenceBytes, Is.InRange(expectedReference * 0.97, expectedReference * 1.03),
+                    $"Reference bytes follow 4,650 B + 93 B per input at {records} inputs.");
+                Assert.That(head.Length, Is.LessThan(limits.MaximumInputBytes), "The save stays under the production byte limit.");
+                Assert.That(candidate, Is.LessThanOrEqualTo(605 * 1024), "A candidate root stays within the content-derived bound.");
+                Assert.That(candidate, Is.LessThan(limits.MaximumInputBytes), "A candidate root stays under the production byte limit.");
                 mark++; previousSteps = steps; watch.Restart();
             }
         }
