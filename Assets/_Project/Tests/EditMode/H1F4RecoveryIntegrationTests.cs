@@ -4039,12 +4039,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }
                     (int Width, int Height) Shape(string assignmentId)
                     {
-                        string option = confirmedValidation.State.Floors.SelectMany(item => item.RoomContents.Assignments)
-                            .Where(item => item.AssignmentId == assignmentId).Select(item => item.OptionId)
+                        var (option, category) = confirmedValidation.State.Floors.SelectMany(item => item.RoomContents.Assignments)
+                            .Where(item => item.AssignmentId == assignmentId).Select(item => (item.OptionId, item.CategoryId))
                             .Concat(confirmedValidation.CorridorContent.Assignments.Where(item => item.AssignmentId == assignmentId)
-                                .Select(item => item.OptionId)).Single();
+                                .Select(item => (item.OptionId, item.CategoryId))).Single();
+                        // An option id also names its actor and trigger rows; the placement shape is the row of its category.
+                        string kind = category == MvpDungeonPlacementIds.MonsterCategoryId ? "Monster"
+                            : category == MvpDungeonPlacementIds.TrapCategoryId ? "Trap" : "Loot";
                         var values = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(manifest)).Rows
-                            .Single(row => row.Id == option).Values;
+                            .Single(row => row.Id == option && row.Kind == kind).Values;
                         return (values[1], values[2]);
                     }
                     void RequireOutsideBounds(string label, FineNativeRoomContent.Placement targetItem, FineNativeRoomContent.Placement moved)
