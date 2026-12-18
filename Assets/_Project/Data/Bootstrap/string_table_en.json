@@ -253,6 +253,7 @@
     {"key":"fine.placement.category_budget","text":"This room has reached its capacity for this content."},
     {"key":"fine.placement.overlap","text":"This footprint overlaps placed content."},
     {"key":"fine.placement.outside_mask","text":"This footprint extends outside the eligible placement area."},
+    {"key":"fine.placement.outside_bounds","text":"This footprint extends past the edge of the room or passage."},
     {"key":"fine.placement.invalid_room_content","text":"The placement, footprint or access is invalid at this position."},
     {"key":"fine.foreground.construction_occupied","text":"This floor is occupied by an expedition."},
     {"key":"ui.dungeon.replay.fine_at","text":"{0} · Floor {1} · {2}.{3:000} ms"},

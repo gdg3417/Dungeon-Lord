@@ -3714,6 +3714,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(reopened.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 Assert.That(reopened.Validation.MonsterContinuity.Records.Single().Investment.BaseMana, Is.EqualTo(20));
                 RestorePlacementRoot(reopened);
+                VerifyFootprintBounds(reopened);
 
                 var move = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
@@ -3980,6 +3981,40 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }
                     foreach (var refusal in refusals)
                         Assert.Throws<InvalidDataException>(() => Restore(refusal.Value), refusal.Key);
+
+                    // Carried defect (PR #285 review): a stored footprint past its room edge or corner in any
+                    // orientation, or past its passage segment, refuses with the one stable bounds reason. The
+                    // canonical owner is shifted to the same display tile so only the footprint is wrong.
+                    var roomRecord = confirmedValidation.State.Floors.SelectMany(item => item.Layout.Rooms)
+                        .Single(item => item.RoomInstanceId == roomItem.RoomInstanceId);
+                    var roomFrame = fixture.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == roomRecord.RoomDefinitionId).GrossFootprint;
+                    var roomShape = Shape(roomItem.AssignmentId);
+                    for (int turns = 0; turns < 4; turns++)
+                    {
+                        bool swapped = turns % 2 == 1;
+                        int right = roomFrame.Width * FineProjection.Scale - (swapped ? roomShape.Height : roomShape.Width);
+                        int top = roomFrame.Height * FineProjection.Scale - (swapped ? roomShape.Width : roomShape.Height);
+                        foreach (var (x, y) in new[] { (right + 1, 0), (0, top + 1), (right + 1, top + 1) })
+                            RequireOutsideBounds($"room ({x}, {y}) turns {turns}", roomItem,
+                                Moved(roomItem, new FineCell(x, y), roomItem.RoomInstanceId, quarterTurns: turns));
+                    }
+                    foreach (var edgeItem in placed.Where(item => item.Segment.HasValue))
+                    {
+                        var edgeShape = Shape(edgeItem.AssignmentId);
+                        for (int turns = 0; turns < 4; turns++)
+                        {
+                            bool swapped = turns % 2 == 1;
+                            int x = FineProjection.Scale - (swapped ? edgeShape.Height : edgeShape.Width) + 1;
+                            int y = FineProjection.Scale - (swapped ? edgeShape.Width : edgeShape.Height) + 1;
+                            // A stored anchor stays inside its 5x5 segment; a 1x1 fixture cannot overrun it.
+                            if (x >= FineProjection.Scale || y >= FineProjection.Scale) continue;
+                            int quarterTurns = turns;
+                            RequireOutsideBounds($"edge ({x}, {y}) turns {turns}", edgeItem, Relocated(edgeItem, edgeLocation =>
+                            {
+                                edgeLocation.X = x; edgeLocation.Y = y; edgeLocation.QuarterTurns = quarterTurns;
+                            }));
+                        }
+                    }
                     Assert.That(JsonUtility.ToJson(confirmedValidation.State), Is.EqualTo(ownerJson), "Restoration must not edit the canonical owner.");
                     CollectionAssert.AreEqual(onDisk, saveFiles.ReadAllBytes(savePath));
                     return persisted;
@@ -3995,12 +4030,34 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     byte[] Mutate(FineNativeRoomContent.Placement targetItem, Func<FineNativeRoomContent.Placement, FineNativeRoomContent.Placement> alteration) =>
                         Encode(roundTrip.Select(item => ReferenceEquals(item, targetItem) ? alteration(item) : item));
                     FineNativeRoomContent.Placement Moved(FineNativeRoomContent.Placement item, FineCell destinationCell, string roomId,
-                        string floorId = null, bool? inCustody = null)
+                        string floorId = null, bool? inCustody = null, int? quarterTurns = null)
                     {
                         var shifted = new FineNativeRoomContent.Placement(item.AssignmentId, floorId ?? item.FloorInstanceId,
                             new FineDraftLocation { RoomInstanceId = roomId, Segment = -1, X = destinationCell.X, Y = destinationCell.Y,
-                                QuarterTurns = (int)item.Orientation }, item.PaidMana);
+                                QuarterTurns = quarterTurns ?? (int)item.Orientation }, item.PaidMana);
                         return inCustody ?? item.InCustody ? shifted.ReturnToCustody() : shifted;
+                    }
+                    (int Width, int Height) Shape(string assignmentId)
+                    {
+                        string option = confirmedValidation.State.Floors.SelectMany(item => item.RoomContents.Assignments)
+                            .Where(item => item.AssignmentId == assignmentId).Select(item => item.OptionId)
+                            .Concat(confirmedValidation.CorridorContent.Assignments.Where(item => item.AssignmentId == assignmentId)
+                                .Select(item => item.OptionId)).Single();
+                        var values = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(manifest)).Rows
+                            .Single(row => row.Id == option).Values;
+                        return (values[1], values[2]);
+                    }
+                    void RequireOutsideBounds(string label, FineNativeRoomContent.Placement targetItem, FineNativeRoomContent.Placement moved)
+                    {
+                        Assert.That(CanonicalSpatialSaveContracts.TryCanonicalize(confirmedValidation.State,
+                            validationContext.Limits.Spatial, out var shifted), Is.True, label);
+                        if (!moved.Segment.HasValue)
+                            shifted.Floors.Single(item => item.FloorInstanceId == moved.FloorInstanceId).RoomContents.Assignments
+                                .Single(item => item.AssignmentId == moved.AssignmentId).RoomLocalPosition = FineProjection.StructuralTile(moved.Local);
+                        byte[] candidateBytes = Mutate(targetItem, _ => moved);
+                        var error = Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.RestoreRoot(candidateBytes, serialized,
+                            shifted, confirmedValidation.CorridorContent, trapPermission, validationContext, out _), label);
+                        Assert.That(error.Message, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
                     }
                     byte[] Encode(IEnumerable<FineNativeRoomContent.Placement> items)
                     {
@@ -4078,6 +4135,58 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         liveContext.RecoveryInputs.TrapPermission(baselineSave.Validation.CompletedResearch), liveContext, out _),
                         "An edge record cannot restore against an owner without its corridor assignment.");
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), files.ReadAllBytes(path), "The fork must not touch the main save.");
+                }
+
+                // Carried defect (PR #285 review): moving the placed loot so its footprint leaves the room
+                // in any orientation. Preview returns the stable reason without throwing; commit refuses with
+                // the same reason and leaves the save and the acknowledged draft byte-identical; a footprint
+                // flush against an edge or corner is never refused for bounds.
+                void VerifyFootprintBounds(NativeCanonicalSaveResult baselineSave)
+                {
+                    var values = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(manifest)).Rows
+                        .Single(row => row.Kind == "Loot" && row.Id == MvpDungeonPlacementIds.BasicLootNodeOptionId).Values;
+                    var roomInstance = baselineSave.Validation.State.Floors.Single().Layout.Rooms.Single(item => item.RoomInstanceId == room);
+                    var gross = fixture.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == roomInstance.RoomDefinitionId).GrossFootprint;
+                    int frameWidth = gross.Width * FineProjection.Scale, frameHeight = gross.Height * FineProjection.Scale;
+                    var editor = DetachedCanonicalWriteAuthority.OpenFineRoomEditor(baselineSave.Session);
+                    Assert.That(editor, Is.Not.Null);
+                    byte[] saveBefore = files.ReadAllBytes(path);
+                    CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), saveBefore);
+                    for (int turns = 0; turns < 4; turns++)
+                    {
+                        bool swapped = turns % 2 == 1;
+                        int right = frameWidth - (swapped ? values[2] : values[1]);
+                        int top = frameHeight - (swapped ? values[1] : values[2]);
+                        foreach (var (x, y) in new[] { (right + 1, 0), (right + 1, top / 2), (0, top + 1), (right / 2, top + 1),
+                                     (right + 1, top + 1), (frameWidth, frameHeight) })
+                        {
+                            string label = $"outside ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
+                            FineNativeRoomContent.Effect refused = null;
+                            Assert.DoesNotThrow(() => refused = editor.Preview(MoveLoot(x, y, turns)), label);
+                            Assert.That(refused, Is.Null, label);
+                            Assert.That(editor.Reason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                        }
+                        foreach (var (x, y) in new[] { (right, 0), (right, top / 2), (0, top), (right / 2, top), (right, top) })
+                        {
+                            string label = $"exact ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
+                            Assert.DoesNotThrow(() => editor.Preview(MoveLoot(x, y, turns)), label);
+                            Assert.That(editor.Reason, Is.Not.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                        }
+                        var (store, draftBytes) = Acknowledge(baselineSave, MoveLoot(right + 1, top + 1, turns));
+                        var committed = CommitContent(baselineSave, draftBytes, null);
+                        Assert.That(committed.IsSuccess, Is.False, $"commit turns {turns}");
+                        Assert.That(committed.Reason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), $"commit turns {turns}");
+                        CollectionAssert.AreEqual(saveBefore, files.ReadAllBytes(path), "A refused commit leaves the save byte-identical.");
+                        CollectionAssert.AreEqual(saveBefore, baselineSave.Session.GetCurrentBytes());
+                        CollectionAssert.AreEqual(draftBytes, store.Read(), "A refused commit leaves the acknowledged draft byte-identical.");
+                        Assert.That(store.Delete(draftBytes), Is.True);
+                    }
+
+                    FineRoomContentIntent MoveLoot(int x, int y, int turns) => new FineRoomContentIntent {
+                        FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                        Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
+                            Source = At(6, 6), Destination = At(x, y, turns) } }
+                    };
                 }
 
                 (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)

@@ -15,6 +15,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     internal static class FineNativeRoomContent
     {
         private const string Invalid = "fine.placement.invalid_room_content";
+        // A fixture whose oriented footprint leaves its room or passage segment. Preview,
+        // commit and restore all refuse with this one localized reason.
+        internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
             policy == null ? null : SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(JsonUtility.ToJson(policy.Value)));
@@ -242,6 +245,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     var room = floor.Layout.Rooms.Single(value => value.RoomInstanceId == grouping.Key);
                     var footprint = catalog.Rooms.Single(value => value.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                    int roomWidth = checked(footprint.Width * FineProjection.Scale);
+                    int roomHeight = checked(footprint.Height * FineProjection.Scale);
                     var budget = manifest.Rows.Single(row => row.Kind == "Room" && row.Id == room.RoomDefinitionId).Values;
                     var weights = new Dictionary<FineCategory, int> {
                         { FineCategory.Monster, budget[0] }, { FineCategory.Trap, budget[1] }, { FineCategory.Loot, budget[2] }
@@ -261,10 +266,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             _ => throw new InvalidDataException(Invalid)
                         };
                         var shape = manifest.Rows.Single(row => row.Id == assignment.OptionId && row.Kind == category.ToString()).Values;
+                        RequireInside(address.Local, shape[1], shape[2], address.Orientation, roomWidth, roomHeight);
                         var cells = Rectangle(shape[1], shape[2]).Select(cell => FineProjection.Rotate(cell, shape[1], shape[2], address.Orientation))
                             .Select(offset => FineProjection.ToFloor(address.Local.Offset(offset.X, offset.Y),
-                                checked(footprint.Width * FineProjection.Scale), checked(footprint.Height * FineProjection.Scale),
-                                room.Anchor, room.Orientation)).ToArray();
+                                roomWidth, roomHeight, room.Anchor, room.Orientation)).ToArray();
                         var mask = new HashSet<FineCell>(cells);
                         if (!geometry.ContainsStationBody("room:" + room.RoomInstanceId, mask) || !geometry.FitsCells(mask))
                             throw new InvalidDataException(Invalid);
@@ -284,11 +289,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (!placements.TryGetValue(item.AssignmentId, out var location) || location.InCustody ||
                             location.FloorInstanceId != floor.FloorInstanceId || location.EdgeId != item.EdgeId || !location.Segment.HasValue)
                             throw new InvalidDataException(Invalid);
+                        var category = item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId ? FineCategory.Trap : FineCategory.Loot;
+                        var shape = manifest.Rows.Single(row => row.Id == item.OptionId && row.Kind == category.ToString()).Values;
+                        RequireInside(location.Local, shape[1], shape[2], location.Orientation, FineProjection.Scale, FineProjection.Scale);
                         var address = projection.AtPassage(item.EdgeId, location.Segment.Value, location.Local);
                         if (address.Lineage != location.EdgeLineage || !projection.SegmentTile(address).Equals(item.Tile))
                             throw new InvalidDataException(Invalid);
-                        var category = item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId ? FineCategory.Trap : FineCategory.Loot;
-                        var shape = manifest.Rows.Single(row => row.Id == item.OptionId && row.Kind == category.ToString()).Values;
                         var mask = new FineMask(Rectangle(shape[1], shape[2]).Select(cell =>
                             FineProjection.Rotate(cell, shape[1], shape[2], location.Orientation)));
                         footprints.Add(item.AssignmentId, Array.AsReadOnly(mask.At(address.Offset)
@@ -329,6 +335,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         throw new InvalidDataException(Invalid);
                 }
             }
+        }
+
+        // The whole oriented footprint must lie inside its fine frame (the room, or one
+        // 5x5 passage segment) before any cell is rotated or projected. Exact fits pass.
+        internal static bool FitsFrame(FineCell anchor, int width, int height, CardinalOrientation orientation,
+            int frameWidth, int frameHeight)
+        {
+            if (width <= 0 || height <= 0 || frameWidth <= 0 || frameHeight <= 0 ||
+                (int)orientation < 0 || (int)orientation > 3 || anchor.X < 0 || anchor.Y < 0) return false;
+            bool swapped = orientation == CardinalOrientation.Ninety || orientation == CardinalOrientation.TwoSeventy;
+            return (long)anchor.X + (swapped ? height : width) <= frameWidth &&
+                (long)anchor.Y + (swapped ? width : height) <= frameHeight;
+        }
+
+        private static void RequireInside(FineCell anchor, int width, int height, CardinalOrientation orientation,
+            int frameWidth, int frameHeight)
+        {
+            if (!FitsFrame(anchor, width, height, orientation, frameWidth, frameHeight))
+                throw new InvalidDataException(OutsideBoundsReason);
         }
 
         private static IEnumerable<FineCell> Rectangle(int width, int height) =>
