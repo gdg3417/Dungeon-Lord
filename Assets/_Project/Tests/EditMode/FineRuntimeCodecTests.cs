@@ -70,7 +70,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 if (type == typeof(string))
                     return k % 11 == 0 ? null : k % 13 == 0 ? "" : k % 17 == 0 ? "\u00e9\U0001F600" + k : "s" + k.ToString("D5");
                 if (type.IsEnum) { var values = Enum.GetValues(type); return values.GetValue(k % values.Length); }
-                if (depth > 2 && k % 9 == 0) return null;
+                if (depth > 2 && k % 9 == 0 && !type.IsValueType) return null;
                 if (type.IsArray || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
                 {
                     if (depth > 2 && k % 10 == 0) return null;

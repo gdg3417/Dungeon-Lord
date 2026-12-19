@@ -1,0 +1,60 @@
+<!-- Root format revision 3 (4.5): keeps every runtime type and its fields under IL2CPP stripping, so the
+     reflection walk of FineExactRuntime.Difference stays complete in a player. Written by FineCodecGenerator. -->
+<linker>
+  <assembly fullname="Assembly-CSharp">
+    <type fullname="DungeonBuilder.M0.ActiveResearchSlot" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.CompletedObjectiveState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.CompletedResearchState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonLayout.DungeonLayoutState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonLayout.DungeonSlot" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.AuthoredRouteGeometry" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.BranchKnowledgeRecord" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.CanonicalRoomSemantics" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.CanonicalSpatialAuthorityMarker" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.CorridorContentAssignment" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.CorridorContentAuthority" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.DetachedCanonicalSpatialSaveState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorKnowledgeRecord" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRoomContentState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRouteEdge" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRouteNode" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorSpatialLayout" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorStructuralIdentityLifecycle" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.ResolvedTileFootprint" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.ReturnedStructuralContent" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.RoomContentAssignment" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.RoomSpatialInstance" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.SavedFixedSpatialStructure" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.SavedSpatialFloor" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.SharedBranchKnowledgeAuthority" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.SharedFloorKnowledgeAuthority" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.StructuralLifecycleAndOwnershipState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.DungeonSpatial.TileCoordinate" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.MvpDungeonPlacements.MvpDungeonFloorLayoutState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.MvpDungeonPlacements.MvpDungeonNodeState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.MvpDungeonPlacements.MvpDungeonPlacementEntry" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.MvpDungeonPlacements.MvpDungeonPlacementState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.MvpDungeonPlacements.MvpRoomSlotAssignmentCollection" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.MvpDungeonPlacements.MvpRoomSlotAssignmentState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.Gameplay.Structures.StructureRuntimeState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.MvpPlacementEffectsSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.OfflineSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.ResearchPendingState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.ResearchProgressState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunAdventurerAttractionSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunAdventurerDemandBudgetSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunAdventurerInterestForecastSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunCompositionOutcomeSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunHeatApplicationSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunHeatDeltaSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunHistoryState" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunLootDropRecord" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunLootExtractionSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunLootHeatCoolingSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunLootSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunOutcomeRecord" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunRoomResolutionSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.RunSurvivalSummary" preserve="all"/>
+    <type fullname="DungeonBuilder.M0.SaveData" preserve="all"/>
+  </assembly>
+</linker>
