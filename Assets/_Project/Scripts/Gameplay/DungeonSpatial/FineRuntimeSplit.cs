@@ -80,7 +80,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (v == null) throw new FineCodecException(FineCodec.InvalidReason);
             var floors = Floors(v);
-            RequireLegacyEmpty(v);
             if (!c.Enter(w, v, typeof(SaveData))) return;
             w.I32(v.saveVersion);
             w.String(v.contentVersion, c.StringBytes);
@@ -200,13 +199,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             if (runs.Distinct(StringComparer.Ordinal).Count() != runs.Count ||
                 !runs.SequenceEqual(order.Where(runs.Contains))) throw new FineCodecException(FineCodec.NoncanonicalReason);
-        }
-
-        private static void RequireLegacyEmpty(SaveData v)
-        {
-            if (v.dungeonLayout?.Slots?.Count > 0 || v.mvpDungeonPlacements?.Entries?.Count > 0 ||
-                v.mvpDungeonFloorLayout?.Nodes?.Count > 0 || v.mvpRoomSlotAssignments?.Rooms?.Count > 0)
-                throw new FineCodecException(FineCodec.InvalidReason);
         }
 
         // ---- Restore ---------------------------------------------------------------------------

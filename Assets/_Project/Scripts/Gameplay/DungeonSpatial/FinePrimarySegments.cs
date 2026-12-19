@@ -55,7 +55,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ["trapApparatus"] = "Ordered by assignment id; entries keep their id across floors and returned entries sit on no floor. Owner decision B: split in P2.",
             ["structuralLifecycleAndOwnership.ReturnedContents"] = "Contents held in the player's pool, on no floor.",
             ["runHistory.LatestOutcome"] = "One outcome, not a list; the history list is segmented per entry.",
-            ["dungeonLayout.Slots"] = "Legacy fixed-shape MVP layout; empty in native saves and not keyed by native floors.",
+            ["dungeonLayout.Slots"] = "Legacy fixed-shape MVP layout: not keyed by native floors and bounded by its fixed shape, not by the floor count.",
         };
 
         internal sealed class Floor

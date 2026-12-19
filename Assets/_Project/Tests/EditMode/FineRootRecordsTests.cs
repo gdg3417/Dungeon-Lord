@@ -48,12 +48,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
         static SaveData Runtime()
         {
             var r = FineRuntimeCodecTests.Runtime();
-            r.dungeonLayout?.Slots?.Clear();
-            r.mvpDungeonPlacements?.Entries?.Clear();
-            r.mvpDungeonFloorLayout?.Nodes?.Clear();
-            r.mvpRoomSlotAssignments?.Rooms?.Clear();
             var state = r.validatedCanonicalSpatialState;
             Assert.That(state?.Floors?.Length, Is.EqualTo(2));
+            // The filler leaves null entries; a split list owns every element by its floor, so drop them.
+            T[] Present<T>(T[] items) where T : class => items?.Where(item => item != null).ToArray();
+            Assert.That(state.Floors.All(f => f != null), Is.True);
+            if (state.LifecycleAndOwnership != null) state.LifecycleAndOwnership.Floors = Present(state.LifecycleAndOwnership.Floors);
+            if (r.sharedBranchKnowledge != null) r.sharedBranchKnowledge.Records = Present(r.sharedBranchKnowledge.Records);
+            if (r.sharedFloorKnowledge != null) r.sharedFloorKnowledge.Records = Present(r.sharedFloorKnowledge.Records);
             state.Floors[0].FloorInstanceId = A; state.Floors[0].FloorIndex = 1;
             state.Floors[1].FloorInstanceId = B; state.Floors[1].FloorIndex = 2;
             string Half<T>(T[] items, int i) => i < (items.Length + 1) / 2 ? A : B;
