@@ -133,6 +133,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(bytes);
         }
 
+        // An opaque byte run (i32 length, then the bytes), bounded by its record's own byte limit. Used for
+        // canonical JSON segments and for the nested canonical projections a root keeps as they are.
+        internal void Bytes(byte[] value, int maximumBytes)
+        {
+            if (value == null || value.Length > maximumBytes) throw new FineCodecException(FineCodec.InvalidReason);
+            writer.Write(value.Length);
+            writer.Write(value);
+        }
+
         // A collection count, bounded per field (rule 4.2.6).
         internal void Count(int count, int maximum)
         {
@@ -337,6 +346,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (bytes.Length != length) throw new FineCodecException(FineCodec.InvalidReason);
             try { return FineCodec.StrictUtf8.GetString(bytes); }
             catch (DecoderFallbackException) { throw new FineCodecException(FineCodec.InvalidStringReason); }
+        }
+
+        internal byte[] Bytes(int maximumBytes)
+        {
+            int length = I32();
+            if (length < 0 || length > maximumBytes || length > Remaining) throw new FineCodecException(FineCodec.InvalidReason);
+            byte[] bytes = Guard(() => reader.ReadBytes(length));
+            if (bytes.Length != length) throw new FineCodecException(FineCodec.InvalidReason);
+            return bytes;
         }
 
         // The count is checked against its bound and against the bytes left (each element takes at least

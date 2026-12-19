@@ -302,6 +302,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 result.MonsterContinuity.Records.Any(record =>
                     !record.Investment.PaymentsWithin(context.RecoveryInputs.Economy.ManaCapacity)))) return Failure();
             bool fine = schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction;
+            if (fine && StructuralInvestment.NativeFloorPrefixRefusal(result.Investment, result.State) != null) return Failure();
             if (!DetachedCanonicalProductionSemanticValidation.Validate(result.State, context.Production,
                 context.Configuration, limits.Spatial, context.RoomContentOccupancy, true, nativeRoomPlacement: fine).IsValid)
                 return Failure();

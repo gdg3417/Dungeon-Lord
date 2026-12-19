@@ -188,7 +188,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             StructuralEconomyService.RefreshBalance(quote, runtime.structureRuntime.ManaReserve, inputs.Economy);
             if (!quote.IsAffordable) throw new InvalidDataException(quote.Reason);
             return new Effect(candidate, quote, workingCorridor, apparatus.Reconcile(candidate, workingCorridor, quote.TrapPayments),
-                continuity, placements.Values.OrderBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray(), footprints);
+                continuity, Canonical(placements.Values), footprints);
 
             (string Key, TileCoordinate Tile) ResolveDestination(FineDraftLocation placement)
             {
@@ -393,7 +393,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return placements;
         }
 
-        // Decode exactly the canonical bytes Write produces: ordinal assignment order,
+        // Schema-24 canonical order (owner decision on root format revision 3, 2026-12-18): floor id first,
+        // then assignment id, both ordinal. Each floor's placements are then contiguous, so the root's
+        // primary segmentation splits the list by floor byte for byte. An assignment keeps its id when it
+        // moves to another floor; ordering by its current floor id keeps the list grouped regardless.
+        internal static Placement[] Canonical(IEnumerable<Placement> placements) =>
+            placements.OrderBy(item => item.FloorInstanceId, StringComparer.Ordinal)
+                .ThenBy(item => item.AssignmentId, StringComparer.Ordinal).ToArray();
+
+        private static int Compare(string floorA, string assignmentA, string floorB, string assignmentB)
+        {
+            int floor = string.CompareOrdinal(floorA, floorB);
+            return floor != 0 ? floor : string.CompareOrdinal(assignmentA, assignmentB);
+        }
+
+        // Decode exactly the canonical bytes Write produces: canonical (floor, assignment) order,
         // fixed field order per room or directed-edge shape, and byte-identical re-encoding.
         internal static Placement[] ReadRoot(byte[] bytes, SpatialSerializedInputLimits limits)
         {
@@ -429,7 +443,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !double.TryParse(item.Fields[at + 3].Value.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double paid) ||
                     double.IsNaN(paid) || double.IsInfinity(paid) || BitConverter.DoubleToInt64Bits(paid) < 0 ||
                     custody && (item.Fields[at + 4].Value.Kind != ContractJsonKind.Boolean || item.Fields[at + 4].Value.Text != "true") ||
-                    index > 0 && string.CompareOrdinal(placements[index - 1].AssignmentId, assignment) >= 0)
+                    index > 0 && Compare(placements[index - 1].FloorInstanceId, placements[index - 1].AssignmentId,
+                        floor, assignment) >= 0)
                     throw new InvalidDataException(Invalid);
                 var placement = new Placement(assignment, floor, location, paid);
                 placements[index] = custody ? placement.ReturnToCustody() : placement;
