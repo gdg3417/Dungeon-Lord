@@ -16,6 +16,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
     // exact types, absent members, enums, strings, bounds, canonical corridor content).
     public sealed class FineRuntimeCodecTests
     {
+        // Pins the runtime and outcome encodings of the deterministic filler below (engine-version pin),
+        // taken from passing campaign 455c3ecd on 5f80ea6f. The primitive bytes themselves are fixed by
+        // FineCodecTests' independent golden frames.
+        const string RuntimeGoldenSha256 = "857c5f9bafde96a1cd2daacdb99b4ed0929b91fafff0ef4c7a24559e36b64ca1";
+        const string OutcomeGoldenSha256 = "df7ad1cfd55513ced6d6b4b70487d0d5fa0b80082b91881a896ace704379af20";
         const string RuntimeKind = "fine.test.runtime";
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
@@ -136,6 +141,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Encode(restored, bounds), Is.EqualTo(frame));
             string sha = FineCodec.Hex(FineCodec.Sha256(frame));
             TestContext.WriteLine("runtime bytes=" + frame.Length + " sha256=" + sha);
+            Assert.That(frame.Length, Is.EqualTo(5122));
+            Assert.That(sha, Is.EqualTo(RuntimeGoldenSha256));
         }
 
         [Test]
@@ -155,6 +162,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(again.Frame("fine.test.outcome", 1), Is.EqualTo(frame));
             string sha = FineCodec.Hex(FineCodec.Sha256(frame));
             TestContext.WriteLine("outcome bytes=" + frame.Length + " sha256=" + sha);
+            Assert.That(frame.Length, Is.EqualTo(1664));
+            Assert.That(sha, Is.EqualTo(OutcomeGoldenSha256));
         }
 
         [Test]
