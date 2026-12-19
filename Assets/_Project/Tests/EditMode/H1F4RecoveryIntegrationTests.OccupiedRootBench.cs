@@ -51,7 +51,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     LegacyGameplayConfigurationContract.SerializeCanonical(Inputs.Configuration), Fixture.Profile.Canonical,
                     Inputs.Occupancy, monsterRecovery: Inputs.Monsters);
                 target.BindRecoveryInputs(Inputs);
-                target.BindFineNative(Manifest, time, contentPricing: Acquisition, removalPolicy: Fixture.RemovalPolicy, floors: Floors);
+                target.BindFineNative(Manifest, time, contentPricing: Acquisition, removalPolicy: Fixture.RemovalPolicy, floors: Floors, rootLimits: FineRootTestLimits.Production);
+                if (Path != null) target.BindFineStore(Path, Files);
                 return target;
             }
 
@@ -295,7 +296,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var record = owner.Fields[3].Value;
                 text.Append($" rootRecord={Size(record)}");
                 if (record.Fields.Any(field => field.Key == "Kind"))
-                    foreach (var field in record.Fields.Where(f => f.Key == "Template" || f.Key == "Primary" || f.Key == "Coordinator"))
+                    foreach (var field in record.Fields.Where(f => f.Key == "Manifest"))
                         text.Append($" {field.Key}={Size(field.Value)}");
                 text.Append($" reference={Reference.Encode(limits).Length} inputs={Reference.Inputs.Count} runHistory={Live.RuntimeProjection.runHistory.RecentOutcomes.Length}");
                 return text.ToString();
@@ -327,7 +328,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     basis += ((byte[])Member(party, "AdmissionContinuity"))?.Length ?? 0;
                     if (Member(party, "CompletedRun") != null) receipts++;
                 }
-                return $"envelope={handle.Envelope.Length} runtimeRecord={record} apparatus={apparatus} continuity={continuity} " +
+                return $"manifest={handle.Envelope.Length} runtimeRecord={record} apparatus={apparatus} continuity={continuity} " +
                     $"live={live}/{liveBytes}B retired={retired}/{retiredBytes}B admissionBasis={basis}B receipts={receipts} " +
                     $"terminals={Execution?.TerminalCount}";
             }
@@ -340,7 +341,24 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
 
             // Each comparison of the independent proof, evaluated separately for two coordinators.
-            internal static string Components(FineDetachedForeground a, FineDetachedForeground b)
+            // A capture of a coordinator under one fixed manifest input built from this bench's confirmed primary,
+            // so two coordinators' manifests (and records) can be compared byte for byte.
+            internal byte[] CaptureRoot(FineDetachedForeground coordinator)
+            {
+                const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+                var root = (ContractJsonNode)typeof(FineNativeBootstrap).GetMethod("ReadRoot", any)
+                    .Invoke(null, new object[] { Live.Session.GetCurrentBytes(), Limits, true });
+                var writer = new ContractJsonWriter(Limits);
+                DetachedCompleteSaveContract.WriteCanonicalNode(writer, root.Fields[2].Value);
+                byte[] primary = writer.Finish();
+                var input = new FineDetachedForeground.RootManifestInput {
+                    Template = primary, Primary = primary, PriorRoot = new string('0', 64), PriorTranscript = new string('0', 64),
+                    ReplayableFrom = 1, Closed = 0
+                };
+                return coordinator.CaptureOccupiedRoot(input, new CandidateRecordResolver(FineRootTestLimits.Production.Store));
+            }
+
+            internal static string Components(FineDetachedForeground a, FineDetachedForeground b, Func<FineDetachedForeground, byte[]> capture)
             {
                 const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
                 object Get(object target, string name) => target.GetType().GetField(name, any)?.GetValue(target) ??
@@ -386,7 +404,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     report.Append($"party{pair.Key}:present={present},derived={same},sameAs={sameAs} ");
                 }
                 report.Append($"exactDifference={FineExactRuntime.Difference(ra, rb) ?? "none"} ");
-                report.Append($"envelope={a.CaptureOccupiedRoot().AsSpan().SequenceEqual(b.CaptureOccupiedRoot())} ");
+                report.Append($"manifest={capture(a).AsSpan().SequenceEqual(capture(b))} ");
                 report.Append($"same={a.SameOccupiedState(b)}");
                 return report.ToString();
             }
@@ -404,15 +422,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var head = Live.Session.GetCurrentBytes();
                 var causal = new FineNativeBootstrap.ColdValidation(head, context);
                 while (!causal.Continue(64)) { }
-                var candidate = causal.CreateOccupiedTransition();
-                var restored = new FineNativeBootstrap.ColdValidation(candidate, context);
+                var candidate = causal.CreateOccupiedTransition(out var candidateRecords);
+                var restored = new FineNativeBootstrap.ColdValidation(candidate, context, candidateRecords);
                 while (!restored.Continue(64)) { }
                 var report = new StringBuilder();
                 report.Append($"causal.IsExactHead={causal.IsExactHead} restored.IsExactHead={restored.IsExactHead} ");
                 var a = (FineDetachedForeground)Get(Get(causal, "replay"), "Coordinator");
                 var b = (FineDetachedForeground)Get(Get(restored, "replay"), "Coordinator");
-                report.Append(Components(a, b));
-                report.Append($"envelope={a.CaptureOccupiedRoot().AsSpan().SequenceEqual(b.CaptureOccupiedRoot())} ");
+                report.Append(Components(a, b, CaptureRoot));
                 var identity = typeof(FineNativeBootstrap).GetMethod("Identity", any);
                 var cursorA = Get(causal, "replay"); var cursorB = Get(restored, "replay");
                 var primaryA = Call(cursorA, "Primary"); var primaryB = Call(cursorB, "Primary");
@@ -510,8 +527,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         exchanged.Add((a, ia));
                         identityField.SetValue(a, ib);
                     }
-                    if (!other.SameOccupiedState(mine)) Assert.Fail("Complete coordinator state: " + Components(other, mine));
-                    CollectionAssert.AreEqual(other.CaptureOccupiedRoot(), mine.CaptureOccupiedRoot(), "Exact envelope");
+                    if (!other.SameOccupiedState(mine)) Assert.Fail("Complete coordinator state: " + Components(other, mine, CaptureRoot));
+                    CollectionAssert.AreEqual(CaptureRoot(other), CaptureRoot(mine), "Exact manifest");
                     Assert.That((string)typeof(FineDetachedForeground).GetMethod("NativeExecutionIdentity", any).Invoke(mine, new[] { Confirmed(mine) }),
                         Is.EqualTo(executionOther), "Execution commitment, admission provenance exchanged");
                 }
@@ -585,7 +602,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 while (!validation.Continue(64)) { }
                 object cursor = typeof(FineNativeBootstrap.ColdValidation).GetField("replay", any).GetValue(validation);
                 var coordinator = (FineDetachedForeground)cursor.GetType().GetProperty("Coordinator", any).GetValue(cursor);
-                return new ColdValidationHandle(coordinator, coordinator.CaptureOccupiedRoot());
+                return new ColdValidationHandle(coordinator, CaptureRoot(coordinator));
             }
         }
     }

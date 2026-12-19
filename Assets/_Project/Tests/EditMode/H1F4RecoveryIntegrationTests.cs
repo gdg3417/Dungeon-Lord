@@ -3302,7 +3302,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
                 fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
-            context.BindFineNative(manifest, time);
+            context.BindFineNative(manifest, time, rootLimits: FineRootTestLimits.Production);
             var interruptions = new ReceiptCrashSnapshots(files);
             var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptions, context, fixture.Profile);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
@@ -3491,7 +3491,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
                 fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
-            context.BindFineNative(manifest, time);
+            context.BindFineNative(manifest, time, rootLimits: FineRootTestLimits.Production);
             var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
@@ -3550,7 +3550,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
-            context.BindFineNative(manifest);
+            context.BindFineNative(manifest, rootLimits: FineRootTestLimits.Production);
             var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
             Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
             var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
@@ -3623,7 +3623,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             liveContext.BindRecoveryInputs(inputs);
-            liveContext.BindFineNative(manifest, clock, fixture.Acquisition, fixture.RemovalPolicy);
+            liveContext.BindFineNative(manifest, clock, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
             var built = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
             clock.AdoptFineForeground(built);
@@ -3790,7 +3790,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                     inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 freshContext.BindRecoveryInputs(inputs);
-                freshContext.BindFineNative(manifest, restart, fixture.Acquisition, fixture.RemovalPolicy);
+                freshContext.BindFineNative(manifest, restart, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
                 var opening = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, freshContext, fixture.Profile);
                 int grants = 1;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -4094,7 +4094,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                         inputs.Occupancy, monsterRecovery: inputs.Monsters);
                     forkContext.BindRecoveryInputs(inputs);
-                    forkContext.BindFineNative(manifest, forkTime, fixture.Acquisition, fixture.RemovalPolicy);
+                    forkContext.BindFineNative(manifest, forkTime, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
                     var forked = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
                     Assert.That(forked.IsSuccess, Is.True, forked.Reason);
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), forked.Session.GetCurrentBytes());
@@ -4616,7 +4616,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                                 $"{move.DueAt.Milliseconds}.{move.DueAt.SubMillisecond:D3}"
                             : "none")).ToArray();
 
-                // Native retention (fine.root.occupied.v1): retire the transcript at a confirmed
+                // Native retention (fine.root.occupied.v2): retire the transcript at a confirmed
                 // boundary while two expeditions occupy both floors, then run the old-root and
                 // new-root saves side by side through identical wall time.
                 void QualifyOccupiedRoot()
@@ -4660,22 +4660,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var causal = new FineNativeBootstrap.ColdValidation(laterBytes, liveContext);
                     while (!causal.Continue(64)) { }
                     Assert.That(causal.IsExactHead, Is.True);
-                    Assert.That(causal.ProvesOccupiedTransition(Restored(candidate)), Is.True);
-                    Assert.That(causal.ProvesOccupiedTransition(Restored(Forge(candidate, liveContext,
-                        text => Regex.Replace(text, "\"PriorTranscript\":\"[0-9a-f]{64}\"", "\"PriorTranscript\":\"" + new string('f', 64) + "\"")))),
+                    var records = transition.Records;
+                    Assert.That(records, Is.Not.Null);
+                    Assert.That(causal.ProvesOccupiedTransition(Restored(candidate, records)), Is.True);
+                    // Before publication nothing is on disk: a disk-resolved validation of the candidate refuses.
+                    Assert.That(Refused(candidate, null), Is.True, "The candidate's records are not on disk yet.");
+                    Assert.That(causal.ProvesOccupiedTransition(Restored(Manifest(candidate, payload =>
+                        ReplaceAscii(payload, SpatialContractSha256.Compute(laterReference.Encode(limits)), new string('f', 64))), records)),
                         Is.False, "A self-consistent root bound to another transcript is refused.");
                     Assert.That(Refused(Forge(candidate, liveContext, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
-                        "fine.root.occupied.v2"))), Is.True, "Unknown root kinds fail closed.");
-                    Assert.That(Refused(Forge(candidate, liveContext, text => Regex.Replace(text, "\"Funding\":(\\d+)",
-                        match => "\"Funding\":" + (long.Parse(match.Groups[1].Value) + 1)))), Is.True);
-                    Assert.That(Refused(Forge(candidate, liveContext, text => Regex.Replace(text, "\"ReplayableFrom\":(\\d+)",
-                        match => "\"ReplayableFrom\":" + (int.Parse(match.Groups[1].Value) + 1)))), Is.True);
-                    Assert.That(Refused(Envelope(candidate, bytes => bytes.Concat(new byte[] { 0 }).ToArray())), Is.True, "Trailing bytes");
-                    Assert.That(Refused(Envelope(candidate, bytes => bytes.Take(bytes.Length - 1).ToArray())), Is.True, "Truncation");
-                    var envelopeLength = Envelope(candidate, null).Length;
-                    foreach (int offset in new[] { 40, envelopeLength / 3, envelopeLength / 2, envelopeLength * 2 / 3, envelopeLength - 2 })
-                        Assert.That(Refused(Envelope(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; })),
-                            Is.True, $"Envelope byte {offset} of {envelopeLength}");
+                        "fine.root.occupied.v3")), records), Is.True, "Unknown root kinds fail closed.");
+                    Assert.That(Refused(Forge(candidate, liveContext, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
+                        "fine.root.occupied.v1")), records), Is.True, "The retired v1 root is refused, never migrated.");
+                    Assert.That(Refused(Manifest(candidate, payload => ReplayableFrom(payload, +1)), records), Is.True);
+                    Assert.That(Refused(ManifestFrame(candidate, bytes => bytes.Concat(new byte[] { 0 }).ToArray()), records), Is.True, "Trailing bytes");
+                    Assert.That(Refused(ManifestFrame(candidate, bytes => bytes.Take(bytes.Length - 1).ToArray()), records), Is.True, "Truncation");
+                    var envelopeLength = ManifestFrame(candidate, null).Length;
+                    foreach (int offset in new[] { 8, envelopeLength / 3, envelopeLength / 2, envelopeLength * 2 / 3, envelopeLength - 2 })
+                        Assert.That(Refused(ManifestFrame(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; }), records),
+                            Is.True, $"Manifest byte {offset} of {envelopeLength}");
 
                     // The old-root branch: an exact copy of the committed predecessor and its receipt.
                     string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
@@ -4751,7 +4754,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         {
                             var repeated = new FineNativeBootstrap.OccupiedRootTransition(live.Session.GetCurrentBytes(), liveContext);
                             while (!repeated.Continue(16)) Assert.That(++grants, Is.LessThan(100000));
-                            Assert.That(causal.ProvesOccupiedTransition(Restored(repeated.Candidate)), Is.False,
+                            Assert.That(causal.ProvesOccupiedTransition(Restored(repeated.Candidate, repeated.Records)), Is.False,
                                 "A root of another head does not prove this transition.");
                             var second = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, live.Session,
                                 liveContext, fixture.Profile, repeated);
@@ -4778,24 +4781,26 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalNew.Session, incoming), Is.Null);
                     Assert.That(finalNew.Session.NativeFineContinuation.ReplayRetired(incoming), Is.True);
                     Assert.That(finalOld.Session.NativeFineContinuation.ReplayRetired(incoming), Is.False);
-                    TestContext.WriteLine($"occupied root: runs={incumbent},{incoming}, envelope={envelopeLength} bytes, " +
+                    TestContext.WriteLine($"occupied root: runs={incumbent},{incoming}, manifest={envelopeLength} bytes, " +
                         $"root save={candidate.Length} bytes vs predecessor={laterBytes.Length} bytes, " +
                         $"final old={old.Session.GetCurrentBytes().Length} bytes/{old.Validation.FinePublication.Reference.Inputs.Count} inputs, " +
                         $"final new={live.Session.GetCurrentBytes().Length} bytes/{live.Validation.FinePublication.Reference.Inputs.Count} inputs, " +
                         $"grants={grants}, old dir={oldDirectory}");
 
-                    FineNativeBootstrap.ColdValidation Restored(byte[] bytes)
+                    FineNativeBootstrap.ColdValidation Restored(byte[] bytes, CandidateRecordResolver candidateRecords)
                     {
-                        var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext);
+                        var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext, candidateRecords);
                         while (!restored.Continue(64)) { }
                         return restored;
                     }
 
-                    bool Refused(byte[] bytes)
+                    // Refused when restored from the candidate's own records (or from disk when none are given).
+                    bool Refused(byte[] bytes, CandidateRecordResolver candidateRecords)
                     {
                         try
                         {
-                            var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext);
+                            var restored = candidateRecords == null ? new FineNativeBootstrap.ColdValidation(bytes, liveContext) :
+                                new FineNativeBootstrap.ColdValidation(bytes, liveContext, candidateRecords);
                             for (int i = 0; i < 100000; i++) if (restored.Continue(64)) return !restored.IsExactHead;
                             return false;
                         }
@@ -4804,13 +4809,44 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             error is KeyNotFoundException || error is IndexOutOfRangeException) { return true; }
                     }
 
-                    byte[] Envelope(byte[] bytes, Func<byte[], byte[]> change)
+                    // The raw manifest frame of a root, or a forged root carrying a changed frame.
+                    byte[] ManifestFrame(byte[] bytes, Func<byte[], byte[]> change)
                     {
-                        const string member = "\"Coordinator\":\"([A-Za-z0-9+/=]+)\"";
+                        const string member = "\"Manifest\":\"([A-Za-z0-9+/=]+)\"";
                         if (change == null)
                             return Convert.FromBase64String(Regex.Match(Encoding.UTF8.GetString(bytes), member).Groups[1].Value);
-                        return Forge(bytes, liveContext, text => Regex.Replace(text, member, match => "\"Coordinator\":\"" +
+                        return Forge(bytes, liveContext, text => Regex.Replace(text, member, match => "\"Manifest\":\"" +
                             Convert.ToBase64String(change(Convert.FromBase64String(match.Groups[1].Value))) + "\""));
+                    }
+
+                    // A forged root whose manifest is re-framed, self-consistently, around a changed payload.
+                    byte[] Manifest(byte[] bytes, Func<byte[], byte[]> change) => ManifestFrame(bytes, frame =>
+                    {
+                        var store = FineRootTestLimits.Production.Store;
+                        var read = FineCodecFrame.Read(frame, FineRecordKind.Manifest, FineRecordKind.Version, store.ManifestBytes,
+                            FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store));
+                        return FineCodecFrame.Write(read.Kind, read.KindVersion, read.References, change(read.Payload));
+                    });
+
+                    byte[] ReplaceAscii(byte[] payload, string from, string to)
+                    {
+                        string text = Encoding.ASCII.GetString(payload);
+                        int at = text.IndexOf(from, StringComparison.Ordinal);
+                        Assert.That(at, Is.GreaterThanOrEqualTo(0));
+                        Assert.That(text.IndexOf(from, at + 1, StringComparison.Ordinal), Is.LessThan(0));
+                        var copy = (byte[])payload.Clone();
+                        Encoding.ASCII.GetBytes(to).CopyTo(copy, at);
+                        return copy;
+                    }
+
+                    // ReplayableFrom follows the manifest's four leading strings (presence, length, bytes).
+                    byte[] ReplayableFrom(byte[] payload, int delta)
+                    {
+                        int offset = 0;
+                        for (int i = 0; i < 4; i++) offset += 5 + BitConverter.ToInt32(payload, offset + 1);
+                        var copy = (byte[])payload.Clone();
+                        BitConverter.GetBytes(BitConverter.ToInt32(payload, offset) + delta).CopyTo(copy, offset);
+                        return copy;
                     }
                 }
 
@@ -4992,7 +5028,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                     inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 target.BindRecoveryInputs(inputs);
-                target.BindFineNative(manifest, time, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules);
+                target.BindFineNative(manifest, time, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules, rootLimits: FineRootTestLimits.Production);
                 return target;
             }
             StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {
@@ -5255,7 +5291,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
                     fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 context.BindRecoveryInputs(inputs);
-                context.BindFineNative(manifest, clock);
+                context.BindFineNative(manifest, clock, rootLimits: FineRootTestLimits.Production);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 var result = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
                 Assert.That(result.IsSuccess, Is.True, result.Reason);
@@ -7224,7 +7260,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(text, Does.Contain("Capacity limited")); Assert.That(text, Does.Contain("Healing cost 5"));
         }
 
-        sealed class ObservedFileSystem : ISpatialMigrationFileSystem
+        sealed class ObservedFileSystem : IFineStoreFileSystem
         {
             readonly ISpatialMigrationFileSystem inner;
             internal Action AfterFlush;
@@ -7232,6 +7268,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal bool InterruptReplacement;
             int replacements;
             internal ObservedFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
+
+            // The record store's directory operations, delegated to the real file system (test wrapper only).
+            IFineStoreFileSystem Store => inner as IFineStoreFileSystem ?? throw new IOException("The wrapped file system has no record store support.");
+            public bool DirectoryExists(string path) => Store.DirectoryExists(path);
+            public void CreateDirectoryContained(string containingDirectory, string path) => Store.CreateDirectoryContained(containingDirectory, path);
+            public void DeleteEmptyDirectoryContained(string containingDirectory, string path) => Store.DeleteEmptyDirectoryContained(containingDirectory, path);
+            public IDisposable OpenExclusive(string path) => Store.OpenExclusive(path);
             public bool Exists(string path) => inner.Exists(path);
             public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
             public void WriteAllBytesDurable(string path, byte[] bytes) => inner.WriteAllBytesDurable(path, bytes);

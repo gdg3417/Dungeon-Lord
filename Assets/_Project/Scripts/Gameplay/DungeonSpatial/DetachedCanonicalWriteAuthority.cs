@@ -647,7 +647,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     OpenFineRoomContentDraft(path, files, session, context, limits).HasRetainedEvidence ||
                     OpenFineFloorLayoutDraft(path, files, session, context, limits).HasRetainedEvidence)
                     return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
-                return PublishFineBootstrap(path, files, bytes, transition.Candidate, context, limits, this, transition.Evidence);
+                return PublishFineBootstrap(path, files, bytes, transition.Candidate, context, limits, this, transition.Evidence,
+                    transition.Records, transition.RecordRoots);
             }
 
             internal NativeCanonicalSaveResult AcceptObservation(ForegroundObservation observation)
@@ -1019,13 +1020,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static NativeCanonicalSaveResult PublishFineBootstrap(string path, ISpatialMigrationFileSystem files,
             byte[] original, byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            NativeCutLease prior = null, FineNativeBootstrap.ColdValidation successorProof = null)
+            NativeCutLease prior = null, FineNativeBootstrap.ColdValidation successorProof = null,
+            CandidateRecordResolver records = null, IReadOnlyList<FineRecordReference> recordRoots = null)
         {
             if (context?.IsFineNative != true)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
+            try { context.BindFineStore(path, files); }
+            catch (ArgumentException) { return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null); }
             DetachedCompleteSaveValidationResult predecessor = null, successor = null;
-            string reason = ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate,
-                limits.Canonical.Serialized, Validate, prior?.Receipt);
+            string reason = records == null
+                ? ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate, limits.Canonical.Serialized, Validate, prior?.Receipt)
+                : PublishRootRecords();
             return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor, successorProof) :
                 new NativeCanonicalSaveResult(reason, null, null, null);
 
@@ -1048,6 +1053,73 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return prior?.Binding ?? (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
                 return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication;
             }
+
+            // An occupied root publishes its records first, then the document through H1, inside the store's
+            // publication sequence (revision 3, 3.1 steps 2 to 11). Step 1 was the transition's verification.
+            string PublishRootRecords()
+            {
+                if (prior == null || original == null || recordRoots == null || context.FineRootLimits == null)
+                    return RecoveryRequiredReason;
+                var host = new NativeRootStoreHost(path, files, context, limits, original, prior.Receipt,
+                    () => ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate,
+                        limits.Canonical.Serialized, Validate, prior.Receipt));
+                try
+                {
+                    var published = new FineStorePublication(path, files, context.FineRootLimits.Store)
+                        .Publish(checked(prior.Binding.Sequence + 1), recordRoots, records, host);
+                    return published.Outcome == FineStorePublicationOutcome.Published ? null :
+                        published.Outcome == FineStorePublicationOutcome.StaleHead ? TransactionalDungeonDraft.StaleReason :
+                            RecoveryRequiredReason;
+                }
+                catch (FineStoreException error) { return host.CommitReason ?? error.Reason; }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
+                    error is System.IO.InvalidDataException || error is FineCodecException)
+                { return host.CommitReason ?? RecoveryRequiredReason; }
+            }
+        }
+
+        // The H1 side of a root's store publication. The native cut lease is the single writer of its save,
+        // so the coordination boundary is that lease's publication call; nothing else writes the save meanwhile.
+        private sealed class NativeRootStoreHost : IFineStorePublicationHost
+        {
+            private readonly string path;
+            private readonly ISpatialMigrationFileSystem files;
+            private readonly DetachedCurrentTargetValidationContext context;
+            private readonly SaveSpatialMigrationLimitsProfile limits;
+            private readonly byte[] head;
+            private readonly string headReceipt;
+            private readonly Func<string> commit;
+            internal string CommitReason { get; private set; }
+
+            internal NativeRootStoreHost(string path, ISpatialMigrationFileSystem files, DetachedCurrentTargetValidationContext context,
+                SaveSpatialMigrationLimitsProfile limits, byte[] head, string headReceipt, Func<string> commit)
+            {
+                this.path = path; this.files = files; this.context = context; this.limits = limits;
+                this.head = head; this.headReceipt = headReceipt; this.commit = commit;
+            }
+
+            public IDisposable EnterCoordinationBoundary() => new Boundary();
+
+            public bool CandidatePredecessorIsCommittedHead() =>
+                ExactCompleteSaveAtomicPersistence.IsCommittedFineHead(path, files, head, headReceipt);
+
+            public bool RecoveryObligationExists() =>
+                ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files,
+                    limits.Canonical.Serialized.MaximumCollectionRecords);
+
+            public IReadOnlyList<FineRecordReference> ActiveRoots() =>
+                files.Exists(path) ? FineNativeBootstrap.RootReferences(files.ReadAllBytes(path), context) : Array.Empty<FineRecordReference>();
+
+            // Step 9: H1 stages, replaces and reads back; the readback validation ends with the disk closure
+            // check through the context's disk store, which is the store this publication wrote.
+            public void CommitAndReadBack(DiskRecordResolver disk)
+            {
+                if (disk == null || context.FineStoreRecords?.SavePath != disk.SavePath) throw new IOException(RecoveryRequiredReason);
+                CommitReason = commit();
+                if (CommitReason != null) throw new IOException(CommitReason);
+            }
+
+            private sealed class Boundary : IDisposable { public void Dispose() { } }
         }
 
         private static NativeCanonicalSaveResult OpenVerifiedFinePublication(string path, ISpatialMigrationFileSystem files,
@@ -1119,6 +1191,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         return;
                     }
 
+                    context.BindFineStore(path, files);
                     // Acquire only the exact receipt-selected bytes. Returning
                     // no validation proof makes the H1 probe read-only.
                     byte[] selected = null;

@@ -8,21 +8,58 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    // fine.root.occupied.v1 coordinator envelope. It captures the complete detached
-    // validator coordinator at a confirmed boundary, restores it strictly, and
-    // proves restoration equal to the causal replay it came from. It never
-    // restores a live foreground capability: owner, time and lease stay absent.
+    // fine.root.occupied.v2 coordinator manifest and records (root format revision 2, as amended by
+    // revision 3). It captures the complete detached validator coordinator at a confirmed boundary,
+    // restores it strictly from records resolved through the given source, and proves restoration equal
+    // to the causal replay it came from. It never restores a live foreground capability: owner, time and
+    // lease stay absent.
     internal sealed partial class FineDetachedForeground
     {
         private const string RootInvalid = "fine.root.occupied_invalid";
         private static readonly System.Text.Encoding RootEncoding = new System.Text.UTF8Encoding(false, true);
-        internal const string OccupiedEnvelopeVersion = "fine.root.occupied.envelope.v1";
+        private const string StoreLimitsMissing = "fine.store.limits.missing";
+        // Native floor capacity of both activation PRs (owner decision 2026-12-18): floors 3 to 5 are
+        // Milestone 4. A format limit lives in the store limits; this is the gameplay capacity.
+        internal const int NativeFloorCapacity = 2;
 
         private sealed class RootHeader
         {
             internal int OpeningSequence;
             internal string OpportunityPredecessor;
             internal MonsterContinuityState Continuity;
+        }
+
+        // The manifest fields the native bootstrap owns: the floorless template and the confirmed primary
+        // (canonical bytes), the prior root and transcript digests, the replay boundary and the closed horizon.
+        internal sealed class RootManifestInput
+        {
+            internal byte[] Template, Primary;
+            internal string PriorRoot, PriorTranscript;
+            internal int ReplayableFrom;
+            internal long Closed;
+        }
+
+        // A fine.root.occupied.v2 manifest with every record it references resolved, decoded and proved.
+        internal sealed class RootManifest
+        {
+            internal byte[] Bytes;
+            internal RootManifestInput Input;
+            internal long Funding;
+            internal SaveData Runtime;
+            internal int Floors;
+            internal int OpeningSequence;
+            internal string OpportunityPredecessor, Profile;
+            internal bool Seeded;
+            internal long Accepted;
+            internal FineOuterTime Processed;
+            internal long Tick, OpportunityOrdinal;
+            internal int Terminal, MaintenanceGeneration;
+            internal long? Next, Last;
+            internal FineOuterTime PendingMaintenance;
+            internal double RestorationSpent;
+            internal Dictionary<string, FineRootRecords.Counters> Counters;
+            internal byte[] Apparatus, Continuity;
+            internal List<(byte[] Body, SaveData Basis)> Expeditions;
         }
 
         private static int RootCount(BinaryReader reader, int maximum)
@@ -44,20 +81,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static long? ReadNullable(BinaryReader reader) =>
             RunCheckpointCodec.Flag(reader) ? reader.ReadInt64() : (long?)null;
 
-        internal long RootFundingRevision => confirmed.FundingRevision;
-
-        // The runtime record of an envelope, read before restoration so the
-        // caller can validate room placements against the restored geometry.
-        internal static SaveData ReadOccupiedRuntime(byte[] envelope)
+        private static void WriteTime(FineCodecWriter writer, FineOuterTime at)
         {
-            using var reader = new BinaryReader(new MemoryStream(envelope ?? throw new InvalidDataException(RootInvalid), false),
-                RootEncoding, false);
-            if (reader.ReadString() != OccupiedEnvelopeVersion || reader.ReadString() != Executable ||
-                reader.ReadString() != ManifestSha256) throw new InvalidDataException(RootInvalid);
-            reader.ReadInt32(); reader.ReadString(); RunCheckpointCodec.Flag(reader); RunCheckpointCodec.Text(reader);
-            reader.ReadInt32(); reader.ReadInt64(); ReadFineTime(reader);
-            return ReadRuntime(RunCheckpointCodec.Blob(reader));
+            writer.Presence(at.IsInitialized);
+            if (!at.IsInitialized) return;
+            writer.I64(at.Milliseconds); writer.I32(at.SubMillisecond);
         }
+
+        private static FineOuterTime ReadTime(FineCodecReader reader) =>
+            reader.Presence() ? new FineOuterTime(reader.I64(), reader.I32()) : default;
+
+        private static void WriteOptional(FineCodecWriter writer, long? value)
+        {
+            writer.Presence(value.HasValue);
+            if (value.HasValue) writer.I64(value.Value);
+        }
+
+        private static long? ReadOptional(FineCodecReader reader) => reader.Presence() ? reader.I64() : (long?)null;
+
+        internal long RootFundingRevision => confirmed.FundingRevision;
 
         // The complete runtime record. Only the four coordinator-owned aliases of
         // the validated spatial view and the canonical side authorities exist; the
@@ -173,49 +215,142 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         // ---- Capture -------------------------------------------------------------
 
-        // Capture the complete detached coordinator at a confirmed boundary.
-        // Every irreducible fact is written exactly; derived state is omitted.
-        internal byte[] CaptureOccupiedRoot()
+        private FineRootLimits RootLimits => validationContext.FineRootLimits ?? throw new InvalidOperationException(StoreLimitsMissing);
+
+        // Capture the complete detached coordinator at a confirmed boundary as a fine.root.occupied.v2
+        // manifest. Every record it references is added to the candidate resolver; the manifest bytes are
+        // returned. Every irreducible fact is written exactly; derived state is omitted.
+        internal byte[] CaptureOccupiedRoot(RootManifestInput input, CandidateRecordResolver records)
         {
             RequireIdle();
-            if (owner != null || reversePartyEnumeration || !confirmed.Clock.IsConfirmedBoundary)
+            if (owner != null || reversePartyEnumeration || !confirmed.Clock.IsConfirmedBoundary || input == null || records == null)
                 throw new InvalidOperationException(RootInvalid);
+            var limits = RootLimits;
             var s = confirmed;
             if (s.VacancyEpisodes.Length != visits.Length || s.ConditionRevisions.Length != visits.Length ||
-                s.Maintained.Length != visits.Length) throw new InvalidOperationException(RootInvalid);
-            return RunCheckpointCodec.Bytes(writer =>
+                s.Maintained.Length != visits.Length || visits.Length > NativeFloorCapacity) throw new InvalidOperationException(RootInvalid);
+            var counters = new Dictionary<string, FineRootRecords.Counters>(StringComparer.Ordinal);
+            for (int i = 0; i < visits.Length; i++)
+                if (!counters.TryAdd(visits[i].Floor, new FineRootRecords.Counters(s.VacancyEpisodes[i], s.ConditionRevisions[i], s.Maintained[i])))
+                    throw new InvalidOperationException(RootInvalid);
+            // The codec-independent exactness check of the live runtime (revision 2, 4.5).
+            RecordExactRuntime(s.Runtime);
+            var template = FineRootRecords.Opaque(records, FineRecordKind.Template, input.Template, limits.Store);
+            var main = FineRootRecords.Main(records, input.Primary, s.Runtime, counters, limits, serializationLimits);
+            var apparatus = FineRootRecords.Opaque(records, FineRecordKind.Apparatus, ApparatusBytes(s.Apparatus), limits.Store);
+            var continuity = FineRootRecords.Opaque(records, FineRecordKind.Continuity, ContinuityBytes(s.Continuity), limits.Store);
+            if (s.Expeditions.Count > limits.Store.ExpeditionReferences) throw new FineStoreException(FineStoreReason.Capacity);
+            var expeditions = new List<FineRecordReference>();
+            foreach (var pair in s.Expeditions)
             {
-                writer.Write(OccupiedEnvelopeVersion);
-                writer.Write(Executable);
-                writer.Write(ManifestSha256);
-                writer.Write(sequence);
-                writer.Write(opportunityPredecessor);
-                writer.Write(nativeScheduleSeeded);
-                RunCheckpointCodec.Text(writer, scheduleProfile);
-                writer.Write(visits.Length);
-                writer.Write(s.Clock.AcceptedThrough.Milliseconds);
-                WriteFineTime(writer, s.Clock.ProcessedThrough);
-                RunCheckpointCodec.Blob(writer, RecordExactRuntime(s.Runtime));
-                RunCheckpointCodec.Blob(writer, ApparatusBytes(s.Apparatus));
-                RunCheckpointCodec.Blob(writer, ContinuityBytes(s.Continuity));
-                writer.Write(s.TickOrdinal); writer.Write(s.FundingRevision); writer.Write(s.OpportunityOrdinal);
-                writer.Write(s.TerminalCount);
-                WriteNullable(writer, s.NextOpportunity); WriteNullable(writer, s.LastOpportunity);
-                WriteFineTime(writer, s.PendingMaintenance);
-                writer.Write(s.MaintenanceGeneration);
-                writer.Write(s.RestorationSpent);
-                for (int i = 0; i < visits.Length; i++)
-                {
-                    writer.Write(s.VacancyEpisodes[i]); writer.Write(s.ConditionRevisions[i]);
-                    writer.Write(s.Maintained[i].Episode); writer.Write(s.Maintained[i].Funding); writer.Write(s.Maintained[i].Condition);
-                }
-                writer.Write(s.Expeditions.Count);
-                foreach (var pair in s.Expeditions)
-                {
-                    if (pair.Key != pair.Value.Sequence) throw new InvalidOperationException(RootInvalid);
-                    WriteRootExpedition(writer, pair.Value);
-                }
-            });
+                if (pair.Key != pair.Value.Sequence) throw new InvalidOperationException(RootInvalid);
+                var party = pair.Value;
+                var writer = new FineCodecWriter();
+                writer.Presence(party.Snapshot != null);
+                // The admission basis is a runtime record; a fresh exact decode of the admission record.
+                if (party.Snapshot != null)
+                    writer.Reference(FineRootRecords.Basis(records, ReadRuntime(party.AdmissionRuntime), limits));
+                writer.Bytes(RunCheckpointCodec.Bytes(body => WriteRootExpedition(body, party)), limits.Store.ExpeditionBytes);
+                expeditions.Add(records.Add(FineRecordKind.Expedition, writer.Frame(FineRecordKind.Expedition, FineRecordKind.Version)));
+            }
+
+            var manifest = new FineCodecWriter();
+            int text = limits.Codec.StringBytes;
+            manifest.String(Executable, text);
+            manifest.String(ManifestSha256, text);
+            manifest.String(input.PriorRoot, text);
+            manifest.String(input.PriorTranscript, text);
+            manifest.I32(input.ReplayableFrom);
+            manifest.I64(input.Closed);
+            manifest.I32(sequence);
+            manifest.String(opportunityPredecessor, text);
+            manifest.Bool(nativeScheduleSeeded);
+            manifest.String(scheduleProfile, text);
+            manifest.I64(s.Clock.AcceptedThrough.Milliseconds);
+            WriteTime(manifest, s.Clock.ProcessedThrough);
+            manifest.I64(s.TickOrdinal); manifest.I64(s.FundingRevision); manifest.I64(s.OpportunityOrdinal);
+            manifest.I32(s.TerminalCount);
+            WriteOptional(manifest, s.NextOpportunity); WriteOptional(manifest, s.LastOpportunity);
+            WriteTime(manifest, s.PendingMaintenance);
+            manifest.I32(s.MaintenanceGeneration);
+            manifest.Double(s.RestorationSpent);
+            manifest.Reference(template);
+            manifest.Reference(main.Primary);
+            manifest.Reference(main.Runtime);
+            manifest.Reference(apparatus);
+            manifest.Reference(continuity);
+            manifest.Count(expeditions.Count, limits.Store.ExpeditionReferences);
+            foreach (var reference in expeditions) manifest.Reference(reference);
+            byte[] bytes = manifest.Frame(FineRecordKind.Manifest, FineRecordKind.Version);
+            if (bytes.Length > limits.Store.ManifestBytes) throw new FineStoreException(FineStoreReason.Capacity);
+            return bytes;
+        }
+
+        // Read a manifest and resolve, decode and prove every record it references. The source is the
+        // candidate resolver only for a candidate's independent verification; every on-disk validation
+        // passes a disk resolver. Unknown kinds, versions or encodings refuse.
+        internal static RootManifest ReadRootManifest(byte[] bytes, IFineRecordSource source, FineRootLimits limits,
+            SpatialSerializedInputLimits serial)
+        {
+            if (limits == null) throw new InvalidDataException(StoreLimitsMissing);
+            if (source == null || bytes == null) throw new InvalidDataException(RootInvalid);
+            var store = limits.Store;
+            var frame = FineCodecFrame.Read(bytes, FineRecordKind.Manifest, FineRecordKind.Version, store.ManifestBytes,
+                FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store));
+            var result = new RootManifest { Bytes = (byte[])bytes.Clone(), Input = new RootManifestInput() };
+            FineRecordReference template, primary, runtime, apparatus, continuity;
+            var expeditions = new List<FineRecordReference>();
+            using (var reader = new FineCodecReader(frame))
+            {
+                int text = limits.Codec.StringBytes;
+                if (reader.String(text) != Executable || reader.String(text) != ManifestSha256) throw new InvalidDataException(RootInvalid);
+                result.Input.PriorRoot = reader.String(text);
+                result.Input.PriorTranscript = reader.String(text);
+                result.Input.ReplayableFrom = reader.I32();
+                result.Input.Closed = reader.I64();
+                result.OpeningSequence = reader.I32();
+                result.OpportunityPredecessor = reader.String(text);
+                result.Seeded = reader.Bool();
+                result.Profile = reader.String(text);
+                result.Accepted = reader.I64();
+                result.Processed = ReadTime(reader);
+                result.Tick = reader.I64(); result.Funding = reader.I64(); result.OpportunityOrdinal = reader.I64();
+                result.Terminal = reader.I32();
+                result.Next = ReadOptional(reader); result.Last = ReadOptional(reader);
+                result.PendingMaintenance = ReadTime(reader);
+                result.MaintenanceGeneration = reader.I32();
+                result.RestorationSpent = reader.Double();
+                template = reader.Reference(); primary = reader.Reference(); runtime = reader.Reference();
+                apparatus = reader.Reference(); continuity = reader.Reference();
+                int count = reader.Count(store.ExpeditionReferences, 38);
+                for (int i = 0; i < count; i++) expeditions.Add(reader.Reference());
+                reader.End();
+            }
+            if (!SpatialContractSha256.IsCanonical(result.Input.PriorRoot) || !SpatialContractSha256.IsCanonical(result.Input.PriorTranscript) ||
+                result.Input.ReplayableFrom < 1 || result.Input.Closed < 0 || result.OpeningSequence < 1 ||
+                !SpatialContractSha256.IsCanonical(result.OpportunityPredecessor) || result.Accepted < 0 || result.Tick < 0 ||
+                result.Funding < 0 || result.OpportunityOrdinal < 0 || result.Terminal < 0 || result.MaintenanceGeneration < 0 ||
+                double.IsNaN(result.RestorationSpent) || double.IsInfinity(result.RestorationSpent))
+                throw new InvalidDataException(RootInvalid);
+            result.Input.Template = FineRootRecords.ReadOpaque(source, template, FineRecordKind.Template, store);
+            var main = FineRootRecords.ReadMain(source, primary, runtime, limits);
+            if (main.Counters.Count > NativeFloorCapacity) throw new InvalidDataException(RootInvalid);
+            result.Input.Primary = main.Primary;
+            result.Runtime = main.Runtime;
+            result.Counters = main.Counters;
+            result.Floors = main.Counters.Count;
+            result.Apparatus = FineRootRecords.ReadOpaque(source, apparatus, FineRecordKind.Apparatus, store);
+            result.Continuity = FineRootRecords.ReadOpaque(source, continuity, FineRecordKind.Continuity, store);
+            result.Expeditions = expeditions.Select(reference =>
+            {
+                using var reader = FineRootRecords.Open(source, reference, FineRecordKind.Expedition);
+                bool live = reader.Presence();
+                var basis = live ? reader.Reference() : null;
+                byte[] body = reader.Bytes(store.ExpeditionBytes);
+                reader.End();
+                return (body, live ? FineRootRecords.ReadBasis(source, basis, limits) : null);
+            }).ToList();
+            return result;
         }
 
         private static void WriteCell(BinaryWriter writer, FineCell cell) { writer.Write(cell.X); writer.Write(cell.Y); }
@@ -363,11 +498,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Admission capture. The snapshot, roster and depth objective regenerate from it.
             writer.Write(live);
             writer.Write(party.Roster != null);
-            if (live)
-            {
-                RunCheckpointCodec.Blob(writer, party.AdmissionRuntime);
-                RunCheckpointCodec.Blob(writer, party.AdmissionContinuity);
-            }
+            // The admission runtime is the expedition record's basis reference.
+            if (live) RunCheckpointCodec.Blob(writer, party.AdmissionContinuity);
 
             // Motion: the exact committed projection, authored bodies, and every
             // trigger a reached obligation or settled outcome refers to.
@@ -473,36 +605,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         // ---- Restoration ---------------------------------------------------------
 
-        // Restore the detached validator coordinator from a root envelope. The
-        // start point is the independently validated genesis; every collection,
-        // counter and pending effect comes from the envelope, and visits are
-        // recompiled and then proven equal by the caller's equivalence check.
+        // Restore the detached validator coordinator from a resolved root manifest. The start point is the
+        // independently validated genesis; every collection, counter and pending effect comes from the
+        // manifest's records, and visits are recompiled and then proven equal by the caller's equivalence check.
         internal static FineDetachedForeground RestoreOccupiedRoot(DetachedCompleteSaveValidationResult genesis,
-            DetachedCurrentTargetValidationContext context, byte[] envelope, FineForegroundReference.RootBoundary boundary,
+            DetachedCurrentTargetValidationContext context, RootManifest root, FineForegroundReference.RootBoundary boundary,
             IEnumerable<Address> placement)
         {
-            if (genesis?.FinePublication?.Sequence != 1 || genesis.State.Floors.Length != 0 || boundary == null ||
-                envelope == null || envelope.Length > context.Limits.Serialized.MaximumInputBytes ||
-                !CanonicalMvpRouteProjection.TryPublishValidated(genesis, context.Production, out _, out _))
+            if (genesis?.FinePublication?.Sequence != 1 || genesis.State.Floors.Length != 0 || boundary == null || root == null ||
+                context.FineRootLimits == null || !CanonicalMvpRouteProjection.TryPublishValidated(genesis, context.Production, out _, out _))
                 throw new InvalidDataException(RootInvalid);
             var limits = context.Limits.Serialized;
+            var bounds = context.FineRootLimits.Codec;
             byte[] manifest = context.GetFineManifest();
-            using var reader = new BinaryReader(new MemoryStream(envelope, false), RootEncoding, false);
-            if (reader.ReadString() != OccupiedEnvelopeVersion || reader.ReadString() != Executable ||
-                reader.ReadString() != ManifestSha256 || SpatialContractSha256.Compute(manifest) != ManifestSha256)
+            if (SpatialContractSha256.Compute(manifest) != ManifestSha256 || root.Accepted != boundary.Accepted ||
+                !root.Processed.Equals(boundary.Processed) || root.Floors > NativeFloorCapacity)
                 throw new InvalidDataException(RootInvalid);
-            var header = new RootHeader { OpeningSequence = reader.ReadInt32(), OpportunityPredecessor = reader.ReadString() };
-            bool seeded = RunCheckpointCodec.Flag(reader);
-            string profile = RunCheckpointCodec.Text(reader);
-            int floors = reader.ReadInt32();
-            long accepted = reader.ReadInt64();
-            var processed = ReadFineTime(reader);
-            if (header.OpeningSequence < 1 || !SpatialContractSha256.IsCanonical(header.OpportunityPredecessor) ||
-                floors < 0 || floors > 2 || accepted != boundary.Accepted || !processed.Equals(boundary.Processed))
-                throw new InvalidDataException(RootInvalid);
-            byte[] runtimeBytes = RunCheckpointCodec.Blob(reader), apparatusBytes = RunCheckpointCodec.Blob(reader);
-            byte[] continuityBytes = RunCheckpointCodec.Blob(reader);
-            header.Continuity = ReadContinuity(continuityBytes, limits, value =>
+            var header = new RootHeader { OpeningSequence = root.OpeningSequence, OpportunityPredecessor = root.OpportunityPredecessor };
+            header.Continuity = ReadContinuity(root.Continuity, limits, value =>
             {
                 var writer = new ContractJsonWriter(limits);
                 MonsterContinuity.Write(writer, value);
@@ -512,56 +632,56 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Build the coordinator from genesis exactly as a prepared native
             // coordinator is built, at the restored runtime and condition.
             var rows = JsonUtility.FromJson<Manifest>(System.Text.Encoding.UTF8.GetString(manifest)).Rows;
-            var runtime = ReadRuntime(runtimeBytes);
+            int floors = root.Floors;
             // A coordinator not yet prepared for admission holds no compiled layout;
             // its preparation later follows the causal path unchanged.
-            var result = new FineDetachedForeground(null, null, null, null, genesis, context, runtime, rows, manifest,
+            var result = new FineDetachedForeground(null, null, null, null, genesis, context, root.Runtime, rows, manifest,
                 floors == 0 ? Array.Empty<Address>() : placement, admitImmediately: false, automaticMovement: true,
-                nativeStart: floors == 0 ? (long?)null : processed.Milliseconds, restored: header);
+                nativeStart: floors == 0 ? (long?)null : root.Processed.Milliseconds, restored: header);
             if (result.visits.Length != floors) throw new InvalidDataException(RootInvalid);
-            var apparatusNode = result.ParseRootNode(apparatusBytes);
+            var apparatusNode = result.ParseRootNode(root.Apparatus);
             if (!TrapApparatusState.TryRead(apparatusNode, limits.MaximumCollectionRecords, out var apparatus) ||
-                !apparatusBytes.AsSpan().SequenceEqual(result.ApparatusBytes(apparatus)))
+                !root.Apparatus.AsSpan().SequenceEqual(result.ApparatusBytes(apparatus)))
                 throw new InvalidDataException(RootInvalid);
 
             var state = new State {
-                Clock = FineForegroundClock.RestoreConfirmed(accepted, processed), Apparatus = apparatus,
-                // A second exact decode, not a codec copy: the restored runtime must equal the captured one bit for bit.
-                Runtime = ReadRuntime(runtimeBytes), Continuity = header.Continuity.Copy(),
-                TickOrdinal = reader.ReadInt64(), FundingRevision = reader.ReadInt64(), OpportunityOrdinal = reader.ReadInt64(),
-                TerminalCount = reader.ReadInt32(), NextOpportunity = ReadNullable(reader), LastOpportunity = ReadNullable(reader),
-                PendingMaintenance = ReadFineTime(reader), MaintenanceGeneration = reader.ReadInt32(),
-                RestorationSpent = reader.ReadDouble(),
+                Clock = FineForegroundClock.RestoreConfirmed(root.Accepted, root.Processed), Apparatus = apparatus,
+                // A second exact decode, not a shared object: the restored runtime must equal the captured one bit for bit.
+                Runtime = FineRootRecords.ReadFull(FineRootRecords.Full(root.Runtime, bounds), bounds),
+                Continuity = header.Continuity.Copy(),
+                TickOrdinal = root.Tick, FundingRevision = root.Funding, OpportunityOrdinal = root.OpportunityOrdinal,
+                TerminalCount = root.Terminal, NextOpportunity = root.Next, LastOpportunity = root.Last,
+                PendingMaintenance = root.PendingMaintenance, MaintenanceGeneration = root.MaintenanceGeneration,
+                RestorationSpent = root.RestorationSpent,
                 VacancyEpisodes = new long[floors], ConditionRevisions = new long[floors],
                 Maintained = new (long, long, long)[floors]
             };
             for (int i = 0; i < floors; i++)
             {
-                state.VacancyEpisodes[i] = reader.ReadInt64(); state.ConditionRevisions[i] = reader.ReadInt64();
-                state.Maintained[i] = (reader.ReadInt64(), reader.ReadInt64(), reader.ReadInt64());
+                if (!root.Counters.TryGetValue(result.visits[i].Floor, out var counters)) throw new InvalidDataException(RootInvalid);
+                state.VacancyEpisodes[i] = counters.Vacancy; state.ConditionRevisions[i] = counters.Condition;
+                state.Maintained[i] = counters.Maintained;
             }
-            if (state.TickOrdinal < 0 || state.FundingRevision < 0 || state.OpportunityOrdinal < 0 || state.TerminalCount < 0 ||
-                state.MaintenanceGeneration < 0 || double.IsNaN(state.RestorationSpent) || double.IsInfinity(state.RestorationSpent))
-                throw new InvalidDataException(RootInvalid);
-            int expeditions = RootCount(reader, limits.MaximumCollectionRecords);
-            for (int i = 0; i < expeditions; i++)
+            foreach (var (body, basis) in root.Expeditions)
             {
-                var party = result.ReadRootExpedition(reader, limits);
+                using var reader = new BinaryReader(new MemoryStream(body, false), RootEncoding, false);
+                var party = result.ReadRootExpedition(reader, limits, basis);
+                RunCheckpointCodec.End(reader);
                 if (state.Expeditions.Count != 0 && party.Sequence <= state.Expeditions.Keys.Last())
                     throw new InvalidDataException(RootInvalid);
                 state.Expeditions.Add(party.Sequence, party);
             }
-            RunCheckpointCodec.End(reader);
             result.confirmed = state;
-            result.nativeScheduleSeeded = seeded;
-            result.scheduleProfile = profile;
+            result.nativeScheduleSeeded = root.Seeded;
+            result.scheduleProfile = root.Profile;
             result.transcript = new List<Input>();
-            // Strict: re-capture of the restoration is the envelope, byte for byte.
-            if (!envelope.AsSpan().SequenceEqual(result.CaptureOccupiedRoot())) throw new InvalidDataException(RootInvalid);
+            // Strict: re-capture of the restoration is the manifest, byte for byte (and so every record).
+            if (!root.Bytes.AsSpan().SequenceEqual(result.CaptureOccupiedRoot(root.Input,
+                new CandidateRecordResolver(context.FineRootLimits.Store)))) throw new InvalidDataException(RootInvalid);
             return result;
         }
 
-        private Expedition ReadRootExpedition(BinaryReader reader, SpatialSerializedInputLimits limits)
+        private Expedition ReadRootExpedition(BinaryReader reader, SpatialSerializedInputLimits limits, SaveData admission)
         {
             int maximum = limits.MaximumCollectionRecords;
             var party = new Expedition { Sequence = reader.ReadInt32(), FloorOrdinal = reader.ReadInt32(), Identity = reader.ReadString() };
@@ -589,13 +709,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId);
             bool live = RunCheckpointCodec.Flag(reader), hasRoster = RunCheckpointCodec.Flag(reader);
             if (hasRoster) party.Roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
+            if (live != (admission != null)) throw new InvalidDataException(RootInvalid);
             if (live)
             {
-                party.AdmissionRuntime = RunCheckpointCodec.Blob(reader);
                 party.AdmissionContinuity = RunCheckpointCodec.Blob(reader);
-                var basis = ReadRuntime(party.AdmissionRuntime);
+                party.AdmissionRuntime = RecordExactRuntime(admission);
                 var condition = ReadContinuity(party.AdmissionContinuity, limits, ContinuityBytes);
-                party.Snapshot = Capture(basis, condition);
+                party.Snapshot = Capture(ReadRuntime(party.AdmissionRuntime), condition);
             }
 
             var visit = visits[party.FloorOrdinal];

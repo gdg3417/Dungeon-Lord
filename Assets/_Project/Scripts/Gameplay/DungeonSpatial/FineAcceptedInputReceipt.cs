@@ -314,6 +314,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return FineOpenState.RecoveryRequired;
         }
 
+        // Root store publication, step 4: the active document and its current receipt are exactly this head,
+        // whatever else H1 holds.
+        internal static bool IsCommittedFineHead(string path, ISpatialMigrationFileSystem files, byte[] bytes, string receiptIdentity)
+        {
+            try
+            {
+                var paths = new FinePaths(path, files);
+                return files.Exists(paths.Active) && files.Exists(paths.Current) && Same(files.ReadAllBytes(paths.Active), bytes) &&
+                    SpatialContractSha256.Compute(files.ReadAllBytes(paths.Current)) == receiptIdentity;
+            }
+            catch { return false; }
+        }
+
+        // Root store publication, step 5: a pending or prepared receipt, or any owned H1 evidence, is an
+        // obligation H1 recovery resolves before the store may sweep. Unreadable state counts as one.
+        internal static bool HasFineRecoveryObligation(string path, ISpatialMigrationFileSystem files, int maximumEvidence)
+        {
+            try
+            {
+                var paths = new FinePaths(path, files);
+                return files.Exists(paths.Pending) || files.Exists(paths.Preparation) ||
+                    DiscoverOwnedEvidence(paths.Active, files, maximumEvidence).Any();
+            }
+            catch { return true; }
+        }
+
         internal static bool HasExactFinePredecessor(string path, ISpatialMigrationFileSystem files, byte[] bytes,
             string receiptIdentity, int maximumEvidence)
         {

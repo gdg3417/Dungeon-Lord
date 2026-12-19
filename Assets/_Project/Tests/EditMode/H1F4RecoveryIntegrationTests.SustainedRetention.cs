@@ -16,11 +16,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
     {
         // Wraps the real file system and reports every mutating operation after it completes, so a test
         // can capture the durable state at each H1 stage of a publication.
-        sealed class RecordingFileSystem : ISpatialMigrationFileSystem
+        sealed class RecordingFileSystem : IFineStoreFileSystem
         {
             readonly ISpatialMigrationFileSystem inner;
             internal Action<string, string> AfterMutation;
             internal RecordingFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
+
+            // The record store's directory operations, delegated to the real file system (test wrapper only).
+            IFineStoreFileSystem Store => inner as IFineStoreFileSystem ?? throw new IOException("The wrapped file system has no record store support.");
+            public bool DirectoryExists(string path) => Store.DirectoryExists(path);
+            public void CreateDirectoryContained(string containingDirectory, string path) => Store.CreateDirectoryContained(containingDirectory, path);
+            public void DeleteEmptyDirectoryContained(string containingDirectory, string path) => Store.DeleteEmptyDirectoryContained(containingDirectory, path);
+            public IDisposable OpenExclusive(string path) => Store.OpenExclusive(path);
             public bool Exists(string path) => inner.Exists(path);
             public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
             public void WriteAllBytesDurable(string path, byte[] bytes) { inner.WriteAllBytesDurable(path, bytes); AfterMutation?.Invoke("durable write", path); }

@@ -630,7 +630,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 1,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 2,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 2,
-                // Native retention (2026-12-16): the inactive fine.root.occupied.v1 envelope and its
+                // Native retention (2026-12-16), root format v2 (P1): the inactive fine.root.occupied.v2 manifest and its
                 // independent validator. None is reachable from schema-23 production.
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 3,
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,

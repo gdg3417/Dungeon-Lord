@@ -42,6 +42,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal Economy.ContentAcquisitionEconomySnapshot FineContentPricing { get; private set; }
         internal StructuralContentRemovalPolicySnapshot FineRemovalPolicy { get; private set; }
         internal FineFloorConstructionRules FineFloorRules { get; private set; }
+        // The injected native root format limits (fine_store_limits.json and the codec bounds). An occupied
+        // root is neither captured nor read without them; nothing falls back to defaults.
+        internal FineRootLimits FineRootLimits { get; private set; }
+        // The disk store of the one native save this context validates (revision 2, 7.5). Every validation of
+        // bytes read from disk resolves occupied-root records through it; it is never an in-memory store.
+        internal DiskRecordResolver FineStoreRecords { get; private set; }
+
+        // Bound by the native authority from the save path and file system it owns. A context serves one save.
+        internal void BindFineStore(string savePath, ISpatialMigrationFileSystem files)
+        {
+            if (!IsFineNative || FineRootLimits == null) return;
+            if (FineStoreRecords != null)
+            {
+                if (FineStoreRecords.SavePath != savePath) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+                return;
+            }
+            FineStoreRecords = DiskRecordResolver.For(savePath, files, FineRootLimits.Store);
+        }
         internal bool IsFineNative => FineRecoveryDigest != null;
         internal int WritableSchema => IsFineNative ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
             RecoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
@@ -49,7 +67,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal void BindFineNative(byte[] manifest, TimeService observationOwner = null,
             Economy.ContentAcquisitionEconomySnapshot contentPricing = null,
-            StructuralContentRemovalPolicySnapshot removalPolicy = null, FineFloorConstructionRules floors = null)
+            StructuralContentRemovalPolicySnapshot removalPolicy = null, FineFloorConstructionRules floors = null,
+            FineRootLimits rootLimits = null)
         {
             if (IsFineNative || RecoveryContext == null || RecoveryInputs?.Monsters.HasRevivalRestoration != true)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
@@ -59,6 +78,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             FineObservationOwner = observationOwner;
             FineContentPricing = contentPricing;
             FineRemovalPolicy = removalPolicy;
+            FineRootLimits = rootLimits;
         }
 
         internal byte[] GetFineManifest() => (byte[])fineManifest.Clone();
@@ -316,6 +336,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             FineSavePublicationBinding publication = null;
             if (fine && !(reconstruction == null ? FineNativeBootstrap.TryValidate(bytes, context, result, out publication) :
                 reconstruction.TryBind(bytes, context, result, out publication))) return Failure();
+            // TryBind compares the bytes with an already restored reconstruction; on its own it never proves the
+            // records on disk. Every bound document ends with the disk closure check (revision 3, section 4).
+            if (fine && reconstruction != null && !FineNativeBootstrap.DiskClosure(bytes, context)) return Failure();
 
             // Registration 24 owns the fine envelope. Its inherited empty
             // structural shell uses the unchanged authored-route layout contract.

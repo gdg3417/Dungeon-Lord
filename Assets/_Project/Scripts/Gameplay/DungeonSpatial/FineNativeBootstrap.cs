@@ -16,7 +16,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Owner = "fineForeground";
         private const string Invalid = "save.fine_bootstrap_invalid";
         internal const string EmptyRootKind = "fine.root.empty.v1";
-        internal const string OccupiedRootKind = "fine.root.occupied.v1";
+        internal const string OccupiedRootKind = "fine.root.occupied.v2";
         internal const string RootUnsupported = "fine.root.unsupported";
 
         internal static byte[] Initial(byte[] common, DetachedCurrentTargetValidationContext context)
@@ -59,6 +59,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private ColdValidation restored;
             private byte[] head;
             private byte[] candidate;
+            private CandidateRecordResolver candidateRecords;
             internal bool Verified { get; private set; }
             internal int Extensions { get; private set; }
 
@@ -73,6 +74,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool Proves(byte[] committedHead) => Verified && committedHead != null && head.AsSpan().SequenceEqual(committedHead);
             internal byte[] Candidate => Verified ? (byte[])candidate.Clone() : null;
             internal ColdValidation Evidence => Verified ? restored : null;
+            // The candidate's records, held in memory until the store publication writes them (revision 3, 3.1).
+            internal CandidateRecordResolver Records => Verified ? candidateRecords : null;
+            internal IReadOnlyList<FineRecordReference> RecordRoots => Verified ? RootReferences(candidate, context) : null;
 
             internal bool Continue(int work)
             {
@@ -82,8 +86,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (!causal.Continue(1)) continue;
                     if (candidate == null)
                     {
-                        candidate = causal.CreateOccupiedTransition();
-                        restored = new ColdValidation(candidate, context);
+                        candidate = causal.CreateOccupiedTransition(out candidateRecords);
+                        // Step 1 of the root publication: the candidate restores from its in-memory records only.
+                        restored = new ColdValidation(candidate, context, candidateRecords);
                         continue;
                     }
                     if (!restored.Continue(1)) continue;
@@ -105,6 +110,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 causal = extended;
                 head = (byte[])committedHead.Clone();
                 candidate = null;
+                candidateRecords = null;
                 restored = null;
                 Verified = false;
                 Extensions++;
@@ -125,11 +131,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Runs admitted before an occupied root keep their reports, but their
             // detailed playback is no longer reconstructible (owner decision 3).
             private readonly int replayableFrom;
+            // The records an occupied root resolves through: the context's disk store for any bytes read from
+            // disk, or the candidate's in-memory records for its independent verification before publication.
+            private readonly IFineRecordSource records;
+            private readonly FineDetachedForeground.RootManifestInput rootInput;
 
+            // Bytes read from disk: occupied roots resolve every record from the context's disk store.
             internal ColdValidation(byte[] bytes, DetachedCurrentTargetValidationContext context)
+                : this(bytes, context, (IFineRecordSource)context?.FineStoreRecords) { }
+
+            // A root candidate before publication, resolved only from its own in-memory records. It never
+            // satisfies the disk closure check (revision 3, section 4).
+            internal ColdValidation(byte[] bytes, DetachedCurrentTargetValidationContext context, CandidateRecordResolver candidateRecords)
+                : this(bytes, context, (IFineRecordSource)(candidateRecords ?? throw new InvalidDataException(Invalid))) { }
+
+            // A prefix of the same publication lineage, resolved through the same records.
+            internal static ColdValidation Prefix(byte[] bytes, DetachedCurrentTargetValidationContext context, IFineRecordSource records) =>
+                new ColdValidation(bytes, context, records);
+
+            private ColdValidation(byte[] bytes, DetachedCurrentTargetValidationContext context, IFineRecordSource records)
             {
                 if (context?.IsFineNative != true || bytes == null) throw new InvalidDataException(Invalid);
                 this.context = context;
+                this.records = records;
                 candidate = (byte[])bytes.Clone();
                 var limits = context.Limits.Serialized;
                 var root = ReadRoot(candidate, limits, true);
@@ -155,8 +179,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 OccupiedRootRecord occupied = null;
                 if (reference.SegmentRoot != null)
                 {
-                    transition = ReadSegmentRoot(origin, out rootPrimary, out funding, out occupied, limits);
+                    transition = ReadSegmentRoot(origin, out rootPrimary, out funding, out occupied, context, records);
                     replayableFrom = occupied?.ReplayableFrom ?? 0;
+                    rootInput = occupied?.Manifest.Input;
                     if (reference.SegmentRoot.Sequence > sequence ||
                         reference.SegmentRoot.Sequence == sequence && reference.Inputs.Count != 0)
                         throw new InvalidDataException(Invalid);
@@ -172,7 +197,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         !reference.ProcessedThrough.Equals(new FineOuterTime(0, 0)) ||
                         reference.ConfirmedIdentity != reference.RootIdentity || transition != null) throw new InvalidDataException(Invalid);
                 }
-                else replay = new ReplayCursor(rootPrimary, context, id, sequence, reference, origin, funding, occupied);
+                else replay = new ReplayCursor(rootPrimary, context, id, sequence, reference, records, origin, funding, occupied);
             }
 
             // This overload is reached only from a fully verified replay and
@@ -188,6 +213,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 replay = cut;
                 transition = prior.transition;
                 replayableFrom = prior.replayableFrom;
+                records = prior.records;
+                rootInput = prior.rootInput;
             }
 
             // Incremental catch-up to a later committed head of the same root.
@@ -203,6 +230,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 replay = extended;
                 transition = prior.transition;
                 replayableFrom = prior.replayableFrom;
+                records = prior.records;
+                rootInput = prior.rootInput;
             }
 
             internal byte[] CreateEmptyTransition()
@@ -223,23 +252,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             // Capture the complete committed head as one zero-input occupied root.
             // The confirmed identity, horizons and wall boundary are unchanged.
-            internal byte[] CreateOccupiedTransition()
+            internal byte[] CreateOccupiedTransition(out CandidateRecordResolver candidateRecords)
             {
+                candidateRecords = null;
+                var rootLimits = context.FineRootLimits ?? throw new InvalidOperationException(RootUnsupported);
                 if (!IsExactHead) throw new InvalidDataException(Invalid);
                 var cursor = ForkConfirmed();
                 if (cursor.Starter == null) throw new InvalidOperationException(RootUnsupported);
                 var limits = context.Limits.Serialized;
                 var primary = cursor.Primary();
                 if (Identity(primary, limits) != reference.ConfirmedIdentity) throw new InvalidDataException(Invalid);
-                // The envelope is captured from the causal coordinator itself, never from a fork: a fork copies
+                // The manifest is captured from the causal coordinator itself, never from a fork: a fork copies
                 // the runtime through the codec, which can move a double by one unit in the last place, and the
                 // restored coordinator must equal the causal one exactly. Capture is read-only.
-                var record = new OccupiedRootRecord {
-                    Template = cursor.Template, Primary = primary, Funding = replay.Coordinator.RootFundingRevision,
-                    ReplayableFrom = replay.Coordinator.NextSequence, Envelope = replay.Coordinator.CaptureOccupiedRoot()
+                var input = new FineDetachedForeground.RootManifestInput {
+                    Template = Canonical(cursor.Template, limits), Primary = Canonical(primary, limits),
+                    PriorRoot = reference.RootIdentity, PriorTranscript = SpatialContractSha256.Compute(reference.Encode(limits)),
+                    ReplayableFrom = replay.Coordinator.NextSequence, Closed = reference.ClosedThrough
                 };
-                var prior = new FineReferenceRootTransition(reference.RootIdentity, SpatialContractSha256.Compute(reference.Encode(limits)));
-                var root = WriteOccupiedRoot(record, prior, limits);
+                var captured = new CandidateRecordResolver(rootLimits.Store);
+                var root = WriteOccupiedRoot(replay.Coordinator.CaptureOccupiedRoot(input, captured), limits);
+                candidateRecords = captured;
                 var boundary = new FineForegroundReference.RootBoundary(checked(sequence + 1), reference.AcceptedThrough,
                     reference.ProcessedThrough, cursor.Wall);
                 var next = FineForegroundReference.Create(Identity(root, limits), reference.RecoveryContext,
@@ -279,7 +312,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var successor = restored.replay.Coordinator;
                 return causal.SameOccupiedState(successor) &&
                     Identity(replay.Primary(), limits) == Identity(restored.replay.Primary(), limits) &&
-                    causal.CaptureOccupiedRoot().AsSpan().SequenceEqual(successor.CaptureOccupiedRoot()) &&
+                    restored.rootInput != null && context.FineRootLimits != null &&
+                    causal.CaptureOccupiedRoot(restored.rootInput, new CandidateRecordResolver(context.FineRootLimits.Store)).AsSpan()
+                        .SequenceEqual(successor.CaptureOccupiedRoot(restored.rootInput, new CandidateRecordResolver(context.FineRootLimits.Store))) &&
                     Identity(replay.Template, limits) == Identity(restored.replay.Template, limits) &&
                     SameContent(replay.Content, restored.replay.Content, limits) && SameStarter(replay.Starter, restored.replay.Starter, limits);
             }
@@ -336,11 +371,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> CapturedFootprints { get; private set; }
 
                 internal static CompletedReplay From(ColdValidation source, int run) =>
-                    new CompletedReplay(source.candidate, source.context, run);
+                    new CompletedReplay(source.candidate, source.context, source.records, run);
 
-                private CompletedReplay(byte[] committed, DetachedCurrentTargetValidationContext context, int run)
+                private CompletedReplay(byte[] committed, DetachedCurrentTargetValidationContext context, IFineRecordSource records, int run)
                 {
-                    cursor = new ColdValidation(committed, context);
+                    cursor = new ColdValidation(committed, context, records);
                     this.run = run;
                 }
 
@@ -415,7 +450,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private ReplayCursor ForkConfirmed()
             {
                 if (replay != null) return replay.ForkForCut();
-                var empty = new ReplayCursor(origin, context, id, sequence, reference);
+                var empty = new ReplayCursor(origin, context, id, sequence, reference, records);
                 if (!empty.Continue(1)) throw new InvalidDataException(Invalid);
                 return empty;
             }
@@ -626,9 +661,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var primary = record;
             long funding = 0;
             OccupiedRootRecord occupied = null;
+            // The prior publication is the committed head: its records resolve from the disk store.
             if (prior.Reference.SegmentRoot != null)
-                ReadSegmentRoot(record, out primary, out funding, out occupied, context.Limits.Serialized);
-            var cursor = new ReplayCursor(primary, context, prior.SaveId, prior.Sequence, prior.Reference, record, funding, occupied);
+                ReadSegmentRoot(record, out primary, out funding, out occupied, context, context.FineStoreRecords);
+            var cursor = new ReplayCursor(primary, context, prior.SaveId, prior.Sequence, prior.Reference, context.FineStoreRecords,
+                record, funding, occupied);
             while (!cursor.Continue(64)) { }
             return cursor;
         }
@@ -658,7 +695,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal ContractJsonNode Template, Primary;
             internal long Funding;
             internal int ReplayableFrom;
-            internal byte[] Envelope;
+            internal FineDetachedForeground.RootManifest Manifest;
         }
 
         private sealed class Header
@@ -748,6 +785,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private object pendingCut;
             private bool cutFinished;
             private ColdValidation admissionPrefix;
+            private readonly IFineRecordSource records;
             private readonly DetachedCompleteSaveValidationResult genesis;
 
             internal FineDetachedForeground Coordinator { get; private set; }
@@ -760,10 +798,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal ContractJsonNode Template => origin;
 
             internal ReplayCursor(ContractJsonNode origin, DetachedCurrentTargetValidationContext context,
-                string id, long sequence, FineForegroundReference reference, ContractJsonNode rootRecord = null, long funding = 0,
-                OccupiedRootRecord occupied = null)
+                string id, long sequence, FineForegroundReference reference, IFineRecordSource records,
+                ContractJsonNode rootRecord = null, long funding = 0, OccupiedRootRecord occupied = null)
             {
                 this.origin = origin;
+                this.records = records;
                 this.rootRecord = rootRecord ?? origin;
                 this.context = context;
                 this.id = id;
@@ -819,7 +858,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             (input.Kind == FineForegroundReference.InputKind.ManualAdmission ||
                             input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule))
                         {
-                            admissionPrefix ??= new ColdValidation(predecessor, context);
+                            admissionPrefix ??= ColdValidation.Prefix(predecessor, context, records);
                             if (!admissionPrefix.Continue(1)) continue;
                             var verified = DetachedCompleteSaveContract.ParseValidateNativeReadback(predecessor, context, admissionPrefix);
                             Coordinator = FineDetachedForeground.PrepareNativeAdmission(verified, context);
@@ -925,7 +964,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     DetachedCompleteSaveContract.WriteCanonicalNode(writer, node);
                     return writer.Finish();
                 }
-                var runtime = FineDetachedForeground.ReadOccupiedRuntime(root.Envelope);
+                var runtime = root.Manifest.Runtime;
                 var spatial = runtime.validatedCanonicalSpatialState;
                 var investmentNode = Member("structuralInvestment");
                 if (investmentNode == null ||
@@ -945,7 +984,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     .Select(item => item.FloorInstanceId).ToHashSet(StringComparer.Ordinal);
                 var addresses = Content?.Placements.Where(item => !item.InCustody && active.Contains(item.FloorInstanceId))
                     .Select(item => item.ToForegroundAddress()).ToArray() ?? Array.Empty<FineDetachedForeground.Address>();
-                Coordinator = FineDetachedForeground.RestoreOccupiedRoot(genesis, context, root.Envelope, boundary, addresses);
+                Coordinator = FineDetachedForeground.RestoreOccupiedRoot(genesis, context, root.Manifest, boundary, addresses);
                 if (Coordinator.RootFundingRevision != root.Funding || Coordinator.NextSequence != root.ReplayableFrom ||
                     Identity(Primary(), limits) != Identity(root.Primary, limits))
                     throw new InvalidDataException(Invalid);
@@ -1241,48 +1280,106 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         // Version-2 reference roots. Unsupported root kinds fail closed.
         private static FineReferenceRootTransition ReadSegmentRoot(ContractJsonNode root, out ContractJsonNode primary,
-            out long funding, out OccupiedRootRecord occupied, SpatialSerializedInputLimits limits)
+            out long funding, out OccupiedRootRecord occupied, DetachedCurrentTargetValidationContext context, IFineRecordSource records)
         {
             occupied = null;
+            var limits = context.Limits.Serialized;
             if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
                 !ContractJson.String(root.Fields[0].Value, out string kind)) throw new InvalidDataException(Invalid);
             if (kind == EmptyRootKind) return ReadEmptyRoot(root, out primary, out funding, limits);
+            // Unknown root kinds and versions, fine.root.occupied.v1 included, are refused (no migration).
             if (kind != OccupiedRootKind) throw new InvalidDataException(RootUnsupported);
-            var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
-            if (!ContractJson.ValidateShape(root, new[] { "Kind", "Template", "Primary", "PriorRoot", "PriorTranscript",
-                    "Funding", "ReplayableFrom", "Coordinator" }, issues) ||
-                root.Fields[1].Value.Kind != ContractJsonKind.Object || root.Fields[2].Value.Kind != ContractJsonKind.Object ||
-                !ContractJson.String(root.Fields[3].Value, out string priorRoot) || !SpatialContractSha256.IsCanonical(priorRoot) ||
-                !ContractJson.String(root.Fields[4].Value, out string priorTranscript) ||
-                !SpatialContractSha256.IsCanonical(priorTranscript) ||
-                !RecoveryEpisode.TryInteger(root.Fields[5].Value, out funding) || funding < 0 ||
-                !ContractJson.Int(root.Fields[6].Value, out int replayable) || replayable < 1 ||
-                !ContractJson.String(root.Fields[7].Value, out string envelope))
-                throw new InvalidDataException(Invalid);
+            var manifestBytes = ReadManifestBytes(root, context);
+            if (records == null) throw new InvalidDataException(Invalid);
+            var manifest = FineDetachedForeground.ReadRootManifest(manifestBytes, records, context.FineRootLimits, limits);
             occupied = new OccupiedRootRecord {
-                Template = root.Fields[1].Value, Primary = root.Fields[2].Value, Funding = funding,
-                ReplayableFrom = replayable, Envelope = Convert.FromBase64String(envelope)
+                Template = ParseCanonical(manifest.Input.Template, limits), Primary = ParseCanonical(manifest.Input.Primary, limits),
+                Funding = manifest.Funding, ReplayableFrom = manifest.Input.ReplayableFrom, Manifest = manifest
             };
-            if (Convert.ToBase64String(occupied.Envelope) != envelope ||
-                occupied.Envelope.Length > limits.MaximumInputBytes) throw new InvalidDataException(Invalid);
+            funding = manifest.Funding;
             primary = occupied.Template;
-            return new FineReferenceRootTransition(priorRoot, priorTranscript);
+            return new FineReferenceRootTransition(manifest.Input.PriorRoot, manifest.Input.PriorTranscript);
         }
 
-        private static ContractJsonNode WriteOccupiedRoot(OccupiedRootRecord record, FineReferenceRootTransition previous,
-            SpatialSerializedInputLimits limits)
+        // The exact manifest bytes of a fine.root.occupied.v2 root primary: {"Kind":...,"Manifest":"<base64>"}.
+        private static byte[] ReadManifestBytes(ContractJsonNode root, DetachedCurrentTargetValidationContext context)
+        {
+            var limits = context.Limits.Serialized;
+            var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
+            if (context.FineRootLimits == null || !ContractJson.ValidateShape(root, new[] { "Kind", "Manifest" }, issues) ||
+                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != OccupiedRootKind ||
+                !ContractJson.String(root.Fields[1].Value, out string encoded) ||
+                encoded.Length > (context.FineRootLimits.Store.ManifestBytes + 2) / 3 * 4)
+                throw new InvalidDataException(Invalid);
+            byte[] bytes = Convert.FromBase64String(encoded);
+            if (Convert.ToBase64String(bytes) != encoded || bytes.Length > context.FineRootLimits.Store.ManifestBytes)
+                throw new InvalidDataException(Invalid);
+            return bytes;
+        }
+
+        // The store roots of a committed or candidate document: the references of its occupied root manifest,
+        // or none when its root primary is not an occupied root. Header only: no record is resolved here.
+        internal static IReadOnlyList<FineRecordReference> RootReferences(byte[] document, DetachedCurrentTargetValidationContext context)
+        {
+            if (document == null) return Array.Empty<FineRecordReference>();
+            var limits = context.Limits.Serialized;
+            var owner = ReadRoot(document, limits, true).Fields[3].Value;
+            if (owner.Kind != ContractJsonKind.Object || owner.Fields.Count != 5 || owner.Fields[3].Key != "RootPrimary")
+                throw new InvalidDataException(Invalid);
+            var root = owner.Fields[3].Value;
+            if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
+                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != OccupiedRootKind)
+                return Array.Empty<FineRecordReference>();
+            var store = context.FineRootLimits?.Store ?? throw new InvalidDataException(Invalid);
+            return FineCodecFrame.ReadReferences(ReadManifestBytes(root, context), store.ManifestBytes,
+                FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store), out _, out _);
+        }
+
+        // The disk closure check (revision 3, section 4): every record the document's occupied root
+        // references is resolved from the disk store, hashed, checked for kind and version and decoded
+        // strictly. A document without an occupied root has nothing to resolve.
+        internal static bool DiskClosure(byte[] document, DetachedCurrentTargetValidationContext context)
+        {
+            try
+            {
+                var limits = context.Limits.Serialized;
+                var root = ReadRoot(document, limits, true).Fields[3].Value.Fields[3].Value;
+                if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
+                    !ContractJson.String(root.Fields[0].Value, out string kind) || kind != OccupiedRootKind) return true;
+                if (context.FineStoreRecords == null) return false;
+                FineDetachedForeground.ReadRootManifest(ReadManifestBytes(root, context), context.FineStoreRecords,
+                    context.FineRootLimits, limits);
+                FineRecordClosure.Compute(RootReferences(document, context), context.FineStoreRecords, context.FineRootLimits.Store);
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
+                error is FormatException || error is OverflowException || error is InvalidOperationException)
+            { return false; }
+        }
+
+        private static ContractJsonNode WriteOccupiedRoot(byte[] manifest, SpatialSerializedInputLimits limits)
         {
             var writer = new ContractJsonWriter(limits);
             writer.Node(); writer.Token("{\"Kind\":"); writer.String(OccupiedRootKind);
-            writer.Token(",\"Template\":"); DetachedCompleteSaveContract.WriteCanonicalNode(writer, record.Template);
-            writer.Token(",\"Primary\":"); DetachedCompleteSaveContract.WriteCanonicalNode(writer, record.Primary);
-            writer.Token(",\"PriorRoot\":"); writer.String(previous.PriorRoot);
-            writer.Token(",\"PriorTranscript\":"); writer.String(previous.PriorTranscript);
-            writer.Token(",\"Funding\":"); writer.Token(record.Funding.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            writer.Token(",\"ReplayableFrom\":"); writer.Token(record.ReplayableFrom.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            writer.Token(",\"Coordinator\":"); writer.String(Convert.ToBase64String(record.Envelope));
+            writer.Token(",\"Manifest\":"); writer.String(Convert.ToBase64String(manifest));
             writer.Token("}");
             return Parse(writer.Finish(), limits);
+        }
+
+        private static byte[] Canonical(ContractJsonNode node, SpatialSerializedInputLimits limits)
+        {
+            var writer = new ContractJsonWriter(limits);
+            DetachedCompleteSaveContract.WriteCanonicalNode(writer, node ?? throw new InvalidDataException(Invalid));
+            return writer.Finish();
+        }
+
+        // A canonical JSON object carried as bytes: it must parse and re-encode to exactly those bytes.
+        private static ContractJsonNode ParseCanonical(byte[] bytes, SpatialSerializedInputLimits limits)
+        {
+            var node = Parse(bytes, limits);
+            if (node.Kind != ContractJsonKind.Object || !Canonical(node, limits).AsSpan().SequenceEqual(bytes))
+                throw new InvalidDataException(Invalid);
+            return node;
         }
 
         private static FineReferenceRootTransition ReadEmptyRoot(ContractJsonNode root, out ContractJsonNode primary,
