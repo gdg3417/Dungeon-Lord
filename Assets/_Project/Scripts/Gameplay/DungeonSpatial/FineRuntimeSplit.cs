@@ -233,7 +233,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (r.Presence())
                     {
                         int n = r.Count(b.ArrayElements, 1);
-                        var returned = new ReturnedStructuralContent[n];
+                        var returned = FineCodecCapture.NewArray<ReturnedStructuralContent>(n);
                         for (int i = 0; i < n; i++) returned[i] = R_Gameplay_DungeonSpatial_ReturnedStructuralContent(r, b);
                         lifecycle.ReturnedContents = returned;
                     }
@@ -260,7 +260,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n = r.Count(b.ArrayElements, 1);
-                var flags = new string[n];
+                var flags = FineCodecCapture.NewArray<string>(n);
                 for (int i = 0; i < n; i++) flags[i] = r.String(b.StringBytes);
                 v.integrityFlags = flags;
             }
@@ -285,7 +285,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static T[] ReadElements<T>(FineCodecReader r, FineCodecBounds b, Func<FineCodecReader, FineCodecBounds, T> read)
         {
             int n = r.Count(b.ArrayElements, 1);
-            var result = new T[n];
+            var result = FineCodecCapture.NewArray<T>(n);
             for (int i = 0; i < n; i++) result[i] = read(r, b);
             return result;
         }

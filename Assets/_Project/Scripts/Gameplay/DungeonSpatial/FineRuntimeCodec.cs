@@ -45,10 +45,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (value == null) { writer.Presence(false); return false; }
             if (value.GetType() != declared) throw new FineCodecException(FineCodec.TypeMismatchReason);
-            if (!seen.Add(value)) throw new FineCodecException(FineCodec.SharedReferenceReason);
+            // Owner-approved deviation from revision 2 section 4.1 rule 1 (2026-12-19): a zero-length T[] may be
+            // shared, because it cannot change and decode restores every zero-length array as Array.Empty<T>().
+            // Any other shared reference is refused, including an empty List<T> or other mutable collection.
+            if (!(value is Array array && array.Length == 0) && !seen.Add(value))
+                throw new FineCodecException(FineCodec.SharedReferenceReason);
             writer.Presence(true);
             return true;
         }
+
+        // Decode's array constructor: every zero-length array is the shared Array.Empty<T>() (see Enter).
+        internal static T[] NewArray<T>(int length) => length == 0 ? Array.Empty<T>() : new T[length];
 
         internal static void Alias(object alias, object target)
         {

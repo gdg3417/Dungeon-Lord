@@ -104,7 +104,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n2 = r.Count(b.ArrayElements, 1);
-                var a3 = new string[n2];
+                var a3 = FineCodecCapture.NewArray<string>(n2);
                 for (int i4 = 0; i4 < n2; i4++)
                 {
                     a3[i4] = r.String(b.StringBytes);
@@ -297,7 +297,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n31 = r.Count(b.ArrayElements, 1);
-                var a32 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.SavedSpatialFloor[n31];
+                var a32 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.SavedSpatialFloor>(n31);
                 for (int i33 = 0; i33 < n31; i33++)
                 {
                     a32[i33] = R_Gameplay_DungeonSpatial_SavedSpatialFloor(r, b);
@@ -333,7 +333,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n36 = r.Count(b.ArrayElements, 1);
-                var a37 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.CorridorContentAssignment[n36];
+                var a37 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.CorridorContentAssignment>(n36);
                 for (int i38 = 0; i38 < n36; i38++)
                 {
                     a37[i38] = R_Gameplay_DungeonSpatial_CorridorContentAssignment(r, b);
@@ -367,7 +367,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n41 = r.Count(b.ArrayElements, 1);
-                var a42 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.BranchKnowledgeRecord[n41];
+                var a42 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.BranchKnowledgeRecord>(n41);
                 for (int i43 = 0; i43 < n41; i43++)
                 {
                     a42[i43] = R_Gameplay_DungeonSpatial_BranchKnowledgeRecord(r, b);
@@ -401,7 +401,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n46 = r.Count(b.ArrayElements, 1);
-                var a47 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorKnowledgeRecord[n46];
+                var a47 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorKnowledgeRecord>(n46);
                 for (int i48 = 0; i48 < n46; i48++)
                 {
                     a47[i48] = R_Gameplay_DungeonSpatial_FloorKnowledgeRecord(r, b);
@@ -467,7 +467,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n51 = r.Count(b.ArrayElements, 1);
-                var a52 = new global::DungeonBuilder.M0.RunOutcomeRecord[n51];
+                var a52 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.RunOutcomeRecord>(n51);
                 for (int i53 = 0; i53 < n51; i53++)
                 {
                     a52[i53] = R_RunOutcomeRecord(r, b);
@@ -563,7 +563,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n56 = r.Count(b.ArrayElements, 1);
-                var a57 = new string[n56];
+                var a57 = FineCodecCapture.NewArray<string>(n56);
                 for (int i58 = 0; i58 < n56; i58++)
                 {
                     a57[i58] = r.String(b.StringBytes);
@@ -601,7 +601,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n61 = r.Count(b.ArrayElements, 1);
-                var a62 = new string[n61];
+                var a62 = FineCodecCapture.NewArray<string>(n61);
                 for (int i63 = 0; i63 < n61; i63++)
                 {
                     a62[i63] = r.String(b.StringBytes);
@@ -753,7 +753,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n70 = r.Count(b.ArrayElements, 1);
-                var a71 = new string[n70];
+                var a71 = FineCodecCapture.NewArray<string>(n70);
                 for (int i72 = 0; i72 < n70; i72++)
                 {
                     a71[i72] = r.String(b.StringBytes);
@@ -764,7 +764,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n73 = r.Count(b.ArrayElements, 1);
-                var a74 = new string[n73];
+                var a74 = FineCodecCapture.NewArray<string>(n73);
                 for (int i75 = 0; i75 < n73; i75++)
                 {
                     a74[i75] = r.String(b.StringBytes);
@@ -775,7 +775,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n76 = r.Count(b.ArrayElements, 1);
-                var a77 = new string[n76];
+                var a77 = FineCodecCapture.NewArray<string>(n76);
                 for (int i78 = 0; i78 < n76; i78++)
                 {
                     a77[i78] = r.String(b.StringBytes);
@@ -840,7 +840,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n81 = r.Count(b.ArrayElements, 1);
-                var a82 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.SavedFixedSpatialStructure[n81];
+                var a82 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.SavedFixedSpatialStructure>(n81);
                 for (int i83 = 0; i83 < n81; i83++)
                 {
                     a82[i83] = R_Gameplay_DungeonSpatial_SavedFixedSpatialStructure(r, b);
@@ -886,7 +886,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n88 = r.Count(b.ArrayElements, 1);
-                var a89 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorStructuralIdentityLifecycle[n88];
+                var a89 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorStructuralIdentityLifecycle>(n88);
                 for (int i90 = 0; i90 < n88; i90++)
                 {
                     a89[i90] = R_Gameplay_DungeonSpatial_FloorStructuralIdentityLifecycle(r, b);
@@ -897,7 +897,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n91 = r.Count(b.ArrayElements, 1);
-                var a92 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.ReturnedStructuralContent[n91];
+                var a92 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.ReturnedStructuralContent>(n91);
                 for (int i93 = 0; i93 < n91; i93++)
                 {
                     a92[i93] = R_Gameplay_DungeonSpatial_ReturnedStructuralContent(r, b);
@@ -1100,7 +1100,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n100 = r.Count(b.ArrayElements, 1);
-                var a101 = new string[n100];
+                var a101 = FineCodecCapture.NewArray<string>(n100);
                 for (int i102 = 0; i102 < n100; i102++)
                 {
                     a101[i102] = r.String(b.StringBytes);
@@ -1114,7 +1114,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n103 = r.Count(b.ArrayElements, 1);
-                var a104 = new global::DungeonBuilder.M0.RunLootDropRecord[n103];
+                var a104 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.RunLootDropRecord>(n103);
                 for (int i105 = 0; i105 < n103; i105++)
                 {
                     a104[i105] = R_RunLootDropRecord(r, b);
@@ -1133,7 +1133,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n106 = r.Count(b.ArrayElements, 1);
-                var a107 = new global::DungeonBuilder.M0.RunRoomResolutionSummary[n106];
+                var a107 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.RunRoomResolutionSummary>(n106);
                 for (int i108 = 0; i108 < n106; i108++)
                 {
                     a107[i108] = R_RunRoomResolutionSummary(r, b);
@@ -1199,7 +1199,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n115 = r.Count(b.ArrayElements, 1);
-                var a116 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.RoomSpatialInstance[n115];
+                var a116 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.RoomSpatialInstance>(n115);
                 for (int i117 = 0; i117 < n115; i117++)
                 {
                     a116[i117] = R_Gameplay_DungeonSpatial_RoomSpatialInstance(r, b);
@@ -1210,7 +1210,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n118 = r.Count(b.ArrayElements, 1);
-                var a119 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRouteNode[n118];
+                var a119 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRouteNode>(n118);
                 for (int i120 = 0; i120 < n118; i120++)
                 {
                     a119[i120] = R_Gameplay_DungeonSpatial_FloorRouteNode(r, b);
@@ -1221,7 +1221,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n121 = r.Count(b.ArrayElements, 1);
-                var a122 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRouteEdge[n121];
+                var a122 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.FloorRouteEdge>(n121);
                 for (int i123 = 0; i123 < n121; i123++)
                 {
                     a122[i123] = R_Gameplay_DungeonSpatial_FloorRouteEdge(r, b);
@@ -1291,7 +1291,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n128 = r.Count(b.ArrayElements, 1);
-                var a129 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.RoomContentAssignment[n128];
+                var a129 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.RoomContentAssignment>(n128);
                 for (int i130 = 0; i130 < n128; i130++)
                 {
                     a129[i130] = R_Gameplay_DungeonSpatial_RoomContentAssignment(r, b);
@@ -1302,7 +1302,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n131 = r.Count(b.ArrayElements, 1);
-                var a132 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.CanonicalRoomSemantics[n131];
+                var a132 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.CanonicalRoomSemantics>(n131);
                 for (int i133 = 0; i133 < n131; i133++)
                 {
                     a132[i133] = R_Gameplay_DungeonSpatial_CanonicalRoomSemantics(r, b);
@@ -1404,7 +1404,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n136 = r.Count(b.ArrayElements, 1);
-                var a137 = new string[n136];
+                var a137 = FineCodecCapture.NewArray<string>(n136);
                 for (int i138 = 0; i138 < n136; i138++)
                 {
                     a137[i138] = r.String(b.StringBytes);
@@ -1503,7 +1503,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n143 = r.Count(b.ArrayElements, 1);
-                var a144 = new string[n143];
+                var a144 = FineCodecCapture.NewArray<string>(n143);
                 for (int i145 = 0; i145 < n143; i145++)
                 {
                     a144[i145] = r.String(b.StringBytes);
@@ -1514,7 +1514,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n146 = r.Count(b.ArrayElements, 1);
-                var a147 = new string[n146];
+                var a147 = FineCodecCapture.NewArray<string>(n146);
                 for (int i148 = 0; i148 < n146; i148++)
                 {
                     a147[i148] = r.String(b.StringBytes);
@@ -1862,7 +1862,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n153 = r.Count(b.ArrayElements, 1);
-                var a154 = new string[n153];
+                var a154 = FineCodecCapture.NewArray<string>(n153);
                 for (int i155 = 0; i155 < n153; i155++)
                 {
                     a154[i155] = r.String(b.StringBytes);
@@ -1873,7 +1873,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n156 = r.Count(b.ArrayElements, 1);
-                var a157 = new string[n156];
+                var a157 = FineCodecCapture.NewArray<string>(n156);
                 for (int i158 = 0; i158 < n156; i158++)
                 {
                     a157[i158] = r.String(b.StringBytes);
@@ -2025,7 +2025,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n161 = r.Count(b.ArrayElements, 8);
-                var a162 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.TileCoordinate[n161];
+                var a162 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.TileCoordinate>(n161);
                 for (int i163 = 0; i163 < n161; i163++)
                 {
                     a162[i163] = R_Gameplay_DungeonSpatial_TileCoordinate(r, b);
@@ -2063,7 +2063,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (r.Presence())
             {
                 int n166 = r.Count(b.ArrayElements, 8);
-                var a167 = new global::DungeonBuilder.M0.Gameplay.DungeonSpatial.TileCoordinate[n166];
+                var a167 = FineCodecCapture.NewArray<global::DungeonBuilder.M0.Gameplay.DungeonSpatial.TileCoordinate>(n166);
                 for (int i168 = 0; i168 < n166; i168++)
                 {
                     a167[i168] = R_Gameplay_DungeonSpatial_TileCoordinate(r, b);

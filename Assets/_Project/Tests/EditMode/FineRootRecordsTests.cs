@@ -187,6 +187,57 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 runtime, counters, limits, Serial()), "primary and runtime floors differ");
         }
 
+        // Owner-approved deviation from revision 2 section 4.1 rule 1 (2026-12-19): only a zero-length T[] may be
+        // shared. A shared non-empty array, or a shared List<T> even when empty, is still refused.
+        [Test]
+        public void OnlyAZeroLengthArrayMayBeSharedInACapture()
+        {
+            var bounds = FineRootTestLimits.Production.Codec;
+            void Twice(object value)
+            {
+                var capture = new FineCodecCapture(bounds);
+                var writer = new FineCodecWriter();
+                Assert.That(capture.Enter(writer, value, value.GetType()), Is.True);
+                capture.Enter(writer, value, value.GetType());
+            }
+            Assert.DoesNotThrow(() => Twice(Array.Empty<string>()));
+            Assert.DoesNotThrow(() => Twice(new string[0]));
+            Assert.That(Assert.Throws<FineCodecException>(() => Twice(new[] { "a" })).Message, Is.EqualTo(FineCodec.SharedReferenceReason));
+            Assert.That(Assert.Throws<FineCodecException>(() => Twice(new List<string>())).Message, Is.EqualTo(FineCodec.SharedReferenceReason));
+            Assert.That(Assert.Throws<FineCodecException>(() => Twice(new List<string> { "a" })).Message, Is.EqualTo(FineCodec.SharedReferenceReason));
+            Assert.That(FineCodecCapture.NewArray<string>(0), Is.SameAs(Array.Empty<string>()));
+            Assert.That(FineCodecCapture.NewArray<string>(1), Is.Not.SameAs(FineCodecCapture.NewArray<string>(1)));
+        }
+
+        [Test]
+        public void ASharedEmptyArrayRestoresToTheSameEncodingAndASharedNonEmptyArrayIsRefused()
+        {
+            var bounds = FineRootTestLimits.Production.Codec;
+            var runtime = Runtime();
+            var outcome = runtime.runHistory?.LatestOutcome;
+            Assume.That(outcome?.LootSummary != null && outcome.LootExtractionSummary != null, Is.True);
+            // The game's own pattern (RunSimulationService): one empty singleton in three fields.
+            var empty = Array.Empty<string>();
+            outcome.LootSummary.GeneratedItemIds = empty;
+            outcome.LootExtractionSummary.ExtractedItemIds = empty;
+            outcome.LootExtractionSummary.LostItemIds = empty;
+            byte[] encoded = FineRootRecords.Full(runtime, bounds);
+            var restored = FineRootRecords.ReadFull(encoded, bounds);
+            CollectionAssert.AreEqual(encoded, FineRootRecords.Full(restored, bounds));
+            var back = restored.runHistory.LatestOutcome;
+            Assert.That(back.LootSummary.GeneratedItemIds, Is.SameAs(Array.Empty<string>()));
+            Assert.That(back.LootExtractionSummary.ExtractedItemIds, Is.SameAs(Array.Empty<string>()));
+            Assert.That(back.LootExtractionSummary.LostItemIds, Is.SameAs(Array.Empty<string>()));
+            // Separate empty arrays encode identically to a shared one.
+            outcome.LootExtractionSummary.LostItemIds = new string[0];
+            CollectionAssert.AreEqual(encoded, FineRootRecords.Full(runtime, bounds));
+            var items = new[] { "item.1" };
+            outcome.LootExtractionSummary.ExtractedItemIds = items;
+            outcome.LootExtractionSummary.LostItemIds = items;
+            Assert.That(Assert.Throws<FineCodecException>(() => FineRootRecords.Full(runtime, bounds)).Message,
+                Is.EqualTo(FineCodec.SharedReferenceReason));
+        }
+
         [Test]
         public void UnknownKindsVersionsAndMissingRecordsAreRefused()
         {

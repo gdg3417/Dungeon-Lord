@@ -239,9 +239,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     B(indent + "    int " + n + " = r.Count(b.ArrayElements, " + MinBytes(element) + ");");
                     if (type.IsArray)
                     {
-                        string make = CsName(element);
-                        int bracket = make.IndexOf("[]", StringComparison.Ordinal);
-                        B(indent + "    var " + a + " = new " + (bracket < 0 ? make + "[" + n + "]" : make.Insert(bracket + 1, n)) + ";");
+                        B(indent + "    var " + a + " = FineCodecCapture.NewArray<" + CsName(element) + ">(" + n + ");");
                         B(indent + "    for (int " + i + " = 0; " + i + " < " + n + "; " + i + "++)");
                         B(indent + "    {");
                         Read(indent + "        ", element, a + "[" + i + "]");
