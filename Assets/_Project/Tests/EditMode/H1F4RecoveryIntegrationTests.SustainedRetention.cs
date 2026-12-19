@@ -39,13 +39,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
             public bool IsPathContainedWithoutRedirection(string directory, string path) => inner.IsPathContainedWithoutRedirection(directory, path);
         }
 
+        // The save folder's files, including the record store folder (<save>.fine-records/), keyed by relative path.
         static Dictionary<string, byte[]> DirectoryState(string directory) =>
-            Directory.GetFiles(directory).ToDictionary(file => System.IO.Path.GetFileName(file), file => File.ReadAllBytes(file));
+            Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
+                file => file.Substring(directory.Length + 1).Replace('\\', '/'), file => File.ReadAllBytes(file));
 
         static void RestoreDirectory(string directory, Dictionary<string, byte[]> state)
         {
-            foreach (string file in Directory.GetFiles(directory)) File.Delete(file);
-            foreach (var pair in state) File.WriteAllBytes(System.IO.Path.Combine(directory, pair.Key), pair.Value);
+            foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories)) File.Delete(file);
+            foreach (var pair in state)
+            {
+                string path = System.IO.Path.Combine(directory, pair.Key.Replace('/', System.IO.Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+                File.WriteAllBytes(path, pair.Value);
+            }
         }
 
         // Which expedition states exist right now, read from the committed coordinator. Test-only reflection.
