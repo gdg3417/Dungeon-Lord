@@ -48,7 +48,7 @@ Maintain a per-PR artifact inventory in the evidence packet or preparation manif
 | --- | --- |
 | Path or identity | Exact absolute path or product/save/process identity |
 | Owner | Codex, the qualification supervisor, an existing approved launcher, or owner-held |
-| Purpose | Scenario, qualified build, active session, raw evidence, sanitized evidence, or other use |
+| Purpose | Scenario, qualified build, active session, raw evidence, sanitized evidence, soak fixture directory, or other use |
 | Source | Qualified source/build identity and fixture origin where applicable |
 | Retention status | Active, preserve, unresolved, retained evidence, eligible for cleanup, or cleaned |
 

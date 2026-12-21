@@ -13,7 +13,7 @@ namespace DungeonBuilder.M0.EditorTools
     // profiler configuration or test selection is changed by this collector.
     public static class H1F4QualificationInventory
     {
-        [Serializable] public sealed class Case { public string Id, Name, UniqueName, State, SkipReason; }
+        [Serializable] public sealed class Case { public string Id, Name, UniqueName, State, SkipReason; public string[] Categories; }
         [Serializable] public sealed class Report { public string Product, UnityVersion, Project; public Case[] EditMode, PlayMode; }
         static TestRunnerApi api;
         public static void Capture()
@@ -51,7 +51,8 @@ namespace DungeonBuilder.M0.EditorTools
             var result = new List<Case>();
             void Visit(ITestAdaptor node) {
                 if (!node.IsSuite) result.Add(new Case { Id = node.Id, Name = node.FullName, UniqueName = node.UniqueName,
-                    State = node.RunState.ToString(), SkipReason = node.SkipReason });
+                    State = node.RunState.ToString(), SkipReason = node.SkipReason,
+                    Categories = (node.Categories ?? new string[0]).OrderBy(c => c, StringComparer.Ordinal).ToArray() });
                 foreach (var child in node.Children ?? Enumerable.Empty<ITestAdaptor>()) Visit(child);
             }
             Visit(root);

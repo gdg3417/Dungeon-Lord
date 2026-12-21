@@ -54,8 +54,19 @@ four-root file-to-SHA256 map), `preservation` (reference to the normal final
 `review`. The reader verifies selected stage records, command and process
 completion, recorded artifact file sets and hashes on the preflight, assessed
 stage and applicable final preservation stage, the prepared four-root map and
-its exact restoration. The recorded toolchain includes the four supervisor
-modules and the planned tool pins and selected executable hashes. The reader
+its exact restoration. The recorded toolchain includes the supervisor
+modules and the planned tool pins and selected executable hashes. The
+supervisor identity is one complete chain of exactly one of these four sets,
+all in one folder, each with a SHA256 digest: the four original modules
+(`qualification_supervisor.py`, `qualification_inputs.py`,
+`qualification_windows.py`, `qualification_planned_stop.py`); those four plus
+`qualification_tiers.py`; those four plus the storage pair
+(`storage_budget.py`, `storage_windows.py`); or those four plus
+`qualification_tiers.py` and the storage pair. A partial chain is rejected.
+A plan may also pin a supervisor module in its own tool pins, but only
+with the same digest the supervisor recorded for that path. A path that
+appears in both with different digests is rejected as an invalid pinned
+tool identity, and a matching overlap is accepted. The reader
 checks retained identities without requiring the historical tools to be
 installed. It checks selected dependency order and requires final preservation
 to depend on every preceding selected stage. Additional selected ordinary
@@ -74,8 +85,10 @@ classification and a complete NUnit report. The Unity `Failed(Child)` root
 spelling is accepted by this reader only when independently corroborated by
 the complete failed campaign evidence. Supervisor semantics are unchanged.
 
-Each execution also has `selection` (`"all"` for a full unfiltered suite or
-an array of exact selected inventory keys), `credit` (`"prior"` or `"fresh"`),
+Each execution also has `selection` (`"all"` for a full unfiltered suite,
+`"regular"` or `"soak"` for a tier selected by category with the exact set
+derived from the recorded discovery, or an array of exact selected inventory
+keys), `credit` (`"prior"` or `"fresh"`),
 `claim` (the specific inventory keys credited from that report), and `aliases`.
 Keep overlapping observations and claim each case once. Use fresh credit only
 for exact target source, executable identity and original inputs. A focused

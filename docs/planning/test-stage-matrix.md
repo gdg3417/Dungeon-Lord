@@ -4,6 +4,7 @@ Use this matrix for Unit, SIT, UAT and build-gate applicability where its cases
 remain in scope. The [qualification supervisor](../../Docs/testing/qualification-supervisor.md#readiness-stages)
 governs implementation iteration, focused owner UAT readiness and final merge
 readiness. Unit, SIT and UAT describe evidence types across those stages.
+Soak is an execution tier, not an evidence type: soak cases are Unit or SIT cases that run once per PR under the [two-tier policy](../../Docs/testing/qualification-supervisor.md#two-tier-regression-and-soak-qualification).
 The [build-promotion policy](build-promotion-policy.md) governs promotion.
 For an eligible automated regression gate, independent review may accept a
 [combined assessment](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification).

@@ -315,7 +315,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(supervisor?.FullName, Is.EqualTo(Path.GetFullPath(Path.Combine(UnityEngine.Application.dataPath,
                 "../TestResults/qualification-supervisor"))).IgnoreCase);
             Assert.That(Guid.TryParseExact(campaign?.Name, "N", out _), Is.True);
-            Assert.That(stage?.Name, Is.EqualTo("b3b1-regressions").Or.EqualTo("full-edit").Or.EqualTo("full-play"));
+            Assert.That(stage?.Name == "b3b1-regressions" || TestTiers.IsQualificationStage(stage?.Name), Is.True, stage?.Name);
             foreach (var directory in new[] { supervisor, campaign, stage, output }) {
                 Assert.That(directory.Exists, Is.True);
                 Assert.That((directory.Attributes & FileAttributes.ReparsePoint) == 0, Is.True);
