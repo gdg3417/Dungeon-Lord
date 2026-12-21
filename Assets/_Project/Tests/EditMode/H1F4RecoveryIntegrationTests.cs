@@ -4675,20 +4675,101 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(Refused(Manifest(candidate, payload => ReplayableFrom(payload, +1)), records), Is.True);
                     Assert.That(Refused(ManifestFrame(candidate, bytes => bytes.Concat(new byte[] { 0 }).ToArray()), records), Is.True, "Trailing bytes");
                     Assert.That(Refused(ManifestFrame(candidate, bytes => bytes.Take(bytes.Length - 1).ToArray()), records), Is.True, "Truncation");
-                    var envelopeLength = ManifestFrame(candidate, null).Length;
-                    // A flipped manifest byte inside a re-signed, self-consistent save: the cold open refuses it, or,
-                    // where the byte is carried provenance that only a replay can check (a flip can turn one hex digit
-                    // into another), the independent verification before publication refuses it.
-                    var flippedManifestSource = ManifestFrame(candidate, null);
+                    // Fixed offsets in the fixed-length manifest, with a mutation that keeps a byte's class: a hex
+                    // digit becomes another hex digit (0 or 1), any other byte is XORed with 0x5a. The owner and draft
+                    // ids are random per run, so the digit at an offset varies; this mutation makes the outcome depend
+                    // only on the field at the offset. Each probe is refused by the cold open, or, where the field is
+                    // carried provenance (see the field-by-field case below), by the verification before publication.
+                    var manifestFrame = ManifestFrame(candidate, null);
+                    var envelopeLength = manifestFrame.Length;
+                    static byte SameClass(byte value) => value >= (byte)'0' && value <= (byte)'9' || value >= (byte)'a' && value <= (byte)'f'
+                        ? (byte)(value == (byte)'0' ? '1' : '0') : (byte)(value ^ 0x5a);
                     foreach (int offset in new[] { 8, envelopeLength / 3, envelopeLength / 2, envelopeLength * 2 / 3, envelopeLength - 2 })
                     {
-                        var flipped = ManifestFrame(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; });
-                        if (Refused(flipped, records)) continue;
-                        TestContext.WriteLine($"manifest byte {offset}: 0x{flippedManifestSource[offset]:x2} -> 0x{flippedManifestSource[offset] ^ 0x5a:x2} passes the cold open; " +
-                            "checked by the publication verification");
-                        Assert.That(causal.ProvesOccupiedTransition(Restored(flipped, records)), Is.False,
-                            $"Manifest byte {offset} of {envelopeLength}");
+                        var flipped = ManifestFrame(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] = SameClass(copy[offset]); return copy; });
+                        bool cold = Refused(flipped, records);
+                        TestContext.WriteLine($"manifest byte {offset} of {envelopeLength}: " + (cold ? "refused by the cold open" : "refused before publication"));
+                        if (!cold)
+                            Assert.That(causal.ProvesOccupiedTransition(Restored(flipped, records)), Is.False, $"Manifest byte {offset} of {envelopeLength}");
                     }
+
+                    // Field by field: corrupt each manifest field once to another well-formed value inside a re-signed,
+                    // self-consistent save, and record which check refuses it.
+                    var manifestStore = FineRootTestLimits.Production.Store;
+                    var parsed = FineCodecFrame.Read(manifestFrame, FineRecordKind.Manifest, FineRecordKind.Version, manifestStore.ManifestBytes,
+                        FineRecordKind.MaximumReferences(FineRecordKind.Manifest, manifestStore));
+                    var fields = new List<(string Name, int Start, int Length, char Type, int Reference)>();
+                    using (var walk = new BinaryReader(new MemoryStream(parsed.Payload)))
+                    {
+                        int position() => (int)walk.BaseStream.Position;
+                        int nextReference = 0;
+                        void Field(string name, char type)
+                        {
+                            int start = position();
+                            int reference = -1;
+                            switch (type)
+                            {
+                                case 'S': if (walk.ReadByte() == 1) walk.ReadBytes(walk.ReadInt32()); break;
+                                case 'B': walk.ReadByte(); break;
+                                case '4': case 'C': walk.ReadInt32(); break;
+                                case '8': case 'D': walk.ReadInt64(); break;
+                                case 'T': if (walk.ReadByte() == 1) { walk.ReadInt64(); walk.ReadInt32(); } break;
+                                case 'O': if (walk.ReadByte() == 1) walk.ReadInt64(); break;
+                                case 'R': walk.ReadBytes(walk.ReadInt32()); walk.ReadUInt16(); walk.ReadBytes(32); reference = nextReference++; break;
+                            }
+                            fields.Add((name, start, position() - start, type, reference));
+                        }
+                        Field("Executable", 'S'); Field("ManifestSha256", 'S'); Field("PriorRoot", 'S'); Field("PriorTranscript", 'S');
+                        Field("ReplayableFrom", '4'); Field("Closed", '8'); Field("OpeningSequence", '4'); Field("OpportunityPredecessor", 'S');
+                        Field("ScheduleSeeded", 'B'); Field("ScheduleProfile", 'S'); Field("AcceptedThrough", '8'); Field("ProcessedThrough", 'T');
+                        Field("TickOrdinal", '8'); Field("FundingRevision", '8'); Field("OpportunityOrdinal", '8'); Field("TerminalCount", '4');
+                        Field("NextOpportunity", 'O'); Field("LastOpportunity", 'O'); Field("PendingMaintenance", 'T');
+                        Field("MaintenanceGeneration", '4'); Field("RestorationSpent", 'D');
+                        Field("Template", 'R'); Field("Primary", 'R'); Field("Runtime", 'R'); Field("Apparatus", 'R'); Field("Continuity", 'R');
+                        int expeditionCount = (int)(walk.BaseStream.Length - walk.BaseStream.Position - 4) / (4 + FineRecordKind.Expedition.Length + 2 + 32);
+                        Field("ExpeditionCount", 'C');
+                        for (int i = 0; i < expeditionCount; i++) Field($"Expedition[{i}]", 'R');
+                        Assert.That(walk.BaseStream.Position, Is.EqualTo(walk.BaseStream.Length), "The field walk covers the whole manifest payload.");
+                    }
+                    var publicationOnly = new List<string>();
+                    foreach (var field in fields)
+                    {
+                        var payload = (byte[])parsed.Payload.Clone();
+                        var references = parsed.References.ToArray();
+                        string how;
+                        switch (field.Type)
+                        {
+                            case 'S':
+                                if (payload[field.Start] != 1) { payload[field.Start] = 1; how = "absent string made present"; break; }
+                                int last = field.Start + field.Length - 1;
+                                payload[last] = SameClass(payload[last]) is byte changed && changed >= 0x20 && changed < 0x7f ? changed : (byte)'x';
+                                how = "last character changed";
+                                break;
+                            case 'T': case 'O':
+                                if (payload[field.Start] != 1) { payload[field.Start] = 1; how = "absent value made present"; break; }
+                                payload[field.Start + 1] ^= 1; how = "lowest bit of the value";
+                                break;
+                            case 'R':
+                                var digest = (byte[])references[field.Reference].Digest.Clone();
+                                digest[0] ^= 1;
+                                references[field.Reference] = new FineRecordReference(references[field.Reference].Kind, references[field.Reference].KindVersion, digest);
+                                payload[field.Start + field.Length - 32] ^= 1;
+                                how = "digest changed in the table and the payload";
+                                break;
+                            default:
+                                payload[field.Start] ^= 1; how = "lowest bit";
+                                break;
+                        }
+                        var forged = ManifestFrame(candidate, _ => FineCodecFrame.Write(parsed.Kind, parsed.KindVersion, references, payload));
+                        bool cold = Refused(forged, records);
+                        if (!cold)
+                        {
+                            publicationOnly.Add(field.Name);
+                            Assert.That(causal.ProvesOccupiedTransition(Restored(forged, records)), Is.False, $"Manifest field {field.Name} ({how})");
+                        }
+                        TestContext.WriteLine($"manifest field {field.Name} ({how}): " + (cold ? "refused by the cold open" : "refused before publication only"));
+                    }
+                    TestContext.WriteLine("manifest fields refused before publication only: " + string.Join(", ", publicationOnly));
 
                     // The old-root branch: an exact copy of the committed predecessor and its receipt.
                     string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
