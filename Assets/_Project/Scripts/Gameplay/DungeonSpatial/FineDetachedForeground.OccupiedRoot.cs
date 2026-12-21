@@ -674,6 +674,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             result.confirmed = state;
             result.nativeScheduleSeeded = root.Seeded;
             result.scheduleProfile = root.Profile;
+            // Seeding sets the profile to the configured two-floor profile; before seeding it is the opening
+            // document's scheduler profile, carried provenance that only the verification before publication checks.
+            if (root.Seeded && root.Profile != result.inputs.TwoFloor.Id) throw new InvalidDataException(RootInvalid);
             result.transcript = new List<Input>();
             // Strict: re-capture of the restoration is the manifest, byte for byte (and so every record).
             if (!root.Bytes.AsSpan().SequenceEqual(result.CaptureOccupiedRoot(root.Input,

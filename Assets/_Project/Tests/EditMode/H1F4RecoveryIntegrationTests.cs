@@ -4785,8 +4785,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         TestContext.WriteLine($"manifest field {field.Name} ({how}): " + (cold ? "refused by the cold open" : "refused before publication only"));
                     }
                     TestContext.WriteLine("manifest fields refused before publication only: " + string.Join(", ", publicationOnly));
-                    // Pinned from campaign 676d88b6: carried provenance the cold open cannot check (see ARTIFACTS.md).
-                    CollectionAssert.AreEqual(new[] { "PriorRoot", "PriorTranscript", "OpportunityPredecessor" }, publicationOnly);
+                    // Pinned from campaigns 676d88b6 and a83952b9: carried provenance the cold open cannot check
+                    // (see ARTIFACTS.md). This root is unseeded, so its profile is the opening document's.
+                    CollectionAssert.AreEqual(new[] { "PriorRoot", "PriorTranscript", "OpportunityPredecessor", "ScheduleProfile" }, publicationOnly);
+                    // A seeded root's profile is the configured two-floor profile: claiming seeded with another
+                    // profile is refused by the cold open.
+                    {
+                        var seededField = fields.Single(item => item.Name == "ScheduleSeeded");
+                        var profileField = fields.Single(item => item.Name == "ScheduleProfile");
+                        Assert.That(parsed.Payload[seededField.Start], Is.EqualTo(0));
+                        Assert.That(parsed.Payload[profileField.Start], Is.EqualTo(0));
+                        string other = LivingDungeonForegroundConfig.ProfileId;
+                        Assert.That(other, Is.Not.EqualTo(LivingDungeonForegroundConfig.TwoFloorProfileId));
+                        var seeded = (byte[])parsed.Payload.Clone();
+                        seeded[seededField.Start] = 1;
+                        seeded = seeded.Take(profileField.Start).Append((byte)1).Concat(BitConverter.GetBytes(Encoding.UTF8.GetByteCount(other)))
+                            .Concat(Encoding.UTF8.GetBytes(other)).Concat(seeded.Skip(profileField.Start + 1)).ToArray();
+                        Assert.That(Refused(ManifestFrame(candidate, _ => FineCodecFrame.Write(parsed.Kind, parsed.KindVersion, parsed.References, seeded)),
+                            records), Is.True, "A seeded root with another profile is refused by the cold open.");
+                    }
 
                     // The old-root branch: an exact copy of the committed predecessor and its receipt.
                     string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
