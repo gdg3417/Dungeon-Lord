@@ -78,7 +78,7 @@
 ]},
 {"Type":"DungeonBuilder.M0.RunHistoryState","Kind":"class","Fields":[
 {"Name":"NextRunSequence","Encoding":"i32"},
-{"Name":"LatestOutcome","Encoding":"object:DungeonBuilder.M0.RunOutcomeRecord"},
+{"Name":"LatestOutcome","Encoding":"alias-of-last-or-object:DungeonBuilder.M0.RunOutcomeRecord","Target":"RecentOutcomes"},
 {"Name":"RecentOutcomes","Encoding":"array:object:DungeonBuilder.M0.RunOutcomeRecord","Bound":"save.raw.array"}
 ]},
 {"Type":"DungeonBuilder.M0.ResearchPendingState","Kind":"class","Fields":[

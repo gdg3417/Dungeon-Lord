@@ -238,6 +238,122 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.EqualTo(FineCodec.SharedReferenceReason));
         }
 
+        // Owner-approved design addition (2026-12-19): RunHistoryState.LatestOutcome is a conditional alias of the
+        // last RecentOutcomes entry. One shared-reference check covers every record of a runtime.
+        static SaveData WithAppended(out RunOutcomeRecord appended)
+        {
+            var runtime = Runtime();
+            Assume.That(runtime.runHistory?.RecentOutcomes?.Length > 0, Is.True);
+            appended = FineRuntimeCodecTests.Runtime().runHistory.RecentOutcomes[0];
+            appended.RunId = "run.appended";
+            runtime.runHistory.AppendOutcome(appended, 100);
+            Assert.That(runtime.runHistory.LatestOutcome, Is.SameAs(runtime.runHistory.RecentOutcomes.Last()));
+            return runtime;
+        }
+
+        static SaveData SplitRoundTrip(SaveData runtime)
+        {
+            var limits = FineRootTestLimits.Production;
+            var sink = new CandidateRecordResolver(limits.Store);
+            return FineRootRecords.ReadBasis(sink, FineRootRecords.Basis(sink, runtime, limits), limits);
+        }
+
+        [Test]
+        public void LatestOutcomeThatIsTheLastHistoryEntryIsReconnectedAndAnyOtherIsWrittenInFull()
+        {
+            var bounds = FineRootTestLimits.Production.Codec;
+            // Flag set: the same object. Its body is omitted and both decoders reconnect it.
+            var aliased = WithAppended(out _);
+            byte[] encoded = FineRootRecords.Full(aliased, bounds);
+            foreach (var restored in new[] { FineRootRecords.ReadFull(encoded, bounds), SplitRoundTrip(aliased) })
+            {
+                Assert.That(restored.runHistory.LatestOutcome, Is.SameAs(restored.runHistory.RecentOutcomes.Last()));
+                CollectionAssert.AreEqual(encoded, FineRootRecords.Full(restored, bounds));
+            }
+            // Flag clear: a distinct latest outcome with equal content is written in full and stays distinct.
+            var distinct = WithAppended(out _);
+            distinct.runHistory.LatestOutcome = FineRootRecords.ReadFull(FineRootRecords.Full(distinct, bounds), bounds)
+                .runHistory.RecentOutcomes.Last();
+            Assert.That(distinct.runHistory.LatestOutcome, Is.Not.SameAs(distinct.runHistory.RecentOutcomes.Last()));
+            byte[] full = FineRootRecords.Full(distinct, bounds);
+            Assert.That(full.Length, Is.GreaterThan(encoded.Length), "the body is written when it is not the same object");
+            foreach (var restored in new[] { FineRootRecords.ReadFull(full, bounds), SplitRoundTrip(distinct) })
+            {
+                Assert.That(restored.runHistory.LatestOutcome, Is.Not.SameAs(restored.runHistory.RecentOutcomes.Last()));
+                CollectionAssert.AreEqual(full, FineRootRecords.Full(restored, bounds));
+            }
+            // A flag set over an empty history is refused on decode.
+            Assert.Throws<FineCodecException>(() => FineCodecCapture.ReadLastAlias(Array.Empty<RunOutcomeRecord>()));
+            Assert.Throws<FineCodecException>(() => FineCodecCapture.ReadLastAlias<RunOutcomeRecord>(null));
+        }
+
+        [Test]
+        public void ASharedObjectAcrossTheRecordsOfOneRuntimeIsRefused()
+        {
+            var limits = FineRootTestLimits.Production;
+            void Refused(SaveData runtime, string because)
+            {
+                var error = Assert.Throws<FineCodecException>(() =>
+                    FineRootRecords.Basis(new CandidateRecordResolver(limits.Store), runtime, limits), because);
+                Assert.That(error.Message, Is.EqualTo(FineCodec.SharedReferenceReason), because);
+            }
+            // The latest outcome shared with an earlier history record (global record and history record).
+            var earlier = WithAppended(out _);
+            earlier.runHistory.LatestOutcome = earlier.runHistory.RecentOutcomes[0];
+            Refused(earlier, "latest outcome shared with a history entry that is not the last");
+            // One outcome in two history records.
+            var twice = WithAppended(out var appended);
+            twice.runHistory.RecentOutcomes[0] = appended;
+            Refused(twice, "one outcome in two history records");
+            // A non-empty array shared between two history records.
+            var inner = WithAppended(out _);
+            var outcomes = inner.runHistory.RecentOutcomes;
+            Assume.That(outcomes[0].LootExtractionSummary != null && outcomes[outcomes.Length - 1].LootExtractionSummary != null, Is.True);
+            outcomes[0].LootExtractionSummary.LostItemIds = new[] { "item.shared" };
+            outcomes[outcomes.Length - 1].LootExtractionSummary.LostItemIds = outcomes[0].LootExtractionSummary.LostItemIds;
+            Refused(inner, "a non-empty array shared across history records");
+            // A part of floor A's record shared into floor B's record (two runtime-floor records).
+            var floor = Runtime();
+            var floors = floor.validatedCanonicalSpatialState.Floors;
+            var part = FineExactRuntime.Fields(typeof(SavedSpatialFloor)).FirstOrDefault(f => FineCodecGenerator.IsEncoded(f) &&
+                !f.FieldType.IsValueType && f.FieldType != typeof(string) && f.GetValue(floors[0]) is object value &&
+                !(value is Array array && array.Length == 0));
+            Assume.That(part, Is.Not.Null);
+            part.SetValue(floors[1], part.GetValue(floors[0]));
+            Refused(floor, "one object in two floor records");
+        }
+
+        // Equivalence: a restored runtime takes the completed run's fingerprint update exactly as the uninterrupted
+        // twin does, history entry included. Before the alias, a restore split the two objects (v1 did too).
+        [Test]
+        public void FingerprintUpdateAfterRestoreMatchesTheUninterruptedTwinIncludingTheHistoryEntry()
+        {
+            var bounds = FineRootTestLimits.Production.Codec;
+            var twin = WithAppended(out _);
+            var restoredFull = FineRootRecords.ReadFull(FineRootRecords.Full(WithAppended(out _), bounds), bounds);
+            var restoredSplit = SplitRoundTrip(WithAppended(out _));
+            foreach (var runtime in new[] { twin, restoredFull, restoredSplit })
+            {
+                DetachedCanonicalWriteAuthority.RecordLayoutFingerprint(runtime, "layout.fingerprint");
+                DetachedCanonicalWriteAuthority.RecordCorridorFingerprint(runtime, "corridor.fingerprint");
+            }
+            foreach (var restored in new[] { restoredFull, restoredSplit })
+            {
+                Assert.That(FineRootRecords.Same(twin, restored, bounds), Is.True);
+                foreach (var outcome in new[] { restored.runHistory.LatestOutcome, restored.runHistory.RecentOutcomes.Last() })
+                {
+                    Assert.That(outcome.PresentationLayoutFingerprint, Is.EqualTo(twin.runHistory.RecentOutcomes.Last().PresentationLayoutFingerprint));
+                    Assert.That(outcome.PresentationCorridorFingerprint, Is.EqualTo(twin.runHistory.RecentOutcomes.Last().PresentationCorridorFingerprint));
+                }
+                Assert.That(restored.runHistory.RecentOutcomes.Last().PresentationLayoutFingerprint, Is.EqualTo("layout.fingerprint"));
+            }
+            // Control: had the restore split the two objects, the history entry would miss the update.
+            var split = WithAppended(out _);
+            split.runHistory.LatestOutcome = FineRootRecords.ReadFull(FineRootRecords.Full(split, bounds), bounds).runHistory.RecentOutcomes.Last();
+            DetachedCanonicalWriteAuthority.RecordLayoutFingerprint(split, "layout.fingerprint");
+            Assert.That(split.runHistory.RecentOutcomes.Last().PresentationLayoutFingerprint, Is.Not.EqualTo("layout.fingerprint"));
+        }
+
         [Test]
         public void UnknownKindsVersionsAndMissingRecordsAreRefused()
         {

@@ -7,7 +7,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     internal static partial class FineRuntimeCodec
     {
-        internal const string SchemaSha256 = "f61a35df1fa0b5e4b6ca195d76182170802a281d51caffab886b1b50950e935c";
+        internal const string SchemaSha256 = "a4bf8954f99f7d6d970edb71e19bfb652ca469c22933936b6fb2a6825f446a0b";
         internal const int TypeCount = 54;
 
         private static readonly int[] E_Gameplay_DungeonSpatial_CanonicalSpatialCreationKind = { 1, 2 };
@@ -444,7 +444,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!c.Enter(w, v, typeof(global::DungeonBuilder.M0.RunHistoryState))) return;
             w.I32(v.NextRunSequence);
-            W_RunOutcomeRecord(w, c, v.LatestOutcome);
+            if (!FineCodecCapture.WriteLastAlias(w, v.LatestOutcome, v.RecentOutcomes))
+                W_RunOutcomeRecord(w, c, v.LatestOutcome);
             {
                 var a49 = v.RecentOutcomes;
                 if (c.Enter(w, a49, typeof(global::DungeonBuilder.M0.RunOutcomeRecord[])))
@@ -463,7 +464,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!r.Presence()) return null;
             var v = new global::DungeonBuilder.M0.RunHistoryState();
             v.NextRunSequence = r.I32();
-            v.LatestOutcome = R_RunOutcomeRecord(r, b);
+            bool lastLatestOutcome = r.Presence();
+            if (!lastLatestOutcome)
+                v.LatestOutcome = R_RunOutcomeRecord(r, b);
             if (r.Presence())
             {
                 int n51 = r.Count(b.ArrayElements, 1);
@@ -475,6 +478,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 v.RecentOutcomes = a52;
             }
             else v.RecentOutcomes = null;
+            if (lastLatestOutcome) v.LatestOutcome = FineCodecCapture.ReadLastAlias(v.RecentOutcomes);
             return v;
         }
 

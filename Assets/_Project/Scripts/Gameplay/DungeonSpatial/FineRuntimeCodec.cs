@@ -57,6 +57,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Decode's array constructor: every zero-length array is the shared Array.Empty<T>() (see Enter).
         internal static T[] NewArray<T>(int length) => length == 0 ? Array.Empty<T>() : new T[length];
 
+        // Conditional alias of the last element of an array of the same owner (owner-approved design addition,
+        // 2026-12-19: RunHistoryState.LatestOutcome is the last RecentOutcomes entry after AppendOutcome). The flag
+        // says whether the value is that same object; if so its body is omitted and decode reconnects it. Otherwise
+        // the value is written in full and must not be shared with anything else in the capture.
+        internal static bool WriteLastAlias<T>(FineCodecWriter writer, T value, T[] items) where T : class
+        {
+            bool same = value != null && items != null && items.Length > 0 && ReferenceEquals(value, items[items.Length - 1]);
+            writer.Presence(same);
+            return same;
+        }
+
+        internal static T ReadLastAlias<T>(T[] items) where T : class =>
+            items != null && items.Length > 0 && items[items.Length - 1] != null
+                ? items[items.Length - 1] : throw new FineCodecException(FineCodec.InvalidReason);
+
         internal static void Alias(object alias, object target)
         {
             if (!ReferenceEquals(alias, target)) throw new FineCodecException(FineCodec.SharedReferenceReason);

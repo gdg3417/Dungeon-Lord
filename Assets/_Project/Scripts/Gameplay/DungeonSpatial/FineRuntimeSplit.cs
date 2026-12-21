@@ -45,7 +45,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal sealed class GlobalPart
         {
             internal SaveData Value;
-            internal bool Floors, Lifecycle, Corridor, Branch, Knowledge, History;
+            internal bool Floors, Lifecycle, Corridor, Branch, Knowledge, History, LatestIsLast;
         }
 
         internal sealed class FloorPart
@@ -132,7 +132,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (c.Enter(w, history, typeof(RunHistoryState)))
             {
                 w.I32(history.NextRunSequence);
-                W_RunOutcomeRecord(w, c, history.LatestOutcome);
+                // Conditional alias: the latest outcome is usually the last history record itself.
+                if (!FineCodecCapture.WriteLastAlias(w, history.LatestOutcome, history.RecentOutcomes))
+                    W_RunOutcomeRecord(w, c, history.LatestOutcome);
                 // Presence only: the entries are history records, referenced after the payload.
                 if (c.Enter(w, history.RecentOutcomes, typeof(RunOutcomeRecord[])))
                 {
@@ -248,7 +250,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             v.structureRuntime = R_Gameplay_Structures_StructureRuntimeState(r, b);
             if (r.Presence())
             {
-                v.runHistory = new RunHistoryState { NextRunSequence = r.I32(), LatestOutcome = R_RunOutcomeRecord(r, b) };
+                v.runHistory = new RunHistoryState { NextRunSequence = r.I32() };
+                part.LatestIsLast = r.Presence();
+                if (!part.LatestIsLast) v.runHistory.LatestOutcome = R_RunOutcomeRecord(r, b);
                 part.History = r.Presence();
             }
             v.researchPending = R_ResearchPendingState(r, b);
@@ -326,6 +330,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (!global.History && history != null || global.History && history == null) throw new FineCodecException(FineCodec.InvalidReason);
                 v.runHistory.RecentOutcomes = history;
+                if (global.LatestIsLast) v.runHistory.LatestOutcome = FineCodecCapture.ReadLastAlias(history);
             }
             else if (history != null) throw new FineCodecException(FineCodec.InvalidReason);
             v.canonicalSpatialAuthority = state?.Authority;

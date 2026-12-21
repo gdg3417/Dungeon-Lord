@@ -37,6 +37,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     (nameof(SaveData.validatedCanonicalSpatialState), nameof(DetachedCanonicalSpatialSaveState.Floors)),
             };
 
+        // Rule 1 addition (owner-approved, 2026-12-19): a conditional alias of the last element of an array field
+        // of the same owner, written as a flag and, when it is not that same object, in full.
+        private static readonly Dictionary<(Type, string), string> LastAliases = new Dictionary<(Type, string), string>
+        {
+            [(typeof(RunHistoryState), nameof(RunHistoryState.LatestOutcome))] = nameof(RunHistoryState.RecentOutcomes),
+        };
+
         // Rule 2: capture checks the schema names, by type.
         private static readonly Dictionary<Type, string> CaptureChecks = new Dictionary<Type, string>
         {
@@ -78,15 +85,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             throw new InvalidOperationException("No string source for " + field.DeclaringType.FullName + "." + field.Name);
         }
 
-        private enum Role { Encoded, Alias, Absent, Excluded }
+        private enum Role { Encoded, Alias, LastAlias, Absent, Excluded }
 
         // For the tests' deterministic filler: the positions the codec writes.
-        internal static bool IsEncoded(FieldInfo field) => RoleOf(field) == Role.Encoded;
+        internal static bool IsEncoded(FieldInfo field) => RoleOf(field) == Role.Encoded || RoleOf(field) == Role.LastAlias;
 
         private static Role RoleOf(FieldInfo field)
         {
             var key = (field.DeclaringType, field.Name);
             if (Aliases.ContainsKey(key)) return Role.Alias;
+            if (LastAliases.ContainsKey(key)) return Role.LastAlias;
             if (FineExactRuntime.Absent.ContainsKey(key)) return Role.Absent;
             if (FineExactRuntime.Excluded.ContainsKey(key)) return Role.Excluded;
             if (FineExactRuntime.Channels.ContainsKey(key) || FineExactRuntime.IsSerialized(field)) return Role.Encoded;
@@ -161,7 +169,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 if (order.Contains(type)) continue;
                 order.Add(type);
                 foreach (var field in FineExactRuntime.Fields(type))
-                    if (RoleOf(field) == Role.Encoded) Reach(field.FieldType);
+                    if (RoleOf(field) == Role.Encoded || RoleOf(field) == Role.LastAlias) Reach(field.FieldType);
             }
 
             var code = new StringBuilder();
@@ -290,6 +298,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         var alias = Aliases[(field.DeclaringType, field.Name)];
                         entry.Append(",\"Encoding\":\"alias\",\"Target\":\"" + alias.Holder + "." + alias.Member + "\"");
                     }
+                    else if (role == Role.LastAlias)
+                        entry.Append(",\"Encoding\":\"alias-of-last-or-" + Token(field.FieldType) + "\",\"Target\":\"" +
+                            LastAliases[(field.DeclaringType, field.Name)] + "\"");
                     else if (role == Role.Absent) entry.Append(",\"Encoding\":\"absent\"");
                     else if (role == Role.Excluded) entry.Append(",\"Encoding\":\"excluded\"");
                     else
@@ -322,6 +333,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         var alias = Aliases[(field.DeclaringType, field.Name)];
                         B("            FineCodecCapture.Alias(v." + field.Name + ", v." + alias.Holder + "?." + alias.Member + ");");
                     }
+                    else if (role == Role.LastAlias)
+                    {
+                        B("            if (!FineCodecCapture.WriteLastAlias(w, v." + field.Name + ", v." + LastAliases[(field.DeclaringType, field.Name)] + "))");
+                        Write("                ", field.FieldType, "v." + Access(field));
+                    }
                     else if (role == Role.Absent) B("            FineCodecCapture.Absent(v." + field.Name + ");");
                     else if (role == Role.Encoded) Write("            ", field.FieldType, "v." + Access(field));
                 }
@@ -341,6 +357,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 {
                     Role role = RoleOf(field);
                     if (role == Role.Encoded) Read("            ", field.FieldType, "v." + Access(field));
+                    else if (role == Role.LastAlias)
+                    {
+                        B("            bool last" + field.Name + " = r.Presence();");
+                        B("            if (!last" + field.Name + ")");
+                        Read("                ", field.FieldType, "v." + Access(field));
+                    }
                     else if (role == Role.Absent) B("            v." + field.Name + " = null;");
                 }
                 foreach (var field in fields.Where(f => RoleOf(f) == Role.Alias))
@@ -348,6 +370,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var alias = Aliases[(field.DeclaringType, field.Name)];
                     B("            v." + field.Name + " = v." + alias.Holder + "?." + alias.Member + ";");
                 }
+                foreach (var field in fields.Where(f => RoleOf(f) == Role.LastAlias))
+                    B("            if (last" + field.Name + ") v." + field.Name + " = FineCodecCapture.ReadLastAlias(v." +
+                        LastAliases[(field.DeclaringType, field.Name)] + ");");
                 B("            return v;");
                 B("        }");
                 if (t + 1 < order.Count) B("");

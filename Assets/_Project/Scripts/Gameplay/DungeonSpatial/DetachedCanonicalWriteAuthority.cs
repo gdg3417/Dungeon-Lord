@@ -361,11 +361,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if (!StructuralEditService.TryFingerprint(owned.State, limits.Canonical, out var presentationFingerprint))
                     return Failure(invalid);
-                candidate.runHistory.LatestOutcome.PresentationLayoutFingerprint = presentationFingerprint;
+                RecordLayoutFingerprint(candidate, presentationFingerprint);
                 if (!DungeonBuilder.M0.Gameplay.RunSimulation.RunTransientEvidence.TryCorridorFingerprint(
                     candidate.runHistory.LatestOutcome, owned.CorridorContent, limits.Canonical, out var corridorFingerprint))
                     return Failure(invalid);
-                candidate.runHistory.LatestOutcome.PresentationCorridorFingerprint = corridorFingerprint;
+                RecordCorridorFingerprint(candidate, corridorFingerprint);
             }
             catch (Exception error)
             {
@@ -751,6 +751,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 error is InvalidOperationException || error is OverflowException)
             { return NativeRefusal(error, RecoveryEpisode.Invalid); }
         }
+
+        // The completed run's presentation fingerprints, written through the latest outcome. After AppendOutcome
+        // that is the last history entry itself, and the occupied root's conditional alias keeps it one object.
+        internal static void RecordLayoutFingerprint(SaveData candidate, string fingerprint) =>
+            candidate.runHistory.LatestOutcome.PresentationLayoutFingerprint = fingerprint;
+
+        internal static void RecordCorridorFingerprint(SaveData candidate, string fingerprint) =>
+            candidate.runHistory.LatestOutcome.PresentationCorridorFingerprint = fingerprint;
 
         // Inactive in production: the native successor has no production caller.
         internal static NativeCanonicalSaveResult TransitionOccupiedFineRoot(string path, ISpatialMigrationFileSystem files,
