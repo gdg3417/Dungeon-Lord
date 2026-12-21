@@ -251,7 +251,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 var context = NewContext(Time);
                 var watch = Stopwatch.StartNew();
-                var open = new DetachedCanonicalWriteAuthority.FineColdOpen(Path, Files, context, Profile);
+                var open = new DetachedCanonicalWriteAuthority.FineColdOpen(Path, Files, context, Profile, Held(Path, Files));
                 grants = 1;
                 while (!open.Continue(11)) Assert.That(++grants, Is.LessThan(2000000));
                 milliseconds = watch.Elapsed.TotalMilliseconds;

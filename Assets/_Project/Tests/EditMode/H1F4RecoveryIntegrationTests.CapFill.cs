@@ -47,7 +47,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bench.Context = bench.NewContext(bench.Time);
             bench.Roots = 0;
             // Cold open with the bench's own context: the continuation lease is bound to the context that opened it.
-            var open = new DetachedCanonicalWriteAuthority.FineColdOpen(bench.Path, bench.Files, bench.Context, bench.Profile);
+            var open = new DetachedCanonicalWriteAuthority.FineColdOpen(bench.Path, bench.Files, bench.Context, bench.Profile, Held(bench.Path, bench.Files));
             int grants = 1;
             while (!open.Continue(11)) Assert.That(++grants, Is.LessThan(2000000));
             Assert.That(open.Result.IsSuccess, Is.True, open.Result.Reason);

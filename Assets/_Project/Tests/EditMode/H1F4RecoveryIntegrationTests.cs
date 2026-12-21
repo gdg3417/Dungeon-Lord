@@ -3375,7 +3375,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
             CollectionAssert.AreEqual(old, files.ReadAllBytes(fixture.ActivePath));
 
-            var pausedOpen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile);
+            var pausedOpen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile, Held(path, files));
             Assert.That(pausedOpen.Continue(1), Is.False);
             Assert.That(pausedOpen.Result, Is.Null, "A work grant cannot publish reconstruction in progress.");
             CollectionAssert.AreEqual(exact, files.ReadAllBytes(path));
@@ -3393,7 +3393,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(processed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(1));
             while (!pausedOpen.Continue(1)) { }
             Assert.That(pausedOpen.Result?.IsSuccess, Is.False, "The active publication changed while validation was paused.");
-            var resumed = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile);
+            var resumed = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile, Held(path, files));
             int grants = 0;
             while (!resumed.Continue(1)) grants++;
             Assert.That(grants, Is.GreaterThan(1));
@@ -3791,7 +3791,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 freshContext.BindRecoveryInputs(inputs);
                 freshContext.BindFineNative(manifest, restart, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
-                var opening = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, freshContext, fixture.Profile);
+                var opening = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, freshContext, fixture.Profile, Held(path, files));
                 int grants = 1;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 while (!opening.Continue(16))
@@ -4463,7 +4463,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     {
                         var liveBytes = live.Session.GetCurrentBytes();
                         var coldContext = Context(floors, time);
-                        var check = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
+                        var check = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile, Held(path, files));
                         elapsed.Restart();
                         int grants = 1;
                         while (!check.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
@@ -4841,7 +4841,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     CollectionAssert.AreEqual(priorReceipt, files.ReadAllBytes(receiptPath));
                     CollectionAssert.AreEqual(candidate, files.ReadAllBytes(path));
                     liveContext = Context(floors, time);
-                    var reopened = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, liveContext, fixture.Profile);
+                    var reopened = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, liveContext, fixture.Profile, Held(path, files));
                     grants = 1;
                     while (!reopened.Continue(11)) Assert.That(++grants, Is.LessThan(50000));
                     Assert.That(reopened.Result.IsSuccess, Is.True, reopened.Result.Reason);
@@ -5076,7 +5076,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(receipt.Candidate, Is.EqualTo(SpatialContractSha256.Compute(actual)));
 
                     var coldContext = Context(floors, time);
-                    var cold = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
+                    var cold = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile, Held(path, files));
                     var recovery = System.Diagnostics.Stopwatch.StartNew();
                     int grants = 1;
                     while (!cold.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
@@ -5114,7 +5114,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     byte[] previous = live.Session.GetCurrentBytes();
                     var coldContext = Context(floors, time);
                     var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                    var reopen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
+                    var reopen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile, Held(path, files));
                     int grants = 1;
                     while (!reopen.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
                     Assert.That(reopen.Result.IsSuccess, Is.True, reopen.Result.Reason);

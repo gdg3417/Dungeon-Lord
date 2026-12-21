@@ -243,7 +243,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 RestoreDirectory(directory, stage.Files);
                 var context = bench.NewContext(bench.Time);
-                var open = new DetachedCanonicalWriteAuthority.FineColdOpen(bench.Path, bench.Files, context, bench.Profile);
+                var open = new DetachedCanonicalWriteAuthority.FineColdOpen(bench.Path, bench.Files, context, bench.Profile, Held(bench.Path, bench.Files));
                 int grants = 1;
                 while (!open.Continue(11)) Assert.That(++grants, Is.LessThan(2000000));
                 Assert.That(open.Result.IsSuccess, Is.True, stage.Stage + ": " + open.Result.Reason);
