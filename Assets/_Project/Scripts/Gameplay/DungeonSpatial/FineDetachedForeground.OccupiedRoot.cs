@@ -101,9 +101,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal long RootFundingRevision => confirmed.FundingRevision;
 
-        // The complete runtime record. Only the four coordinator-owned aliases of
-        // the validated spatial view and the canonical side authorities exist; the
-        // other non-serialized members are never held by a coordinator runtime.
+        // The complete runtime in fine.codec.v1: exact bits, nulls and order. Only the coordinator-owned
+        // aliases of the validated spatial view and the canonical side authorities exist; the other
+        // non-serialized members are never held by a coordinator runtime.
         private static byte[] RecordRuntime(SaveData runtime)
         {
             var spatial = runtime.validatedCanonicalSpatialState;
@@ -112,71 +112,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ReferenceEquals(runtime.canonicalSpatialAuthority, spatial.Authority) ||
                 !ReferenceEquals(runtime.spatialFloors, spatial.Floors))
                 throw new InvalidOperationException(RootInvalid);
-            string main = JsonUtility.ToJson(runtime), place = JsonUtility.ToJson(spatial);
-            bool pending = runtime.researchPending == null, progress = runtime.researchProgress == null;
-            bool blueprint = runtime.researchBlueprint == null, summary = runtime.lastOfflineSummary == null;
-            string corridor = runtime.corridorContent == null ? null : JsonUtility.ToJson(runtime.corridorContent);
-            string branch = runtime.sharedBranchKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedBranchKnowledge);
-            string floor = runtime.sharedFloorKnowledge == null ? null : JsonUtility.ToJson(runtime.sharedFloorKnowledge);
-            // The text alone is not exact: carry the bits of every serialized floating-point value and the
-            // nulls the text cannot express, read from the live runtime along the shape a decode of this text
-            // reproduces.
-            var decoded = DecodeRuntime(main, pending, progress, blueprint, summary, place, corridor, branch, floor);
-            var exact = FineExactRuntime.Collect(ExactRoots(decoded).Zip(ExactRoots(runtime), (d, l) => (d, l)));
-            return RunCheckpointCodec.Bytes(writer =>
-            {
-                RunCheckpointCodec.Text(writer, main);
-                writer.Write(pending); writer.Write(progress);
-                writer.Write(blueprint); writer.Write(summary);
-                RunCheckpointCodec.Text(writer, place);
-                RunCheckpointCodec.Text(writer, corridor);
-                RunCheckpointCodec.Text(writer, branch);
-                RunCheckpointCodec.Text(writer, floor);
-                FineExactRuntime.Write(writer, exact);
-            });
+            return FineRootRecords.Full(runtime, FineCodecBounds.InProcess);
         }
 
-        // The serialized graphs of a runtime record, in record order.
-        private static object[] ExactRoots(SaveData runtime) => new object[] {
-            runtime, runtime.validatedCanonicalSpatialState, runtime.corridorContent,
-            runtime.sharedBranchKnowledge, runtime.sharedFloorKnowledge };
-
+        // Strict: the record must be the exact encoding of what it restores.
         private static SaveData ReadRuntime(byte[] bytes)
         {
-            using var reader = new BinaryReader(new MemoryStream(bytes, false), RootEncoding, false);
-            string main = RunCheckpointCodec.Text(reader);
-            bool pending = RunCheckpointCodec.Flag(reader), progress = RunCheckpointCodec.Flag(reader);
-            bool blueprint = RunCheckpointCodec.Flag(reader), summary = RunCheckpointCodec.Flag(reader);
-            string spatial = RunCheckpointCodec.Text(reader), corridor = RunCheckpointCodec.Text(reader);
-            string branch = RunCheckpointCodec.Text(reader), floor = RunCheckpointCodec.Text(reader);
-            var exact = FineExactRuntime.Read(reader, bytes.Length);
-            RunCheckpointCodec.End(reader);
-            var runtime = DecodeRuntime(main, pending, progress, blueprint, summary, spatial, corridor, branch, floor);
-            FineExactRuntime.Apply(ExactRoots(runtime), exact);
-            // Strict: the record must be the exact encoding of what it restores, bits and nulls included.
-            if (!bytes.AsSpan().SequenceEqual(RecordRuntime(runtime))) throw new InvalidDataException(RootInvalid);
-            return runtime;
-        }
-
-        private static SaveData DecodeRuntime(string main, bool pending, bool progress, bool blueprint, bool summary,
-            string spatial, string corridor, string branch, string floor)
-        {
-            if (main == null || spatial == null) throw new InvalidDataException(RootInvalid);
-            var runtime = JsonUtility.FromJson<SaveData>(main);
-            if (runtime == null) throw new InvalidDataException(RootInvalid);
-            if (pending) runtime.researchPending = null;
-            if (progress) runtime.researchProgress = null;
-            if (blueprint) runtime.researchBlueprint = null;
-            if (summary) runtime.lastOfflineSummary = null;
-            var state = JsonUtility.FromJson<DetachedCanonicalSpatialSaveState>(spatial) ?? throw new InvalidDataException(RootInvalid);
-            runtime.validatedCanonicalSpatialState = state;
-            runtime.canonicalSpatialAuthority = state.Authority;
-            runtime.spatialFloors = state.Floors;
-            if (corridor != null)
-                runtime.corridorContent = PhaseFiveSaveContracts.Canonicalize(
-                    JsonUtility.FromJson<CorridorContentAuthority>(corridor) ?? throw new InvalidDataException(RootInvalid));
-            if (branch != null) runtime.sharedBranchKnowledge = JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(branch);
-            if (floor != null) runtime.sharedFloorKnowledge = JsonUtility.FromJson<SharedFloorKnowledgeAuthority>(floor);
+            var runtime = FineRootRecords.ReadFull(bytes, FineCodecBounds.InProcess);
+            if (runtime.validatedCanonicalSpatialState == null) throw new InvalidDataException(RootInvalid);
             return runtime;
         }
 
@@ -557,8 +500,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var attempted = party.Attempted.OrderBy(item => item, StringComparer.Ordinal).ToArray();
             writer.Write(attempted.Length);
             foreach (string item in attempted) writer.Write(item);
-            writer.Write(party.Rewards.Count);
-            foreach (var reward in party.Rewards) RunCheckpointCodec.Text(writer, JsonUtility.ToJson(reward));
+            RunCheckpointCodec.Blob(writer, FineRuntimeCodec.Rewards(party.Rewards, RootLimits.Codec));
             writer.Write(party.Collected.Count);
             foreach (var pair in party.Collected.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             { writer.Write(pair.Key); writer.Write(pair.Value); }
@@ -822,14 +764,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             int attempted = RootCount(reader, maximum);
             for (int i = 0; i < attempted; i++)
                 if (!party.Attempted.Add(reader.ReadString())) throw new InvalidDataException(RootInvalid);
-            int rewards = RootCount(reader, maximum);
-            for (int i = 0; i < rewards; i++)
-            {
-                string json = RunCheckpointCodec.Text(reader) ?? throw new InvalidDataException(RootInvalid);
-                var reward = JsonUtility.FromJson<RunLootSummary>(json);
-                if (reward == null || JsonUtility.ToJson(reward) != json) throw new InvalidDataException(RootInvalid);
-                party.Rewards.Add(reward);
-            }
+            party.Rewards = FineRuntimeCodec.ReadRewards(RunCheckpointCodec.Blob(reader), RootLimits.Codec);
+            if (party.Rewards.Count > maximum) throw new InvalidDataException(RootInvalid);
             int collected = RootCount(reader, maximum);
             for (int i = 0; i < collected; i++)
                 if (!party.Collected.TryAdd(reader.ReadString(), reader.ReadInt32())) throw new InvalidDataException(RootInvalid);

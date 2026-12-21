@@ -300,6 +300,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             table = frame.References;
         }
 
+        // A bare in-process payload: no frame and no references.
+        internal FineCodecReader(byte[] payload)
+        {
+            stream = new MemoryStream(payload ?? throw new FineCodecException(FineCodec.InvalidReason), false);
+            reader = new BinaryReader(stream, FineCodec.StrictUtf8, true);
+            table = Array.Empty<FineRecordReference>();
+        }
+
         private long Remaining => stream.Length - stream.Position;
 
         private T Guard<T>(Func<T> read)

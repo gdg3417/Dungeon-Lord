@@ -224,10 +224,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static SaveData ReadFull(byte[] payload, FineCodecBounds bounds)
         {
-            var frame = FineCodecFrame.Read(FineCodecFrame.Write(FineRecordKind.Runtime, FineRecordKind.Version,
-                Array.Empty<FineRecordReference>(), payload ?? throw new InvalidDataException(Invalid)),
-                FineRecordKind.Runtime, FineRecordKind.Version, int.MaxValue, 0);
-            using var reader = new FineCodecReader(frame);
+            using var reader = new FineCodecReader(payload ?? throw new InvalidDataException(Invalid));
             var runtime = FineRuntimeCodec.Read(reader, bounds);
             reader.End();
             if (!Full(runtime, bounds).AsSpan().SequenceEqual(payload)) throw new InvalidDataException(Invalid);

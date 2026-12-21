@@ -34,7 +34,7 @@ Soak cases are marked **S**. Regular cases are marked **R**. A requirement liste
 | Item | Proven by |
 | --- | --- |
 | Independent causal verification before publication | **R** the stale and competing test and **R** the interruption test (`Verified` and `Proves` gate every publication); **S** every soak driver publishes only through a verified transition |
-| Exact restoration | **R** `OccupiedRootRuntimeRecordIsBitExactWhereTheCodecIsNot`, `ManaReserveLastBitChangesTheRecordAndIsRestored`, `MalformedExactTableAndUncarriedMembersFailClosed`, `NestedNullsAreRestoredExactlyByTheRootAndByEveryFork`, `EveryRuntimeFieldIsSerializedCarriedOrJustified`; **S** the cold reopens above |
+| Exact restoration | **R** `OccupiedRootRuntimeRecordIsBitExactWhereTheCodecIsNot`, `ManaReserveLastBitChangesTheRecordAndIsRestored`, `MalformedRuntimeRecordAndUncarriedMembersFailClosed`, `NestedNullsAreRestoredExactlyByTheRootAndByEveryFork`, `EveryRuntimeFieldIsSerializedCarriedOrJustified`; **S** the cold reopens above |
 | Existing H1 authority (`fine.h1.accepted-input.root-transition.v1` receipt) | **R** the stale and competing test (the receipt binds the prior transcript) and the interruption test (the receipt names the head or the root) |
 | Complete dependency preservation | **R** the exact-runtime tests; **S** the growth case (rooted branch equals the no-root twin) |
 | Equivalent future execution | **S** the growth case; **R** `H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis` (`QualifyOccupiedRoot` and `ProvesOccupiedTransition`) |

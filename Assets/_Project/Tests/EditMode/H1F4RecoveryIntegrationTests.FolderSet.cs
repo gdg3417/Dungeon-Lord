@@ -261,7 +261,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Revision 3, section 4 and section 10 item 4 (C2): a record that vanishes after the store's re-read and
         // before H1's readback is caught by the readback's own disk closure check, not by an earlier cached
         // validation. The publication is refused, the committed head and its receipt stay, and recovery reopens it.
-        [Test, Timeout(3600000)]
+        [Test, Timeout(600000)]
         public void H1FineRootReadbackThatFindsARecordMissingOnDiskRefusesAndDoesNotRetire()
         {
             var bench = OccupiedRootBench.Build();
@@ -302,7 +302,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Revision 3, section 5 and section 10 items 5 and 6: deletion needs the lock, refuses an invalid folder set or
         // an outstanding recovery obligation with every byte kept, and deletes a valid occupied folder set at every
         // crash point, resuming from the tombstone.
-        [Test, Timeout(3600000)]
+        [Test, Timeout(600000)]
         public void H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint()
         {
             var bench = OccupiedRootBench.Build();

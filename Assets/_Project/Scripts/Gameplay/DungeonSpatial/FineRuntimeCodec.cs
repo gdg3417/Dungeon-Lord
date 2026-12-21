@@ -20,6 +20,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static FineCodecBounds From(SaveSpatialMigrationLimitsProfile profile) =>
             new FineCodecBounds(profile.Raw.MaximumArrayElements, profile.Raw.MaximumStringBytes);
+
+        // For encodings that never leave the process (forks, admission captures, identities, comparisons).
+        // Everything stored is written under the injected bounds above.
+        internal static readonly FineCodecBounds InProcess = new FineCodecBounds(int.MaxValue, int.MaxValue);
     }
 
     // One capture walk: exact runtime types, no shared references except the schema's declared aliases.
@@ -105,6 +109,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static RunOutcomeRecord ReadOutcome(FineCodecReader reader, FineCodecBounds bounds) =>
             R_RunOutcomeRecord(reader, bounds) ?? throw new FineCodecException(FineCodec.InvalidReason);
+
+        // An expedition's collected rewards, in collection order: one capture, so no object is shared between them.
+        internal static byte[] Rewards(IReadOnlyList<RunLootSummary> rewards, FineCodecBounds bounds)
+        {
+            var writer = new FineCodecWriter();
+            var capture = new FineCodecCapture(bounds);
+            writer.Count(rewards.Count, bounds.ArrayElements);
+            foreach (var reward in rewards)
+                W_RunLootSummary(writer, capture, reward ?? throw new FineCodecException(FineCodec.InvalidReason));
+            return writer.Payload();
+        }
+
+        internal static List<RunLootSummary> ReadRewards(byte[] payload, FineCodecBounds bounds)
+        {
+            using var reader = new FineCodecReader(payload);
+            int count = reader.Count(bounds.ArrayElements);
+            var rewards = new List<RunLootSummary>(count);
+            for (int i = 0; i < count; i++)
+                rewards.Add(R_RunLootSummary(reader, bounds) ?? throw new FineCodecException(FineCodec.InvalidReason));
+            reader.End();
+            if (!Rewards(rewards, bounds).AsSpan().SequenceEqual(payload)) throw new FineCodecException(FineCodec.NoncanonicalReason);
+            return rewards;
+        }
 
         // Rule 2: corridor content is canonical at capture; decode never normalizes.
         private static void CheckCanonicalCorridor(CorridorContentAuthority value)

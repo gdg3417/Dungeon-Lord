@@ -466,7 +466,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (CompletedRun == null ? other.CompletedRun == null : CompletedRun.SameAs(other.CompletedRun)) &&
                 Collections.Select(x => (x.Due, x.Collector, x.Node.Identity)).SequenceEqual(
                     other.Collections.Select(x => (x.Due, x.Collector, x.Node.Identity))) && Attempted.SetEquals(other.Attempted) &&
-                Rewards.Select(reward => JsonUtility.ToJson(reward)).SequenceEqual(other.Rewards.Select(reward => JsonUtility.ToJson(reward))) &&
+                SameBytes(FineRuntimeCodec.Rewards(Rewards, FineCodecBounds.InProcess),
+                    FineRuntimeCodec.Rewards(other.Rewards, FineCodecBounds.InProcess)) &&
                 (Motion == null ? other.Motion == null && SameBodies(FinalBodies, other.FinalBodies) :
                     other.Motion != null && Motion.CanonicalProjection().SequenceEqual(other.Motion.CanonicalProjection()));
 
@@ -997,7 +998,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 x => { writer.Write(x.Key); Cell(x.Value); });
             Ordered(party.Collections, x => { writer.Write(x.Due); writer.Write(x.Collector); writer.Write(x.Node.Identity); });
             Ordered(party.Attempted.OrderBy(x => x, StringComparer.Ordinal), writer.Write);
-            Ordered(party.Rewards, x => writer.Write(JsonUtility.ToJson(x)));
+            Projection(FineRuntimeCodec.Rewards(party.Rewards, FineCodecBounds.InProcess));
             Ordered(party.Collected.OrderBy(x => x.Key, StringComparer.Ordinal), x => { writer.Write(x.Key); writer.Write(x.Value); });
             Ordered(party.ReachedAssignments.OrderBy(x => x, StringComparer.Ordinal), writer.Write);
             Ordered(party.Rooms.OrderBy(x => x.Key.Floor).ThenBy(x => x.Key.Room), x =>
@@ -1177,7 +1178,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             serializationLimits = context.Limits.Serialized;
             inputs = context.RecoveryInputs;
             var config = inputs.Configuration;
-            var admissionRuntime = CopyRuntime(runtime);
+            var admissionRuntime = ImportRuntime(runtime);
             var continuity = (restored?.Continuity ?? owned.MonsterContinuity).Copy();
             var snapshot = owner == null && !nativeStart.HasValue ? null : Capture(admissionRuntime, continuity);
             sequence = restored?.OpeningSequence ?? Math.Max(1, runtime.runHistory.NextRunSequence);
@@ -2912,34 +2913,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (int floor in vacancies) state.Maintained[floor] = (state.VacancyEpisodes[floor], state.FundingRevision, state.ConditionRevisions[floor]);
         }
 
+        // Every coordinator fork is a decode of its source's exact encoding: field-for-field equal, including
+        // floating-point bits, nulls and the declared aliases, and sharing no mutable state with the source.
+        // Transient run evidence is dropped (FineExactRuntime.Excluded).
         private static SaveData CopyRuntime(SaveData source)
         {
-            var copy = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(source));
-            // JsonUtility materializes default subobjects for these absent members.
-            if (source.researchPending == null) copy.researchPending = null;
-            if (source.researchProgress == null) copy.researchProgress = null;
-            if (source.researchBlueprint == null) copy.researchBlueprint = null;
-            if (source.lastOfflineSummary == null) copy.lastOfflineSummary = null;
-            // These three references form the canonical passive resolver's
-            // validated floor view. Keep the complete alias set within the copy.
-            var spatial = JsonUtility.FromJson<DetachedCanonicalSpatialSaveState>(
-                JsonUtility.ToJson(source.validatedCanonicalSpatialState));
-            copy.validatedCanonicalSpatialState = spatial;
-            copy.canonicalSpatialAuthority = spatial.Authority;
-            copy.spatialFloors = spatial.Floors;
-            if (source.corridorContent != null)
-                copy.corridorContent = PhaseFiveSaveContracts.Canonicalize(source.corridorContent);
-            if (source.sharedBranchKnowledge != null)
-                copy.sharedBranchKnowledge = JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(JsonUtility.ToJson(source.sharedBranchKnowledge));
-            if (source.sharedFloorKnowledge != null)
-                copy.sharedFloorKnowledge = JsonUtility.FromJson<SharedFloorKnowledgeAuthority>(JsonUtility.ToJson(source.sharedFloorKnowledge));
-            // Native retention (2026-12-16): the text copies are not exact (last-bit doubles, nested nulls). Every
-            // fork restores the live bits and nulls, so a fork equals its source field for field. The corridor is
-            // a member-wise canonical copy, not a text copy, and needs no correction.
-            FineExactRuntime.Exact(new (object, object)[] {
-                (copy, source), (spatial, source.validatedCanonicalSpatialState),
-                (copy.sharedBranchKnowledge, source.sharedBranchKnowledge), (copy.sharedFloorKnowledge, source.sharedFloorKnowledge) });
+            using var reader = new FineCodecReader(FineRootRecords.Full(source, FineCodecBounds.InProcess));
+            var copy = FineRuntimeCodec.Read(reader, FineCodecBounds.InProcess);
+            reader.End();
             return copy;
+        }
+
+        // The runtime a coordinator opens from. A host runtime may also hold members that belong to the host
+        // save, and its spatial aliases are the host's own; a coordinator's runtime holds neither. The source
+        // is not changed.
+        private static SaveData ImportRuntime(SaveData source)
+        {
+            var view = source.WithoutHostState();
+            view.canonicalSpatialAuthority = view.validatedCanonicalSpatialState.Authority;
+            view.spatialFloors = view.validatedCanonicalSpatialState.Floors;
+            if (view.corridorContent != null) view.corridorContent = PhaseFiveSaveContracts.Canonicalize(view.corridorContent);
+            return CopyRuntime(view);
         }
 
         private byte[] ContinuityBytes(MonsterContinuityState continuity)

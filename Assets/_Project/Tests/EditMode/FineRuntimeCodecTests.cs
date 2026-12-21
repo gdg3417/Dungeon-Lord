@@ -128,6 +128,33 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(error.Reason, Is.EqualTo(reason));
         }
 
+        // Expedition rewards (P1 step 6): exact, nulls and order included, and strict on every truncation.
+        [Test]
+        public void RewardsRoundTripExactlyAndRefuseAnythingElse()
+        {
+            var bounds = Bounds();
+            RunLootSummary Reward(string table, params string[] items) => new RunLootSummary {
+                LootTableId = table, ResolverSeed = -7, ResolverSuccess = true, RollCount = 2, GeneratedItemIds = items,
+                TotalGeneratedWorldValue = 31, TotalGeneratedReserveCost = 5, TotalGeneratedTradeableWorldValue = 30 };
+            var live = new List<RunLootSummary> { Reward("loot.table.a", "loot.item.1", null, ""), Reward(null), Reward("", (string[])null) };
+            byte[] payload = FineRuntimeCodec.Rewards(live, bounds);
+            var restored = FineRuntimeCodec.ReadRewards(payload, bounds);
+            Assert.That(FineExactRuntime.Difference(live, restored), Is.Null);
+            CollectionAssert.AreEqual(payload, FineRuntimeCodec.Rewards(restored, FineCodecBounds.InProcess), "One encoding for storage and identity");
+            Assert.That(FineRuntimeCodec.ReadRewards(FineRuntimeCodec.Rewards(new List<RunLootSummary>(), bounds), bounds), Is.Empty);
+
+            CollectionAssert.AreNotEqual(FineRuntimeCodec.Rewards(new[] { Reward(null) }, bounds), FineRuntimeCodec.Rewards(new[] { Reward("") }, bounds),
+                "A null and an empty string are different rewards");
+            CollectionAssert.AreNotEqual(payload, FineRuntimeCodec.Rewards(new[] { live[1], live[0], live[2] }, bounds), "Collection order counts");
+            for (int length = 0; length < payload.Length; length++)
+                Assert.Throws<FineCodecException>(() => FineRuntimeCodec.ReadRewards(payload.Take(length).ToArray(), bounds), "Truncated at " + length);
+            Refused(() => FineRuntimeCodec.ReadRewards(payload.Concat(new byte[] { 0 }).ToArray(), bounds), FineCodec.InvalidReason);
+            Refused(() => FineRuntimeCodec.ReadRewards(new byte[] { 1, 0, 0, 0, 0 }, bounds), FineCodec.InvalidReason);
+            Refused(() => FineRuntimeCodec.Rewards(new RunLootSummary[] { null }, bounds), FineCodec.InvalidReason);
+            Refused(() => FineRuntimeCodec.Rewards(new[] { live[0], live[0] }, bounds), FineCodec.SharedReferenceReason);
+            Refused(() => FineRuntimeCodec.Rewards(live, new FineCodecBounds(2, 1024)), FineCodec.InvalidReason);
+        }
+
         [Test]
         public void RuntimeRoundTripIsExactAndReencodesIdentically()
         {
