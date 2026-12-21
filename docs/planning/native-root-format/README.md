@@ -1,0 +1,31 @@
+# Native save root format: approved design record
+
+The approved design behind Phase 8 native activation PR 1, step P1: the canonical record format and record store for the schema-24 native save root. Read in this order. Owner decisions bind. Revision 3 replaces or amends the revision 2 sections that it names, and revision 2 still applies elsewhere.
+
+| # | File | What it is |
+| --- | --- | --- |
+| 1 | [Root-Format-Design-Review-2026-12-18.md](Root-Format-Design-Review-2026-12-18.md) | Independent design review of the original note (findings F1 to F15) |
+| 2 | [Owner-Decisions-Root-Format-2026-12-18.md](Owner-Decisions-Root-Format-2026-12-18.md) | Owner decisions on the review |
+| 3 | [Root-Format-Design-Revision-2-2026-12-18.md](Root-Format-Design-Revision-2-2026-12-18.md) | Design revision 2. Still applies where revision 3 does not replace it |
+| 4 | [Root-Format-Design-Revision-2-Check-2026-12-18.md](Root-Format-Design-Revision-2-Check-2026-12-18.md) | Independent check of revision 2 (corrections C1 to C10) |
+| 5 | [Owner-Decisions-Root-Format-Revision-2-2026-12-18.md](Owner-Decisions-Root-Format-Revision-2-2026-12-18.md) | Owner decisions on the check, including the approved limits |
+| 6 | [Root-Format-Design-Revision-3-2026-12-18.md](Root-Format-Design-Revision-3-2026-12-18.md) | Design revision 3: the corrections and the implementation order |
+| 7 | [Partition-Survey-2026-12-18.md](Partition-Survey-2026-12-18.md) | Implementation step 1: which save members split by floor |
+| 8 | [Owner-Decisions-Root-Format-Revision-3-2026-12-18.md](Owner-Decisions-Root-Format-Revision-3-2026-12-18.md) | Owner decisions on the survey and revision 3 |
+
+Later owner-approved deviations found during implementation (D-1, D-2 and the native-only evidence probe) are recorded in the pull request description.
+
+## About these copies
+
+The files cite each other by the SHA-256 of the original working files. These published copies are text-identical except that the owner's name was replaced with "The owner" in the three owner-decision files. "This folder" and `ARTIFACTS.md` inside them refer to the private working folder, which is not published. The original design note (2026-12-17) and its two-floor addendum are not published here. Revision 2 replaces the note's sections 4, 6, 9 and 10 and corrects sections 3, 7 and 11. The note's other sections still apply where revision 2 does not mention them.
+
+| File | SHA-256 of the original, as cited | SHA-256 of this copy |
+| --- | --- | --- |
+| Root-Format-Design-Review-2026-12-18.md | `ca773b1a93446cca895f9223388189b77ab691e01b2474fce4f40cce53c0d44c` | identical |
+| Owner-Decisions-Root-Format-2026-12-18.md | `4cb6837c67ddab7c3e5716a3c851d21aa5f7edd61a39bebe3b1868c077087c13` | `0e8b9fb84ffcb184c0e5e2dabbfa67f6b7c0baa801b757bb668cf41cd0b35c28` |
+| Root-Format-Design-Revision-2-2026-12-18.md | `1adc617e53210690d0683f16efd9423b810ac6e281aaa58e9f342e54f89c059d` | identical |
+| Root-Format-Design-Revision-2-Check-2026-12-18.md | `92ace10ed14f0a8f3be4bb0ec72fada00933d8355baae0e3b057027c3023c203` | identical |
+| Owner-Decisions-Root-Format-Revision-2-2026-12-18.md | `cbaee6288f9d1aff21b0e3fb6fb7c139ae5d7414eab623d964163b64fcc7be67` | `994ad7d11e6ba5814677a8be2bf569b200bee123b9260c17871f43629154b201` |
+| Root-Format-Design-Revision-3-2026-12-18.md | `31743c3d348209b4f1694a503798e400adee40466b9695810f782ff738bc5d78` | identical |
+| Partition-Survey-2026-12-18.md | `cefb95fcec4a8664ffaef43572bb0a49d3b6c1b031408d0e06240132e6840b02` | identical |
+| Owner-Decisions-Root-Format-Revision-3-2026-12-18.md | `f677cef2503e27d0b4860ccab31868be83233a320bf8a8bae7d775206f49d165` | `d9a6d4a81d7727cfe44ef7144fabe1e724ef78e541b3c679a8d00c43efd247fd` |
