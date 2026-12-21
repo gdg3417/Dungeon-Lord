@@ -4737,16 +4737,31 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         var payload = (byte[])parsed.Payload.Clone();
                         var references = parsed.References.ToArray();
                         string how;
+                        // An absent value is replaced by a present, well-formed one (not a malformed presence byte).
+                        byte[] Insert(byte[] value) => payload.Take(field.Start).Append((byte)1).Concat(value)
+                            .Concat(payload.Skip(field.Start + 1)).ToArray();
                         switch (field.Type)
                         {
                             case 'S':
-                                if (payload[field.Start] != 1) { payload[field.Start] = 1; how = "absent string made present"; break; }
+                                if (payload[field.Start] != 1)
+                                {
+                                    payload = Insert(BitConverter.GetBytes(LivingDungeonForegroundConfig.ProfileId.Length)
+                                        .Concat(Encoding.UTF8.GetBytes(LivingDungeonForegroundConfig.ProfileId)).ToArray());
+                                    how = "absent string set to " + LivingDungeonForegroundConfig.ProfileId;
+                                    break;
+                                }
                                 int last = field.Start + field.Length - 1;
                                 payload[last] = SameClass(payload[last]) is byte changed && changed >= 0x20 && changed < 0x7f ? changed : (byte)'x';
                                 how = "last character changed";
                                 break;
                             case 'T': case 'O':
-                                if (payload[field.Start] != 1) { payload[field.Start] = 1; how = "absent value made present"; break; }
+                                if (payload[field.Start] != 1)
+                                {
+                                    payload = Insert(field.Type == 'T' ? BitConverter.GetBytes(1L).Concat(BitConverter.GetBytes(0)).ToArray()
+                                        : BitConverter.GetBytes(1L));
+                                    how = "absent value set to 1";
+                                    break;
+                                }
                                 payload[field.Start + 1] ^= 1; how = "lowest bit of the value";
                                 break;
                             case 'R':
@@ -4770,6 +4785,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         TestContext.WriteLine($"manifest field {field.Name} ({how}): " + (cold ? "refused by the cold open" : "refused before publication only"));
                     }
                     TestContext.WriteLine("manifest fields refused before publication only: " + string.Join(", ", publicationOnly));
+                    // Pinned from campaign 676d88b6: carried provenance the cold open cannot check (see ARTIFACTS.md).
+                    CollectionAssert.AreEqual(new[] { "PriorRoot", "PriorTranscript", "OpportunityPredecessor" }, publicationOnly);
 
                     // The old-root branch: an exact copy of the committed predecessor and its receipt.
                     string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
