@@ -80,12 +80,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(b.Path);
                 Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
                 b.Files = new RecordingFileSystem(preflight.FileSystem);
-                var started = NativeCanonicalSaveCreator.CreateFinePrecise(b.Path, b.Files, initial, b.Fixture.Production,
+                var started = CreateHeld(b.Path, b.Files, initial, b.Fixture.Production,
                     b.Fixture.Profile, b.Acquisition, b.Inputs, new UnixTimePoint(100, 0), b.Manifest, b.Floors);
                 Assert.That(started.IsSuccess, Is.True, started.Reason);
 
                 var context = b.NewContext(null);
-                var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(b.Path, b.Files, context, b.Profile);
+                var baseline = OpenHeld(b.Path, b.Files, context, b.Profile);
                 Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
                 var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(b.Path, b.Files, baseline.Session, context, b.Profile);
                 var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
@@ -110,7 +110,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(purchased.IsSuccess, Is.True, purchased.Reason);
 
                 var layoutContext = b.NewContext(null);
-                var layoutBase = DetachedCanonicalWriteAuthority.OpenFineBootstrap(b.Path, b.Files, layoutContext, b.Profile);
+                var layoutBase = OpenHeld(b.Path, b.Files, layoutContext, b.Profile);
                 Assert.That(layoutBase.IsSuccess, Is.True, layoutBase.Reason);
                 var layoutJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
                     DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(layoutBase.Session.GetCurrentBytes()),
@@ -145,7 +145,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 b.Time = new TimeService(new SimpleLogger(false), b.Inputs.Bootstrap.tickSeconds,
                     b.Inputs.Bootstrap.timeRules.detectClockSkewSeconds, b.Wall, () => b.Wall.Seconds - 100d + b.Wall.Fraction / 10000000d);
                 b.Context = b.NewContext(b.Time);
-                var live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(b.Path, b.Files, b.Context, b.Profile);
+                var live = OpenHeld(b.Path, b.Files, b.Context, b.Profile);
                 Assert.That(live.IsSuccess, Is.True, live.Reason);
                 var roomContent = new FineRoomContentIntent { FloorInstanceId = b.Second, PriceIdentity = b.Acquisition.Identity,
                     Purchases = new[] {
@@ -459,7 +459,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 t.Time = new TimeService(new SimpleLogger(false), Inputs.Bootstrap.tickSeconds,
                     Inputs.Bootstrap.timeRules.detectClockSkewSeconds, t.Wall, () => t.Wall.Seconds - 100d + t.Wall.Fraction / 10000000d);
                 t.Context = t.NewContext(t.Time);
-                t.Live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(t.Path, t.Files, t.Context, t.Profile);
+                t.Live = OpenHeld(t.Path, t.Files, t.Context, t.Profile);
                 Assert.That(t.Live.IsSuccess, Is.True, t.Live.Reason);
                 CollectionAssert.AreEqual(Live.Session.GetCurrentBytes(), t.Live.Session.GetCurrentBytes());
                 t.Time.AdoptFineForeground(t.Live);

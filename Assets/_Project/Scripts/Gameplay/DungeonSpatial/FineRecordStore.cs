@@ -41,6 +41,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string InUse = "fine.store.in_use";
         internal const string RecordInvalid = "fine.store.record_invalid";
         internal const string UnresolvedEvidence = "fine.store.unresolved_evidence";
+        // A player-confirmed folder-set deletion was interrupted; only the explicit delete or reset workflow
+        // may finish it (revision 3, 5.1 rule 4).
+        internal const string DeletionPending = "fine.store.deletion_pending";
         internal const string GcFailedDiagnostic = "fine.store.diagnostic.gc_failed";
         internal const string QuarantinedDiagnostic = "fine.store.diagnostic.record_quarantined";
     }
@@ -125,6 +128,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static string Record(string storeDirectory, FineRecordReference reference) =>
             Path.Combine(storeDirectory, reference.Name);
         internal static string Lock(string storeDirectory) => Path.Combine(storeDirectory, LockName);
+        // The deletion tombstone: the renamed document of a folder set being deleted (revision 3, 5.1).
+        internal static string Tombstone(string savePath) => savePath + ".deleting";
         internal static string Temporary(string storeDirectory, long sequence, int index) =>
             Path.Combine(storeDirectory, TemporaryPrefix + Decimal(sequence) + "-" + Decimal(index));
         internal static string Quarantine(string storeDirectory, string digestName, int index) =>
@@ -346,6 +351,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineStoreSession(string savePath, IDisposable handle) { SavePath = savePath; this.handle = handle; }
         public string SavePath { get; }
         public bool IsHeld => handle != null;
+        // Every native open, creation, publication and deletion of a save requires its session lock held.
+        internal bool Holds(string savePath) => handle != null && string.Equals(SavePath, savePath, StringComparison.Ordinal);
 
         internal static FineStoreSession Acquire(string savePath, ISpatialMigrationFileSystem files)
         {
@@ -375,6 +382,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             IDisposable current = handle;
             handle = null;
             current?.Dispose();
+        }
+    }
+
+    /// <summary>Unresolved store evidence (revision 2, 7.6; revision 3, 3.4): with the document absent, a store
+    /// directory holding any file other than the session lock is recovery-relevant. Unreadable or redirected
+    /// state counts as evidence.</summary>
+    internal static class FineStoreEvidence
+    {
+        internal static bool Present(string savePath, ISpatialMigrationFileSystem files)
+        {
+            try
+            {
+                string saveDirectory = Path.GetDirectoryName(savePath);
+                string directory = FineStorePaths.StoreDirectory(savePath);
+                if (files is IFineStoreFileSystem store && !store.DirectoryExists(directory)) return false;
+                IReadOnlyList<string> listing;
+                try { listing = files.EnumerateFiles(directory, "*", 2); }
+                catch (DirectoryNotFoundException) { return false; }
+                if (listing.Count != 0 && !files.IsPathContainedWithoutRedirection(saveDirectory, directory)) return true;
+                foreach (string path in listing)
+                    if (!string.Equals(Path.GetFileName(path), FineStorePaths.LockName, StringComparison.Ordinal)) return true;
+                return false;
+            }
+            catch { return true; }
         }
     }
 

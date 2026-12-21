@@ -1,0 +1,400 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DungeonBuilder.M0.Economy;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
+using NUnit.Framework;
+using UnityEngine;
+using Fixture = DungeonBuilder.M0.Tests.EditMode.DetachedCanonicalWriteAuthorityTests.Fixture;
+
+namespace DungeonBuilder.M0.Tests.EditMode
+{
+    // Root format revision 3, P1 step 5: the store session lock on every native open, creation and publication
+    // (3.4), unresolved store evidence and the deletion tombstone (revision 2, 7.6), the disk closure check at
+    // every readback (section 4, C2) and the folder-set deletion primitive (section 5).
+    public partial class H1F4RecoveryIntegrationTests
+    {
+        // One store session lock per save path for the length of a test: a test plays the one game session that
+        // opened the save, so its reopens, crash copies and in-process wrappers all share that session's lock.
+        static readonly Dictionary<string, FineStoreSession> heldStores = new(StringComparer.OrdinalIgnoreCase);
+        static readonly LockStandIn lockStandIn = new();
+
+        static FineStoreSession Held(string path, ISpatialMigrationFileSystem files)
+        {
+            if (heldStores.TryGetValue(path, out var held) && held.IsHeld) return held;
+            held = FineStoreSession.Acquire(path, files is IFineStoreFileSystem ? files : lockStandIn);
+            heldStores[path] = held;
+            return held;
+        }
+
+        // The session that holds the lock closes (or its process ends).
+        static void Release(string path)
+        {
+            if (!heldStores.TryGetValue(path, out var held)) return;
+            held.Dispose();
+            heldStores.Remove(path);
+        }
+
+        [TearDown]
+        public void ReleaseHeldStores()
+        {
+            foreach (var held in heldStores.Values) held.Dispose();
+            heldStores.Clear();
+            lockStandIn.Clear();
+        }
+
+        static NativeCanonicalSaveResult OpenHeld(string path, ISpatialMigrationFileSystem files,
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
+            DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, limits, Held(path, files));
+
+        static NativeCanonicalSaveResult CreateHeld(string path, ISpatialMigrationFileSystem files, SaveData initial,
+            ProductionSpatialContentSnapshot production, SaveSpatialMigrationLimitsProfile limits,
+            ContentAcquisitionEconomySnapshot acquisition, RecoveryRuntimeInputs inputs, UnixTimePoint creation,
+            byte[] manifest, FineFloorConstructionRules floors = null) =>
+            NativeCanonicalSaveCreator.CreateFinePrecise(path, files, Held(path, files), initial, production, limits,
+                acquisition, inputs, creation, manifest, floors);
+
+        // Holds the store session lock for a test whose in-memory file system has no record store. Test-only
+        // stand-in; the real lock is the Windows file system's (FineRecordStoreWindowsTests and the cases below).
+        sealed class LockStandIn : IFineStoreFileSystem
+        {
+            readonly HashSet<string> directories = new(StringComparer.OrdinalIgnoreCase);
+            readonly HashSet<string> locks = new(StringComparer.OrdinalIgnoreCase);
+            internal void Clear() { directories.Clear(); locks.Clear(); }
+            public bool DirectoryExists(string path) => directories.Contains(path);
+            public void CreateDirectoryContained(string containingDirectory, string path) => directories.Add(path);
+            public void DeleteEmptyDirectoryContained(string containingDirectory, string path) => directories.Remove(path);
+            public IDisposable OpenExclusive(string path)
+            {
+                if (!locks.Add(path)) throw new IOException("sharing violation");
+                return new StandInLock(() => locks.Remove(path));
+            }
+            public bool IsPathContainedWithoutRedirection(string directoryPath, string path) => true;
+            public bool Exists(string path) => throw new NotSupportedException();
+            public byte[] ReadAllBytes(string path) => throw new NotSupportedException();
+            public void WriteAllBytesDurable(string path, byte[] bytes) => throw new NotSupportedException();
+            public void ReplaceSameDirectoryAtomic(string stagingPath, string activePath) => throw new NotSupportedException();
+            public void MoveSameDirectoryAtomic(string sourcePath, string destinationPath) => throw new NotSupportedException();
+            public void DeleteFile(string path) => throw new NotSupportedException();
+            public void FlushDirectory(string directoryPath) => throw new NotSupportedException();
+            public IReadOnlyList<string> EnumerateFiles(string directoryPath, string searchPattern, int maximumResults) =>
+                throw new NotSupportedException();
+
+            sealed class StandInLock : IDisposable
+            {
+                Action release;
+                internal StandInLock(Action value) { release = value; }
+                public void Dispose() { release?.Invoke(); release = null; }
+            }
+        }
+
+        // A crash before the n-th mutation (counted from 0): durable writes, replacements, moves, file deletions and
+        // directory deletions. Reads, listings, probes and the lock pass through.
+        sealed class CrashingStoreFileSystem : IFineStoreFileSystem
+        {
+            readonly IFineStoreFileSystem inner;
+            readonly int crashAt;
+            internal int Mutations { get; private set; }
+            internal bool Crashed { get; private set; }
+            internal CrashingStoreFileSystem(IFineStoreFileSystem value, int crash) { inner = value; crashAt = crash; }
+
+            void Mutation()
+            {
+                if (Mutations++ != crashAt) return;
+                Crashed = true;
+                throw new IOException("Test crash before mutation " + crashAt);
+            }
+
+            public bool DirectoryExists(string path) => inner.DirectoryExists(path);
+            public void CreateDirectoryContained(string containingDirectory, string path) => inner.CreateDirectoryContained(containingDirectory, path);
+            public void DeleteEmptyDirectoryContained(string containingDirectory, string path)
+            { Mutation(); inner.DeleteEmptyDirectoryContained(containingDirectory, path); }
+            public IDisposable OpenExclusive(string path) => inner.OpenExclusive(path);
+            public bool Exists(string path) => inner.Exists(path);
+            public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
+            public void WriteAllBytesDurable(string path, byte[] bytes) { Mutation(); inner.WriteAllBytesDurable(path, bytes); }
+            public void ReplaceSameDirectoryAtomic(string staging, string active) { Mutation(); inner.ReplaceSameDirectoryAtomic(staging, active); }
+            public void MoveSameDirectoryAtomic(string source, string destination) { Mutation(); inner.MoveSameDirectoryAtomic(source, destination); }
+            public void DeleteFile(string path) { Mutation(); inner.DeleteFile(path); }
+            public void FlushDirectory(string path) => inner.FlushDirectory(path);
+            public IReadOnlyList<string> EnumerateFiles(string directory, string pattern, int maximum) => inner.EnumerateFiles(directory, pattern, maximum);
+            public bool IsPathContainedWithoutRedirection(string directory, string path) => inner.IsPathContainedWithoutRedirection(directory, path);
+        }
+
+        sealed class WindowsNativeSave
+        {
+            internal string Directory, Path;
+            internal ISpatialMigrationFileSystem Files;
+            internal Fixture Fixture;
+            internal RecoveryRuntimeInputs Inputs;
+            internal byte[] Manifest;
+            internal Clock Wall = new Clock();
+            internal TimeService Time;
+            internal string Receipt => Path + ".fine-input.receipt";
+            internal string Store => Path + FineStorePaths.DirectorySuffix;
+
+            internal static WindowsNativeSave Prepare()
+            {
+                if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+                var s = new WindowsNativeSave();
+                s.Directory = System.IO.Path.Combine(Application.persistentDataPath, "fine-folder-set-" + Guid.NewGuid().ToString("N"));
+                System.IO.Directory.CreateDirectory(s.Directory);
+                s.Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(s.Directory, "save.json"));
+                var preflight = SpatialMigrationFileSystemSelector.Evaluate(s.Path);
+                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+                s.Files = preflight.FileSystem;
+                s.Fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
+                s.Inputs = WithActiveMana(s.Fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
+                s.Manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
+                s.Time = new TimeService(new SimpleLogger(false), s.Inputs.Bootstrap.tickSeconds, 300, s.Wall,
+                    () => s.Wall.Seconds - 100d + s.Wall.Fraction / 10000000d);
+                return s;
+            }
+
+            internal DetachedCurrentTargetValidationContext NewContext()
+            {
+                var context = new DetachedCurrentTargetValidationContext(Inputs.Compatibility, Fixture.Production,
+                    LegacyGameplayConfigurationContract.SerializeCanonical(Inputs.Configuration),
+                    Fixture.Profile.Canonical, Inputs.Occupancy, monsterRecovery: Inputs.Monsters);
+                context.BindRecoveryInputs(Inputs);
+                context.BindFineNative(Manifest, Time, rootLimits: FineRootTestLimits.Production);
+                return context;
+            }
+
+            internal NativeCanonicalSaveResult Create(FineStoreSession store) =>
+                NativeCanonicalSaveCreator.CreateFinePrecise(Path, Files, store, new SaveData(), Fixture.Production,
+                    Fixture.Profile, Fixture.Acquisition, Inputs, Wall.UtcNow(), Manifest);
+
+            internal NativeCanonicalSaveResult Open(FineStoreSession store) =>
+                DetachedCanonicalWriteAuthority.OpenFineBootstrap(Path, Files, NewContext(), Fixture.Profile, store);
+        }
+
+        // Revision 3, 3.4 and section 10 item 7: a second session cannot take the lock, nothing opens or creates a
+        // native save without it, and a session that closed can no longer publish through its lease.
+        [Test]
+        public void H1FineStoreSessionLockGuardsOpenCreationAndEveryPublication()
+        {
+            var save = WindowsNativeSave.Prepare();
+            var held = Held(save.Path, save.Files);
+            var second = Assert.Throws<FineStoreException>(() => FineStoreSession.Acquire(save.Path, save.Files));
+            Assert.That(second.Reason, Is.EqualTo(FineStoreReason.InUse), "A second session cannot open the same save.");
+
+            Assert.That(save.Create(null).Reason, Is.EqualTo(FineStoreReason.InUse));
+            Assert.That(File.Exists(save.Path), Is.False, "A creation without the lock writes nothing.");
+            // A store holding only the session lock is not evidence: creation proceeds.
+            CollectionAssert.AreEqual(new[] { FineStorePaths.LockName },
+                System.IO.Directory.GetFiles(save.Store).Select(System.IO.Path.GetFileName).ToArray());
+            var created = save.Create(held);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+
+            Assert.That(save.Open(null).Reason, Is.EqualTo(FineStoreReason.InUse), "A native open requires the lock.");
+            var context = save.NewContext();
+            var opened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(save.Path, save.Files, context, save.Fixture.Profile, held);
+            Assert.That(opened.IsSuccess, Is.True, opened.Reason);
+            save.Time.AdoptFineForeground(opened);
+            save.Wall.Fraction = 10001;
+            var observation = save.Time.CaptureForegroundObservation(opened.Session);
+            byte[] document = File.ReadAllBytes(save.Path), receipt = File.ReadAllBytes(save.Receipt);
+
+            // The session closes: its lease can no longer publish, and the save keeps every byte.
+            Release(save.Path);
+            var closed = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(save.Path, save.Files, opened.Session,
+                context, save.Fixture.Profile, observation);
+            Assert.That(closed.Reason, Is.EqualTo(FineStoreReason.InUse));
+            CollectionAssert.AreEqual(document, File.ReadAllBytes(save.Path));
+            CollectionAssert.AreEqual(receipt, File.ReadAllBytes(save.Receipt));
+
+            // A later session takes the lock; the old lease stays refused, the new session publishes.
+            var later = Held(save.Path, save.Files);
+            var stale = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(save.Path, save.Files, opened.Session,
+                context, save.Fixture.Profile, observation);
+            Assert.That(stale.Reason, Is.EqualTo(FineStoreReason.InUse), "A lease opened under a released lock never publishes again.");
+            CollectionAssert.AreEqual(document, File.ReadAllBytes(save.Path));
+            var laterContext = save.NewContext();
+            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(save.Path, save.Files, laterContext, save.Fixture.Profile, later);
+            Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
+            save.Time.AdoptFineForeground(reopened);
+            save.Wall.Fraction = 20002;
+            var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(save.Path, save.Files, reopened.Session,
+                laterContext, save.Fixture.Profile, save.Time.CaptureForegroundObservation(reopened.Session));
+            Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
+        }
+
+        // Revision 2, 7.6 and revision 3, 5.1: without its document, a store holding any file other than the lock is
+        // unresolved evidence, and a deletion tombstone marks a deletion only the explicit workflow may finish. Open
+        // and creation refuse both with a stable reason and change nothing.
+        [Test]
+        public void H1FineStoreEvidenceAndTheDeletionTombstoneRefuseOpenAndCreationPreservingEveryByte()
+        {
+            var save = WindowsNativeSave.Prepare();
+            var held = Held(save.Path, save.Files);
+            var created = save.Create(held);
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            byte[] document = File.ReadAllBytes(save.Path);
+            File.Delete(save.Path);
+            File.Delete(save.Receipt);
+
+            string orphan = System.IO.Path.Combine(save.Store, new string('a', 64));
+            File.WriteAllBytes(orphan, new byte[] { 1, 2, 3 });
+            var before = DirectoryState(save.Directory);
+            Assert.That(save.Open(held).Reason, Is.EqualTo(FineStoreReason.UnresolvedEvidence));
+            Assert.That(save.Create(held).Reason, Is.EqualTo(FineStoreReason.UnresolvedEvidence));
+            AssertSameState(before, DirectoryState(save.Directory));
+            File.Delete(orphan);
+
+            string tombstone = FineStorePaths.Tombstone(save.Path);
+            File.WriteAllBytes(tombstone, document);
+            before = DirectoryState(save.Directory);
+            Assert.That(save.Open(held).Reason, Is.EqualTo(FineStoreReason.DeletionPending));
+            Assert.That(save.Create(held).Reason, Is.EqualTo(FineStoreReason.DeletionPending));
+            AssertSameState(before, DirectoryState(save.Directory));
+            File.Delete(tombstone);
+
+            // Only the lock is left in the store: not evidence, so a new save is created.
+            var again = save.Create(held);
+            Assert.That(again.IsSuccess, Is.True, again.Reason);
+        }
+
+        // Revision 3, section 4 and section 10 item 4 (C2): a record that vanishes after the store's re-read and
+        // before H1's readback is caught by the readback's own disk closure check, not by an earlier cached
+        // validation. The publication is refused, the committed head and its receipt stay, and recovery reopens it.
+        [Test, Timeout(3600000)]
+        public void H1FineRootReadbackThatFindsARecordMissingOnDiskRefusesAndDoesNotRetire()
+        {
+            var bench = OccupiedRootBench.Build();
+            for (int step = 0; step < 4; step++) { bench.Admit(); bench.Observe(1); }
+            byte[] head = bench.Live.Session.GetCurrentBytes();
+            var transition = new FineNativeBootstrap.OccupiedRootTransition(head, bench.Context);
+            while (!transition.Continue(16)) { }
+            Assert.That(transition.Proves(head), Is.True);
+            string store = bench.Path + FineStorePaths.DirectorySuffix, receiptPath = bench.Path + ".fine-input.receipt";
+            var existing = new HashSet<string>(System.IO.Directory.Exists(store)
+                ? System.IO.Directory.GetFiles(store).Select(System.IO.Path.GetFileName) : Array.Empty<string>(), StringComparer.Ordinal);
+            byte[] receiptBefore = File.ReadAllBytes(receiptPath);
+            string deleted = null;
+            bench.Files.AfterMutation = (operation, path) =>
+            {
+                if (deleted != null || operation != "durable write" || !path.EndsWith(".fine-input.prepare", StringComparison.Ordinal)) return;
+                deleted = System.IO.Directory.GetFiles(store).Where(file => !existing.Contains(System.IO.Path.GetFileName(file)) &&
+                    FineStorePaths.IsDigestName(System.IO.Path.GetFileName(file))).OrderBy(file => file, StringComparer.Ordinal).First();
+                File.Delete(deleted);
+            };
+            NativeCanonicalSaveResult rooted;
+            try { rooted = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(bench.Path, bench.Files, bench.Live.Session, bench.Context, bench.Profile, transition); }
+            finally { bench.Files.AfterMutation = null; }
+            Assert.That(deleted, Is.Not.Null, "A record of the new root was deleted after the store's re-read, before H1's readback.");
+            Assert.That(rooted.IsSuccess, Is.False, "The readback found a record missing on disk.");
+            CollectionAssert.AreEqual(head, File.ReadAllBytes(bench.Path), "The committed head stays.");
+            CollectionAssert.AreEqual(receiptBefore, File.ReadAllBytes(receiptPath), "The committed receipt is not replaced.");
+            Assert.That(File.Exists(bench.Path + ".fine-input.pending"), Is.True, "The staged receipt is not retired by the refused publication.");
+
+            // Recovery selects the committed head, whose records are all intact, and retires the refused stage.
+            var reopened = OpenHeld(bench.Path, bench.Files, bench.NewContext(null), bench.Profile);
+            Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
+            CollectionAssert.AreEqual(head, reopened.Session.GetCurrentBytes());
+            Assert.That(File.Exists(bench.Path + ".fine-input.pending"), Is.False);
+            TestContext.WriteLine($"C2 deleted={System.IO.Path.GetFileName(deleted)} reason={rooted.Reason}");
+        }
+
+        // Revision 3, section 5 and section 10 items 5 and 6: deletion needs the lock, refuses an invalid folder set or
+        // an outstanding recovery obligation with every byte kept, and deletes a valid occupied folder set at every
+        // crash point, resuming from the tombstone.
+        [Test, Timeout(3600000)]
+        public void H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint()
+        {
+            var bench = OccupiedRootBench.Build();
+            for (int step = 0; step < 4; step++) { bench.Admit(); bench.Observe(1); }
+            var transition = new FineNativeBootstrap.OccupiedRootTransition(bench.Live.Session.GetCurrentBytes(), bench.Context);
+            while (!transition.Continue(16)) { }
+            var rooted = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(bench.Path, bench.Files, bench.Live.Session, bench.Context, bench.Profile, transition);
+            Assert.That(rooted.IsSuccess, Is.True, rooted.Reason);
+            bench.Live = rooted; bench.Time.AdoptFineForeground(bench.Live);
+            string path = bench.Path, directory = System.IO.Path.GetDirectoryName(path);
+            string store = path + FineStorePaths.DirectorySuffix, receipt = path + ".fine-input.receipt";
+            string tombstone = FineStorePaths.Tombstone(path);
+            var storeLimits = FineRootTestLimits.Production.Store;
+            var valid = DirectoryState(directory);
+            var records = valid.Keys.Where(key => key.StartsWith("save.json" + FineStorePaths.DirectorySuffix + "/", StringComparison.Ordinal)).ToArray();
+            Assert.That(records.Length, Is.GreaterThan(4), "The folder set holds an occupied root's records.");
+
+            // Concurrency: the lock is held by this session; a second session cannot take it, and deletion without
+            // the lock is refused.
+            Held(path, bench.Files);
+            Assert.That(Assert.Throws<FineStoreException>(() => FineStoreSession.Acquire(path, bench.Files)).Reason,
+                Is.EqualTo(FineStoreReason.InUse));
+            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null), bench.Profile, null),
+                Is.EqualTo(FineStoreReason.InUse));
+            AssertSameState(valid, DirectoryState(directory));
+
+            // An outstanding recovery obligation (registry line 15) refuses before anything is touched.
+            File.WriteAllBytes(path + ".fine-input.pending", File.ReadAllBytes(receipt));
+            var obligation = DirectoryState(directory);
+            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null), bench.Profile,
+                Held(path, bench.Files)), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
+            AssertSameState(obligation, DirectoryState(directory));
+            File.Delete(path + ".fine-input.pending");
+
+            // Owner decision 3: an invalid folder set (one corrupt record) is never deleted here; every byte stays.
+            string corrupt = System.IO.Path.Combine(directory, records.OrderBy(key => key, StringComparer.Ordinal)
+                .First(key => FineStorePaths.IsDigestName(System.IO.Path.GetFileName(key))).Replace('/', System.IO.Path.DirectorySeparatorChar));
+            byte[] original = File.ReadAllBytes(corrupt), damaged = (byte[])original.Clone();
+            damaged[damaged.Length / 2] ^= 0x5a;
+            File.WriteAllBytes(corrupt, damaged);
+            var invalid = DirectoryState(directory);
+            string refused = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null), bench.Profile,
+                Held(path, bench.Files));
+            Assert.That(refused, Is.Not.Null, "An invalid folder set is not deleted.");
+            AssertSameState(invalid, DirectoryState(directory));
+            File.WriteAllBytes(corrupt, original);
+            AssertSameState(valid, DirectoryState(directory));
+
+            // Every crash point of a valid deletion; a crash ends the process, so its lock is released.
+            int crash = 0, resumed = 0;
+            for (; ; crash++)
+            {
+                Assert.That(crash, Is.LessThan(storeLimits.StoreFiles + 16));
+                RestoreDirectory(directory, valid);
+                var crashing = new CrashingStoreFileSystem(bench.Files, crash);
+                string reason = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, crashing, bench.NewContext(null),
+                    bench.Profile, Held(path, crashing));
+                Release(path);
+                if (reason != null)
+                {
+                    Assert.That(crashing.Crashed, Is.True, $"Only the injected crash stops a valid deletion ({reason}).");
+                    if (File.Exists(tombstone))
+                    {
+                        Assert.That(OpenHeld(path, bench.Files, bench.NewContext(null), bench.Profile).Reason,
+                            Is.EqualTo(FineStoreReason.DeletionPending), $"crash {crash}");
+                        Assert.That(DetachedCanonicalWriteAuthority.ResumeFineFolderSetDeletion(path, bench.Files, storeLimits,
+                            bench.Profile, Held(path, bench.Files)), Is.Null, $"crash {crash}");
+                        resumed++;
+                    }
+                    else
+                    {
+                        AssertSameState(valid, DirectoryState(directory));
+                        Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null),
+                            bench.Profile, Held(path, bench.Files)), Is.Null, $"crash {crash}");
+                    }
+                    Release(path);
+                }
+                Assert.That(File.Exists(path) || File.Exists(receipt) || File.Exists(tombstone) || System.IO.Directory.Exists(store),
+                    Is.False, $"crash {crash}: the whole folder set is gone");
+                Assert.That(File.Exists(path + ".fine-input.pending") || File.Exists(path + ".fine-input.prepare"), Is.False);
+                if (reason == null) break;
+            }
+            Assert.That(crash, Is.GreaterThanOrEqualTo(records.Length + 4), "Every record deletion was a crash point.");
+            Assert.That(resumed, Is.EqualTo(crash - 1), "Every crash after the tombstone rename resumed from the tombstone.");
+            TestContext.WriteLine($"DELETION crashPoints={crash} resumed={resumed} records={records.Length}");
+        }
+
+        static void AssertSameState(Dictionary<string, byte[]> expected, Dictionary<string, byte[]> actual)
+        {
+            CollectionAssert.AreEquivalent(expected.Keys, actual.Keys);
+            foreach (var pair in expected) CollectionAssert.AreEqual(pair.Value, actual[pair.Key], pair.Key);
+        }
+    }
+}
+#endif

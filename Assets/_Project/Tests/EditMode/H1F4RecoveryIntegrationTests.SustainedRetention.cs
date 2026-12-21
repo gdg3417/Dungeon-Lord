@@ -40,13 +40,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // The save folder's files, including the record store folder (<save>.fine-records/), keyed by relative path.
+        // The store session lock is held exclusively by the open session and has no content; it is left out.
         static Dictionary<string, byte[]> DirectoryState(string directory) =>
-            Directory.GetFiles(directory, "*", SearchOption.AllDirectories).ToDictionary(
+            Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Where(file => !IsSessionLock(file)).ToDictionary(
                 file => file.Substring(directory.Length + 1).Replace('\\', '/'), file => File.ReadAllBytes(file));
+
+        static bool IsSessionLock(string file) => System.IO.Path.GetFileName(file) == FineStorePaths.LockName;
 
         static void RestoreDirectory(string directory, Dictionary<string, byte[]> state)
         {
-            foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories)) File.Delete(file);
+            foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
+                if (!IsSessionLock(file)) File.Delete(file);
             foreach (var pair in state)
             {
                 string path = System.IO.Path.Combine(directory, pair.Key.Replace('/', System.IO.Path.DirectorySeparatorChar));
@@ -352,7 +356,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 var context = bench.NewContext(bench.Time);
                 Assert.That(SpatialContractSha256.Compute(bench.Manifest), Is.Not.EqualTo(SpatialContractSha256.Compute(original)));
-                var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(bench.Path, bench.Files, context, bench.Profile);
+                var reopened = OpenHeld(bench.Path, bench.Files, context, bench.Profile);
                 if (!reopened.IsSuccess) refusal = reopened.Reason;
             }
             catch (ArgumentException error) { refusal = error.Message; }

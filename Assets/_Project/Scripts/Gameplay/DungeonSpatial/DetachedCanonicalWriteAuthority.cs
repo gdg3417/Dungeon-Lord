@@ -583,14 +583,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly byte[] bytes;
             internal FineSavePublicationBinding Binding { get; }
             internal string Receipt { get; }
+            // The store session lock this session was opened under (root format revision 3, 3.4). Every
+            // publication through the lease requires it still held.
+            internal FineStoreSession Store { get; }
 
             internal NativeCutLease(string path, ISpatialMigrationFileSystem files, DetachedCanonicalSaveSession session,
                 DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] bytes,
-                FineSavePublicationBinding binding, FineAcceptedInputReceipt receipt, FineNativeBootstrap.ColdValidation proof)
+                FineSavePublicationBinding binding, FineAcceptedInputReceipt receipt, FineNativeBootstrap.ColdValidation proof,
+                FineStoreSession store)
             {
                 if (proof?.MatchesCutSource(bytes, context, binding) != true ||
-                    receipt?.Matches(bytes, binding, limits.Canonical.Serialized) != true)
+                    receipt?.Matches(bytes, binding, limits.Canonical.Serialized) != true || store?.Holds(path) != true)
                     throw new InvalidOperationException(FineAcceptedInputReceipt.Invalid);
+                Store = store;
                 this.path = path;
                 this.files = files;
                 this.session = session;
@@ -1009,7 +1014,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var prior = session.GetCurrentBytes();
                     var next = FineNativeBootstrap.CommitStarterDraft(prior, validatedStarter.FinePublication, acknowledged, context);
                     if (next == null) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
-                    outcome = PublishFineBootstrap(path, files, prior, next, context, limits);
+                    outcome = PublishFineBootstrap(path, files, prior, next, context, limits, store: lease?.Store);
                 }
                 else outcome = lease.CommitContentOrLayout(acknowledged, layout);
                 if (outcome.IsSuccess) draft.Delete(acknowledged);
@@ -1023,23 +1028,37 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal static NativeCanonicalSaveResult PublishFineBootstrapCreation(string path, ISpatialMigrationFileSystem files,
-            byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
-            PublishFineBootstrap(path, files, null, candidate, context, limits);
+            byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            FineStoreSession store) =>
+            PublishFineBootstrap(path, files, null, candidate, context, limits, store: store);
 
         private static NativeCanonicalSaveResult PublishFineBootstrap(string path, ISpatialMigrationFileSystem files,
             byte[] original, byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
             NativeCutLease prior = null, FineNativeBootstrap.ColdValidation successorProof = null,
-            CandidateRecordResolver records = null, IReadOnlyList<FineRecordReference> recordRoots = null)
+            CandidateRecordResolver records = null, IReadOnlyList<FineRecordReference> recordRoots = null,
+            FineStoreSession store = null)
         {
             if (context?.IsFineNative != true)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
+            // Root format revision 3, 3.4: nothing writes a native save without its store session lock.
+            store ??= prior?.Store;
+            if (store?.Holds(path) != true) return new NativeCanonicalSaveResult(FineStoreReason.InUse, null, null, null);
             try { context.BindFineStore(path, files); }
             catch (ArgumentException) { return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null); }
+            // Creation refuses over an interrupted deletion and over a store that holds files (revision 2, 7.6),
+            // preserving every file.
+            if (original == null)
+            {
+                if (files.Exists(FineStorePaths.Tombstone(path)))
+                    return new NativeCanonicalSaveResult(FineStoreReason.DeletionPending, null, null, null);
+                if (FineStoreEvidence.Present(path, files))
+                    return new NativeCanonicalSaveResult(FineStoreReason.UnresolvedEvidence, null, null, null);
+            }
             DetachedCompleteSaveValidationResult predecessor = null, successor = null;
             string reason = records == null
                 ? ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate, limits.Canonical.Serialized, Validate, prior?.Receipt)
                 : PublishRootRecords();
-            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor, successorProof) :
+            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor, successorProof, store) :
                 new NativeCanonicalSaveResult(reason, null, null, null);
 
             FineSavePublicationBinding Validate(byte[] bytes)
@@ -1055,10 +1074,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         while (!successorProof.Continue(64)) { }
                         successor = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, successorProof);
                     }
-                    return successor.FinePublication;
+                    // The cached validation binds the document bytes; the records it references are proved on
+                    // disk again at every readback (root format revision 3, section 4).
+                    return FineNativeBootstrap.DiskClosure(bytes, context) ? successor.FinePublication : null;
                 }
                 if (original != null && bytes.AsSpan().SequenceEqual(original))
-                    return prior?.Binding ?? (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
+                    return !FineNativeBootstrap.DiskClosure(bytes, context) ? null :
+                        prior?.Binding ?? (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
                 return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication;
             }
 
@@ -1132,13 +1154,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static NativeCanonicalSaveResult OpenVerifiedFinePublication(string path, ISpatialMigrationFileSystem files,
             DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] candidate,
-            DetachedCompleteSaveValidationResult validated, FineNativeBootstrap.ColdValidation proof)
+            DetachedCompleteSaveValidationResult validated, FineNativeBootstrap.ColdValidation proof, FineStoreSession store)
         {
-            if (validated?.FinePublication != null && proof != null &&
+            if (validated?.FinePublication != null && proof != null && store?.Holds(path) == true &&
                 context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy))
             {
                 var durable = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                    bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active, out var receipt);
+                    bytes => bytes.AsSpan().SequenceEqual(candidate) && FineNativeBootstrap.DiskClosure(bytes, context)
+                        ? validated.FinePublication : null, out var active, out var receipt);
                 if (durable == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
                 {
                     var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
@@ -1147,7 +1170,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     {
                         var session = reopened.Session;
                         session.NativeFineContinuation = new NativeCutLease(path, files, session, context, limits, active,
-                            validated.FinePublication, receipt, proof);
+                            validated.FinePublication, receipt, proof, store);
                         return new NativeCanonicalSaveResult(null, session, validated, runtime);
                     }
                 }
@@ -1156,11 +1179,59 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal static NativeCanonicalSaveResult OpenFineBootstrap(string path, ISpatialMigrationFileSystem files,
-            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
         {
-            var opener = new FineColdOpen(path, files, context, limits);
+            var opener = new FineColdOpen(path, files, context, limits, store);
             while (!opener.Continue(64)) { }
             return opener.Result;
+        }
+
+        // Folder-set deletion (root format revision 3, section 5). Inactive in PR 1: it has no production caller;
+        // PR 2 wires it to the in-game delete and new-game paths. Owner decision 3: the whole folder set validates
+        // first (the document and its receipts through H1, every referenced record through the disk closure
+        // check), so an invalid or unopenable save is never deleted here and keeps every byte. The caller holds
+        // the store session lock; the deletion releases it before removing the store directory. Returns null on
+        // success, otherwise a stable reason with nothing deleted, or with the tombstone kept for resumption.
+        internal static string DeleteFineFolderSet(string path, ISpatialMigrationFileSystem files,
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
+        {
+            if (!(files is IFineStoreFileSystem fine)) return FineStoreReason.DurabilityUnavailable;
+            if (store?.Holds(path) != true) return FineStoreReason.InUse;
+            if (context?.IsFineNative != true || context.FineRootLimits == null || limits == null) return RecoveryEpisode.ContextMismatch;
+            try
+            {
+                if (files.Exists(FineStorePaths.Tombstone(path))) return FineStoreReason.DeletionPending;
+                int evidence = limits.Canonical.Serialized.MaximumCollectionRecords;
+                // Registry line 15: no deletion while an H1 recovery obligation exists.
+                if (ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files, evidence)) return RecoveryRequiredReason;
+                var opened = OpenFineBootstrap(path, files, context, limits, store);
+                if (!opened.IsSuccess) return opened.Reason ?? RecoveryRequiredReason;
+                if (ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files, evidence) ||
+                    !opened.Session.GetCurrentBytes().AsSpan().SequenceEqual(files.ReadAllBytes(path)))
+                    return RecoveryRequiredReason;
+                ExactCompleteSaveAtomicPersistence.DeleteFineFolderSet(path, fine, store, context.FineRootLimits.Store.StoreFiles,
+                    evidence, false);
+                return null;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { return RecoveryRequiredReason; }
+        }
+
+        // Finishes a deletion that a crash interrupted. The tombstone records a deletion that was valid when it was
+        // confirmed, so no new validity check runs (revision 3, 5.1 rule 4).
+        internal static string ResumeFineFolderSetDeletion(string path, ISpatialMigrationFileSystem files,
+            FineStoreLimits storeLimits, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
+        {
+            if (!(files is IFineStoreFileSystem fine)) return FineStoreReason.DurabilityUnavailable;
+            if (store?.Holds(path) != true) return FineStoreReason.InUse;
+            if (storeLimits == null || limits == null) return RecoveryEpisode.ContextMismatch;
+            try
+            {
+                if (!files.Exists(FineStorePaths.Tombstone(path))) return RecoveryRequiredReason;
+                ExactCompleteSaveAtomicPersistence.DeleteFineFolderSet(path, fine, store, storeLimits.StoreFiles,
+                    limits.Canonical.Serialized.MaximumCollectionRecords, true);
+                return null;
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { return RecoveryRequiredReason; }
         }
 
         internal sealed class FineColdOpen
@@ -1171,18 +1242,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly SaveSpatialMigrationLimitsProfile limits;
             private readonly byte[] candidate;
             private readonly FineNativeBootstrap.ColdValidation reconstruction;
+            private readonly FineStoreSession store;
             internal NativeCanonicalSaveResult Result { get; private set; }
 
             internal FineColdOpen(string path, ISpatialMigrationFileSystem files,
-                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
             {
                 this.path = path;
                 this.files = files;
                 this.context = context;
                 this.limits = limits;
+                this.store = store;
                 if (context?.IsFineNative != true)
                 {
                     Fail(RecoveryEpisode.ContextMismatch);
+                    return;
+                }
+                // Root format revision 3, 3.4: a session opens a native save only under its store session lock.
+                if (store?.Holds(path) != true)
+                {
+                    Fail(FineStoreReason.InUse);
                     return;
                 }
                 try
@@ -1196,6 +1275,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (files.Exists(path) && IsObsolete(files.ReadAllBytes(path)))
                     {
                         Fail(RecoveryEpisode.ObsoleteDevelopmentSave);
+                        return;
+                    }
+                    // An interrupted deletion is resumable only by the explicit delete or reset workflow, and a
+                    // store holding files without its document is unresolved evidence (revision 2, 7.6).
+                    if (files.Exists(FineStorePaths.Tombstone(path)))
+                    {
+                        Fail(FineStoreReason.DeletionPending);
+                        return;
+                    }
+                    if (!files.Exists(path) && FineStoreEvidence.Present(path, files))
+                    {
+                        Fail(FineStoreReason.UnresolvedEvidence);
                         return;
                     }
 
@@ -1220,7 +1311,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     if (!reconstruction.Continue(work)) return false;
                     var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, reconstruction);
-                    Result = OpenVerifiedFinePublication(path, files, context, limits, candidate, validated, reconstruction);
+                    Result = OpenVerifiedFinePublication(path, files, context, limits, candidate, validated, reconstruction, store);
                     return true;
                 }
                 catch { }

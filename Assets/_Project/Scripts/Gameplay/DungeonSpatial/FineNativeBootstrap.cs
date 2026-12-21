@@ -1356,8 +1356,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 FineRecordClosure.Compute(RootReferences(document, context), context.FineStoreRecords, context.FineRootLimits.Store);
                 return true;
             }
+            // Fail closed: the check runs at every readback, on any document a publication reads back.
             catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
-                error is FormatException || error is OverflowException || error is InvalidOperationException)
+                error is FormatException || error is OverflowException || error is InvalidOperationException ||
+                error is IndexOutOfRangeException || error is NullReferenceException)
             { return false; }
         }
 

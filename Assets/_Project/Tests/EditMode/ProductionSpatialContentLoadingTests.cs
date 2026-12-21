@@ -591,7 +591,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 1,
                 ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
-                ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                // Root format v2 (P1 step 5): +1, the inactive folder-set deletion validates the whole folder set through
+                // the cold opener first (owner decision 3). It has no production caller; PR 2 wires it.
+                ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
                 ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["FineNativeBootstrap.Initial|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,

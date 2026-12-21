@@ -3282,14 +3282,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string unresolved = Path.Combine(Path.GetDirectoryName(path), "native-fine-bootstrap.gd66-interrupted.journal.json");
             byte[] unresolvedBytes = Encoding.UTF8.GetBytes("interrupted migration journal");
             files.Seed(unresolved, unresolvedBytes);
-            var refused = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+            var refused = CreateHeld(path, files, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
             Assert.That(refused.IsSuccess, Is.False);
             Assert.That(files.Exists(path), Is.False);
             Assert.That(files.Exists(path + ".fine-input.receipt"), Is.False);
             CollectionAssert.AreEqual(unresolvedBytes, files.ReadAllBytes(unresolved));
             files.RemoveSeededEvidence(unresolved);
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+            var created = CreateHeld(path, files, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
             byte[] genesis = created.Session.GetCurrentBytes();
@@ -3304,7 +3304,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             context.BindRecoveryInputs(inputs);
             context.BindFineNative(manifest, time, rootLimits: FineRootTestLimits.Production);
             var interruptions = new ReceiptCrashSnapshots(files);
-            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptions, context, fixture.Profile);
+            var reopened = OpenHeld(path, interruptions, context, fixture.Profile);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
             CollectionAssert.AreEqual(genesis, reopened.Session.GetCurrentBytes());
 
@@ -3341,7 +3341,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             byte[] exact = published.Session.GetCurrentBytes(), receipt = files.ReadAllBytes(receiptPath);
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+                var cold = OpenHeld(path, files, context, fixture.Profile);
                 Assert.That(cold.IsSuccess, Is.True, cold.Reason);
                 CollectionAssert.AreEqual(exact, cold.Session.GetCurrentBytes());
                 CollectionAssert.AreEqual(receipt, files.ReadAllBytes(receiptPath));
@@ -3359,7 +3359,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 var interruptedFiles = new Faults.DeterministicFileSystem();
                 foreach (var entry in snapshot.Files) interruptedFiles.Seed(entry.Key, entry.Value);
-                var recovered = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptedFiles, context, fixture.Profile);
+                var recovered = OpenHeld(path, interruptedFiles, context, fixture.Profile);
                 Assert.That(recovered.IsSuccess, Is.True, snapshot.Cut + ": " + recovered.Reason);
                 CollectionAssert.AreEqual(snapshot.Files[path], recovered.Session.GetCurrentBytes(), snapshot.Cut);
                 Assert.That(recovered.RuntimeProjection.totalTicks, Is.EqualTo(reopened.RuntimeProjection.totalTicks));
@@ -3371,7 +3371,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             files.Seed(path, exact);
             files.Seed(receiptPath, receipt);
             var old = files.ReadAllBytes(fixture.ActivePath);
-            Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(fixture.ActivePath, files, context, fixture.Profile).Reason,
+            Assert.That(OpenHeld(fixture.ActivePath, files, context, fixture.Profile).Reason,
                 Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
             CollectionAssert.AreEqual(old, files.ReadAllBytes(fixture.ActivePath));
 
@@ -3385,7 +3385,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
                 published.Session, context, fixture.Profile).IsSuccess, Is.False,
                 "A retained cut is scoped to its verified file authority.");
-            var traced = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, processedCuts, context, fixture.Profile);
+            var traced = OpenHeld(path, processedCuts, context, fixture.Profile);
             Assert.That(traced.IsSuccess, Is.True, traced.Reason);
             var processed = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
                 traced.Session, context, fixture.Profile);
@@ -3404,7 +3404,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 var interruptedFiles = new Faults.DeterministicFileSystem();
                 foreach (var entry in snapshot.Files) interruptedFiles.Seed(entry.Key, entry.Value);
-                var recovered = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptedFiles, context, fixture.Profile);
+                var recovered = OpenHeld(path, interruptedFiles, context, fixture.Profile);
                 Assert.That(recovered.IsSuccess, Is.True, snapshot.Cut + ": " + recovered.Reason);
                 var observed = recovered.Validation.FinePublication;
                 bool committed = processed.Session.GetCurrentBytes().SequenceEqual(snapshot.Files[path]);
@@ -3464,7 +3464,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 files.Seed(path, save);
                 if (evidence == null) files.RemoveSeededEvidence(receiptPath);
                 else files.Seed(receiptPath, evidence);
-                Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile).IsSuccess, Is.False);
+                Assert.That(OpenHeld(path, files, context, fixture.Profile).IsSuccess, Is.False);
                 CollectionAssert.AreEqual(save, files.ReadAllBytes(path));
                 if (evidence != null) CollectionAssert.AreEqual(evidence, files.ReadAllBytes(receiptPath));
             }
@@ -3492,11 +3492,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
             context.BindFineNative(manifest, time, rootLimits: FineRootTestLimits.Production);
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
+            var created = CreateHeld(path, files, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
             byte[] genesis = files.ReadAllBytes(path), genesisReceipt = files.ReadAllBytes(path + ".fine-input.receipt");
-            var predecessor = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var predecessor = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(predecessor.IsSuccess, Is.True, predecessor.Reason);
             time.AdoptFineForeground(predecessor);
             wall.Fraction = 10001;
@@ -3511,7 +3511,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var updated = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, predecessor.Session,
                 context, fixture.Profile, observation);
             Assert.That(updated.IsSuccess, Is.True, updated.Reason);
-            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var reopened = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
             CollectionAssert.AreEqual(updated.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
             Assert.That(reopened.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
@@ -3543,7 +3543,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
                 files = preflight.FileSystem;
             }
-            var start = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
+            var start = CreateHeld(path, files, new SaveData(), fixture.Production,
                 fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
             Assert.That(start.IsSuccess, Is.True, start.Reason);
             var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
@@ -3551,7 +3551,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
             context.BindFineNative(manifest, rootLimits: FineRootTestLimits.Production);
-            var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var baseline = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
             var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
             var original = baseline.Session.GetCurrentBytes();
@@ -3587,7 +3587,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var committed = Commit(valid, interrupted);
             Assert.That(committed.IsSuccess, Is.True, committed.Reason);
             Assert.That(draft.Read(), Is.Null);
-            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var cold = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(cold.IsSuccess, Is.True, cold.Reason);
             CollectionAssert.AreEqual(committed.Session.GetCurrentBytes(), cold.Session.GetCurrentBytes());
             Assert.That(cold.Validation.FinePublication.Reference.Inputs.Single().Kind,
@@ -3606,7 +3606,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 {
                     var coldFiles = new Faults.DeterministicFileSystem();
                     foreach (var entry in snapshot.Files) coldFiles.Seed(entry.Key, entry.Value);
-                    var restored = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, coldFiles, context, fixture.Profile);
+                    var restored = OpenHeld(path, coldFiles, context, fixture.Profile);
                     bool builtAtCut = snapshot.Files[path].AsSpan().SequenceEqual(final);
                     Assert.That(restored.IsSuccess, Is.True, snapshot.Cut + ": " + restored.Reason);
                     CollectionAssert.AreEqual(snapshot.Files[path], restored.Session.GetCurrentBytes(), snapshot.Cut);
@@ -3624,7 +3624,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             liveContext.BindRecoveryInputs(inputs);
             liveContext.BindFineNative(manifest, clock, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
-            var built = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+            var built = OpenHeld(path, files, liveContext, fixture.Profile);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
             clock.AdoptFineForeground(built);
             int tick = inputs.Bootstrap.tickSeconds;
@@ -3638,7 +3638,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(advanced.RuntimeProjection.totalTicks, Is.EqualTo(built.RuntimeProjection.totalTicks + 1));
             Assert.That(advanced.RuntimeProjection.structureRuntime.ManaReserve, Is.GreaterThan(built.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(advanced.Validation.State.Floors.Single().Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
-            var afterTick = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+            var afterTick = OpenHeld(path, files, liveContext, fixture.Profile);
             Assert.That(afterTick.IsSuccess, Is.True, afterTick.Reason);
             CollectionAssert.AreEqual(advanced.Session.GetCurrentBytes(), afterTick.Session.GetCurrentBytes());
             if (populate) VerifyRoomContent(afterTick);
@@ -3700,7 +3700,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(acquired.IsSuccess, Is.True, acquired.Reason);
                 Assert.That(acquired.RuntimeProjection.structureRuntime.ManaReserve,
                     Is.EqualTo(current.RuntimeProjection.structureRuntime.ManaReserve - 55));
-                var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                var reopened = OpenHeld(path, files, liveContext, fixture.Profile);
                 Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
                 CollectionAssert.AreEqual(acquired.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
                 var assigned = reopened.Validation.State.Floors.Single().RoomContents.Assignments;
@@ -3728,7 +3728,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That((int)movedPlacement.Orientation, Is.EqualTo(1));
                 Assert.That(movedPlacement.PaidMana, Is.EqualTo(15));
                 Assert.That(moved.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(reopened.RuntimeProjection.structureRuntime.ManaReserve));
-                var changed = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+                var changed = OpenHeld(path, files, context, fixture.Profile);
                 Assert.That(changed.IsSuccess, Is.False, "Paid inputs require the independently bound price book on cold reopen.");
                 CollectionAssert.AreEqual(moved.Session.GetCurrentBytes(), files.ReadAllBytes(path));
                 var release = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
@@ -3757,7 +3757,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     reinstalled.Validation.State, reinstalled.Validation.CorridorContent,
                     liveContext.RecoveryInputs.TrapPermission(reinstalled.Validation.CompletedResearch), liveContext, out _),
                     "A custody-era placement root cannot restore against the redeployed canonical owner.");
-                var loaded = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                var loaded = OpenHeld(path, files, liveContext, fixture.Profile);
                 Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
                 clock.AdoptFineForeground(loaded);
                 var admission = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, loaded.Session,
@@ -3829,7 +3829,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(after.ProcessedAt.CompareTo(before.ProcessedAt), Is.GreaterThan(0));
                 Assert.That(after.Actors.Where(item => item.Body.Adventurer).Any(item =>
                     !item.Body.Anchor.Equals(before.Actors.Single(old => old.Body.Id == item.Body.Id).Body.Anchor)), Is.True);
-                var reopenedMotion = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                var reopenedMotion = OpenHeld(path, files, freshContext, fixture.Profile);
                 Assert.That(reopenedMotion.IsSuccess, Is.True, reopenedMotion.Reason);
                 Assert.That(reopenedMotion.Validation.FinePublication.Execution.Identity, Is.EqualTo(movedBinding.Execution.Identity));
                 CollectionAssert.AreEqual(movedParty.Session.GetCurrentBytes(), reopenedMotion.Session.GetCurrentBytes());
@@ -3864,7 +3864,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var view = live.Validation.FinePublication.Execution.OccupiedFloors[floor];
                     if (!reopenedPending && view.Actors.Any(x => x.Held))
                     {
-                        live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                        live = OpenHeld(path, files, freshContext, fixture.Profile);
                         Assert.That(live.IsSuccess, Is.True, live.Reason);
                         restart.AdoptFineForeground(live);
                         var coldContact = live.Validation.FinePublication.Execution.OccupiedFloors[floor];
@@ -3875,7 +3875,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 }
                 Assert.That(reopenedPending, Is.True, "The genuine reached contact must survive cold reopen.");
                 Assert.That(live.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.False);
-                var spent = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                var spent = OpenHeld(path, files, freshContext, fixture.Profile);
                 Assert.That(spent.IsSuccess, Is.True, spent.Reason);
                 Assert.That(spent.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.False,
                     "A spent apparatus may not recover its construction readiness during cold replay.");
@@ -4095,7 +4095,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         inputs.Occupancy, monsterRecovery: inputs.Monsters);
                     forkContext.BindRecoveryInputs(inputs);
                     forkContext.BindFineNative(manifest, forkTime, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
-                    var forked = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
+                    var forked = OpenHeld(forkPath, forkFiles, forkContext, fixture.Profile);
                     Assert.That(forked.IsSuccess, Is.True, forked.Reason);
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), forked.Session.GetCurrentBytes());
 
@@ -4120,7 +4120,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var forkDeployed = DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(forkPath, forkFiles, forked.Session,
                         forkContext, fixture.Profile, forkJournalEdit, null);
                     Assert.That(forkDeployed.IsSuccess, Is.True, forkDeployed.Reason);
-                    var reopenedFork = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
+                    var reopenedFork = OpenHeld(forkPath, forkFiles, forkContext, fixture.Profile);
                     Assert.That(reopenedFork.IsSuccess, Is.True, reopenedFork.Reason);
                     CollectionAssert.AreEqual(forkDeployed.Session.GetCurrentBytes(), reopenedFork.Session.GetCurrentBytes());
                     Assert.That(reopenedFork.Validation.CorridorContent.Assignments.Single().AssignmentId, Is.EqualTo(trap.AssignmentId));
@@ -4254,18 +4254,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
             Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
             var files = new ObservedFileSystem(preflight.FileSystem);
-            var started = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, initial, fixture.Production,
+            var started = CreateHeld(path, files, initial, fixture.Production,
                 fixture.Profile, acquisition, inputs, new UnixTimePoint(100, 0), manifest, floors);
             Assert.That(started.IsSuccess, Is.True, started.Reason);
             var context = Context(floors);
-            var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var baseline = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
             if (idleProbe >= 3)
             {
                 baseline = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, baseline.Session, context, fixture.Profile);
                 Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
                 CollectionAssert.AreEqual(baseline.Session.GetCurrentBytes(),
-                    DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile).Session.GetCurrentBytes());
+                    OpenHeld(path, files, Context(floors), fixture.Profile).Session.GetCurrentBytes());
             }
             var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
             var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
@@ -4314,16 +4314,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Purchase(purchased.Session, true).Reason, Is.EqualTo(FloorConstructionService.AlreadyConstructedReason));
             var durable = files.ReadAllBytes(path);
             var receipt = files.ReadAllBytes(path + ".fine-input.receipt");
-            Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(null), fixture.Profile).IsSuccess, Is.False);
+            Assert.That(OpenHeld(path, files, Context(null), fixture.Profile).IsSuccess, Is.False);
             CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
             CollectionAssert.AreEqual(receipt, files.ReadAllBytes(path + ".fine-input.receipt"));
-            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+            var cold = OpenHeld(path, files, Context(floors), fixture.Profile);
             Assert.That(cold.IsSuccess, Is.True, cold.Reason);
             CollectionAssert.AreEqual(durable, cold.Session.GetCurrentBytes());
             TestContext.WriteLine($"paid native floor shell={shell.FloorInstanceId}, basis=450, publication={cold.Validation.FinePublication.Sequence}, path={path}");
 
             var reopenedContext = Context(floors);
-            var layoutBase = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, reopenedContext, fixture.Profile);
+            var layoutBase = OpenHeld(path, files, reopenedContext, fixture.Profile);
             Assert.That(layoutBase.IsSuccess, Is.True, layoutBase.Reason);
             Assert.That(DetachedCanonicalWriteAuthority.ActivateFineFloorTwo(path, files, layoutBase.Session, reopenedContext, fixture.Profile).IsSuccess,
                 Is.False, "A paid shell still needs eligible authored geometry.");
@@ -4367,7 +4367,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(active.IsSuccess, Is.True, active.Reason);
             Assert.That(active.Validation.State.Floors.All(item => item.ActivationState == FloorActivationState.Active), Is.True);
             Assert.That(active.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(placed.RuntimeProjection.structureRuntime.ManaReserve));
-            var freshlyOpened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+            var freshlyOpened = OpenHeld(path, files, Context(floors), fixture.Profile);
             Assert.That(freshlyOpened.IsSuccess, Is.True, freshlyOpened.Reason);
             CollectionAssert.AreEqual(active.Session.GetCurrentBytes(), freshlyOpened.Session.GetCurrentBytes());
             Assert.That(freshlyOpened.Validation.FinePublication.Reference.Inputs.Last().Kind,
@@ -4382,7 +4382,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall,
                     () => wall.Seconds - 100d + wall.Fraction / 10000000d);
                 var liveContext = Context(floors, time);
-                var live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                var live = OpenHeld(path, files, liveContext, fixture.Profile);
                 Assert.That(live.IsSuccess, Is.True, live.Reason);
                 CollectionAssert.AreEqual(opened.Session.GetCurrentBytes(), live.Session.GetCurrentBytes());
                 var roomContent = new FineRoomContentIntent { FloorInstanceId = second, PriceIdentity = acquisition.Identity,
@@ -4572,7 +4572,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(crossedTrap && destinationRecovered, Is.True, "The spent destination trap must be restored before the incoming landing.");
                 Assert.That(Execution().TerminalCount, Is.EqualTo(terminalsAtOverlap + 2));
                 Assert.That(Execution().OccupiedFloors, Is.Empty);
-                var finished = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+                var finished = OpenHeld(path, files, Context(floors), fixture.Profile);
                 Assert.That(finished.IsSuccess, Is.True, finished.Reason);
                 CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finished.Session.GetCurrentBytes());
                 if (idleProbe != 0)
@@ -4817,7 +4817,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var oldTime = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds,
                         inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall, () => wall.Seconds - 100d + wall.Fraction / 10000000d);
                     var oldContext = Context(floors, oldTime);
-                    var old = DetachedCanonicalWriteAuthority.OpenFineBootstrap(oldPath, oldFiles, oldContext, fixture.Profile);
+                    var old = OpenHeld(oldPath, oldFiles, oldContext, fixture.Profile);
                     Assert.That(old.IsSuccess, Is.True, old.Reason);
                     CollectionAssert.AreEqual(laterBytes, old.Session.GetCurrentBytes());
                     oldTime.AdoptFineForeground(old);
@@ -4887,7 +4887,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             live = second;
                             time.AdoptFineForeground(live);
                             roots++;
-                            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors, time), fixture.Profile);
+                            var cold = OpenHeld(path, files, Context(floors, time), fixture.Profile);
                             Assert.That(cold.IsSuccess, Is.True, cold.Reason);
                             CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), cold.Session.GetCurrentBytes());
                             Equivalent(old, live, roots);
@@ -4896,8 +4896,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(roots, Is.EqualTo(2));
                     Assert.That(Execution().OccupiedFloors, Is.Empty, "Both expeditions must finish.");
                     Assert.That(Execution().TerminalCount, Is.EqualTo(terminals + 2));
-                    var finalNew = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
-                    var finalOld = DetachedCanonicalWriteAuthority.OpenFineBootstrap(oldPath, oldFiles, Context(floors), fixture.Profile);
+                    var finalNew = OpenHeld(path, files, Context(floors), fixture.Profile);
+                    var finalOld = OpenHeld(oldPath, oldFiles, Context(floors), fixture.Profile);
                     Assert.That(finalNew.IsSuccess && finalOld.IsSuccess, Is.True);
                     CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finalNew.Session.GetCurrentBytes());
                     CollectionAssert.AreEqual(old.Session.GetCurrentBytes(), finalOld.Session.GetCurrentBytes());
@@ -5089,7 +5089,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         Is.EqualTo(published.Validation.FinePublication.Reference.AcceptedThrough));
                     CollectionAssert.AreEquivalent(published.Validation.FinePublication.Execution.OccupiedFloors.Values.Select(v => v.Sequence),
                         verified.Validation.FinePublication.Execution.OccupiedFloors.Values.Select(v => v.Sequence));
-                    var repeated = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, coldContext, fixture.Profile);
+                    var repeated = OpenHeld(path, files, coldContext, fixture.Profile);
                     Assert.That(repeated.IsSuccess, Is.True, repeated.Reason);
                     CollectionAssert.AreEqual(actual, repeated.Session.GetCurrentBytes());
                     CollectionAssert.AreEqual(pendingBytes, files.ReadAllBytes(current));
@@ -5183,7 +5183,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
             var wall = new Clock();
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
+            var created = CreateHeld(path, files, new SaveData(), fixture.Production,
                 fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
             long initialTicks = created.RuntimeProjection.totalTicks;
@@ -5418,7 +5418,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 context.BindRecoveryInputs(inputs);
                 context.BindFineNative(manifest, clock, rootLimits: FineRootTestLimits.Production);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                var result = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+                var result = OpenHeld(path, files, context, fixture.Profile);
                 Assert.That(result.IsSuccess, Is.True, result.Reason);
                 TestContext.WriteLine($"cold opener sequence {result.Validation.FinePublication.Sequence}: {watch.Elapsed.TotalMilliseconds:F2} ms");
                 clock.AdoptFineForeground(result);
@@ -7500,7 +7500,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
             fixture.FileSystem.DeleteFile(fixture.ActivePath);
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(fixture.ActivePath, fixture.FileSystem, new SaveData(),
+            var created = CreateHeld(fixture.ActivePath, fixture.FileSystem, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
             Assert.That(created.Session.NativeFineContinuation, Is.Not.Null, "Only the qualification-only entry opens a lease.");
@@ -7593,7 +7593,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var coldTime = new TimeService(new SimpleLogger(false), bench.Inputs.Bootstrap.tickSeconds,
                     bench.Inputs.Bootstrap.timeRules.detectClockSkewSeconds, bench.Wall,
                     () => bench.Wall.Seconds - 100d + bench.Wall.Fraction / 10000000d);
-                var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, bench.NewContext(coldTime), bench.Profile);
+                var cold = OpenHeld(path, files, bench.NewContext(coldTime), bench.Profile);
                 Assert.That(cold.IsSuccess, Is.True, cold.Reason);
                 CollectionAssert.AreEqual(save, cold.Session.GetCurrentBytes());
                 var reopened = cold.Validation.FinePublication;
