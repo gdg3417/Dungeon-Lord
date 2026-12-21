@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Pins the runtime and outcome encodings of the deterministic filler below (engine-version pin),
         // taken from passing campaign 455c3ecd on 5f80ea6f. The primitive bytes themselves are fixed by
         // FineCodecTests' independent golden frames.
-        const string RuntimeGoldenSha256 = null;
+        const string RuntimeGoldenSha256 = "630fe9ad07d7870e2b359a93c73bee3af436b4c34bdc3013422e4092b51e8ea7";
         const string OutcomeGoldenSha256 = "df7ad1cfd55513ced6d6b4b70487d0d5fa0b80082b91881a896ace704379af20";
         const string RuntimeKind = "fine.test.runtime";
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -143,7 +143,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine("runtime bytes=" + frame.Length + " sha256=" + sha);
             // Re-pinned after the conditional LatestOutcome alias (one flag byte) from the first passing run's log.
             // Previous pin: 5122 bytes, 857c5f9bafde96a1cd2daacdb99b4ed0929b91fafff0ef4c7a24559e36b64ca1.
-            if (RuntimeGoldenSha256 != null) Assert.That(sha, Is.EqualTo(RuntimeGoldenSha256));
+            Assert.That(frame.Length, Is.EqualTo(5123));
+            Assert.That(sha, Is.EqualTo(RuntimeGoldenSha256));
         }
 
         [Test]

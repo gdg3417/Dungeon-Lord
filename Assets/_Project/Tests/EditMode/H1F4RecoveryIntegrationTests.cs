@@ -4676,9 +4676,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(Refused(ManifestFrame(candidate, bytes => bytes.Concat(new byte[] { 0 }).ToArray()), records), Is.True, "Trailing bytes");
                     Assert.That(Refused(ManifestFrame(candidate, bytes => bytes.Take(bytes.Length - 1).ToArray()), records), Is.True, "Truncation");
                     var envelopeLength = ManifestFrame(candidate, null).Length;
+                    // A flipped manifest byte inside a re-signed, self-consistent save: the cold open refuses it, or,
+                    // where the byte is carried provenance that only a replay can check (a flip can turn one hex digit
+                    // into another), the independent verification before publication refuses it.
+                    var flippedManifestSource = ManifestFrame(candidate, null);
                     foreach (int offset in new[] { 8, envelopeLength / 3, envelopeLength / 2, envelopeLength * 2 / 3, envelopeLength - 2 })
-                        Assert.That(Refused(ManifestFrame(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; }), records),
-                            Is.True, $"Manifest byte {offset} of {envelopeLength}");
+                    {
+                        var flipped = ManifestFrame(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; });
+                        if (Refused(flipped, records)) continue;
+                        TestContext.WriteLine($"manifest byte {offset}: 0x{flippedManifestSource[offset]:x2} -> 0x{flippedManifestSource[offset] ^ 0x5a:x2} passes the cold open; " +
+                            "checked by the publication verification");
+                        Assert.That(causal.ProvesOccupiedTransition(Restored(flipped, records)), Is.False,
+                            $"Manifest byte {offset} of {envelopeLength}");
+                    }
 
                     // The old-root branch: an exact copy of the committed predecessor and its receipt.
                     string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
