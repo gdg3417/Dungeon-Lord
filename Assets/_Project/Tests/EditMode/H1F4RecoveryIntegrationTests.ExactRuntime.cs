@@ -37,7 +37,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             runtime.researchPending = null; runtime.researchProgress = null;
             runtime.researchBlueprint = null; runtime.lastOfflineSummary = null;
             var spatial = JsonUtility.FromJson<DetachedCanonicalSpatialSaveState>(
-                JsonUtility.ToJson(new DetachedCanonicalSpatialSaveState { Authority = new CanonicalSpatialAuthorityMarker() }));
+                JsonUtility.ToJson(new DetachedCanonicalSpatialSaveState { Authority = new CanonicalSpatialAuthorityMarker {
+                    CreationKind = CanonicalSpatialCreationKind.NativeCanonical } }));
             runtime.validatedCanonicalSpatialState = spatial;
             runtime.canonicalSpatialAuthority = spatial.Authority;
             runtime.spatialFloors = spatial.Floors;
