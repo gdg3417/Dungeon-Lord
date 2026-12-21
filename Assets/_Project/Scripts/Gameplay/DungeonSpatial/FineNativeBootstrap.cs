@@ -185,6 +185,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (reference.SegmentRoot.Sequence > sequence ||
                         reference.SegmentRoot.Sequence == sequence && reference.Inputs.Count != 0)
                         throw new InvalidDataException(Invalid);
+                    // The manifest's closed horizon is the document's at the root boundary itself.
+                    if (occupied != null && reference.SegmentRoot.Sequence == sequence && rootInput.Closed != reference.ClosedThrough)
+                        throw new InvalidDataException(Invalid);
                 }
                 if (rootPrimary.Kind != ContractJsonKind.Object || rootPrimary.Fields.Any(field =>
                     string.Equals(field.Key, FineDetachedForeground.NativeExecution.Member, StringComparison.OrdinalIgnoreCase) ||
@@ -304,6 +307,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     restored.reference.AcceptedThrough != reference.AcceptedThrough ||
                     !restored.reference.ProcessedThrough.Equals(reference.ProcessedThrough) ||
                     restored.reference.ClosedThrough != reference.ClosedThrough ||
+                    restored.rootInput?.Closed != reference.ClosedThrough ||
                     restored.transition?.PriorRoot != reference.RootIdentity ||
                     restored.transition.PriorTranscript != SpatialContractSha256.Compute(reference.Encode(limits)) ||
                     Identity(restored.origin, limits) != restored.reference.RootIdentity)
