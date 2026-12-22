@@ -90,6 +90,18 @@ The owner approved larger limits for the inactive native save format. Schema 23 
 
 Counts, sizes and derivation: [List counts and stored items](../native-root-format/List-Counts-And-Stored-Items-2026-12-21.md) and [step 10 measurements](../native-root-format/Step-10-Measurements-2026-12-21.md).
 
+## 2026-12-22 Timed saves for native play
+
+The owner approved the [timed-save design](../native-root-format/Timed-Save-Design-2026-12-22.md) with the corrections of its [independent check](../native-root-format/Timed-Save-Design-Check-2026-12-22.md). This is a game first: losing a few seconds of automatic adventurer activity in a crash is acceptable; corrupting a save or losing a player's own action is not. The rules are in the [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#timed-saves).
+
+1. **Interval.** One complete save every 5 seconds by default, set in configuration. Player actions, pause and quit save immediately.
+2. **Rollback.** Everything since the last save rolls back together, including finished runs and their rewards.
+3. **Results** are shown before they are saved.
+4. **No detailed replay** of finished native runs. Reports and Analysis stay.
+5. **Previous-save fallback** is required in activation PR 2, before activation. It includes one full backup copy made each time a save opens successfully.
+6. **H2.** Other notes that H2 stays paused apply to schema 23 only.
+7. **Public-release blocker, beside the split of the save by floor.** A game update or balance change must not stop existing saves from opening. Today it would, because a native save opens only with exactly the same rules hash.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

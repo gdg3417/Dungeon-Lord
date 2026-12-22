@@ -23,7 +23,7 @@ Heat is frozen offline but pressure is applied on login, capped to one heat stat
 
 ## 4. Save Rules
 
-Saves occur on fixed intervals and key actions. Save scumming is prevented.
+Saves occur on fixed intervals and key actions. Save scumming is prevented. In native play, closing the game by force may undo up to one save interval of automatic play. It may not undo player actions (owner decision 2026-12-22).
 
 ## 5. Anti-Abuse
 

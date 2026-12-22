@@ -80,6 +80,8 @@ Save writes occur at fixed intervals plus key actions.
 
 - Interval: every 30 seconds during active play.
 
+- Native (schema 24) play: a configured interval, 5 seconds by default. See [timed saves](planning/decisions/phase-8-fine-native-registry.md#timed-saves).
+
 - Also save on app backgrounding and app termination callbacks when available.
 
 ## 5.2 Key actions that always save

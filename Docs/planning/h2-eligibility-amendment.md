@@ -1,5 +1,7 @@
 # H2 foreground eligibility amendment
 
+**Scope note, 2026-12-22:** this applies to schema 23 only. Native play uses [timed saves](decisions/phase-8-fine-native-registry.md#timed-saves).
+
 Owner approved 2026-11-15. This amends D3, H1-C02-A and L1 for future H2 sessions, including the H1 recovery handoff in those sessions. D1/D2, D4–D6, the canonical timestamp order and the pre-O1 passive-only crash rule govern. The shipping H1 path continues under its existing contract.
 
 The scheduler owns durable accepted and closed frontiers `A` and `C`. TimeService owns authentic paired monotonic and UTC observations, eligibility and the lifecycle epoch. `O` is its qualified logical horizon, and `W` is the durable accounted wall endpoint at 100 ns precision. `D` is an observed background edge, `R` recovery entry, `S` the sampled recovery closure boundary and `Q` the observed proof/release boundary. All wall segments are half-open. SaveService alone publishes canonical state through the complete-save protocol.

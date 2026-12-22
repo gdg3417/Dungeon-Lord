@@ -13,7 +13,7 @@ These eight owner-approved directions supersede contrary proposed wording in the
 | D3 | Eligible foreground time accrues during ordinary successful saves | Full captured cuts bound candidate work; sampler retains storage elapsed time for subsequent processing. |
 | D4 | Original grant plus one grouped residual grant during unfinished recovery | Deferred; existing whole-second passive resolver remains the sole grant authority. |
 | D5 | Drain accepted work, original grant/recovery, residual grant/recovery, then ordinary actions | Recovery sequence deferred; existing action barriers retained. |
-| D6 | Preserve confirmed work; reject ambiguous clock credit | Existing exact persistence authority retained; invalid/backward paired observations fail closed. Full recovery deferred. |
+| D6 | Preserve confirmed work; reject ambiguous clock credit | Existing exact persistence authority retained; invalid/backward paired observations fail closed. Full recovery deferred. Native exception (2026-12-22): a [timed save](decisions/phase-8-fine-native-registry.md#timed-saves) stores the later of the last saved wall time and now, so a clock that moves back blocks nothing. |
 | H1-C01-A | End an episode atomically on durable residual settlement | Policy only; no episode runtime. |
 | H1-C02-A | Normal accrual continues; execution/memory bounded; overload declared prospectively using measured configuration thresholds | Policy only; no thresholds, suspension or overload UI. |
 

@@ -24,6 +24,7 @@ Every required item and test from [revision 2](Root-Format-Design-Revision-2-202
 Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 
 - **Pending.** The independent review and the fresh soak tier.
+- **Timed saves.** Section 10 lists their items separately, with their own status.
 - **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy (activation PR 2).
 - **Done here, with a later part.** Splitting continuity and apparatus by floor (P2), the shared evidence probe and the wiring of the deletion (both activation PR 2).
 - **Missing until 2026-12-21.** The rows that say "added 2026-12-21", "extended 2026-12-21" or "corrected 2026-12-21" were missing or incomplete when steps 4 and 5 were first reported complete. They are in `c4bc70f1`, `f4d21321` and the commit that adds this file.
@@ -183,3 +184,28 @@ Revision 2, sections 4.2 (rule 6) and 9.3, asks for a separate limit on every li
 - **Total or per floor.** Lists that are split into floor records are still checked as a total across all floors when they are joined.
 - **Test.** Set `H1FineAListOverTheConfiguredLimitIsRefusedAndRaisingTheLimitKeepsTheFormat`.
 - **Counts.** [List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) gives each list's largest count seen, its two-floor maximum and a five-floor projection. Work stops for the owner if a list other than stored items could exceed 128 entries at two floors, or any list 256 at five.
+
+## 10. Timed saves (approved 2026-12-22)
+
+Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check](Timed-Save-Design-Check-2026-12-22.md).
+
+| Item | Source | Status | Where | Test |
+| --- | --- | --- | --- | --- |
+| Design and rule text corrected for M1 to M9 | Check, 3 | Done | Design, native registry, Specs 17 and 28, decision log, development rules | |
+| Release blocker: updates must not lock saves out | Owner, 2026-12-22 | Recorded | Registry, "Before public release"; decision log; design 9.2 | |
+| Fallback contract with a full backup at open | M9, owner | Contract done. Built in PR 2, before activation | Design 9.1 | |
+| Fallback file names known to the tools and the deletion | M9 | Pending | | |
+| Settings file, strict loader, outside every identity | Design 4 | Pending | | |
+| Relaxed receipt rule: a root may move forward, never backwards | Design 3.7 | Pending | | |
+| Write order, checked at every crash point | M1 | Pending | | |
+| Done, failed or unknown after an error | M2 | Pending | | |
+| Damaged record replaced from memory | M3 | Pending | | |
+| Drafts tied to layout and placed content | M4 | Pending | | |
+| One owner thread, and the main-thread watcher | M5 | Pending | | |
+| Clock moved back; dropped time | M6 | Pending | | |
+| Threaded play equals single-threaded play | M8 | Pending | | |
+| Same gameplay at 2, 5 and 10 s, with building | Design 7, Q2 | Pending | | |
+| Action cancels a save in step 1; waiting actions share a save; quick retries; threads stop with play mode | S1 to S4 | Pending | | |
+| Checks that protect no player removed from saving | Check, Q4 | Pending | | |
+| Early measurement with the real dungeon screen | Owner, 2026-12-22 | Pending | | |
+| Old per-event saving, replay proof and root threshold removed | Design 9 | Pending the owner's agreement: it lowers counts pinned by an inactive-path guard | | |
