@@ -104,7 +104,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
 
             internal ExactCompleteSaveAtomicPersistence.TimedSaveWriter NewWriter(FineAcceptedInputReceipt receipt, FineSavePublicationBinding binding = null) =>
-                new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(SavePath, Files, Session, limits, Serialized, receipt, binding ?? first);
+                new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(SavePath, Files, Session, limits, Serialized, receipt, binding ?? first,
+                    Array.Empty<string>());
 
             // The next save of this slot, holding the records of `root`.
             internal FineNativeBootstrap.SavedDungeon Next(Root root, string text)
@@ -276,6 +277,75 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(files.ReadAllBytes(SavePath), Is.EqualTo(Encoding.UTF8.GetBytes("document 1")));
         }
 
+        private static void AssertComplete(MemoryStoreFileSystem files, Root root)
+        {
+            foreach (FineRecordReference reference in root.All)
+                Assert.That(FineCodec.Hex(FineCodec.Sha256(files.ReadAllBytes(Path.Combine(Store, reference.Name)))), Is.EqualTo(reference.Name));
+        }
+
+        // Every failed save leaves its new records behind. They make room when it is needed, and only they: the save on disk
+        // keeps every record, and unknown files stay.
+        [Test]
+        public void FailedSavesNeverFillTheStore()
+        {
+            FineStoreLimits limits = Small(storeFiles: 30);
+            var files = new MemoryStoreFileSystem();
+            using var slot = new Slot(files, limits);
+            var root = new Root(limits, "floor-1");
+            slot.Save(root, "document 2");
+            files.Put(Path.Combine(Store, "notes.txt"), new byte[] { 1 });
+            for (int i = 0; i < 12; i++)
+            {
+                files.FailMoveAfter = 5; // The five new records are written; the receipt is not.
+                Assert.That(slot.Writer.Write(slot.Next(new Root(limits, "floor-1-" + i), "document 3." + i)), Is.EqualTo(TimedSaveOutcome.Failed));
+                Assert.That(slot.Writer.Diagnostic, Does.Contain("injected move failure"), "Save " + i + " had room.");
+                Assert.That(files.NamesIn(Store).Count(), Is.LessThanOrEqualTo(30));
+                AssertComplete(files, root);
+                Assert.That(files.ReadAllBytes(SavePath), Is.EqualTo(Encoding.UTF8.GetBytes("document 2")));
+            }
+            files.FailMoveAfter = -1;
+            var last = new Root(limits, "floor-1-last");
+            slot.Save(last, "document 3");
+            AssertComplete(files, last);
+            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 2), "The records, the lock and the unknown file.");
+        }
+
+        // A store that already holds more files than its limit, for example from an earlier version, is cleaned by the next save.
+        [Test]
+        public void AStoreOverItsFileLimitRecoversWhenTheExtraFilesAreUnusedRecords()
+        {
+            FineStoreLimits limits = Small(storeFiles: 30);
+            var files = new MemoryStoreFileSystem();
+            using var slot = new Slot(files, limits);
+            var root = new Root(limits, "floor-1");
+            slot.Save(root, "document 2");
+            for (int i = 0; i < 40; i++) files.Put(Path.Combine(Store, i.ToString("x64")), new byte[] { 1 });
+            files.Put(Path.Combine(Store, ".tmp-1-7"), new byte[] { 1 });
+            files.Put(Path.Combine(Store, "notes.txt"), new byte[] { 1 });
+            files.FailMoveAfter = 5;
+            Assert.That(slot.Writer.Write(slot.Next(new Root(limits, "floor-1-next"), "document 3")), Is.EqualTo(TimedSaveOutcome.Failed));
+            AssertComplete(files, root);
+            files.FailMoveAfter = -1;
+            var next = new Root(limits, "floor-1-next");
+            slot.Save(next, "document 3");
+            AssertComplete(files, next);
+            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 2));
+            Assert.That(files.Exists(Path.Combine(Store, "notes.txt")), Is.True);
+        }
+
+        // A record that is there but cannot be read is replaced from memory, like one with wrong bytes.
+        [Test]
+        public void ARecordThatCannotBeReadIsReplacedFromMemory()
+        {
+            var files = new MemoryStoreFileSystem();
+            using var slot = new Slot(files, Production);
+            var root = new Root(Production, "floor-1");
+            slot.Save(root, "document 2");
+            foreach (FineRecordReference reference in root.All) files.Unreadable.Add(Path.Combine(Store, reference.Name));
+            slot.Save(root, "document 3");
+            AssertComplete(files, root);
+        }
+
         [Test]
         public void AFailedSaveLeavesTemporaryFilesAndTheSameSaveSucceedsAgain()
         {
@@ -402,6 +472,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             private readonly HashSet<string> locks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             internal readonly HashSet<string> Directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { SaveDirectory };
             internal readonly HashSet<string> Redirected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            internal readonly HashSet<string> Unreadable = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // Until replaced.
             internal int FailMoveAfter = -1;
             internal bool FlushFails, FailDeletes;
             internal int DurableWrites, Moves, Deletes;
@@ -413,7 +484,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     .Select(Path.GetFileName);
 
             public bool Exists(string path) => files.ContainsKey(path);
-            public byte[] ReadAllBytes(string path) =>
+            public byte[] ReadAllBytes(string path) => Unreadable.Contains(path) ? throw new IOException("injected read failure") :
                 files.TryGetValue(path, out byte[] bytes) ? (byte[])bytes.Clone() : throw new FileNotFoundException(path);
             public void WriteAllBytesDurable(string path, byte[] bytes)
             {
@@ -425,6 +496,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 if (!files.ContainsKey(stagingPath) || !files.ContainsKey(activePath)) throw new IOException("replace");
                 files[activePath] = files[stagingPath];
+                Unreadable.Remove(activePath);
                 files.Remove(stagingPath);
             }
             public void FlushDirectory(string directoryPath)
@@ -434,10 +506,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             public IReadOnlyList<string> EnumerateFiles(string directoryPath, string searchPattern, int maximumResults)
             {
-                Assert.That(searchPattern, Is.EqualTo("*"));
+                Assert.That(searchPattern, Does.EndWith("*"));
                 if (!Directories.Contains(directoryPath)) throw new DirectoryNotFoundException(directoryPath);
                 List<string> listing = files.Keys.Where(p => string.Equals(Path.GetDirectoryName(p), directoryPath,
-                    StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.Ordinal).ToList();
+                    StringComparison.OrdinalIgnoreCase) && Path.GetFileName(p).StartsWith(searchPattern.TrimEnd('*'), StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.Ordinal).ToList();
                 if (listing.Count > maximumResults) throw new IOException("listing cap");
                 return listing;
             }

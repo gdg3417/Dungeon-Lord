@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using NUnit.Framework;
 
@@ -122,7 +123,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 across += live.Count(sequence => !now.Contains(sequence));
                 live = now;
                 largestDocument = Math.Max(largestDocument, bench.Live.Session.GetCurrentBytes().Length);
-                largestStore = Math.Max(largestStore, bench.Store().Bytes);
+                long store = bench.Store().Bytes;
+                largestStore = Math.Max(largestStore, store);
+                // The sizes over time, so that the output shows whether they level off.
+                if (seconds % 40 == 0) TestContext.WriteLine($"SAVE seconds={seconds} document={bench.Live.Session.GetCurrentBytes().Length} records={store} " +
+                    $"files={StoreFiles(bench)} finishedRuns={bench.Execution?.TerminalCount} live={now.Count}");
                 if (seconds % 40 == 0) bench.AssertSameExecution(twin);
                 if (seconds % 400 == 0) TestContext.WriteLine($"PROGRESS seconds={seconds} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount} elapsedS={watch.Elapsed.TotalSeconds:F0}");
             }
@@ -135,6 +140,91 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length, Is.LessThanOrEqualTo(bench.Inputs.Configuration.MaxRunHistoryEntries));
             Assert.That(largestDocument, Is.LessThan(bench.Limits.MaximumInputBytes));
             Assert.That(largestStore, Is.LessThan(FineRootTestLimits.Production.Store.ClosureBytes));
+        }
+
+        static int StoreFiles(OccupiedRootBench bench) => Directory.GetFiles(bench.Path + FineStorePaths.DirectorySuffix).Length;
+
+        // The running dungeon as the game would use it: its real threads, the production settings and real time, for fifteen
+        // minutes. A bare room is built up to two furnished floors on the way, then parties come and go, the player acts and
+        // pauses. Play keeps up and never stops, memory and files level off, and the save opens again.
+        [Test, Category("RetentionQualification"), Category(TestTiers.Soak), Timeout(14400000)]
+        public void H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff()
+        {
+            TestTiers.RequireEditModeRunner();
+            const int minutes = 15, warmUp = 5;
+            var bench = OccupiedRootBench.Build(single: true);
+            var loaded = TimedSaveSettingsLoader.Load(File.ReadAllBytes(TimedSaveSettingsLoader.ProductionPath));
+            Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
+            var live = GoLive(bench, Reopen(bench), loaded.Settings, new LiveClock(1));
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            var script = BuildingScript(bench);
+            long start = live.Latest.At.Milliseconds;
+            int next = 0, done = 0, refused = 0, files = 0, lateFiles = 0, records = 0;
+            long largest = 0, lateLargest = 0;
+            double nextAction = 10, nextSample = 0, nextPreview = 45, worstAction = 0;
+            bool paused = false;
+            FineLiveDungeon.PlayerAction action = null;
+            var memory = new List<long>();
+            var process = Process.GetCurrentProcess();
+            var watch = Stopwatch.StartNew();
+            while (watch.Elapsed.TotalMinutes < minutes)
+            {
+                double now = watch.Elapsed.TotalSeconds;
+                live.Watch();
+                Assert.That(live.Status, Is.EqualTo(FineLiveDungeon.State.Running), $"after {now:F0} s: {live.Stopped} {live.Diagnostic}");
+                if (action != null && action.State != FineLiveDungeon.ActionState.Waiting)
+                {
+                    bool finished = action.State == FineLiveDungeon.ActionState.Done;
+                    if (finished) { done++; worstAction = Math.Max(worstAction, action.AnsweredAt - action.RequestedAt); }
+                    else { Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Refused), live.Diagnostic); refused++; }
+                    if (next < script.Count && finished) next++;
+                    // The next building step comes after half a minute, or is tried again when the rules refused it.
+                    nextAction = now + (next < script.Count ? finished ? 25 : 1 : 20);
+                    action = null;
+                }
+                if (action == null && now >= nextAction)
+                    action = next < script.Count ? live.Request(script[next].Kind, script[next].Journal(live.Latest.Layout), null, Paid)
+                        : live.Request(FineNativeBootstrap.PlayerActionKind.ManualAdmission);
+                if (now >= nextPreview) { live.Preview(BuyItems(bench, bench.First, StarterItems(FirstRoom(bench)))); nextPreview = now + 45; }
+                if (!paused && now > 600 && action == null)
+                {
+                    paused = true;
+                    Assert.That(live.Pause(), Is.True, live.Diagnostic);
+                    live.Resume();
+                    Until(live, () => live.Status == FineLiveDungeon.State.Running, "resume");
+                }
+                int count = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Length;
+                long size = new FileInfo(bench.Path).Length;
+                files = Math.Max(files, count); largest = Math.Max(largest, size);
+                if (now > minutes * 60 / 2) { lateFiles = Math.Max(lateFiles, count); lateLargest = Math.Max(lateLargest, size); }
+                if (now >= nextSample)
+                {
+                    nextSample = now + 60;
+                    process.Refresh();
+                    long used = GC.GetTotalMemory(true);
+                    if (now >= warmUp * 60) memory.Add(used);
+                    records = StoreFiles(bench);
+                    TestContext.WriteLine($"SAVE minute={now / 60:F0} document={size} storeFiles={records} files={count} managedMB={used / 1048576.0:F1} " +
+                        $"processMB={process.WorkingSet64 / 1048576.0:F0} saves={live.AutomaticSaves} finishedRuns={live.Latest.FinishedRuns} built={next}");
+                }
+                Thread.Sleep(15);
+            }
+            double real = watch.Elapsed.TotalSeconds;
+            int automatic = live.AutomaticSaves, runs = live.Latest.FinishedRuns;
+            if (action != null) Until(live, () => action.State != FineLiveDungeon.ActionState.Waiting, "the last action");
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            var dungeon = Proof(Reopen(bench)).Run();
+            double played = (dungeon.PlayedThrough - start) / 1000.0;
+            long before = memory.Take(3).OrderBy(m => m).ElementAt(1), after = memory.Skip(memory.Count - 3).OrderBy(m => m).ElementAt(1);
+            TestContext.WriteLine($"LONGPLAY threads realS={real:F0} playedS={played:F0} saves={automatic} cancelled={live.CancelledSaves} actions={done} refused={refused} " +
+                $"worstActionMs={worstAction * 1000:F0} runs={runs} files={files}/{lateFiles} document={largest}/{lateLargest} managedMB={before / 1048576.0:F1}->{after / 1048576.0:F1}");
+            Assert.That(next, Is.EqualTo(script.Count), "Everything was built.");
+            Assert.That(done, Is.GreaterThan(script.Count));
+            Assert.That(runs, Is.GreaterThan(bench.Inputs.Configuration.MaxRunHistoryEntries), "The run history is full and rolls over.");
+            Assert.That(played, Is.GreaterThan(0.95 * real), "Play keeps up with real time.");
+            Assert.That(automatic, Is.GreaterThan(0.8 * real / loaded.Settings.SaveIntervalSeconds(1)));
+            Assert.That(lateFiles, Is.LessThanOrEqualTo(FineRootTestLimits.Production.Store.StoreFiles / 4), "Files do not pile up.");
+            Assert.That(after - before, Is.LessThan(32L << 20), "Memory in use does not grow with the time played.");
         }
     }
 }

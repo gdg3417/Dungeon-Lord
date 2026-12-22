@@ -101,6 +101,40 @@
       "no_counterpart_reason": null
     },
     {
+      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff",
+      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.LongPlay.cs",
+      "edit_mode_names": [
+        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff"
+      ],
+      "play_mode_names_excluded": [
+        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff"
+      ],
+      "kind": "qualification",
+      "requirements": [
+        "R1",
+        "R3",
+        "R7"
+      ],
+      "identifiers": [
+        "fine.root.occupied.v2",
+        "fine.store.v1",
+        "fine.codec.v1",
+        "FineLiveDungeon",
+        "TimedSaveWriter",
+        "BuildSave",
+        "RunningDungeon",
+        "TimedSaveSettings"
+      ],
+      "paths": [
+        "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
+        "Assets/_Project/Data/Production/Save/fine_store_limits.json",
+        "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json",
+        "Assets/_Project/Data/Production/Save/timed_save.json"
+      ],
+      "short_form_counterpart": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineThreadedPlayWithSavesAndActionsEqualsTheSamePlayOnOneThread",
+      "no_counterpart_reason": null
+    },
+    {
       "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly",
       "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.StoredItems.cs",
       "edit_mode_names": [

@@ -528,6 +528,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly SaveSpatialMigrationLimitsProfile limits;
             private readonly FineNativeBootstrap.ColdValidation proof;
             private readonly byte[] bytes;
+            // A running dungeon took this save over. The lease still says that the open save is native, but never writes again.
+            private bool ended;
             internal FineSavePublicationBinding Binding { get; }
             internal string Receipt { get; }
             // The store session lock this session was opened under (root format revision 3, 3.4). Every
@@ -554,7 +556,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Receipt = SpatialContractSha256.Compute(receipt.Encode());
             }
 
-            internal bool IsCurrent => context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
+            internal bool IsCurrent => !ended && context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
                 ReferenceEquals(session.NativeFineContinuation, this) && session.GetCurrentBytes().AsSpan().SequenceEqual(bytes) &&
                 ExactCompleteSaveAtomicPersistence.HasExactFinePredecessor(path, files, bytes, Receipt,
                     limits.Canonical.Serialized.MaximumCollectionRecords);
@@ -582,7 +584,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 dungeon.Apply(kind, journal, () => validated);
                 var saved = dungeon.BuildSave(receipt, Binding.AccountedWall, limits, () => { });
                 var writer = new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(path, store, Store, context.FineRootLimits.Store,
-                    context.Limits.Serialized, receipt, Binding);
+                    context.Limits.Serialized, receipt, Binding, FineNativeBootstrap.RecordNames(bytes, context));
                 var outcome = writer.Write(saved);
                 return outcome == TimedSaveOutcome.Done
                     ? OpenVerifiedFinePublication(path, files, context, limits, saved.Document, saved.Validated, saved.Reloaded, Store)
@@ -592,19 +594,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private bool TryBegin(out FineAcceptedInputReceipt receipt, out DetachedCompleteSaveValidationResult validated)
             {
                 validated = null;
-                receipt = ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files);
+                receipt = ended ? null : ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files);
                 if (receipt == null || SpatialContractSha256.Compute(receipt.Encode()) != Receipt) return false;
                 validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(bytes, context, proof);
                 return validated.IsValid;
             }
 
-            // The running dungeon of this exact head (timed saves, 2026-12-22). From its first save on, this lease is
-            // no longer current, so the running dungeon is the only writer of the open save.
+            // The running dungeon of this exact head (timed saves, 2026-12-22). It is the only writer of the open save from
+            // here on: this lease ends before its threads start, and does not come back. Opening the save again gives a new one.
             internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock)
             {
-                if (!IsCurrent || !(files is IFineStoreFileSystem store)) return null;
-                return TryBegin(out var receipt, out var validated) ? new FineLiveDungeon(path, store, Store, context, limits, settings, clock,
-                    proof.Run(), receipt, Binding, validated) : null;
+                if (!IsCurrent || !(files is IFineStoreFileSystem store) || !TryBegin(out var receipt, out var validated)) return null;
+                var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding,
+                    FineNativeBootstrap.RecordNames(bytes, context), validated);
+                ended = true;
+                live.Start();
+                return live;
             }
         }
 

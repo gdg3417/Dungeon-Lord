@@ -42,24 +42,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly FineStoreSession held;
             private readonly FineStoreLimits storeLimits;
             private readonly SpatialSerializedInputLimits limits;
-            // The save last proved to be on disk, and the one whose result is not settled yet.
-            private (FineAcceptedInputReceipt Receipt, FineSavePublicationBinding Binding) head;
-            private (FineAcceptedInputReceipt Receipt, FineSavePublicationBinding Binding) attempt;
+            // The save last proved to be on disk, and the one whose result is not settled yet, with the records each uses.
+            private (FineAcceptedInputReceipt Receipt, FineSavePublicationBinding Binding, IReadOnlyCollection<string> Records) head;
+            private (FineAcceptedInputReceipt Receipt, FineSavePublicationBinding Binding, IReadOnlyCollection<string> Records) attempt;
             private bool unsettled;
             internal FineAcceptedInputReceipt Head => head.Receipt;
             internal string Diagnostic { get; private set; }
 
             internal TimedSaveWriter(string activePath, IFineStoreFileSystem files, FineStoreSession held, FineStoreLimits storeLimits,
-                SpatialSerializedInputLimits limits, FineAcceptedInputReceipt receipt, FineSavePublicationBinding binding)
+                SpatialSerializedInputLimits limits, FineAcceptedInputReceipt receipt, FineSavePublicationBinding binding,
+                IReadOnlyCollection<string> records)
             {
-                if (files == null || held?.Holds(activePath) != true || storeLimits == null || receipt == null || binding == null)
+                if (files == null || held?.Holds(activePath) != true || storeLimits == null || receipt == null || binding == null || records == null)
                     throw new ArgumentException(FineStoreReason.InUse);
                 paths = new FinePaths(activePath, files);
                 store = FineStorePaths.StoreDirectory(activePath);
                 paths.RequireContained(files, store);
                 files.FlushDirectory(paths.Directory);
                 this.files = files; this.held = held; this.storeLimits = storeLimits; this.limits = limits;
-                head = (receipt, binding);
+                head = (receipt, binding, records);
             }
 
             internal TimedSaveOutcome Write(FineNativeBootstrap.SavedDungeon save)
@@ -85,7 +86,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     WriteRecords(save);
 
                     byte[] receipt = save.Receipt.Encode();
-                    attempt = (save.Receipt, save.Validated.FinePublication);
+                    attempt = (save.Receipt, save.Validated.FinePublication, Names(save));
                     unsettled = true;
                     files.WriteAllBytesDurable(paths.Preparation, receipt);
                     files.MoveSameDirectoryAtomic(paths.Preparation, paths.Pending);
@@ -98,7 +99,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     files.ReplaceSameDirectoryAtomic(paths.Pending, paths.Current);
                     head = attempt;
                     unsettled = false;
-                    DeleteUnused(save);
+                    DeleteUnused(head.Records);
                     return TimedSaveOutcome.Done;
                 }
                 catch (Exception error)
@@ -106,7 +107,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     Diagnostic = error.GetType().Name + ": " + error.Message;
                     if (!unsettled) return TimedSaveOutcome.Failed;
                     var result = Settle();
-                    if (result == TimedSaveOutcome.Done) DeleteUnused(save);
+                    if (result == TimedSaveOutcome.Done) DeleteUnused(head.Records);
                     // Until the replacement was tried, the old document was never at risk.
                     return result == TimedSaveOutcome.Unknown && !documentAtRisk ? TimedSaveOutcome.Failed : result;
                 }
@@ -136,21 +137,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 catch (Exception) { return TimedSaveOutcome.Unknown; } // Unreadable: neither result is proved.
             }
 
-            // Steps 2 and 3: every record this save uses is on disk with exactly these bytes. A file with other bytes
-            // is damaged, whichever save it belongs to, and is replaced: the correct bytes are in memory.
+            private static string[] Names(FineNativeBootstrap.SavedDungeon save) => save.Records.Select(record => record.Reference.Name).ToArray();
+
+            // Steps 2 and 3: every record this save uses is on disk with exactly these bytes. A file with other bytes, or
+            // one that cannot be read, is damaged, whichever save it belongs to, and is replaced: the correct bytes are in
+            // memory. A file that another program holds cannot be replaced either, so this save fails and is tried again.
             private void WriteRecords(FineNativeBootstrap.SavedDungeon save)
             {
-                var present = new HashSet<string>(StringComparer.Ordinal);
-                var listing = files.EnumerateFiles(store, "*", storeLimits.StoreFiles);
-                foreach (string path in listing) present.Add(Path.GetFileName(path));
-                if (listing.Count + save.Records.Count(record => !present.Contains(record.Reference.Name)) > storeLimits.StoreFiles)
-                    throw new IOException(FineStoreReason.Capacity);
+                var names = Names(save);
+                var present = Present();
+                bool Fits() => present.Count + names.Count(name => !present.Contains(name)) <= storeLimits.StoreFiles;
+                if (!Fits())
+                {
+                    // Failed saves leave records behind. Everything that no save needs makes room for this one.
+                    DeleteUnused(names.Concat(head.Records).Concat(attempt.Records ?? Array.Empty<string>()));
+                    present = Present();
+                    if (!Fits()) throw new IOException(FineStoreReason.Capacity);
+                }
                 int index = 0;
                 foreach (var record in save.Records)
                 {
                     string target = FineStorePaths.Record(store, record.Reference);
                     bool exists = present.Contains(record.Reference.Name);
-                    if (exists && Same(files.ReadAllBytes(target), record.Bytes)) continue;
+                    if (exists && Holds(target, record.Bytes)) continue;
                     string temporary = FineStorePaths.Temporary(store, save.Receipt.Sequence, index++);
                     if (present.Contains(Path.GetFileName(temporary))) files.DeleteFile(temporary);
                     files.WriteAllBytesDurable(temporary, record.Bytes);
@@ -160,17 +169,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
             }
 
-            // Step 7. Failing to delete an unused file never undoes a finished save; a later save tries again.
-            private void DeleteUnused(FineNativeBootstrap.SavedDungeon save)
+            private bool Holds(string path, byte[] bytes)
+            {
+                try { return Same(files.ReadAllBytes(path), bytes); }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { return false; }
+            }
+
+            // Every name in the store. The file limit is judged by the caller, so that a store over it can still be cleaned.
+            private HashSet<string> Present() =>
+                new HashSet<string>(files.EnumerateFiles(store, "*", int.MaxValue).Select(Path.GetFileName), StringComparer.Ordinal);
+
+            // Step 7: deletes temporary files and records outside `needed`, and nothing with any other name. Failing to delete
+            // a file never undoes a finished save and does not keep the others; a later save tries again.
+            private void DeleteUnused(IEnumerable<string> needed)
             {
                 try
                 {
-                    var used = new HashSet<string>(save.Records.Select(record => record.Reference.Name), StringComparer.Ordinal);
-                    foreach (string path in files.EnumerateFiles(store, "*", storeLimits.StoreFiles))
+                    var used = new HashSet<string>(needed, StringComparer.Ordinal);
+                    foreach (string name in Present())
                     {
-                        string name = Path.GetFileName(path);
-                        if ((FineStorePaths.IsTemporaryName(name) || FineStorePaths.IsDigestName(name) && !used.Contains(name)) &&
-                            files.IsPathContainedWithoutRedirection(store, path)) files.DeleteFile(path);
+                        if (!FineStorePaths.IsTemporaryName(name) && (!FineStorePaths.IsDigestName(name) || used.Contains(name))) continue;
+                        string path = Path.Combine(store, name);
+                        try { if (files.IsPathContainedWithoutRedirection(store, path)) files.DeleteFile(path); }
+                        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { Diagnostic = error.Message; }
                     }
                 }
                 catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { Diagnostic = error.Message; }

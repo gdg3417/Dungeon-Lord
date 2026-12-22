@@ -564,6 +564,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store), out _, out _).Concat(stored).ToArray();
         }
 
+        // The file names of every record a save on disk uses. Cleaning the store must keep them.
+        internal static HashSet<string> RecordNames(byte[] document, DetachedCurrentTargetValidationContext context)
+        {
+            var roots = RootReferences(document, context);
+            return roots.Count == 0 ? new HashSet<string>(StringComparer.Ordinal) :
+                FineRecordClosure.Compute(roots, context.FineStoreRecords, context.FineRootLimits.Store).Names();
+        }
+
         // The members of the fine owner, in document order.
         private static readonly string[] OwnerFields =
             { "SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference", "StoreReferences" };

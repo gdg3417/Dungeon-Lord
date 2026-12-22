@@ -24,13 +24,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var s = loaded.Settings;
             Assert.That(new[] { s.SaveIntervalSeconds(1), s.SaveIntervalSeconds(5), s.StepMilliseconds, s.PanelRefreshMilliseconds, s.MaximumLagMilliseconds,
                 s.SaveRetrySeconds, s.MaximumUnsavedSeconds, s.ActionSaveAttempts, s.ActionRetryMilliseconds, s.ThreadStallSeconds, s.PauseWaitSeconds,
-                s.QuitWaitSeconds }, Is.EqualTo(new[] { 5, 5, 33, 250, 2000, 2, 30, 3, 100, 10, 4, 10 }));
+                s.QuitWaitSeconds, s.ThreadEndWaitMilliseconds }, Is.EqualTo(new[] { 5, 5, 33, 250, 2000, 2, 30, 3, 100, 10, 4, 10, 1000 }));
         }
 
         [TestCase("StepMilliseconds", 16, 250), TestCase("PanelRefreshMilliseconds", 33, 2000), TestCase("MaximumLagMilliseconds", 250, 10000)]
         [TestCase("SaveRetrySeconds", 1, 60), TestCase("MaximumUnsavedSeconds", 10, 300), TestCase("ActionSaveAttempts", 1, 5)]
         [TestCase("ActionRetryMilliseconds", 10, 1000), TestCase("ThreadStallSeconds", 2, 120), TestCase("PauseWaitSeconds", 1, 30)]
-        [TestCase("QuitWaitSeconds", 2, 60)]
+        [TestCase("QuitWaitSeconds", 2, 60), TestCase("ThreadEndWaitMilliseconds", 100, 10000)]
         public void TimedSaveSettingOutsideItsRangeIsRefusedAndItsLimitsAreAccepted(string name, int minimum, int maximum)
         {
             Assert.That(Load(With(name, minimum)).IsSuccess, Is.True);

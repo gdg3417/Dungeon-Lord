@@ -56,7 +56,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             NativeCanonicalSaveResult opened, DetachedCurrentTargetValidationContext context) =>
             new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(path, (IFineStoreFileSystem)files, Held(path, files),
                 context.FineRootLimits.Store, context.Limits.Serialized,
-                ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files), opened.Validation.FinePublication);
+                ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files), opened.Validation.FinePublication,
+                FineNativeBootstrap.RecordNames(opened.Session.GetCurrentBytes(), context));
 
         static FineNativeBootstrap.RunningDungeon Play(string path, ISpatialMigrationFileSystem files, NativeCanonicalSaveResult opened,
             SaveSpatialMigrationLimitsProfile limits, long milliseconds)
