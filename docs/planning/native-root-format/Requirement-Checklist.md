@@ -47,7 +47,7 @@ Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 | `fineRoomPlacements` ordered by floor, then assignment (schema 24 only) | Revision 3 decision, option R | Done | `FinePrimarySegments.Members` | Records `PrimarySegmentationRefusesFloorsOutOfEachMembersOrder` |
 | Structure ids start with their floor's id | Revision 3 decision | Done | `StructuralInvestment.NativeFloorPrefixRefusal` | Records `StructuralInvestmentIdsMustStartWithTheirOwnFloorsId` |
 | Two floors in both activation PRs | 2026-12-18 decision | Done | `NativeFloorCapacity` | Records `ARootManifestWithMoreThanTwoFloorsIsRefusedAndTwoAreRead` |
-| Independent review of the implemented code | Decisions 1 and 4 | Pending, step 11 and merge candidate | | |
+| Independent review of the implemented code | Decisions 1 and 4 | Pending. The [packet](Review-Packet-2026-12-22.md) is ready; the merge candidate is reviewed later | | |
 
 ## 3. Codec
 
