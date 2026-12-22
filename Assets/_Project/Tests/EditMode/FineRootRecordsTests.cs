@@ -145,6 +145,120 @@ namespace DungeonBuilder.M0.Tests.EditMode
         static FineRecordReference Basis(SaveData runtime) =>
             FineRootRecords.Basis(new CandidateRecordResolver(FineRootTestLimits.Production.Store), runtime, FineRootTestLimits.Production);
 
+        // Revision 3, 7.2 (C8): a runtime list whose elements name a floor or a dungeon position is split by floor
+        // or declared global with its reason, so the global record cannot start to grow with floors unnoticed.
+        [Test]
+        public void EveryFloorKeyedRuntimeListIsSplitByFloorOrDeclaredGlobal()
+        {
+            var assembly = typeof(SaveData).Assembly;
+            string[] keys = { "Floor", "Room", "Node", "Edge", "Assignment", "Structure", "Slot" };
+            Type Element(Type type) => type.IsArray ? type.GetElementType() : type.IsGenericType ? type.GetGenericArguments()[0] : null;
+            string Name(System.Reflection.FieldInfo field) => field.Name[0] == '<' ? field.Name.Substring(1, field.Name.IndexOf('>') - 1) : field.Name;
+            bool Positioned(Type type, HashSet<Type> seen) => type.Assembly == assembly && !type.IsEnum && seen.Add(type) &&
+                FineExactRuntime.Fields(type).Where(FineCodecGenerator.IsEncoded).Any(field =>
+                    keys.Any(key => Name(field).IndexOf(key, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    Positioned(Element(field.FieldType) ?? field.FieldType, seen));
+            var found = new SortedSet<string>(StringComparer.Ordinal);
+            var members = new HashSet<string>(StringComparer.Ordinal);
+            void Walk(Type type, string at)
+            {
+                foreach (var field in FineExactRuntime.Fields(type).Where(FineCodecGenerator.IsEncoded))
+                {
+                    string path = at + Name(field);
+                    members.Add(path);
+                    var element = Element(field.FieldType);
+                    if (element != null) { if (Positioned(element, new HashSet<Type>())) found.Add(path); }
+                    else if (field.FieldType.Assembly == assembly && field.FieldType.IsClass) Walk(field.FieldType, path + ".");
+                }
+            }
+            Walk(typeof(SaveData), "");
+            TestContext.WriteLine(string.Join("\n", found));
+            var declared = FineRuntimeCodec.SplitFields.Append(FineRuntimeCodec.HistoryField).Concat(FineRuntimeCodec.DeclaredGlobal.Keys).ToArray();
+            bool Covers(string entry, string path) => path == entry || path.StartsWith(entry + ".", StringComparison.Ordinal);
+            Assert.That(found.Where(path => !declared.Any(entry => Covers(entry, path))), Is.Empty, "Neither split by floor nor declared global");
+            Assert.That(declared.Where(entry => !members.Contains(entry)), Is.Empty, "Declared, but no such member exists");
+            Assert.That(FineRuntimeCodec.DeclaredGlobal.Values.All(reason => reason.Length > 20), Is.True);
+        }
+
+        // Revision 3, 7.2: members order floors by floor index or by floor id. Here the two orders differ.
+        [Test]
+        public void PrimaryReassemblesExactlyWhenFloorIndexOrderDiffersFromFloorIdOrder()
+        {
+            string first = "{\"FloorInstanceId\":\"" + A + "\",\"FloorIndex\":1}", second = "{\"FloorInstanceId\":\"" + B + "\",\"FloorIndex\":2}";
+            string json = Primary();
+            Assert.That(json, Does.Contain("[" + first + "," + second + "]"));
+            json = json.Replace("[" + first + "," + second + "]", "[" + second.Replace(":2}", ":1}") + "," + first.Replace(":1}", ":2}") + "]");
+            var bytes = Canonical(json);
+            var split = FinePrimarySegments.Segment(bytes, Serial());
+            Assert.That(split.Floors.Select(f => (f.Id, f.Index)), Is.EqualTo(new[] { (B, 1), (A, 2) }));
+            CollectionAssert.AreEqual(bytes, FinePrimarySegments.Reassemble(split.Skeleton, split.Points, split.Floors, split.History));
+        }
+
+        // Owner decision 2026-12-18 (schema 24 only): every structure id starts with its own floor's id and ".".
+        [Test]
+        public void StructuralInvestmentIdsMustStartWithTheirOwnFloorsId()
+        {
+            SavedSpatialFloor Floor(string id, params string[] rooms) => new SavedSpatialFloor {
+                FloorInstanceId = id, FloorIndex = 0, Layout = new FloorSpatialLayout {
+                    Rooms = rooms.Select(room => new RoomSpatialInstance { RoomInstanceId = room }).ToArray(), Edges = Array.Empty<FloorRouteEdge>() } };
+            string Refusal(params SavedSpatialFloor[] floors) => StructuralInvestment.NativeFloorPrefixRefusal(
+                floors.SelectMany(floor => floor.Layout.Rooms).Select(room => new StructuralInvestmentRecord { StructureId = room.RoomInstanceId }).ToArray(),
+                new DetachedCanonicalSpatialSaveState { Floors = floors });
+            Assert.That(Refusal(Floor(A, A + ".room.1"), Floor(B, B + ".room.1")), Is.Null);
+            Assert.That(Refusal(Floor(A, "room.1")), Is.EqualTo(StructuralInvestment.FloorPrefixReason), "no floor prefix");
+            Assert.That(Refusal(Floor(A, A + "room.1")), Is.EqualTo(StructuralInvestment.FloorPrefixReason), "no separator");
+            Assert.That(Refusal(Floor(A, B + ".room.1"), Floor(B)), Is.EqualTo(StructuralInvestment.FloorPrefixReason), "another floor's prefix");
+            Assert.That(Refusal(Floor(A, A + ".room.1"), Floor(A + ".b", A + ".b.room.1")), Is.EqualTo(StructuralInvestment.FloorPrefixReason),
+                "a floor id that begins another floor's ids");
+            Assert.That(StructuralInvestment.NativeFloorPrefixRefusal(new[] { new StructuralInvestmentRecord { StructureId = A + ".room.9" } },
+                new DetachedCanonicalSpatialSaveState { Floors = new[] { Floor(A, A + ".room.1") } }),
+                Is.EqualTo(StructuralInvestment.FloorPrefixReason), "a structure the floor does not hold");
+        }
+
+        // The approved two-floor capacity counts every floor of the root, with or without coordinator counters.
+        [Test]
+        public void ARootManifestWithMoreThanTwoFloorsIsRefusedAndTwoAreRead()
+        {
+            const string C = "floor.c";
+            var limits = FineRootTestLimits.Production;
+            byte[] Manifest(CandidateRecordResolver sink, bool third)
+            {
+                var runtime = Runtime();
+                string primary = Primary();
+                if (third)
+                {
+                    var state = runtime.validatedCanonicalSpatialState;
+                    var extra = Runtime().validatedCanonicalSpatialState.Floors[1];
+                    extra.FloorInstanceId = C; extra.FloorIndex = 3;
+                    state.Floors = state.Floors.Append(extra).ToArray();
+                    runtime.spatialFloors = state.Floors;
+                    string last = "{\"FloorInstanceId\":\"" + B + "\",\"FloorIndex\":2}";
+                    Assert.That(primary, Does.Contain(last));
+                    primary = primary.Replace(last, last + ",{\"FloorInstanceId\":\"" + C + "\",\"FloorIndex\":3}");
+                }
+                // Only one floor has counters: the capacity must not depend on them.
+                var counters = new Dictionary<string, FineRootRecords.Counters>(StringComparer.Ordinal) { [A] = new FineRootRecords.Counters(1, 1, (0, 0, 0)) };
+                var main = FineRootRecords.Main(sink, Canonical(primary), runtime, counters, limits, Serial());
+                string zero = new string('0', 64);
+                var w = new FineCodecWriter();
+                w.String(FineSuccessorRegistry.Executable, 1024); w.String(FineSuccessorRegistry.ManifestSha256, 1024);
+                w.String(zero, 1024); w.String(zero, 1024); w.I32(1); w.I64(0); w.I32(1); w.String(zero, 1024);
+                w.Bool(false); w.String(null, 1024); w.I64(0); w.Presence(true); w.I64(0); w.I32(0);
+                w.I64(0); w.I64(0); w.I64(0); w.I32(0); w.Presence(false); w.Presence(false); w.Presence(false); w.I32(0); w.Double(0);
+                w.Reference(FineRootRecords.Opaque(sink, FineRecordKind.Template, new byte[] { 1 }, limits.Store));
+                w.Reference(main.Primary); w.Reference(main.Runtime);
+                w.Reference(FineRootRecords.Opaque(sink, FineRecordKind.Apparatus, new byte[] { 1 }, limits.Store));
+                w.Reference(FineRootRecords.Opaque(sink, FineRecordKind.Continuity, new byte[] { 1 }, limits.Store));
+                w.Count(0, limits.Store.ExpeditionReferences);
+                return w.Frame(FineRecordKind.Manifest, FineRecordKind.Version);
+            }
+            var two = new CandidateRecordResolver(limits.Store);
+            Assert.DoesNotThrow(() => FineDetachedForeground.ReadRootManifest(Manifest(two, false), two, limits, Serial()));
+            var three = new CandidateRecordResolver(limits.Store);
+            var refused = Assert.Throws<InvalidDataException>(() => FineDetachedForeground.ReadRootManifest(Manifest(three, true), three, limits, Serial()));
+            Assert.That(refused.Message, Is.EqualTo(FineDetachedForeground.RootFloorCapacity));
+        }
+
         [Test]
         public void AdmissionBasisSplitsIntoPagedRecordsAndReadsBackExactly()
         {

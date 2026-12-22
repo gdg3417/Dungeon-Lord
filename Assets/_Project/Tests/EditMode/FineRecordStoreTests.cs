@@ -672,6 +672,43 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.Throws<IOException>(() => files.DeleteEmptyDirectoryContained(ownedTemporaryRoot, store));
         }
 
+        // A store directory that is a junction is refused everywhere and what it points at is never touched.
+        [Test]
+        public void AStoreDirectoryThatIsAJunctionIsRefusedAndItsTargetIsUntouched()
+        {
+            var files = new WindowsSpatialMigrationFileSystem();
+            string save = Path.Combine(ownedTemporaryRoot, "slot.sav");
+            string store = FineStorePaths.StoreDirectory(save), target = Path.Combine(ownedTemporaryRoot, "target");
+            byte[] frame = FineCodecFrame.Write(FineRecordKind.Template, FineRecordKind.Version, Array.Empty<FineRecordReference>(), new byte[] { 1 });
+            var reference = new FineRecordReference(FineRecordKind.Template, FineRecordKind.Version, FineCodec.Sha256(frame));
+            string record = Path.Combine(target, reference.Name);
+            Directory.CreateDirectory(target);
+            try
+            {
+                File.WriteAllBytes(record, frame);
+                var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + store + "\" \"" + target + "\"")
+                { UseShellExecute = false, CreateNoWindow = true };
+                using (var process = System.Diagnostics.Process.Start(start))
+                { process.WaitForExit(); Assert.That(process.ExitCode, Is.Zero, "gd66.test.junction_setup_failed"); }
+                Assert.That((File.GetAttributes(store) & FileAttributes.ReparsePoint) != 0, Is.True);
+
+                var limits = FineRootTestLimits.Production.Store;
+                Assert.That(Assert.Throws<FineStoreException>(() => FineStoreSession.Acquire(save, files)).Reason,
+                    Is.EqualTo(FineStoreReason.DurabilityUnavailable), "No session opens through a junction.");
+                Assert.That(Assert.Throws<FineStoreException>(() => DiskRecordResolver.For(save, files, limits).Read(reference)).Reason,
+                    Is.EqualTo(FineStoreReason.RecordInvalid), "No record is read through a junction.");
+                Assert.That(FineStoreEvidence.Present(save, files), Is.True, "Redirected state is evidence, never a clean path.");
+                CollectionAssert.AreEqual(new[] { record }, Directory.GetFileSystemEntries(target));
+                CollectionAssert.AreEqual(frame, File.ReadAllBytes(record));
+            }
+            finally
+            {
+                if (Directory.Exists(store)) Directory.Delete(store);
+                if (File.Exists(record)) File.Delete(record);
+                if (Directory.Exists(target)) Directory.Delete(target);
+            }
+        }
+
         [Test]
         public void SessionLockIsExclusiveAcrossHandlesAndReleasedOnDispose()
         {

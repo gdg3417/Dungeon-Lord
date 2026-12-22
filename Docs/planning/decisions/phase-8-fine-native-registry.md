@@ -76,6 +76,8 @@ Owner decisions of 2026-12-18 on an independent design review and check. The [de
 - `fine.store.v1`: the content-addressed record store in `<save>.fine-records/`. A record's file name is the SHA-256 of its bytes. Records are written under a temporary name and moved into place. Wrong content under a record's name is quarantined, never deleted by the game.
 - Eleven record kinds: `fine.record.template`, `fine.record.primary`, `fine.record.primary-floor`, `fine.record.primary-history`, `fine.record.runtime`, `fine.record.runtime-floor`, `fine.record.history`, `fine.record.floor-page`, `fine.record.expedition`, `fine.record.apparatus` and `fine.record.continuity`.
 
+The fine owner of the save document gains the member `StoreReferences`: the references the document makes outside its root manifest. It is present and empty in this version, and a reader refuses anything else. Cleanup already treats it as a root, so the later split of the save primary can use it without changing the store.
+
 An unknown root kind, codec version, record kind or record version is refused. Byte, count and file limits are configuration (`fine_store_limits.json`). The active document keeps its 1,376,846-byte limit.
 
 **Authority conditions.** The store is part of the H1 publication, not a second authority.

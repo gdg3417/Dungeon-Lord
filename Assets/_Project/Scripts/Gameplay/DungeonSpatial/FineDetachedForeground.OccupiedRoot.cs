@@ -21,6 +21,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Native floor capacity of both activation PRs (owner decision 2026-12-18): floors 3 to 5 are
         // Milestone 4. A format limit lives in the store limits; this is the gameplay capacity.
         internal const int NativeFloorCapacity = 2;
+        internal const string RootFloorCapacity = "fine.root.floor_capacity";
 
         private sealed class RootHeader
         {
@@ -171,7 +172,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var limits = RootLimits;
             var s = confirmed;
             if (s.VacancyEpisodes.Length != visits.Length || s.ConditionRevisions.Length != visits.Length ||
-                s.Maintained.Length != visits.Length || visits.Length > NativeFloorCapacity) throw new InvalidOperationException(RootInvalid);
+                s.Maintained.Length != visits.Length) throw new InvalidOperationException(RootInvalid);
+            // Every floor of the runtime counts, visited or not.
+            if (visits.Length > NativeFloorCapacity || FineRuntimeCodec.Floors(s.Runtime).Length > NativeFloorCapacity)
+                throw new InvalidOperationException(RootFloorCapacity);
             var counters = new Dictionary<string, FineRootRecords.Counters>(StringComparer.Ordinal);
             for (int i = 0; i < visits.Length; i++)
                 if (!counters.TryAdd(visits[i].Floor, new FineRootRecords.Counters(s.VacancyEpisodes[i], s.ConditionRevisions[i], s.Maintained[i])))
@@ -277,7 +281,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidDataException(RootInvalid);
             result.Input.Template = FineRootRecords.ReadOpaque(source, template, FineRecordKind.Template, store);
             var main = FineRootRecords.ReadMain(source, primary, runtime, limits);
-            if (main.Counters.Count > NativeFloorCapacity) throw new InvalidDataException(RootInvalid);
+            // The floor count is the page entries' (revision 2, section 6): every floor, visited or not.
+            if (main.Floors > NativeFloorCapacity) throw new InvalidDataException(RootFloorCapacity);
             result.Input.Primary = main.Primary;
             result.Runtime = main.Runtime;
             result.Counters = main.Counters;

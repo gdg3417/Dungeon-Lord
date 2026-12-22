@@ -161,12 +161,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var owner = root.Fields[3].Value;
                 var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
                 if (!ContractJson.ValidateShape(owner,
-                    new[] { "SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference" }, issues) ||
+                    OwnerFields, issues) ||
                     !ContractJson.Int(owner.Fields[0].Value, out int registration) || registration != FineSuccessorRegistry.SpatialRegistration ||
                     !ContractJson.String(owner.Fields[1].Value, out id) ||
                     !long.TryParse(owner.Fields[2].Value.Text, System.Globalization.NumberStyles.None,
                         System.Globalization.CultureInfo.InvariantCulture, out sequence) || sequence < 1 ||
-                    !ContractJson.String(owner.Fields[4].Value, out string encoded)) throw new InvalidDataException(Invalid);
+                    !ContractJson.String(owner.Fields[4].Value, out string encoded) || !NoStoreReferences(owner)) throw new InvalidDataException(Invalid);
                 origin = owner.Fields[3].Value;
                 if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded),
                     limits, out reference) || reference.RootIdentity != Identity(origin, limits) ||
@@ -719,12 +719,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
             var header = new Header { Primary = root.Fields[2].Value };
             if (!ContractJson.ValidateShape(owner,
-                new[] { "SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference" }, issues) ||
+                OwnerFields, issues) ||
                 !ContractJson.Int(owner.Fields[0].Value, out int registration) || registration != FineSuccessorRegistry.SpatialRegistration ||
                 !ContractJson.String(owner.Fields[1].Value, out header.Id) ||
                 !long.TryParse(owner.Fields[2].Value.Text, System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out header.Sequence) || header.Sequence < 1 ||
-                !ContractJson.String(owner.Fields[4].Value, out string encoded)) throw new InvalidDataException(Invalid);
+                !ContractJson.String(owner.Fields[4].Value, out string encoded) || !NoStoreReferences(owner)) throw new InvalidDataException(Invalid);
             header.Origin = owner.Fields[3].Value;
             if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded), limits, out header.Reference) ||
                 header.Reference.RootIdentity != Identity(header.Origin, limits) ||
@@ -1328,16 +1328,44 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (document == null) return Array.Empty<FineRecordReference>();
             var limits = context.Limits.Serialized;
             var owner = ReadRoot(document, limits, true).Fields[3].Value;
-            if (owner.Kind != ContractJsonKind.Object || owner.Fields.Count != 5 || owner.Fields[3].Key != "RootPrimary")
-                throw new InvalidDataException(Invalid);
+            var stored = StoreReferences(owner, context);
             var root = owner.Fields[3].Value;
             if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
                 !ContractJson.String(root.Fields[0].Value, out string kind) || kind != OccupiedRootKind)
-                return Array.Empty<FineRecordReference>();
+                return stored;
             var store = context.FineRootLimits?.Store ?? throw new InvalidDataException(Invalid);
             return FineCodecFrame.ReadReferences(ReadManifestBytes(root, context), store.ManifestBytes,
-                FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store), out _, out _);
+                FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store), out _, out _).Concat(stored).ToArray();
         }
+
+        // The members of the fine owner, in document order.
+        private static readonly string[] OwnerFields =
+            { "SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference", "StoreReferences" };
+
+        // The references a document makes outside its root manifest: the base64 of concatenated references
+        // (root format revision 2, 5.4). Cleanup and the closure treat them as roots.
+        private static FineRecordReference[] StoreReferences(ContractJsonNode owner, DetachedCurrentTargetValidationContext context)
+        {
+            if (!ContractJson.ValidateShape(owner, OwnerFields, new SpatialIssueCollector(context.Limits.Serialized.MaximumDiagnostics)) ||
+                !ContractJson.String(owner.Fields[5].Value, out string encoded) || encoded == null) throw new InvalidDataException(Invalid);
+            if (encoded.Length == 0) return Array.Empty<FineRecordReference>();
+            var store = context.FineRootLimits?.Store ?? throw new InvalidDataException(Invalid);
+            byte[] bytes = Convert.FromBase64String(encoded);
+            if (Convert.ToBase64String(bytes) != encoded) throw new InvalidDataException(Invalid);
+            var references = new List<FineRecordReference>();
+            using var reader = new BinaryReader(new MemoryStream(bytes, false), FineCodec.StrictUtf8, false);
+            while (reader.BaseStream.Position < bytes.Length)
+            {
+                if (references.Count == store.StoreFiles) throw new InvalidDataException(Invalid);
+                references.Add(FineCodecReader.ReadReference(reader));
+            }
+            return references.ToArray();
+        }
+
+        // No document of this format references a record outside its manifest yet, so readers require the member
+        // to be present and empty.
+        private static bool NoStoreReferences(ContractJsonNode owner) =>
+            ContractJson.String(owner.Fields[5].Value, out string encoded) && encoded?.Length == 0;
 
         // The disk closure check (revision 3, section 4): every record the document's occupied root
         // references is resolved from the disk store, hashed, checked for kind and version and decoded
@@ -1347,7 +1375,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try
             {
                 var limits = context.Limits.Serialized;
-                var root = ReadRoot(document, limits, true).Fields[3].Value.Fields[3].Value;
+                var owner = ReadRoot(document, limits, true).Fields[3].Value;
+                if (StoreReferences(owner, context).Length != 0) return false;
+                var root = owner.Fields[3].Value;
                 if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
                     !ContractJson.String(root.Fields[0].Value, out string kind) || kind != OccupiedRootKind) return true;
                 if (context.FineStoreRecords == null) return false;
@@ -1456,6 +1486,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Token(sequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
             writer.Token(",\"RootPrimary\":"); DetachedCompleteSaveContract.WriteCanonicalNode(writer, origin);
             writer.Token(",\"Reference\":"); writer.String(Convert.ToBase64String(reference.Encode(limits)));
+            writer.Token(",\"StoreReferences\":"); writer.String(string.Empty);
             writer.Token("}}");
             return writer.Finish();
         }

@@ -390,6 +390,121 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine($"DELETION crashPoints={crash} resumed={resumed} records={records.Length}");
         }
 
+        // Revision 2, 5.4: the document names the records it references outside its root manifest. This format has
+        // none, so the member is present and empty and every reader refuses anything else, while cleanup and the
+        // closure already treat its references as roots.
+        [Test]
+        public void H1FineStoreReferencesIsPresentAndEmptyAndAnythingElseIsRefused()
+        {
+            var save = WindowsNativeSave.Prepare();
+            var created = save.Create(Held(save.Path, save.Files));
+            Assert.That(created.IsSuccess, Is.True, created.Reason);
+            byte[] document = File.ReadAllBytes(save.Path);
+            string text = System.Text.Encoding.UTF8.GetString(document);
+            const string member = ",\"StoreReferences\":\"\"}}";
+            Assert.That(text, Does.EndWith(member));
+            var context = save.NewContext();
+            Assert.That(FineNativeBootstrap.RootReferences(document, context), Is.Empty);
+            Assert.DoesNotThrow(() => new FineNativeBootstrap.ColdValidation(document, context));
+
+            var reference = new FineRecordReference(FineRecordKind.Primary, FineRecordKind.Version, FineCodec.Sha256(document));
+            byte[] encoded;
+            using (var stream = new MemoryStream())
+            {
+                using (var writer = new BinaryWriter(stream)) FineCodecWriter.WriteReference(writer, reference);
+                encoded = stream.ToArray();
+            }
+            byte[] With(string value) => System.Text.Encoding.UTF8.GetBytes(text.Substring(0, text.Length - member.Length) + value + "}}");
+            byte[] referencing = With(",\"StoreReferences\":\"" + Convert.ToBase64String(encoded) + "\"");
+            Assert.That(FineNativeBootstrap.RootReferences(referencing, context), Is.EqualTo(new[] { reference }), "A root for cleanup and the closure");
+            Assert.That(FineNativeBootstrap.DiskClosure(referencing, context), Is.False);
+            Assert.Throws<InvalidDataException>(() => new FineNativeBootstrap.ColdValidation(referencing, context), "Not empty");
+            Assert.Throws<InvalidDataException>(() => new FineNativeBootstrap.ColdValidation(With(""), context), "Absent");
+            Assert.Throws<InvalidDataException>(() => new FineNativeBootstrap.ColdValidation(With(",\"StoreReferences\":null"), context), "Null");
+            Assert.Throws<InvalidDataException>(() => FineNativeBootstrap.RootReferences(With(""), context));
+        }
+
+        // Revision 2, 5.3 and revision 3, 7.2 on a real two-floor root: every list left in the global primary bytes
+        // whose elements name a floor is declared global with its reason, and the runtime's legacy single-floor
+        // state names no native floor. A capture beyond the two-floor capacity is refused.
+        [Test, Timeout(600000)]
+        public void H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor()
+        {
+            var bench = OccupiedRootBench.Build();
+            for (int step = 0; step < 12; step++) { bench.Admit(); bench.Observe(1); }
+            bench.Transition();
+            var split = FinePrimarySegments.Segment(System.Text.Encoding.UTF8.GetBytes(bench.PrimaryText()), bench.Limits);
+            Assert.That(split.Floors.Select(f => f.Id), Is.EquivalentTo(new[] { bench.First, bench.Second }));
+            Assert.That(ContractJson.TryParse(split.Skeleton, bench.Limits, new SpatialIssueCollector(8), out var skeleton), Is.True);
+            var left = new List<string>();
+            bool NamesAFloor(ContractJsonNode node)
+            {
+                if (node.Kind == ContractJsonKind.Object) return node.Fields.Any(f => NamesAFloor(f.Value));
+                if (node.Kind == ContractJsonKind.Array) return node.Items.Any(NamesAFloor);
+                return ContractJson.String(node, out string value) && value != null &&
+                    (value.StartsWith(bench.First, StringComparison.Ordinal) || value.StartsWith(bench.Second, StringComparison.Ordinal));
+            }
+            void Walk(ContractJsonNode node, string path)
+            {
+                if (node.Kind == ContractJsonKind.Array) { if (NamesAFloor(node)) left.Add(path); return; }
+                if (node.Kind != ContractJsonKind.Object) return;
+                foreach (var field in node.Fields) Walk(field.Value, path.Length == 0 ? field.Key : path + "." + field.Key);
+            }
+            Walk(skeleton, "");
+            TestContext.WriteLine("GLOBAL FLOOR LISTS " + string.Join(" ", left));
+            Assert.That(left.Where(path => !FinePrimarySegments.DeclaredGlobal.Keys.Any(entry => path == entry ||
+                path.StartsWith(entry + ".", StringComparison.Ordinal))), Is.Empty, "Neither split by floor nor declared global");
+
+            var coordinator = bench.Coordinator();
+            var runtime = OccupiedRootBench.RuntimeOf(coordinator);
+            Assert.That(runtime.dungeonLayout?.Slots ?? new(), Is.Empty);
+            string legacy = JsonUtility.ToJson(runtime.mvpDungeonPlacements) + JsonUtility.ToJson(runtime.mvpDungeonFloorLayout) +
+                JsonUtility.ToJson(runtime.mvpRoomSlotAssignments);
+            TestContext.WriteLine("LEGACY " + legacy);
+            Assert.That(legacy, Does.Not.Contain(bench.First).And.Not.Contain(bench.Second));
+
+            var state = runtime.validatedCanonicalSpatialState;
+            var floors = state.Floors;
+            var aliased = runtime.spatialFloors;
+            Assert.DoesNotThrow(() => bench.CaptureRoot(coordinator));
+            try
+            {
+                state.Floors = floors.Append(new SavedSpatialFloor { FloorInstanceId = "canonical.floor.02", FloorIndex = 2 }).ToArray();
+                runtime.spatialFloors = state.Floors;
+                var refused = Assert.Throws<InvalidOperationException>(() => bench.CaptureRoot(coordinator));
+                Assert.That(refused.Message, Is.EqualTo(FineDetachedForeground.RootFloorCapacity));
+            }
+            finally { state.Floors = floors; runtime.spatialFloors = aliased; }
+        }
+
+        // Revision 2, 13.2 item 8: a root whose record exceeds its approved limit is refused before anything is
+        // written. Retention keeps signalling that a root is due, and play continues.
+        [Test, Timeout(600000)]
+        public void H1FineRootOverARecordLimitIsRefusedAndPlayContinues()
+        {
+            var bench = OccupiedRootBench.Build();
+            bool Due() => DetachedCanonicalWriteAuthority.FineRetentionDue(bench.Live.Session, bench.Context, bench.Profile);
+            for (int step = 0; !Due(); step++) { Assert.That(step, Is.LessThan(200)); bench.Admit(); bench.Observe(1); }
+            string json = File.ReadAllText(FineStoreLimitsLoader.ProductionPath);
+            string tight = System.Text.RegularExpressions.Regex.Replace(json, "\"MaximumExpeditionBytes\":[0-9]+", "\"MaximumExpeditionBytes\":1024");
+            Assert.That(tight, Is.Not.EqualTo(json));
+            var loaded = FineStoreLimitsLoader.Load(tight);
+            Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            var before = DirectoryState(directory);
+            var transition = new FineNativeBootstrap.OccupiedRootTransition(bench.Live.Session.GetCurrentBytes(),
+                bench.NewContext(bench.Time, new FineRootLimits(loaded.Limits, FineRootTestLimits.Bounds)));
+            var refused = Assert.Catch<IOException>(() => { while (!transition.Continue(16)) { } });
+            TestContext.WriteLine("OVER LIMIT " + refused.GetType().Name + " " + refused.Message);
+            Assert.That(transition.Verified, Is.False);
+            AssertSameState(before, DirectoryState(directory));
+            Assert.That(Due(), Is.True, "A root is still due.");
+            int inputs = bench.Reference.Inputs.Count;
+            bench.Admit(); bench.Observe(1);
+            Assert.That(bench.Reference.Inputs.Count, Is.GreaterThan(inputs), "Play continues.");
+            Assert.That(bench.Transition().Result.IsSuccess, Is.True, "The same state roots under the approved limits.");
+        }
+
         static void AssertSameState(Dictionary<string, byte[]> expected, Dictionary<string, byte[]> actual)
         {
             CollectionAssert.AreEquivalent(expected.Keys, actual.Keys);
@@ -439,6 +554,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Refused(Mix(newer, older), "A newer document with an older store");
             Refused(Mix(older, newer), "An older document with a newer store");
             Refused(Mix(newer, new Dictionary<string, byte[]>()), "A document without its store");
+            // One damaged record is enough, whichever it is (revision 2, 7.5).
+            foreach (string name in newer.Keys.Where(Record).OrderBy(n => n, StringComparer.Ordinal).ToArray())
+            {
+                var damaged = new Dictionary<string, byte[]>(newer);
+                damaged[name] = newer[name].Take(newer[name].Length - 1).ToArray();
+                Refused(damaged, "A truncated record");
+                damaged[name] = (byte[])newer[name].Clone();
+                damaged[name][newer[name].Length / 2] ^= 1;
+                Refused(damaged, "A record whose bytes do not match its name");
+            }
             // The control: each whole set opens at the same clock, so only the mixing was refused.
             foreach (var set in new[] { older, newer })
             {

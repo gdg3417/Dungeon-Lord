@@ -27,10 +27,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Floor-keyed runtime lists left in the global record, each with its reason (C8).
         internal static readonly IReadOnlyDictionary<string, string> DeclaredGlobal = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["dungeonLayout.Slots"] = "Legacy MVP layout; capture requires it empty in a native runtime (matches the primary's declared-global dungeonLayout.Slots).",
-            ["mvpDungeonPlacements.Entries"] = "Legacy MVP state; not in the native canonical primary; capture requires it empty.",
-            ["mvpDungeonFloorLayout.Nodes"] = "Legacy MVP state; not in the native canonical primary; capture requires it empty.",
-            ["mvpRoomSlotAssignments.Rooms"] = "Legacy MVP state; not in the native canonical primary; capture requires it empty.",
+            ["dungeonLayout.Slots"] = "Legacy MVP layout, empty in a native runtime (matches the primary's declared-global dungeonLayout.Slots; pinned by test).",
+            ["mvpDungeonPlacements.Entries"] = "Legacy single-floor MVP state at its fixed default; never keyed by a native floor (pinned by test).",
+            ["mvpDungeonFloorLayout.Nodes"] = "Legacy single-floor MVP state at its fixed default; never keyed by a native floor (pinned by test).",
+            ["mvpRoomSlotAssignments.Rooms"] = "Legacy single-floor MVP state at its fixed default; never keyed by a native floor (pinned by test).",
             ["validatedCanonicalSpatialState.LifecycleAndOwnership.ReturnedContents"] = "Contents held in the player's pool, on no floor (matches the primary).",
             ["runHistory.LatestOutcome"] = "One outcome, not a list; the history list is stored per entry (matches the primary).",
         };

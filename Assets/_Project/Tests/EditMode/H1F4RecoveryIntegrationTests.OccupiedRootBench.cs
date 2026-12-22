@@ -45,13 +45,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal FineDetachedForeground.NativeExecution Execution => Live.Validation.FinePublication.Execution;
             internal FineForegroundReference Reference => Live.Validation.FinePublication.Reference;
 
-            internal DetachedCurrentTargetValidationContext NewContext(TimeService time)
+            internal DetachedCurrentTargetValidationContext NewContext(TimeService time, FineRootLimits rootLimits = null)
             {
                 var target = new DetachedCurrentTargetValidationContext(Inputs.Compatibility, Fixture.Production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(Inputs.Configuration), Fixture.Profile.Canonical,
                     Inputs.Occupancy, monsterRecovery: Inputs.Monsters);
                 target.BindRecoveryInputs(Inputs);
-                target.BindFineNative(Manifest, time, contentPricing: Acquisition, removalPolicy: Fixture.RemovalPolicy, floors: Floors, rootLimits: FineRootTestLimits.Production);
+                target.BindFineNative(Manifest, time, contentPricing: Acquisition, removalPolicy: Fixture.RemovalPolicy, floors: Floors, rootLimits: rootLimits ?? FineRootTestLimits.Production);
                 if (Path != null) target.BindFineStore(Path, Files);
                 return target;
             }

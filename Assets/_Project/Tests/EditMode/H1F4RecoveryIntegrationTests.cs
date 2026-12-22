@@ -4805,6 +4805,38 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             records), Is.True, "A seeded root with another profile is refused by the cold open.");
                     }
 
+                    // Record by record: change one digit inside each record the manifest references directly, then
+                    // re-sign the record, the manifest and the save. Every such change is refused.
+                    {
+                        var closure = FineRecordClosure.Compute(transition.RecordRoots, records, manifestStore).Records;
+                        for (int item = 0; item < parsed.References.Length; item++)
+                        {
+                            var original = records.Read(parsed.References[item]);
+                            var digits = Enumerable.Range(0, original.Frame.Payload.Length)
+                                .Where(i => original.Frame.Payload[i] >= (byte)'0' && original.Frame.Payload[i] <= (byte)'9').ToArray();
+                            Assert.That(digits, Is.Not.Empty, original.Reference.Kind);
+                            foreach (int at in new[] { digits[0], digits[digits.Length / 2], digits[digits.Length - 1] }.Distinct())
+                            {
+                                var payload = (byte[])original.Frame.Payload.Clone();
+                                payload[at] = (byte)(payload[at] == (byte)'9' ? '8' : payload[at] + 1);
+                                var forgedRecords = new CandidateRecordResolver(manifestStore);
+                                foreach (var record in closure) forgedRecords.Add(record.Reference.Kind, record.Bytes);
+                                var changed = forgedRecords.Add(original.Reference.Kind, FineCodecFrame.Write(original.Reference.Kind,
+                                    original.Reference.KindVersion, original.Frame.References, payload));
+                                var references = parsed.References.ToArray();
+                                references[item] = changed;
+                                var field = fields.Single(f => f.Reference == item);
+                                var manifestPayload = (byte[])parsed.Payload.Clone();
+                                changed.Digest.CopyTo(manifestPayload, field.Start + field.Length - 32);
+                                var forged = ManifestFrame(candidate, _ => FineCodecFrame.Write(parsed.Kind, parsed.KindVersion, references, manifestPayload));
+                                bool cold = Refused(forged, forgedRecords);
+                                TestContext.WriteLine($"record {field.Name} digit {at} of {payload.Length}: " + (cold ? "refused by the cold open" : "refused before publication only"));
+                                if (!cold)
+                                    Assert.That(causal.ProvesOccupiedTransition(Restored(forged, forgedRecords)), Is.False, $"Record {field.Name}, digit {at}");
+                            }
+                        }
+                    }
+
                     // The old-root branch: an exact copy of the committed predecessor and its receipt.
                     string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
                     Directory.CreateDirectory(oldDirectory);
