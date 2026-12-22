@@ -1,0 +1,43 @@
+# final.py: final tables. Splits each scenario into segments (a segment ends when `second` goes backwards or at the warm-up root),
+# so the warm-up is never merged into the measured run.
+import csv,statistics as st,collections,sys
+f=float
+OPS='ReadDocument ReadReceipt ReadRecord WriteDocument WriteReceipt WriteRecord Move Delete FolderCheck PathCheck'.split()
+def segs(d):
+    out=collections.defaultdict(list); last={}
+    for r in csv.DictReader(open(d+'/publications.csv')):
+        s=r['scenario']; sec=int(r['second'])
+        if s not in last or sec<last[s]: out[s].append([])
+        last[s]=sec; out[s][-1].append(r)
+    return out
+q=lambda v,p: sorted(v)[min(len(v)-1,int(p*len(v)))]
+for d in sys.argv[1:]:
+    G=segs(d); print('=====',d,{s:[len(x) for x in v] for s,v in G.items() if s in('early','typical','full','full_warmup')})
+    for s in ('early','typical','full'):
+        g=G.get(s)
+        if not g: continue
+        run=g[-1]; roots=[r for r in run if r['kind']=='root']; body=[r for r in run if r['kind']!='root']
+        if s=='full':  # the root at second 0 closes the warm-up
+            roots=[r for r in roots if int(r['second'])>0]
+        by=collections.defaultdict(list)
+        for r in body: by[int(r['second'])].append(r)
+        base=4.3
+        now=[];A=[];B=[];AB=[];C=[];AC=[]; pubs=[]
+        for sec,Q in by.items():
+            t=sum(f(r['totalMs']) for r in Q); a=sum(f(r['ReadRecordMs'])+max(0,f(r['PathCheckMs'])-base) for r in Q) if any(int(r['records'])>0 and f(r['ReadRecordCalls'])>0 for r in Q) else 0
+            b=sum(.8*f(r['FolderCheckMs'])+.6*f(r['ReadDocumentMs'])+.6*f(r['ReadReceiptMs']) for r in Q)
+            p=[f(r['publishMs']) or f(r['totalMs']) for r in Q]
+            pa=[x-(f(r['ReadRecordMs'])+max(0,f(r['PathCheckMs'])-base) if f(r['ReadRecordCalls'])>0 else 0) for x,r in zip(p,Q)]
+            now.append(t);A.append(t-a);B.append(t-b);AB.append(t-a-b);C.append(t-sum(p)+max(p));AC.append(t-sum(p)+max(pa)); pubs.append(len(Q))
+        lastroot=max(int(r['second']) for r in roots); start=0
+        rc=sum(f(r['totalMs']) for r in roots)/lastroot
+        n=len(now); allp=[r for Q in by.values() for r in Q]
+        print('%-8s sec=%d pubs/s=%.1f ms/pub med %.0f mean %.0f | ms/s mean %.0f p95 %.0f max %.0f over1s %.0f%% | root ms/s %.0f total %.0f | totals incl roots: A %.0f B %.0f AB %.0f C %.0f AC %.0f | p95 A %.0f AB %.0f AC %.0f'%(s,n,sum(pubs)/n,st.median(f(r['totalMs']) for r in allp),st.mean(f(r['totalMs']) for r in allp),st.mean(now),q(now,.95),max(now),100*sum(x>1000 for x in now)/n,rc,st.mean(now)+rc,*(st.mean(x)+rc for x in (A,B,AB,C,AC)),q(A,.95),q(AB,.95),q(AC,.95)))
+        cuts=[r for r in run if r['kind']=='cut']
+        m=lambda k: st.median(f(r[k]) for r in cuts)
+        ioread=lambda r: f(r['ReadDocumentMs'])
+        parts=dict(sim=st.median(f(r['prepareMs'])+f(r['simulateMs']) for r in cuts),seal=m('sealMs'),valid=m('validationMs'),docread=m('ReadDocumentMs'),rec=m('ReadRecordMs'),path=m('PathCheckMs'),
+          write=st.median(f(r['WriteDocumentMs'])+f(r['MoveMs'])+f(r['DeleteMs'])+f(r['WriteRecordMs']) for r in cuts),h1=st.median(f(r['ReadReceiptMs'])+f(r['WriteReceiptMs']) for r in cuts),folder=m('FolderCheckMs'),
+          other=st.median(f(r['publishMs'])-f(r['validationMs'])-sum(f(r[o+'Ms']) for o in OPS) for r in cuts),publish=m('publishMs'),total=m('totalMs'))
+        print('   cut:',' '.join('%s %.1f'%kv for kv in parts.items()),'reccalls %d path %d'%(m('ReadRecordCalls'),m('PathCheckCalls')))
+        print('   roots:',[(int(r['second']),round(f(r['simulateMs'])),round(f(r['publishMs']))) for r in roots])

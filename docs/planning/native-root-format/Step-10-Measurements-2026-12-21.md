@@ -67,7 +67,9 @@ The coordination boundary covers revision 3, section 3.1, steps 3 to 11. Normal 
 
 ## 4. Play speed with a full layout, for A5
 
-With the full layout, storage at the cap and two parties, processing one second of play took about 3.3 s in the Editor (ten publications of about 0.33 s each). With storage full, nothing placed and one party it took about 1.5 s, for five publications. At that rate the game cannot keep up with real time. The Editor is slower than a player build, so this is an early warning for A5, not a verdict.
+With the full layout, storage at the cap and two parties, processing one second of play took about 3.3 s in the Editor (ten publications of about 0.33 s each). With storage full, nothing placed and one party it took about 1.5 s, for five publications. At that rate the game cannot keep up with real time. This was recorded as an early warning for A5.
+
+**Update, 2026-12-22:** the [speed investigation](Speed-Investigation-2026-12-22.md) measured this properly. An earlier version of this section said that the Editor is slower than a player build. That was wrong: a Windows player is about as fast.
 
 ## 5. Fork cost (D8)
 

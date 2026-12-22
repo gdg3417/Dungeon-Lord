@@ -15,7 +15,7 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 [Requirement-Checklist.md](Requirement-Checklist.md) lists every required item and test from these documents, with the code and test that satisfies it, or its status.
 
-[List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) holds the list counts for deviation D-3, the stored-items finding and the derivation of the native limits. [Step-10-Measurements-2026-12-21.md](Step-10-Measurements-2026-12-21.md) holds the record sizes, floor counts and save times.
+[List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) holds the list counts for deviation D-3, the stored-items finding and the derivation of the native limits. [Step-10-Measurements-2026-12-21.md](Step-10-Measurements-2026-12-21.md) holds the record sizes, floor counts and save times. [Speed-Investigation-2026-12-22.md](Speed-Investigation-2026-12-22.md) holds the play speed, the comparison with `main` and the options, with its [harness](Speed-Investigation-Harness.cs.txt) and [table script](Speed-Investigation-Tables.py.txt) as text.
 
 Later owner-approved deviations found during implementation (D-1, D-2, D-3 and the native-only evidence probe) are recorded in the pull request description. D-3 is also in the checklist.
 
