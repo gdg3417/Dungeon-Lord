@@ -4,25 +4,25 @@ Measured on 2026-12-21 on the reference PC, in the Unity Editor (6000.3.2f1), wi
 
 ## 1. Record sizes at the content caps
 
-Three saves, all at exactly 165 spatial records. "Full layout" is the fullest dungeon that native commands can build today: a basic room and a large chamber with every content slot filled, long corridors with three traps each, 113 stored items from rooms and corridors, two parties inside and full run history. The other two hold 143 stored items and nothing placed.
+Three saves, all at exactly 165 spatial records. "Full layout" is the fullest dungeon that native commands can build today: a basic room and a large chamber with every content slot filled, long corridors with three traps each, 113 stored items from rooms and corridors, two parties inside and full run history. The other two hold 143 stored items, nothing placed and one party inside.
 
 | Record | Limit (B) | Full layout | Stored monsters | Stored corridor traps |
 | --- | --- | --- | --- | --- |
-| **`primary`** | 98,304 | **52,294 (53%)** | **64,248 (65%)** | **50,832 (52%)** |
+| **`primary`** | 98,304 | **52,294 (53%)** | **64,340 (65%)** | **50,924 (52%)** |
 | `primary-floor` | 131,072 | 32,194 (25%) | 24,945 (19%) | 28,422 (22%) |
 | `primary-history` | 40,960 | 10,982 (27%) | none | none |
 | `runtime` | 81,920 | 18,298 (22%) | 21,448 (26%) | 23,034 (28%) |
-| `runtime-floor` | 32,768 | 5,005 (15%) | 1,401 (4%) | 1,401 (4%) |
+| `runtime-floor` | 32,768 | 5,005 (15%) | 1,441 (4%) | 1,441 (4%) |
 | `history` | 40,960 | 6,682 (16%) | none | none |
 | `floor-page` | 24,576 | 611 (2%) | 611 (2%) | 611 (2%) |
-| `expedition` | 139,264 | 31,469 (23%) | none | none |
+| `expedition` | 139,264 | 31,469 (23%) | 44,166 (32%) | 14,086 (10%) |
 | `apparatus` | 65,536 | 8,433 (13%) | 47 | 15,125 (23%) |
 | `continuity` | 131,072 | 6,593 (5%) | 30,158 (23%) | 78 |
 | `template` | 16,384 | 5,609 (34%) | 5,609 (34%) | 5,609 (34%) |
-| Manifest | 8,192 | 2,619 (32%) | 1,016 (12%) | 1,016 (12%) |
-| All records together | 4,194,304 | 362,239 (9%) | 162,717 (4%) | 153,715 (4%) |
-| Files | 512 | 49 (10%) | 10 (2%) | 10 (2%) |
-| Document | 1,376,846 | 175,292 (13%) | 103,806 (8%) | 108,220 (8%) |
+| Manifest | 8,192 | 2,619 (32%) | 1,136 (14%) | 1,136 (14%) |
+| All records together | 4,194,304 | 362,239 (9%) | 231,593 (6%) | 194,097 (5%) |
+| Files | 512 | 49 (10%) | 15 (3%) | 15 (3%) |
+| Document | 1,376,846 | 175,292 (13%) | 104,058 (8%) | 108,472 (8%) |
 
 Only `primary` is above half its limit. The [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives its worst case and the open decision.
 
@@ -67,7 +67,7 @@ The coordination boundary covers revision 3, section 3.1, steps 3 to 11. Normal 
 
 ## 4. Play speed with a full layout, for A5
 
-With the full layout, storage at the cap and two parties, processing one second of play took about 3.3 s in the Editor (ten publications of about 0.33 s each). At that rate the game cannot keep up with real time. The Editor is slower than a player build, so this is an early warning for A5, not a verdict.
+With the full layout, storage at the cap and two parties, processing one second of play took about 3.3 s in the Editor (ten publications of about 0.33 s each). With storage full, nothing placed and one party it took about 1.5 s, for five publications. At that rate the game cannot keep up with real time. The Editor is slower than a player build, so this is an early warning for A5, not a verdict.
 
 ## 5. Fork cost (D8)
 
