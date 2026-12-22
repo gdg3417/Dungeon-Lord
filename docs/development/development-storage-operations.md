@@ -45,6 +45,7 @@ can still have dirty source, ignored assets, a newer session or a binding lease.
    fixtures, application uses, and any material findings or restoration needs.
    A native save or fixture is its whole folder set: the save, its receipts and
    its `.fine-records/` directory. Preserve, copy and retire it only as a whole.
+   Identify it with `python -B Tools/Presentation/fine_folder_set.py identity <save>`.
    Use a single verified retained copy where equivalent bytes suffice. Keep an
    independently necessary exact build or container for live use.
 2. For a worktree, verify primary Git registration, app ownership, exact head,
