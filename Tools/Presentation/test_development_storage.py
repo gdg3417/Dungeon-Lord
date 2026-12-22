@@ -11,6 +11,7 @@ import development_storage as storage
 import qualification_abandonment as abandonment
 import qualification_supervisor as supervisor
 import storage_windows as windows
+import test_fine_folder_set as native
 
 
 class RetirementTests(unittest.TestCase):
@@ -191,6 +192,116 @@ class RetirementTests(unittest.TestCase):
         self.assertEqual(b'{"status":"INCOMPLETE"}', (self.root / original.name).read_bytes())
         self.assertEqual(b'{"status":"ABANDONED"}', (self.root / abandonment_receipt.name).read_bytes())
         self.assertFalse(target.exists())
+
+    def native_save(self, folder='saves'):
+        directory = self.cache / folder
+        directory.mkdir()
+        return native.Save(directory)
+
+    def snapshot_files(self):
+        return {str(path): path.read_bytes() for path in self.root.rglob('*')
+                if path.is_file() and '.git' not in path.parts}
+
+    def assert_refused(self, reason, target=None):
+        if target is not None:
+            self.entry['path'] = str(target)
+        before = self.snapshot_files()
+        with self.assertRaisesRegex(ValueError, reason):
+            storage.seal(self.manifest, self.now)
+        self.assertEqual(before, self.snapshot_files(), 'A refusal changes nothing')
+
+    def test_native_save_retires_only_as_its_whole_folder_set(self):
+        save = self.native_save()
+        record = next(path for path in save.store.iterdir() if path.name != native.tool.LOCK)
+        for part in (save.path, save.store, save.sibling('receipt'), record):
+            with self.subTest(part=part.name):
+                self.assert_refused('part-of-a-native-save', part)
+                with self.assertRaisesRegex(ValueError, 'part-of-a-native-save'):
+                    storage.check_entries(self.manifest, self.now)
+        self.entry['path'] = str(self.cache)
+        storage.seal(self.manifest, self.now)
+        self.assertEqual('removed', self.run_retire()['status'])
+        self.assertFalse(self.cache.exists())
+
+    def test_incomplete_native_set_blocks_its_target(self):
+        save = self.native_save()
+        document, receipt = save.path.read_bytes(), save.sibling('receipt').read_bytes()
+        record = save.store / save.records['fine.record.runtime']
+        data = record.read_bytes()
+        save.path.unlink()
+        self.assert_refused('incomplete-or-unverified-native-save.*document is missing')
+        save.path.write_bytes(document)
+        save.sibling('receipt').unlink()
+        self.assert_refused('incomplete-or-unverified-native-save.*no receipt')
+        save.sibling('receipt').write_bytes(receipt)
+        record.unlink()
+        self.assert_refused('incomplete-or-unverified-native-save.*missing record')
+        record.write_bytes(data[:-1])
+        self.assert_refused('incomplete-or-unverified-native-save.*altered record')
+        record.write_bytes(data)
+        save.path.rename(save.path.with_name('save.json.deleting'))
+        self.assert_refused('incomplete-or-unverified-native-save.*being deleted')
+        save.path.with_name('save.json.deleting').rename(save.path)
+        storage.seal(self.manifest, self.now)
+        record.unlink()
+        self.assertIn('target-drift', self.run_retire()['reason'])
+        self.assertTrue(save.path.exists() and save.store.exists())
+
+    def test_owner_save_folder_set_is_always_protected(self):
+        save = self.native_save()
+        for path in sorted(save.path.parent.iterdir()):
+            path.rename(path.with_name(path.name.replace('save.json', 'save_primary.json')))
+        store = save.path.with_name('save_primary.json.fine-records')
+        self.assert_refused('protected-material-path')
+        for part in (store, next(store.iterdir()), save.path.with_name('save_primary.json.fine-input.receipt')):
+            self.assert_refused('protected-material-path', part)
+        self.entry['path'] = str(self.cache)
+        for path in save.path.parent.iterdir():
+            if path != store:
+                path.unlink()
+        self.assert_refused('protected-material-path')
+
+    def test_interrupted_native_retirement_resumes_from_its_partial_set(self):
+        save = self.native_save()
+        storage.seal(self.manifest, self.now)
+        original = Path.unlink
+
+        def blocked(path, *args, **kwargs):
+            if path.name == save.path.name:
+                raise PermissionError('fixture sharing conflict')
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', blocked):
+            result = self.run_retire()
+        self.assertEqual('blocked', result['status'])
+        self.assertEqual('staged', storage.read(Path(result['receipt']))[0]['status'])
+        self.assertEqual('removed', self.run_retire()['status'])
+
+    def test_native_dependency_is_pinned_by_its_folder_set_identity(self):
+        directory = self.root / 'retained'
+        directory.mkdir()
+        save = native.Save(directory)
+        row = dict(path=str(save.path), role='fixture', sha256=storage.digest(save.path))
+        self.entry['retained'] = [row]
+        self.assert_refused('native-save-needs-folder-set-identity')
+        row['folder_set_identity'] = save.verify()['identity']
+        self.assert_refused('ambiguous-dependency-identity')
+        del row['sha256']
+        for part in (save.store, save.sibling('receipt')):
+            with self.assertRaisesRegex(ValueError, 'missing-or-retiring-dependency'):
+                storage.references([row], [part])
+        storage.seal(self.manifest, self.now)
+        record = save.store / save.records['fine.record.template']
+        data = record.read_bytes()
+        record.unlink()
+        self.assertIn('incomplete-or-unverified-native-save', self.run_retire()['reason'])
+        record.write_bytes(data)
+        document = save.path.read_bytes()
+        save.write(save.document(Reference='AAE='))
+        self.assertIn('dependency-drift', self.run_retire()['reason'])
+        save.write(document)
+        self.assertEqual('removed', self.run_retire()['status'])
+        self.assertEqual(document, save.path.read_bytes())
 
     def test_cross_batch_register_protects_survivor_and_rejects_drift(self):
         keep = self.payload

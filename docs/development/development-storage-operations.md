@@ -97,6 +97,15 @@ any consuming or overlapping batch. Each entry has the following fields.
 | `material_preservation`, `dependency_disposition`, `retained` | What was reviewed and why continuing use is safe, with exact hash-pinned references where applicable |
 | `repository`, `preserved_ref`, `preserved_commit`, `reviewed_ignored_scopes` | Extra worktree fields for the primary repository path, durable full ref and exact current tip, and allowed exact ignored files/subtrees within the linked worktree |
 
+Files whose name starts with `save_primary.json` are always protected. Any other
+native save retires only as its complete folder set. The tool refuses a target
+that is only the document, a receipt or the records of a native save, and any
+target that contains a native save that `fine_folder_set.py verify` refuses.
+That includes test saves of an older format, which need a separate reviewed
+disposition. To retain a native save, use a reference with its document `path`,
+its `folder_set_identity` (from `fine_folder_set.py identity`) and a `role`, in
+place of `sha256`.
+
 For a redundant archive include a retained `original-receipt` or reviewed
 `evidence-disposition` reference. For every target that contains a
 `campaign.json` or `historical-abandonment.json`, pin an exact surviving copy
