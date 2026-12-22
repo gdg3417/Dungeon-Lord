@@ -7,7 +7,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     internal static partial class FineRuntimeCodec
     {
-        internal const string SchemaSha256 = "a4bf8954f99f7d6d970edb71e19bfb652ca469c22933936b6fb2a6825f446a0b";
+        internal const string SchemaSha256 = "a91b6bd03a41d094ccfcb7163861eea9844839f5bb058cd5857ad1308d7fc9fb";
         internal const int TypeCount = 54;
 
         private static readonly int[] E_Gameplay_DungeonSpatial_CanonicalSpatialCreationKind = { 1, 2 };

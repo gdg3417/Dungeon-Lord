@@ -18,7 +18,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         internal const string SchemaPath = "Assets/_Project/Data/Production/Save/fine_codec_schema_v1.json";
         internal const string LinkPath = "Assets/_Project/link.xml";
 
-        internal const string ArrayBound = "save.raw.array";
+        internal const string ArrayBound = "store.list";
         internal const string StringBound = "save.raw.string";
 
         internal sealed class Outputs
@@ -178,7 +178,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             void S(string line) => schema.Append(line).Append('\n');
 
             S("{\"Schema\":\"fine_codec_schema\",\"SchemaVersion\":1,\"Codec\":\"fine.codec.v1\",\"Root\":\"DungeonBuilder.M0.SaveData\",");
-            S("\"Bounds\":{\"" + ArrayBound + "\":\"SaveSpatialMigrationLimitsProfile.Raw.MaximumArrayElements\",\"" +
+            S("\"Bounds\":{\"" + ArrayBound + "\":\"FineStoreLimits.ListEntries\",\"" +
               StringBound + "\":\"SaveSpatialMigrationLimitsProfile.Raw.MaximumStringBytes\"},");
             S("\"Types\":[");
 

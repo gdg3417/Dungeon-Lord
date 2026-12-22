@@ -6,7 +6,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // Root format revision 3, section 6 (owner decision 2, 2026-12-18): byte limits per record kind,
     // count limits per collection, the aggregate closure bound and the store file-count bound of the
-    // native record store (fine.store.v1). Values are tuning data; this type only validates them.
+    // native record store (fine.store.v1), and the shared limit of every runtime codec list (deviation D-3).
+    // Values are tuning data; this type only validates them. They are sized for every state the game accepts,
+    // stored items included (owner decision 2026-12-21): FineRootLimitDerivationTests re-derives them.
     public sealed class FineStoreLimits
     {
         internal FineStoreLimits(int[] values)
@@ -17,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ApparatusBytes = values[9]; ContinuityBytes = values[10]; ManifestBytes = values[11];
             HistoryReferences = values[12]; ExpeditionReferences = values[13]; FloorPageReferences = values[14];
             FloorPageEntries = values[15]; ClosureBytes = values[16]; StoreFiles = values[17];
-            QuarantineFiles = values[18];
+            QuarantineFiles = values[18]; ListEntries = values[19];
         }
 
         public int TemplateBytes { get; }
@@ -39,6 +41,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int ClosureBytes { get; }
         public int StoreFiles { get; }
         public int QuarantineFiles { get; }
+        public int ListEntries { get; }
 
         internal int LargestRecordBytes => Math.Max(Math.Max(Math.Max(TemplateBytes, PrimaryBytes),
             Math.Max(PrimaryFloorBytes, PrimaryHistoryBytes)), Math.Max(Math.Max(Math.Max(RuntimeBytes, RuntimeFloorBytes),
@@ -73,7 +76,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             "MaximumFloorPageBytes", "MaximumExpeditionBytes", "MaximumApparatusBytes", "MaximumContinuityBytes",
             "MaximumManifestBytes", "MaximumHistoryReferences", "MaximumExpeditionReferences",
             "MaximumFloorPageReferences", "MaximumFloorPageEntries", "MaximumClosureBytes", "MaximumStoreFiles",
-            "MaximumQuarantineFiles"
+            "MaximumQuarantineFiles", "MaximumListEntries"
         };
 
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);

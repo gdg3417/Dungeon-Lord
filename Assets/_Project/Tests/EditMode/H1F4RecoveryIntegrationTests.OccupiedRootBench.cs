@@ -41,6 +41,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // The last admission sequence before the first root: every later manual admission binds the
             // rooted lineage's own committed predecessor, so its identity differs from a no-root twin's.
             internal int? LastSequenceBeforeRoot;
+            // Runs admitted by hand. Automatic visitors bind the opening document, which a root carries unchanged.
+            internal readonly HashSet<int> ManualRuns = new HashSet<int>();
 
             internal FineDetachedForeground.NativeExecution Execution => Live.Validation.FinePublication.Execution;
             internal FineForegroundReference Reference => Live.Validation.FinePublication.Reference;
@@ -56,7 +58,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 return target;
             }
 
-            internal static OccupiedRootBench Build()
+            // The adverse build is the fullest two-floor layout today's native commands can make: one basic room on the
+            // first floor, the large chamber on the second, and long corridors with every trap slot researched. It has no
+            // content yet, and test prices of one mana so that storage can be filled to the record cap.
+            internal static OccupiedRootBench Build(bool adverse = false)
             {
                 if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
                 var b = new OccupiedRootBench();
@@ -70,10 +75,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 b.Manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
                 var balance = JsonUtility.FromJson<ContentAcquisitionEconomyConfiguration>(
                     File.ReadAllText("Assets/_Project/Resources/content_acquisition_economy.json"));
-                balance.StartingMana = 750;
+                balance.StartingMana = adverse ? 1000 : 750;
+                if (adverse) foreach (var price in balance.Prices) price.Mana = 1;
                 Assert.That(ContentAcquisitionEconomySnapshot.TryCreate(balance, b.Inputs.Economy, b.Fixture.Profile.Canonical,
                     out b.Acquisition), Is.True);
-                var initial = new SaveData { completedResearch = new CompletedResearchState { ProjectIds = new[] { "ac_100" } } };
+                var initial = new SaveData { completedResearch = new CompletedResearchState { ProjectIds = adverse
+                    ? new[] { "ac_100", "research.project.corridor_trap_capacity_i", "research.project.corridor_trap_capacity_ii", "research.project.m7_a2_scaffold" }
+                    : new[] { "ac_100" } } };
                 string directory = System.IO.Path.Combine(Application.persistentDataPath, "fine-bench-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
                 b.Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(directory, "save.json"));
@@ -93,7 +101,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
                 var empty = DungeonDraftFormat.Encode(journal);
                 Assert.That(draft.Write(null, empty), Is.True);
-                var intent = new FineStarterIntent { Route = new[] {
+                TileCoordinate[] Tiles(params int[] xy) => Enumerable.Range(0, xy.Length / 2).Select(i => new TileCoordinate(xy[2 * i], xy[2 * i + 1])).ToArray();
+                var intent = adverse ? new FineStarterIntent { Route = new[] {
+                    new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = b.First },
+                    b.Move(b.First, "fixed.entrance", 1, 0), b.Move(b.First, "legacy-room.00", 5, 3), b.Move(b.First, "fixed.completion", 10, 8),
+                    b.Link(b.First, b.First + ".node.entrance", b.First + ".node.legacy-room.00", "route", "south", Tiles(2, 2, 3, 2, 4, 2, 5, 2, 6, 2)),
+                    b.Link(b.First, b.First + ".node.legacy-room.00", b.First + ".node.completion", "north", "route", Tiles(6, 7, 7, 7, 8, 7, 9, 7, 10, 7))
+                } } : new FineStarterIntent { Route = new[] {
                     new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = b.First },
                     b.Move(b.First, "fixed.entrance", 4, 3), b.Move(b.First, "legacy-room.00", 4, 6), b.Move(b.First, "fixed.completion", 5, 10),
                     b.Link(b.First, b.First + ".node.entrance", b.First + ".node.legacy-room.00", "route", "south", new TileCoordinate(5, 5)),
@@ -132,6 +146,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         b.Link(b.Second, newRoom + ".node", b.Second + ".node.completion", "north", "route")
                     }
                 };
+                if (adverse) layout = new FineFloorLayoutIntent {
+                    Room = new IndependentRoomPlacementRequest { FloorInstanceId = b.Second, RoomDefinitionId = "spatial.room.large_chamber",
+                        Anchor = new TileCoordinate(4, 3), Orientation = CardinalOrientation.Zero },
+                    ExpectedRoomId = newRoom,
+                    Route = new[] {
+                        b.Move(b.Second, "fixed.entrance", 0, 0), b.Move(b.Second, "fixed.completion", 10, 10),
+                        b.Link(b.Second, b.Second + ".node.entrance", newRoom + ".node", "route", "south", Tiles(1, 2, 2, 2, 3, 2, 4, 2, 5, 2, 6, 2)),
+                        b.Link(b.Second, newRoom + ".node", b.Second + ".node.completion", "north", "route", Tiles(6, 9, 7, 9, 8, 9, 9, 9, 10, 9))
+                    }
+                };
                 layoutJournal.PrefixSequence = 1;
                 layoutJournal.Commands = new[] { layout.Command(1) };
                 var ready = DungeonDraftFormat.Encode(layoutJournal);
@@ -147,6 +171,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 b.Context = b.NewContext(b.Time);
                 var live = OpenHeld(b.Path, b.Files, b.Context, b.Profile);
                 Assert.That(live.IsSuccess, Is.True, live.Reason);
+                if (adverse) { b.Live = live; b.Time.AdoptFineForeground(live); return b; }
                 var roomContent = new FineRoomContentIntent { FloorInstanceId = b.Second, PriceIdentity = b.Acquisition.Identity,
                     Purchases = new[] {
                         b.Buy(newRoom, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 0, 0),
@@ -188,19 +213,28 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Live = result;
                 Time.AdoptFineForeground(Live);
                 Admissions++;
+                ManualRuns.Add(ConfirmedExpeditions(Coordinator()).Keys.Cast<int>().Max());
                 return true;
             }
 
             // One observation of elapsed wall time followed by every owed cut.
-            internal void Observe(int seconds = 1)
+            internal int Observe(int seconds = 1)
             {
                 Wall.Seconds += seconds;
+                var observation = Time.CaptureForegroundObservation(Live.Session);
                 var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(Path, Files, Live.Session, Context,
-                    Profile, Time.CaptureForegroundObservation(Live.Session));
-                Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
+                    Profile, observation);
+                // A refusal changes nothing, so repeating the lease's own call shows the exception behind the reason.
+                if (!accepted.IsSuccess)
+                {
+                    string cause = "the repeated call was accepted or refused without an exception";
+                    try { cause = "repeated call: " + (Live.Session.NativeFineContinuation?.AcceptObservation(observation).Reason ?? "accepted"); }
+                    catch (Exception error) { cause = error.ToString(); }
+                    Assert.Fail(accepted.Reason + ": " + cause);
+                }
                 Live = accepted;
                 Time.AdoptFineForeground(Live);
-                Drain();
+                return Drain();
             }
 
             internal int Drain()
@@ -228,6 +262,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 internal StoreCost Store;
                 internal int NewRecords;
                 internal long NewRecordBytes;
+                internal BoundaryTrace Boundary;
             }
 
             // The records a document references, resolved from the store on disk and walked by the production closure.
@@ -260,7 +295,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var before = Store();
                 watch.Restart();
                 LastSequenceBeforeRoot ??= ConfirmedExpeditions(Coordinator()).Keys.Cast<int>().DefaultIfEmpty(0).Max();
-                var published = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(Path, Files, Live.Session, Context, Profile, transition);
+                NativeCanonicalSaveResult published;
+                using (report.Boundary = new BoundaryTrace(Files, Path))
+                    published = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(Path, Files, Live.Session, Context, Profile, transition);
                 report.PublishMs = watch.Elapsed.TotalMilliseconds;
                 Assert.That(published.IsSuccess, Is.True, published.Reason);
                 Live = published;
@@ -379,7 +416,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 DetachedCompleteSaveContract.WriteCanonicalNode(writer, root.Fields[2].Value);
                 byte[] primary = writer.Finish();
                 var input = new FineDetachedForeground.RootManifestInput {
-                    Template = primary, Primary = primary, PriorRoot = new string('0', 64), PriorTranscript = new string('0', 64),
+                    // Opaque here: both coordinators get the same bytes, and a full primary can exceed the template's own limit.
+                    Template = Encoding.UTF8.GetBytes("{}"), Primary = primary, PriorRoot = new string('0', 64), PriorTranscript = new string('0', 64),
                     ReplayableFrom = 1, Closed = 0
                 };
                 return coordinator.CaptureOccupiedRoot(input, new CandidateRecordResolver(FineRootTestLimits.Production.Store));
@@ -548,8 +586,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     {
                         object a = mineParties[key], b = otherParties[key];
                         string ia = (string)identityField.GetValue(a), ib = (string)identityField.GetValue(b);
-                        bool provenance = LastSequenceBeforeRoot.HasValue && key > LastSequenceBeforeRoot.Value;
-                        if (!provenance) { Assert.That(ia, Is.EqualTo(ib), $"Admission identity of run {key} (before any root)"); continue; }
+                        bool provenance = LastSequenceBeforeRoot.HasValue && key > LastSequenceBeforeRoot.Value && ManualRuns.Contains(key);
+                        if (!provenance) { Assert.That(ia, Is.EqualTo(ib), $"Admission identity of run {key} (before any root, or an automatic visitor)"); continue; }
                         Assert.That(ia, Is.Not.EqualTo(ib), $"Admission identity of run {key} binds the rooted lineage's predecessor");
                         exchanged.Add((a, ia));
                         identityField.SetValue(a, ib);

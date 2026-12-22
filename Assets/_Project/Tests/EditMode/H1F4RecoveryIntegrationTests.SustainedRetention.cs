@@ -20,6 +20,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             readonly ISpatialMigrationFileSystem inner;
             internal Action<string, string> AfterMutation;
+            // Timing of every read and mutation (step 10 measurement): operation, path, and whether it is starting.
+            internal Action<string, string, bool> Timed;
+            T Read<T>(string path, Func<T> read) { Timed?.Invoke("read", path, true); T value = read(); Timed?.Invoke("read", path, false); return value; }
+            void Mutate(string operation, string path, Action mutate)
+            { Timed?.Invoke(operation, path, true); mutate(); Timed?.Invoke(operation, path, false); AfterMutation?.Invoke(operation, path); }
             internal RecordingFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
 
             // The record store's directory operations, delegated to the real file system (test wrapper only).
@@ -29,12 +34,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             public void DeleteEmptyDirectoryContained(string containingDirectory, string path) => Store.DeleteEmptyDirectoryContained(containingDirectory, path);
             public IDisposable OpenExclusive(string path) => Store.OpenExclusive(path);
             public bool Exists(string path) => inner.Exists(path);
-            public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
-            public void WriteAllBytesDurable(string path, byte[] bytes) { inner.WriteAllBytesDurable(path, bytes); AfterMutation?.Invoke("durable write", path); }
-            public void ReplaceSameDirectoryAtomic(string staging, string active) { inner.ReplaceSameDirectoryAtomic(staging, active); AfterMutation?.Invoke("atomic replacement", active); }
-            public void MoveSameDirectoryAtomic(string source, string destination) { inner.MoveSameDirectoryAtomic(source, destination); AfterMutation?.Invoke("no-clobber move", destination); }
-            public void DeleteFile(string path) { inner.DeleteFile(path); AfterMutation?.Invoke("evidence retirement", path); }
-            public void FlushDirectory(string path) { inner.FlushDirectory(path); AfterMutation?.Invoke("directory flush", path); }
+            public byte[] ReadAllBytes(string path) => Read(path, () => inner.ReadAllBytes(path));
+            public void WriteAllBytesDurable(string path, byte[] bytes) => Mutate("durable write", path, () => inner.WriteAllBytesDurable(path, bytes));
+            public void ReplaceSameDirectoryAtomic(string staging, string active) => Mutate("atomic replacement", active, () => inner.ReplaceSameDirectoryAtomic(staging, active));
+            public void MoveSameDirectoryAtomic(string source, string destination) => Mutate("no-clobber move", destination, () => inner.MoveSameDirectoryAtomic(source, destination));
+            public void DeleteFile(string path) => Mutate("evidence retirement", path, () => inner.DeleteFile(path));
+            public void FlushDirectory(string path) => Mutate("directory flush", path, () => inner.FlushDirectory(path));
             public IReadOnlyList<string> EnumerateFiles(string directory, string pattern, int maximum) => inner.EnumerateFiles(directory, pattern, maximum);
             public bool IsPathContainedWithoutRedirection(string directory, string path) => inner.IsPathContainedWithoutRedirection(directory, path);
         }

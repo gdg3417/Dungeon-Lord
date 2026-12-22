@@ -430,7 +430,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     observation.CapturedThrough <= reference.AcceptedThrough || observation.WallEndpoint.CompareTo(accountedWall) < 0)
                     return null;
                 var cursor = ForkConfirmed();
-                bool seed = !reference.Inputs.Any(input => input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule) &&
+                // The coordinator says whether its schedule runs. The transcript cannot: a root retires the input that
+                // started the schedule and keeps the schedule itself.
+                bool seed = !cursor.Coordinator.HasNativeSchedule &&
                     FineDetachedForeground.NativeOpportunityInterval(cursor.Coordinator.CaptureNativeRuntime(), context) > 0;
                 if (seed && !cursor.Coordinator.HasNativeLayout)
                     cursor.EnsureNativeLayout(DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, this));

@@ -24,12 +24,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         const string RuntimeKind = "fine.test.runtime";
         const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-        static FineCodecBounds Bounds()
-        {
-            var loaded = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath));
-            Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
-            return FineCodecBounds.From(loaded.Profile);
-        }
+        static FineCodecBounds Bounds() => FineRootTestLimits.Bounds;
 
         static string Normalize(string text) => text.Replace("\r\n", "\n");
 

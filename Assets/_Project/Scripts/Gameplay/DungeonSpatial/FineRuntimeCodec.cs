@@ -4,9 +4,9 @@ using System.Runtime.CompilerServices;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    // Root format revision 3, step 2: the per-field bounds of the generated runtime codec. Both come from
-    // the save's own raw payload limits, which every persisted runtime has already passed: no saved array
-    // holds more elements, and no saved string more UTF-8 bytes, than the raw classifier admits.
+    // Root format revision 3, step 2: the per-field bounds of the generated runtime codec. Every list shares the
+    // native list limit (fine_store_limits.json, deviation D-3), which must admit every state the native write path
+    // accepts. The schema-23 raw array limit is separate and does not apply here. Strings keep the save's raw limit.
     internal readonly struct FineCodecBounds
     {
         internal FineCodecBounds(int arrayElements, int stringBytes)
@@ -18,8 +18,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal int ArrayElements { get; }
         internal int StringBytes { get; }
 
-        internal static FineCodecBounds From(SaveSpatialMigrationLimitsProfile profile) =>
-            new FineCodecBounds(profile.Raw.MaximumArrayElements, profile.Raw.MaximumStringBytes);
+        internal static FineCodecBounds From(FineStoreLimits store, SaveSpatialMigrationLimitsProfile profile) =>
+            new FineCodecBounds(store.ListEntries, profile.Raw.MaximumStringBytes);
 
         // For encodings that never leave the process (forks, admission captures, identities, comparisons).
         // Everything stored is written under the injected bounds above.

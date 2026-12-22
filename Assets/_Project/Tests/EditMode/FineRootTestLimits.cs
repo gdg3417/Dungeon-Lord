@@ -20,7 +20,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(store.IsSuccess, Is.True, store.Reason);
             var save = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath));
             Assert.That(save.IsSuccess, Is.True, save.Reason);
-            return new FineRootLimits(store.Limits, FineCodecBounds.From(save.Profile));
+            return new FineRootLimits(store.Limits, FineCodecBounds.From(store.Limits, save.Profile));
         }
     }
 }

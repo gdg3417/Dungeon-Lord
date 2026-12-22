@@ -591,12 +591,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void H1FineAListOverTheConfiguredLimitIsRefusedAndRaisingTheLimitKeepsTheFormat()
         {
             var production = FineRootTestLimits.Production;
-            Assert.That(production.Codec.ArrayElements, Is.EqualTo(128));
+            Assert.That(production.Codec.ArrayElements, Is.EqualTo(256));
             FineRootLimits Limit(int elements) => new FineRootLimits(production.Store, new FineCodecBounds(elements, production.Codec.StringBytes));
             var atLimit = FineRuntimeCodecTests.Runtime();
-            atLimit.integrityFlags = Enumerable.Range(0, 128).Select(i => "flag." + i).ToArray();
+            atLimit.integrityFlags = Enumerable.Range(0, 256).Select(i => "flag." + i).ToArray();
             Assert.DoesNotThrow(() => FineRootRecords.Full(atLimit, production.Codec));
-            atLimit.integrityFlags = atLimit.integrityFlags.Append("flag.128").ToArray();
+            atLimit.integrityFlags = atLimit.integrityFlags.Append("flag.256").ToArray();
             Assert.That(Assert.Throws<FineCodecException>(() => FineRootRecords.Full(atLimit, production.Codec)).Reason, Is.EqualTo(FineCodec.InvalidReason));
 
             var bench = OccupiedRootBench.Build();
@@ -610,12 +610,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(tight.Verified, Is.False);
             AssertSameState(before, DirectoryState(directory));
 
-            var raised = new FineNativeBootstrap.OccupiedRootTransition(head, bench.NewContext(bench.Time, Limit(256)));
+            var raised = new FineNativeBootstrap.OccupiedRootTransition(head, bench.NewContext(bench.Time, Limit(512)));
             while (!raised.Continue(16)) { }
             bench.Transition();
             byte[] rooted = bench.Live.Session.GetCurrentBytes();
             CollectionAssert.AreEqual(rooted, raised.Candidate, "The limit is not part of the format.");
-            var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time, Limit(256)), bench.Profile);
+            var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time, Limit(512)), bench.Profile);
             Assert.That(opened.IsSuccess, Is.True, opened.Reason);
             CollectionAssert.AreEqual(rooted, opened.Session.GetCurrentBytes());
         }

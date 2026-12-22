@@ -848,6 +848,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal bool HasNativeLayout => visits.Length > 0;
+        internal bool HasNativeSchedule => nativeScheduleSeeded;
 
         internal void SeedNativeSchedule()
         {
