@@ -79,6 +79,17 @@ The owner approved these decisions on the independent design review, its check o
 
 `fine.root.occupied.v1` is retired and refused without migration, because no player holds a native save. This supersedes its allocation in decision 1 of 2026-12-16. The retention threshold is unchanged.
 
+## 2026-12-21 Native limits sized for stored items
+
+The owner approved larger limits for the inactive native save format. Schema 23 is unchanged.
+
+1. **Cause.** Native play lets a player withdraw placed items into storage without a cap below the save's 165-record total, and offers no way to discard them. The limits approved on 2026-12-18 were derived from placed content only. The game would accept a full storage, but the save could then never be compacted again.
+2. **Limits.** Native lists hold at most 256 entries, set in `fine_store_limits.json` and separate from schema 23's shared limit of 128. The `primary` record rises from 24 to 96 KiB, `primary-floor` from 32 to 128 KiB and `continuity` from 64 to 128 KiB. No stored-items cap was added, so the player sees no new rule. The save format is unchanged.
+3. **Rule for later changes.** The limits must admit every state the game accepts. `FineRootLimitDerivationTests` fails when the record cap, the content rules or the native commands change, until the limits are derived again.
+4. **Milestone 4.** Five full floors need up to 363 spatial records, so Milestone 4 must raise the 165-record cap and derive these limits again in the same change. The list limit of 256 must rise too, because stored items could then pass it.
+
+Counts, sizes and derivation: [List counts and stored items](../native-root-format/List-Counts-And-Stored-Items-2026-12-21.md) and [step 10 measurements](../native-root-format/Step-10-Measurements-2026-12-21.md).
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

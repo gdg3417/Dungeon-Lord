@@ -2,48 +2,50 @@
 
 Required by the owner's conditions on deviation D-3 (2026-12-21): for each codec list, the largest count seen, the largest count two floors can reach with allowed content, and a five-floor projection. Work stops if a list could exceed 64 entries at two floors or 128 at five.
 
-**Result: both stop conditions are met.** One list passes 64 at two floors (stored items). The loot item lists can pass 128 at five floors. The stored items also exceed three record size limits. No limit has been changed.
+**Result.** Stored items pass 64 entries at two floors and would have made some saves impossible to compact. The owner chose option A on 2026-12-21: larger native limits (section 5). The largest other native list is 34 entries at two floors and 119 at five.
+
+**Corrected 2026-12-21.** The first version of this document said that a run could list 184 loot items at five floors and that five full floors need 394 records. Both were too high: corridor loot is allowed only at the end of a dead-end branch, and a floor may have one branch. The correct figures are 116 items and 363 records.
 
 ## 1. How the counts were made
 
-- **Seen.** The largest count in 194 native test saves and 286 of their `primary` records. Test layouts are small, so these are far below the bounds.
-- **Two-floor and five-floor maximum.** An upper bound calculated from production content, not a layout that was built. It uses every tile of floor space (60 and 80 tiles), room sizes and content slots, one loot item place and up to three trap slots per corridor, and the connection limits. It ignores whether the rooms fit geometrically, so the real maximum is the same or lower.
+- **Seen.** The largest count in 194 native test saves and 286 of their `primary` records, and in the full saves built for step 10.
+- **Two-floor and five-floor maximum.** An upper bound calculated from production content, not a layout that was built. It uses every tile of floor space (60 and 80 tiles), room sizes and content slots, up to three trap slots per corridor, the connection limits, and one dead-end branch per floor with one loot place. It ignores whether the rooms fit geometrically, so the real maximum is the same or lower.
 - **Five floors.** Floors 3 to 5 have no content yet. The projection continues the step between floors 1 and 2: 100, 120 and 140 tiles.
-- **Today's record cap.** A save may hold at most 165 spatial records in total (`MaximumCanonicalSpatialRecords`: floors, rooms, nodes, edges, fixed structures, placed items, stored items and others). Full content on five floors needs up to 394. Milestone 4 must raise that cap before five full floors are possible. The last column applies the present cap.
+- **Today's record cap.** A save may hold at most 165 spatial records in total (`MaximumCanonicalSpatialRecords`: floors, rooms, nodes, edges, fixed structures, placed items, stored items and others). Full content on five floors needs up to 363. Milestone 4 must raise that cap before five full floors are possible.
 
 ## 2. Counts
 
 "Total" means the list adds up all floors.
 
-| List | Total | Seen | Two floors | Five floors | Five floors, 165-record cap |
-| --- | --- | --- | --- | --- | --- |
-| **`ReturnedContents` (stored items)** | yes | 0 | **about 150** | **grows with the record cap** | about 150 |
-| **`GeneratedItemIds`, `ExtractedItemIds`, `LostItemIds`, per run** | yes | 2 | 52 | **184** | **146** |
-| Expedition rewards | yes | not extracted | 26 | 92 | 73 |
-| `corridorContent.Assignments` | yes | 1 | 36 | 125 | 81 |
-| Reached and composition effect lists, per run | yes | 1 | 34 | 121 | 88 |
-| `RoomResolutions`, per run | yes | 2 | 7 | 26 | 26 |
-| Effect lists inside one room resolution | no | 4 | 13 (the room and its items) | 13 | 13 |
-| Configured and cleared effect lists | yes | 0 | 0 (native runs leave them empty) | 0 | 0 |
-| `LootBreakdown` | yes | 2 | 4 (distinct loot items) | 4 | 4 |
-| `FeedbackTagKeys` | no | 0 | 5 | 5 | 5 |
-| `RecentOutcomes` | no | 2 | 10 (configured) | 10 | 10 |
-| Floors, floor lifecycle, floor knowledge | yes | 2 | 2 | 5 | 5 |
-| Branch knowledge | yes | 0 | 2 (one branch per floor) | 5 | 5 |
-| Rooms or room semantics, per floor | no | 1 | 4 | 8 | 8 |
-| Nodes, per floor | no | 3 | 6 | 10 | 10 |
-| Edges, per floor | no | 2 | 7 | 11 | 11 |
-| Fixed structures, per floor | no | 2 | 2 | 2 | 2 |
-| Room content, per floor | no | 3 | 24 | 48 | 48 |
-| Tiles of one corridor | no | 1 | 6 | 6 | 6 |
-| Completed research projects | no | 1 | 3 (all that exist) | 3 | 3 |
-| Completed objectives | no | 0 | a few (fixed content) | same | same |
-| Integrity flags | no | 0 | 0 (nothing writes them) | 0 | 0 |
-| Legacy layout lists | no | 4 | fixed | fixed | fixed |
+| List | Total | Seen | Two floors | Five full floors |
+| --- | --- | --- | --- | --- |
+| **`ReturnedContents` (stored items)** | yes | 143 | **143, or 154 in a one-floor dungeon** | **grows with the record cap** |
+| `GeneratedItemIds`, `ExtractedItemIds`, `LostItemIds`, per run | yes | 2 (light content) | 32 | 116 |
+| Expedition rewards | yes | not extracted | 16 | 58 |
+| `corridorContent.Assignments` | yes | 12 | 29 | 95 |
+| Reached and composition effect lists, per run | yes | not extracted | 34 | 119 |
+| `RoomResolutions`, per run | yes | 2 | 7 | 26 |
+| Effect lists inside one room resolution | no | 4 | 13 (the room and its items) | 13 |
+| Configured and cleared effect lists | yes | 0 | 0 (native runs leave them empty) | 0 |
+| `LootBreakdown` | yes | 2 | 4 (distinct loot items) | 4 |
+| `FeedbackTagKeys` | no | 0 | 5 | 5 |
+| `RecentOutcomes` | no | 10 | 10 (configured) | 10 |
+| Floors, floor lifecycle, floor knowledge | yes | 2 | 2 | 5 |
+| Branch knowledge | yes | 0 | 2 (one branch per floor) | 5 |
+| Rooms or room semantics, per floor | no | 1 | 4 | 8 |
+| Nodes, per floor | no | 3 | 7 | 11 |
+| Edges, per floor | no | 2 | 6 | 10 |
+| Fixed structures, per floor | no | 2 | 2 | 2 |
+| Room content, per floor | no | 12 | 24 | 48 |
+| Tiles of one corridor | no | 6 | 6 | 6 |
+| Completed research projects | no | 4 | 4 | 4 |
+| Completed objectives | no | 0 | a few (fixed content) | same |
+| Integrity flags | no | 0 | 0 (nothing writes them) | 0 |
+| Legacy layout lists | no | 4 | fixed | fixed |
 
 Each loot place gives exactly two items (`loot.table.run.basic`), and a run collects a place once.
 
-## 3. Stored items: the real problem
+## 3. Stored items: the problem as found
 
 A player can withdraw a placed item into storage, buy another and repeat. Native play has no cap on stored items and no way to discard one. The only bound is the 165-record total, which leaves room for about 150 at two floors.
 
@@ -59,7 +61,7 @@ Stored items hit the native root's limits at different points. "Base" is the lar
 
 **What would happen.** The game would accept the withdrawal, because the native write path checks only the 165-record total. The 128-entry check runs only in the schema-23 session. From then on every new root is refused, with `fine.store.record_limit` or `fine.codec.invalid`. Nothing on disk is damaged and play continues, but the save's transcript can no longer be compacted. The document then grows toward its 1,376,846-byte limit, where writes are refused. The player could recover only by placing items again.
 
-**Evidence level.** This comes from reading the code and from sizes measured in real saves. It has not been reproduced in a running save. The native path is inactive, so no player is affected.
+**Evidence level.** First found by reading the code and measuring real saves. Then reproduced: real saves filled to the record cap are refused under the former limits, with `fine.store.record_limit` or `fine.codec.invalid`. The native path is inactive, so no player is affected.
 
 **Cause.** The approved limits were derived from placed content. Stored items were not counted. The assumed 96 B per continuity entry was also too low: a real entry is about 230 B.
 
@@ -73,4 +75,26 @@ Stored items hit the native root's limits at different points. "Base" is the lar
 | Save format | Unchanged. The limits are configuration | Unchanged |
 | Five floors | 256 covers the projected 184. Milestone 4 checks the byte limits again when it raises the 165-record cap | Loot lists still need more than 128 |
 
-**Recommendation: option A.** It makes every state that the game accepts storable as a root, without a new rule for the player. At the 165-record cap the worst cases are estimated at 40 KB of 96 KiB, 62 KB of 128 KiB and 35 KB of 128 KiB, all under half. Step 10 would confirm these with an adverse save that has storage filled to the record cap, and with a test that such a save can be rooted and reopened.
+**Recommendation at the time: option A.** The estimate that all worst cases stay under half of the new limits was wrong for `primary`, see section 6.
+
+## 5. Owner decision (2026-12-21)
+
+Option A: a native list limit of 256 in `fine_store_limits.json`, `primary` 96 KiB, `primary-floor` 128 KiB and `continuity` 128 KiB. Schema 23 and its shared limit of 128 stay unchanged. Work stops if a native list other than stored items could exceed 128 entries at two floors, or if any native list could exceed 256 at five floors. Under today's record cap neither is the case. Once the cap is raised above 267 records, stored items alone could pass 256, so the list limit must rise with the cap. The test in section 6 enforces this.
+
+## 6. Derivation
+
+`FineRootLimitDerivationTests.TheNativeLimitsAdmitEveryStateUpToTheRecordCap` holds this derivation. It pins the record cap, the content rules and the native commands, computes the worst case with the production writers, and fails when any of them changes. **Milestone 4 must raise the 165-record cap, and must derive these limits again in the same change.**
+
+The smallest dungeon that can hold content uses 11 records, so at most 154 items can be stored.
+
+| Record | Worst case | Limit | Share |
+| --- | --- | --- | --- |
+| `primary` | 94,276 B: 426 B per stored monster, 8 KiB of fixed parts and a run result of 20 KiB | 98,304 B | **95.9%** |
+| `primary-floor` | 63,734 B: 341 B per item stored from a corridor, 18 placed items and 6 KiB of structure | 131,072 B | 48.6% |
+| `runtime` | 35,696 B: 152 B per stored item and a run result of 10 KiB | 81,920 B | 43.6% |
+| `continuity` | 34,252 B: 222 B per monster | 131,072 B | 26.1% |
+| `apparatus` | 16,388 B: 106 B per trap | 65,536 B | 25.0% |
+
+**Open: `primary`.** It fits its limit but exceeds half of it. The estimate behind 96 KiB counted 205 B per stored item. The `primary` record also holds each stored monster's and trap's own entry, until P2 splits those lists. A limit of **192 KiB** puts the worst case at 48%.
+
+`primary-floor` assumes one room per floor, which is all that native commands can build today. The test pins the list of native commands, so a new building command also forces a new derivation.

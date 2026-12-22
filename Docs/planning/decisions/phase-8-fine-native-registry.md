@@ -78,7 +78,7 @@ Owner decisions of 2026-12-18 on an independent design review and check. The [de
 
 The fine owner of the save document gains the member `StoreReferences`: the references the document makes outside its root manifest. It is present and empty in this version, and a reader refuses anything else. Cleanup already treats it as a root, so the later split of the save primary can use it without changing the store.
 
-An unknown root kind, codec version, record kind or record version is refused. Byte, count and file limits are configuration (`fine_store_limits.json`). The active document keeps its 1,376,846-byte limit.
+An unknown root kind, codec version, record kind or record version is refused. Byte, count, list and file limits are configuration (`fine_store_limits.json`). They must admit every state the native write path accepts, stored items included (owner decision 2026-12-21); `FineRootLimitDerivationTests` holds the derivation. The active document keeps its 1,376,846-byte limit.
 
 **Authority conditions.** The store is part of the H1 publication, not a second authority.
 

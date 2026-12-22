@@ -21,9 +21,9 @@ Every required item and test from [revision 2](Root-Format-Design-Revision-2-202
 
 ## 1. Summary
 
-Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Section 8 lists the step 10 measurements, which overlap the pending items.
+Sections 2 to 7 list 98 items: 93 done, 3 pending, 2 deferred, none missing.
 
-- **Pending.** Step 10: the half-limit check, the synthetic five-floor partition test, the adverse five-floor guard, the synthetic 500-floor test and the boundary duration. Step 11 and the merge candidate: the independent review and the fresh soak tier.
+- **Pending.** The owner's decision on the `primary` record limit, the independent review and the fresh soak tier.
 - **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy (activation PR 2).
 - **Done here, with a later part.** Splitting continuity and apparatus by floor (P2), the shared evidence probe and the wiring of the deletion (both activation PR 2).
 - **Missing until 2026-12-21.** The rows that say "added 2026-12-21", "extended 2026-12-21" or "corrected 2026-12-21" were missing or incomplete when steps 4 and 5 were first reported complete. They are in `c4bc70f1`, `f4d21321` and the commit that adds this file.
@@ -37,7 +37,7 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Record store beside the save | Review decision 3 | Done | `FineRecordStore.cs` | Store and Set tests below |
 | Active document stays at 1,376,846 bytes | Review decision 5 | Done | Unchanged `save_spatial_migration_limits.json` | H1 `H1FineRetentionThresholdMeasurement` (soak, pending) |
 | Approved record, count, closure and file limits | Revision 2 decision 2 | Done | `fine_store_limits.json`, `FineStoreLimits.cs` | Codec `ProductionStoreLimitsLoadWithTheApprovedValues`, `StoreLimitsRefuseDeviations` |
-| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Pending. Stopped 2026-12-21 for an owner decision: stored items can exceed three limits | | [List counts and stored items](List-Counts-And-Stored-Items-2026-12-21.md) |
+| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Pending. Limits raised for stored items by owner decision 2026-12-21. `primary` still measures above half and waits for the owner | `fine_store_limits.json` | `FineRootLimitDerivationTests`; Stored cases (section 8); [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) |
 | Folder-set wording in the retention decision and operations document | Review decision 6 | Done | Both documents | |
 | Storage tooling change inside this PR, after PR #289 | Review decision 6 | Done | `development_storage.py` | Section 7 |
 | An unopenable save cannot be deleted | Revision 2 decision 3 | Done | `DeleteFineFolderSet` in `DetachedCanonicalWriteAuthority.cs` | Set `H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint` |
@@ -79,7 +79,7 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Floor count from the page entries; two-floor capacity at capture and restore | Rev 2, 6; addendum | Done. Corrected 2026-12-21: floors without counters were not counted | `NativeFloorCapacity` | Records `ARootManifestWithMoreThanTwoFloorsIsRefusedAndTwoAreRead`; Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
 | Primary stored as canonical bytes and reassembled byte for byte | Rev 2, 5.1 and 5.2 | Done | `FinePrimarySegments.cs` | Records `PrimarySegmentsReassembleExactlyAndHoldOneRunPerFloor` |
 | Partition test on real two-floor captures | Rev 2, 5.3 | Done | Capture proves every split | Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
-| Partition test on a synthetic five-floor state | Rev 2, 5.3 | Pending, step 10 | | |
+| Partition test on a synthetic five-floor state | Rev 2, 5.3 | Done 2026-12-21 | Capture proves the split | `H1FineFiveSyntheticFullFloorsSplitExactlyAndFitEveryRecordLimit` |
 | Floor-key test for the primary | Rev 2, 5.3 | Done, added 2026-12-21 | `FinePrimarySegments.DeclaredGlobal` | Same Set test |
 | Floor-key test for the runtime (C8) | Rev 3, 7.2 | Done, added 2026-12-21 | `FineRuntimeCodec.DeclaredGlobal` | Records `EveryFloorKeyedRuntimeListIsSplitByFloorOrDeclaredGlobal` |
 | Floor order declared per member | Rev 3, 7.2 | Done. The declarations are tables in code, not columns of the JSON schema file | `FinePrimarySegments.Members` | Records `PrimaryReassemblesExactlyWhenFloorIndexOrderDiffersFromFloorIdOrder` |
@@ -89,7 +89,7 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Unknown kinds and versions refused; v1 refused without migration | Rev 2, 7.9 | Done | `ReadSegmentRoot` | Same test; Records `UnknownKindsVersionsAndMissingRecordsAreRefused`; H1 `H1FineEmptyRootColdTransitionPreservesOwedTickAndPrefix` (`fine.root.empty.v1` accepted) |
 | Record over its limit refused with `fine.store.record_limit` | Rev 2, 9.2 | Done, added 2026-12-21 | `FineRootRecords.Body` | Set `H1FineRootOverARecordLimitIsRefusedAndPlayContinues` |
 | Counts checked against the configured caps | Rev 3, 6.2 | Done, added 2026-12-21 | `CaptureOccupiedRoot` | Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
-| Source cap named for continuity and apparatus | Rev 3, 6.3 | Done | Validation cap of 165 records, unchanged | Step 10 measures the size per entry |
+| Source cap named for continuity and apparatus | Rev 3, 6.3 | Done | Validation cap of 165 records, unchanged | Measured: 222 B per monster and 106 B per trap (96 B was assumed) |
 
 ## 5. Store, publication, recovery and deletion
 
@@ -110,7 +110,7 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Contained directory operations | Rev 3, 5.2 | Done | `WindowsSpatialMigrationFileSystem.cs` | Windows `StoreDirectoryIsCreatedContainedAndDeletedOnlyWhenEmpty` |
 | Residual power-loss risk recorded | Rev 2, 7.7 | Done | Registry, "Durability" | |
 | P2 must amend condition 3 and the cleanup rule (C7) | Rev 3, 7.3 | Done as a recorded requirement for P2 | Registry, "Before public release" | |
-| Boundary duration measured (C10) | Rev 3, 8 | Pending, step 10 | | |
+| Boundary duration measured (C10) | Rev 3, 8 | Done in the Editor 2026-12-21. The Windows player part belongs to A5 | `BoundaryTrace` in the tests | `H1FineRootPublicationTimeIsRecordedByPhase`; [measurements](Step-10-Measurements-2026-12-21.md) |
 
 ## 6. Required test lists
 
@@ -123,8 +123,8 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Write set: a finished expedition is not rewritten | Rev 2, 13.1 | Done, added 2026-12-21 | Set `H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned` |
 | History stored once and shared | Rev 2, 13.1 | Done, added 2026-12-21 | Same |
 | Engine pin on the canonical text (D7) | Rev 2, 13.1 | Done, added 2026-12-21 | Same |
-| Five-floor adverse guard against every limit | Rev 2, 13.1 | Pending, step 10 | |
-| Synthetic 500-floor test | Rev 2, 9.6 | Pending, step 10 | |
+| Five-floor adverse guard against every limit | Rev 2, 13.1 | Done 2026-12-21 | `H1FineFiveSyntheticFullFloorsSplitExactlyAndFitEveryRecordLimit` |
+| Synthetic 500-floor test | Rev 2, 9.6 | Done 2026-12-21. The difference is 1,680 B of page references, not the estimated 1 KiB | `H1FineOneChangedFloorWritesTheSameRecordsAtFiveHundredFloors` |
 | Both inactive-successor guards | Rev 2, 13.1 | Done. One reference count changed from 1 to 2 for the inactive deletion, for the code review | H1 `ProductionAuthorityCannotReachTheInactiveNativeSuccessor`; `ProductionSpatialContentLoadingTests` `InactiveNativeSuccessorHasNoNewProductionCaller` |
 | 13.2 item 1: cleanup against a root in flight | Rev 2; review 5.12 | Done | H1 `H1FineStaleAndCompetingRootPublicationsAreRefusedAndCaughtUp`; Store `StaleHeadAndOutstandingRecoveryLeaveTheStoreUntouched` |
 | 13.2 item 2: crash during a record write, then a retry | Same | Done | Store `AFailedRootLeavesTemporaryFilesAndTheRetryWithTheSameSequenceSucceeds` |
@@ -157,17 +157,29 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Other scripts that name the save | Rev 2, 10.5 | Done. None copies or reads a native save | | |
 | Registry and decision log | Rev 2, 12.2 | Done | Both documents | |
 
-## 8. Step 10 measurements (all pending)
+## 8. Step 10 and the stored-items decision (2026-12-21)
 
-Record sizes against half their limits; adverse five-floor state; synthetic 500 floors; fork cost against `JsonUtility` (D8); boundary duration by step (C10); size per apparatus and continuity entry; list counts for D-3.
+Results: [Step-10-Measurements-2026-12-21.md](Step-10-Measurements-2026-12-21.md). Tests are in `H1F4RecoveryIntegrationTests.StoredItems.cs` and `H1F4RecoveryIntegrationTests.SyntheticFloors.cs`.
+
+| Owner condition | Status | Test or evidence |
+| --- | --- | --- |
+| Native list limit 256 and larger `primary`, `primary-floor` and `continuity` limits; schema 23 unchanged | Done | `ProductionStoreLimitsLoadWithTheApprovedValues`, `SaveSpatialMigrationLimitsTests` |
+| Every record kind, the manifest and the 4 MiB total measured in the adverse save | Done | Measurements, section 1 |
+| Fullest two-floor layout with storage at the 165-record cap; compacts, reopens and continues identically; items from rooms and corridors, with monsters and traps | Done | `H1FineFullLayoutWithStorageFilledToTheRecordCapRootsReopensAndContinuesExactly`, `H1FineStorageHoldingOnlyMonstersAtTheRecordCapRootsReopensAndContinuesExactly`, `H1FineStorageHoldingOnlyCorridorTrapsAtTheRecordCapRootsReopensAndContinuesExactly` |
+| The same with full run history | Done once on `4304f6b9`. Now a Soak case, for the merge candidate | `H1FineFullLayoutStorageAndRunHistoryAtTheirCapsRootReopenAndContinueExactly` |
+| `runtime` may rise to 160 KiB if it alone is above half | Not needed: 28% measured, 44% derived | Derivation |
+| A test that fails when the record cap or the content rules change | Done | `TheNativeLimitsAdmitEveryStateUpToTheRecordCap` |
+| Milestone 4 raises the record cap together with these limits | Recorded | Decision log, 2026-12-21; the test above enforces it |
+
+**Defect fixed on the way.** After a root, a save with a running automatic visitor schedule refused all further time. Fixed in `FineNativeBootstrap.AcceptObservation`. Test: `H1FineARootWithARunningVisitorScheduleKeepsAcceptingTime`.
 
 ## 9. Deviation D-3: one shared list limit
 
-Revision 2, sections 4.2 (rule 6) and 9.3, asks for a separate limit on every list field, taken from that field's own content cap. The owner accepted one shared limit of 128 entries on 2026-12-21.
+Revision 2, sections 4.2 (rule 6) and 9.3, asks for a separate limit on every list field, taken from that field's own content cap. The owner accepted one shared limit of 128 entries on 2026-12-21, and raised it to a separate native limit of 256 later that day (see section 8).
 
-- **Where it is set.** `MaximumRawArrayElements` in `save_spatial_migration_limits.json`, the same limit that applies to the save itself.
+- **Where it is set.** `MaximumListEntries` in `fine_store_limits.json`. The schema-23 limit of 128 (`MaximumRawArrayElements`) is separate and unchanged.
 - **Not part of the save format.** Records hold each list's own count, never the limit. The limits file is not one of the inputs hashed into the recovery context. Raising the limit needs no new format version, and saves written before still open with the same bytes. Lowering it could refuse a save that was valid before.
-- **Side effect of a change.** Schema-23 layout drafts hash this value, so an open schema-23 draft no longer matches its rules after a change. Saves are not affected.
+- **No side effect on schema 23.** Schema-23 layout drafts hash their own limit, which this one no longer shares.
 - **Total or per floor.** Lists that are split into floor records are still checked as a total across all floors when they are joined.
 - **Test.** Set `H1FineAListOverTheConfiguredLimitIsRefusedAndRaisingTheLimitKeepsTheFormat`.
-- **Step 10** reports, for each list, the largest count seen, the largest that two floors at maximum allowed content can reach, and a five-floor projection. Work stops for the owner if a list could exceed 64 entries at two floors or 128 at five.
+- **Counts.** [List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) gives each list's largest count seen, its two-floor maximum and a five-floor projection. Work stops for the owner if a list other than stored items could exceed 128 entries at two floors, or any list 256 at five.
