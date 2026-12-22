@@ -48,19 +48,23 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var validation = Stopwatch.StartNew();
                 while (!transition.Continue(16)) { grants++; Assert.That(grants, Is.LessThan(2000000)); }
                 double validationMs = validation.Elapsed.TotalMilliseconds;
-                int candidate = transition.Candidate.Length;
+                // Root format v2: a root is its document and the records it references.
+                int document = transition.Candidate.Length;
+                var store = new OccupiedRootBench.StoreCost(transition.Candidate, bench.Context, transition.Records);
+                long candidate = document + store.Bytes;
                 TestContext.WriteLine($"MARK records={records} steps={steps} stepMs={stepMs:F0} save={head.Length} reference={referenceBytes} " +
                     $"largestWrite={largest} coldOpenMs={coldMs:F0} coldGrants={cold} validationMs={validationMs:F0} validationGrants={grants} " +
-                    $"candidateRootSave={candidate} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount}");
+                    $"candidateRoot={candidate} candidateDocument={document} {store} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount}");
                 // Sizes are deterministic and are asserted; timings stay measurements. Calibrated from retained run 29
                 // (six marks): the reference is 4,650 B plus 93 B per recorded input within 0.2%, and a candidate root
-                // stays at or under the fitted two-floor upper bound of 605 KiB (measured 559 to 595 KiB at the plateau).
+                // stays at or under the fitted two-floor upper bound of 605 KiB (v1 measured 559 to 595 KiB at the plateau;
+                // the same bound now covers the v2 document plus all its records, and A2 measures the v2 values).
                 double expectedReference = 4650 + 93.0 * records;
                 Assert.That(referenceBytes, Is.InRange(expectedReference * 0.97, expectedReference * 1.03),
                     $"Reference bytes follow 4,650 B + 93 B per input at {records} inputs.");
                 Assert.That(head.Length, Is.LessThan(limits.MaximumInputBytes), "The save stays under the production byte limit.");
-                Assert.That(candidate, Is.LessThanOrEqualTo(605 * 1024), "A candidate root stays within the content-derived bound.");
-                Assert.That(candidate, Is.LessThan(limits.MaximumInputBytes), "A candidate root stays under the production byte limit.");
+                Assert.That(candidate, Is.LessThanOrEqualTo(605 * 1024), "A candidate root, records included, stays within the content-derived bound.");
+                Assert.That(document, Is.LessThan(limits.MaximumInputBytes), "A candidate root document stays under the production byte limit.");
                 mark++; previousSteps = steps; watch.Restart();
             }
         }

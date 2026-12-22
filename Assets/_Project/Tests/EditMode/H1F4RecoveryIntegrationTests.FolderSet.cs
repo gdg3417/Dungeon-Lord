@@ -395,6 +395,59 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEquivalent(expected.Keys, actual.Keys);
             foreach (var pair in expected) CollectionAssert.AreEqual(pair.Value, actual[pair.Key], pair.Key);
         }
+
+        // Revision 2, section 10: a native save is one folder set. A copy of the whole set, taken with no publication
+        // running, opens as exactly the same save and continues identically. A set mixed from two moments is refused
+        // with every byte kept, in both directions: a root's cleanup removes the records only the older document used.
+        [Test, Timeout(600000)]
+        public void H1FineFolderSetCopyOpensExactlyAndAMixedSetIsRefused()
+        {
+            var bench = OccupiedRootBench.Build();
+            void Play(int steps) { for (int step = 0; step < steps; step++) { bench.Admit(); bench.Observe(1); } }
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            Play(12);
+            var first = bench.Transition();
+            Assert.That(first.NewRecords, Is.EqualTo(first.Store.Records.Count), "The first root writes every record it references.");
+            var older = DirectoryState(directory);
+            Play(4);
+            var second = bench.Transition();
+            Assert.That(second.NewRecords, Is.GreaterThan(0).And.LessThan(second.Store.Records.Count), "Unchanged records are not rewritten.");
+            Assert.That(second.NewRecordBytes, Is.LessThan(second.Store.Bytes));
+            TestContext.WriteLine($"STORE first {first.NewRecords}/{first.NewRecordBytes}B {first.Store}");
+            TestContext.WriteLine($"STORE second {second.NewRecords}/{second.NewRecordBytes}B {second.Store}");
+            var newer = DirectoryState(directory);
+
+            var copy = bench.Twin();
+            CollectionAssert.AreEquivalent(newer.Keys, DirectoryState(System.IO.Path.GetDirectoryName(copy.Path)).Keys);
+            for (int step = 0; step < 3; step++)
+            {
+                Assert.That(copy.Admit(), Is.EqualTo(bench.Admit()), "Admission decisions agree");
+                bench.Observe(1); copy.Observe(1);
+                CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), copy.Live.Session.GetCurrentBytes());
+            }
+
+            bool Record(string name) => name.Contains(FineStorePaths.DirectorySuffix + "/");
+            Dictionary<string, byte[]> Mix(Dictionary<string, byte[]> document, Dictionary<string, byte[]> records) =>
+                document.Where(f => !Record(f.Key)).Concat(records.Where(f => Record(f.Key))).ToDictionary(f => f.Key, f => f.Value);
+            void Refused(Dictionary<string, byte[]> set, string what)
+            {
+                RestoreDirectory(directory, set);
+                var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time), bench.Profile);
+                Assert.That(opened.IsSuccess, Is.False, what);
+                AssertSameState(set, DirectoryState(directory));
+            }
+            Refused(Mix(newer, older), "A newer document with an older store");
+            Refused(Mix(older, newer), "An older document with a newer store");
+            Refused(Mix(newer, new Dictionary<string, byte[]>()), "A document without its store");
+            // The control: each whole set opens at the same clock, so only the mixing was refused.
+            foreach (var set in new[] { older, newer })
+            {
+                RestoreDirectory(directory, set);
+                var whole = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time), bench.Profile);
+                Assert.That(whole.IsSuccess, Is.True, whole.Reason);
+                CollectionAssert.AreEqual(set[System.IO.Path.GetFileName(bench.Path)], whole.Session.GetCurrentBytes());
+            }
+        }
     }
 }
 #endif

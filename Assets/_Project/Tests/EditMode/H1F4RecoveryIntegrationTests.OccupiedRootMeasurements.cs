@@ -46,6 +46,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 }
                 TestContext.WriteLine($"ROOT {round} validation={report.ValidationMs:F0} ms/{report.Grants} grants publish={report.PublishMs:F0} ms " +
                     $"bytes {report.BeforeBytes}->{report.AfterBytes} inputs {report.BeforeInputs}->{bench.Reference.Inputs.Count}; after {bench.Breakdown()}");
+                TestContext.WriteLine($"STORE {round} written={report.NewRecords}/{report.NewRecordBytes}B {report.Store}");
                 TestContext.WriteLine($"ENVELOPE {round} {bench.EnvelopeBreakdown(bench.Restored())}");
                 TestContext.WriteLine($"TERMS {round} {bench.Terms()}");
                 bench.AssertSameExecution(twin);

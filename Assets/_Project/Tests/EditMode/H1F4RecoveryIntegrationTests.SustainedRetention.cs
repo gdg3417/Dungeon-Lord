@@ -106,8 +106,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int preparedAt, preparedStep, lastRootStep;
             double verificationMs;
             internal int Abandoned;
-            internal readonly List<(int Records, int IntervalSteps, int VerificationSteps, double VerificationMs, int Lag, int SaveBytes)> RootCosts =
-                new List<(int, int, int, double, int, int)>();
+            internal readonly List<(int Records, int IntervalSteps, int VerificationSteps, double VerificationMs, int Lag, int SaveBytes, long StoreBytes)> RootCosts =
+                new List<(int, int, int, double, int, int, long)>();
             internal int Steps, Extensions, AdmissionsDuringValidation, ObservationsDuringValidation, StepsValidating, MaximumLagRecords;
             internal long CumulativeRecords;
             internal readonly Dictionary<string, int> StepsWithState = new Dictionary<string, int>();
@@ -199,7 +199,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var now = LiveSequences(Bench.Coordinator());
                 ExpeditionsAcrossARoot += liveAtLastRoot.Count(sequence => !now.Contains(sequence));
                 liveAtLastRoot = now;
-                RootCosts.Add((records, Steps - lastRootStep, Steps - preparedStep, verificationMs, records - preparedAt, published.Session.GetCurrentBytes().Length));
+                RootCosts.Add((records, Steps - lastRootStep, Steps - preparedStep, verificationMs, records - preparedAt,
+                    published.Session.GetCurrentBytes().Length, Bench.Store().Bytes));
                 lastRootStep = Steps;
                 Roots.Add($"records={records} states={string.Join("+", states.OrderBy(s => s, StringComparer.Ordinal))} after={published.Session.GetCurrentBytes().Length}B");
                 Assert.That(Bench.Reference.Inputs, Is.Empty, "No later input is transplanted into the root.");
@@ -412,7 +413,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine("ROOTSWITHSTATE " + string.Join(" ", driver.RootsWithState.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
             foreach (var cost in driver.RootCosts)
                 TestContext.WriteLine($"ROOTCOST records={cost.Records} intervalSteps={cost.IntervalSteps} verificationSteps={cost.VerificationSteps} " +
-                    $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes}");
+                    $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes} storeBytes={cost.StoreBytes}");
             Assert.That(driver.CumulativeRecords + bench.Reference.Inputs.Count, Is.GreaterThan(cap), "Inputs well beyond the record bound.");
             Assert.That(driver.CumulativeRecords + bench.Reference.Inputs.Count, Is.GreaterThanOrEqualTo(beyond), "The run reached its first target beyond the bound.");
             Assert.That(rootsAfterCap, Is.GreaterThanOrEqualTo(3), "At least three roots completed after the cumulative transcript passed the bound.");
@@ -451,7 +452,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (string root in driver.Roots) TestContext.WriteLine("ROOT " + root);
             foreach (var cost in driver.RootCosts)
                 TestContext.WriteLine($"ROOTCOST records={cost.Records} intervalSteps={cost.IntervalSteps} verificationSteps={cost.VerificationSteps} " +
-                    $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes}");
+                    $"verificationMs={cost.VerificationMs:F0} lagRecords={cost.Lag} saveBytes={cost.SaveBytes} storeBytes={cost.StoreBytes}");
             Assert.That(driver.Abandoned, Is.Zero, "A candidate that cannot be extended must not be silently abandoned.");
             Assert.That(driver.RootsWithLiveParties, Is.EqualTo(bench.Roots), "Every root was taken with parties present: no vacancy was required.");
             Assert.That(driver.AdmissionsDuringValidation, Is.GreaterThan(0), "New parties were admitted while a root was being validated.");

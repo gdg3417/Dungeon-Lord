@@ -50,6 +50,7 @@
       "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/research_nodes.json",
       "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/tables.json",
       "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json",
+      "Assets/_Project/Data/Production/Save/fine_store_limits.json",
       "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"
     ],
     "execution_configuration": {
@@ -84,7 +85,9 @@
       ],
       "identifiers": [
         "retention.occupied.v1",
-        "fine.root.occupied.v1",
+        "fine.root.occupied.v2",
+        "fine.store.v1",
+        "fine.codec.v1",
         "FineRetentionDue",
         "TransitionOccupiedFineRoot",
         "OccupiedRootTransition"
@@ -112,7 +115,9 @@
       ],
       "identifiers": [
         "retention.occupied.v1",
-        "fine.root.occupied.v1",
+        "fine.root.occupied.v2",
+        "fine.store.v1",
+        "fine.codec.v1",
         "FineRetentionDue",
         "TransitionOccupiedFineRoot",
         "OccupiedRootTransition",
@@ -144,7 +149,9 @@
       ],
       "identifiers": [
         "retention.occupied.v1",
-        "fine.root.occupied.v1",
+        "fine.root.occupied.v2",
+        "fine.store.v1",
+        "fine.codec.v1",
         "FineRetentionDue",
         "TransitionOccupiedFineRoot",
         "OccupiedRootTransition"
@@ -171,6 +178,9 @@
       ],
       "identifiers": [
         "retention.occupied.v1",
+        "fine.root.occupied.v2",
+        "fine.store.v1",
+        "fine.codec.v1",
         "OccupiedRootTransition"
       ],
       "paths": [
@@ -197,7 +207,9 @@
       ],
       "identifiers": [
         "retention.occupied.v1",
-        "fine.root.occupied.v1",
+        "fine.root.occupied.v2",
+        "fine.store.v1",
+        "fine.codec.v1",
         "FineRetentionDue",
         "TransitionOccupiedFineRoot",
         "OccupiedRootTransition",

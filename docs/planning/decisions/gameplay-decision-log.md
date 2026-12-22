@@ -64,6 +64,21 @@ Correction, 2026-12-18 (carried from PR #286): "roots qualified at 43-49 inputs"
 
 The [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#verified-complete-state-persistence-root) records the authorization of a verified, lossless complete-state persistence root on the disposition's terms. This supersedes the December 15 deferral of occupied-root restoration components above only to the extent of that registry section. The December 15 non-compliance assessment, which was correct under the unamended registry, is preserved with its evidence and reconciled objection by objection in the retention PR evidence.
 
+## 2026-12-18 Native root format owner decisions
+
+The owner approved these decisions on the independent design review, its check of revision 2, and the partition survey. The [design record](../native-root-format/README.md) holds the decision files, and the [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#native-root-format-v2) holds the allocations.
+
+1. **Review accepted.** The design review stands as performed. The implementation still gets its own independent review before merge.
+2. **Split now, segment later.** The root becomes a manifest with separate records in the first activation PR. Splitting the save primary by floor follows later and blocks public release.
+3. **Record store beside the save.** Approved with the review's crash, deletion and durability findings fixed.
+4. **Findings first.** Every finding was resolved in the design before any code.
+5. **Limits.** The active document keeps 1,376,846 bytes. Each record kind, collection, the whole record set and the file count have their own approved limits. If a record kind measures above half its limit, work stops for revised numbers.
+6. **One save is one folder set.** "Owner saves" and "migration fixtures" mean the whole set. The storage tooling change is part of the first activation PR.
+7. **Deleting an unopenable save is not allowed for now.** Deletion requires a folder set that validates.
+8. **Partition.** Monster continuity and trap apparatus stay global until the later split, which needs one more root version before release. `fineRoomPlacements` is ordered by floor first, and every structural investment id must start with its floor's id. Both rules apply to schema 24 only.
+
+`fine.root.occupied.v1` is retired and refused without migration, because no player holds a native save. This supersedes its allocation in decision 1 of 2026-12-16. The retention threshold is unchanged.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

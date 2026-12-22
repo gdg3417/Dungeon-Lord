@@ -224,7 +224,30 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 internal double ValidationMs, PublishMs;
                 internal long BeforeBytes, AfterBytes;
                 internal long BeforeInputs;
+                // Root format v2: the root's records live beside the document.
+                internal StoreCost Store;
+                internal int NewRecords;
+                internal long NewRecordBytes;
             }
+
+            // The records a document references, resolved from the store on disk and walked by the production closure.
+            internal sealed class StoreCost
+            {
+                internal readonly Dictionary<string, (string Kind, int Bytes)> Records = new Dictionary<string, (string, int)>(StringComparer.Ordinal);
+                internal long Bytes;
+
+                internal StoreCost(byte[] document, DetachedCurrentTargetValidationContext context, IFineRecordSource records)
+                {
+                    var closure = FineRecordClosure.Compute(FineNativeBootstrap.RootReferences(document, context), records, context.FineRootLimits.Store);
+                    Bytes = closure.Bytes;
+                    foreach (var record in closure.Records) Records.Add(record.Reference.Name, (record.Reference.Kind, record.Bytes.Length));
+                }
+
+                public override string ToString() => $"records={Records.Count} recordBytes={Bytes} largest=[" + string.Join(" ", Records.Values
+                    .GroupBy(r => r.Kind).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Key}:{g.Count()}/{g.Max(r => r.Bytes)}B")) + "]";
+            }
+
+            internal StoreCost Store() => new StoreCost(Live.Session.GetCurrentBytes(), Context, Context.FineStoreRecords);
 
             // Verify and publish one occupied root at the current confirmed head.
             internal TransitionReport Transition(FineNativeBootstrap.OccupiedRootTransition prepared = null)
@@ -234,6 +257,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var watch = Stopwatch.StartNew();
                 while (!transition.Continue(16)) { report.Grants++; Assert.That(report.Grants, Is.LessThan(200000)); }
                 report.ValidationMs = watch.Elapsed.TotalMilliseconds;
+                var before = Store();
                 watch.Restart();
                 LastSequenceBeforeRoot ??= ConfirmedExpeditions(Coordinator()).Keys.Cast<int>().DefaultIfEmpty(0).Max();
                 var published = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(Path, Files, Live.Session, Context, Profile, transition);
@@ -244,6 +268,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Roots++;
                 report.Result = published;
                 report.AfterBytes = published.Session.GetCurrentBytes().Length;
+                report.Store = Store();
+                foreach (var record in report.Store.Records.Where(r => !before.Records.ContainsKey(r.Key)))
+                { report.NewRecords++; report.NewRecordBytes += record.Value.Bytes; }
                 return report;
             }
 
@@ -443,14 +470,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 return report.ToString();
             }
 
-            // A no-root twin: an exact copy of the committed head and its receipt, opened cold and
+            // A no-root twin: an exact copy of the committed folder set (document, receipt and records), opened cold and
             // driven through identical wall time. It never takes a root.
             internal OccupiedRootBench Twin()
             {
                 var t = new OccupiedRootBench { Fixture = Fixture, Inputs = Inputs, Manifest = Manifest, Floors = Floors, Acquisition = Acquisition };
                 string source = System.IO.Path.GetDirectoryName(Path), directory = source + "-twin";
                 Directory.CreateDirectory(directory);
-                foreach (string file in Directory.GetFiles(source)) File.Copy(file, System.IO.Path.Combine(directory, System.IO.Path.GetFileName(file)));
+                RestoreDirectory(directory, DirectoryState(source));
                 t.Path = System.IO.Path.Combine(directory, System.IO.Path.GetFileName(Path));
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(t.Path);
                 Assert.That(preflight.IsSupported, Is.True, preflight.Reason);

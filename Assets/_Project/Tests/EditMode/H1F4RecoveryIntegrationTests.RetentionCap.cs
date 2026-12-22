@@ -46,7 +46,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bench.Observe(1);
             Assert.That(bench.Reference.Inputs.Count, Is.GreaterThan(0).And.LessThan(cap / 100));
             TestContext.WriteLine($"RECOVERED grants={grants} validationS={validationS:F0} rootBytes={rooted.Session.GetCurrentBytes().Length} " +
-                $"rootFileBytes={new FileInfo(bench.Path).Length} afterRecords={bench.Reference.Inputs.Count}");
+                $"rootFileBytes={new FileInfo(bench.Path).Length} {bench.Store()} afterRecords={bench.Reference.Inputs.Count}");
         }
     }
 }

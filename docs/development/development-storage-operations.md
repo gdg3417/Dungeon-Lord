@@ -43,6 +43,8 @@ can still have dirty source, ignored assets, a newer session or a binding lease.
 
 1. Disposition exact original verdicts, current gate evidence, owner saves,
    fixtures, application uses, and any material findings or restoration needs.
+   A native save or fixture is its whole folder set: the save, its receipts and
+   its `.fine-records/` directory. Preserve, copy and retire it only as a whole.
    Use a single verified retained copy where equivalent bytes suffice. Keep an
    independently necessary exact build or container for live use.
 2. For a worktree, verify primary Git registration, app ownership, exact head,
