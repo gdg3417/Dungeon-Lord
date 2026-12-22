@@ -110,7 +110,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 TestContext.WriteLine($"DERIVED {pair.Key} items={items} worst={pair.Value} limit={FineRecordKind.MaximumBytes(pair.Key, limits)} percent={100.0 * pair.Value / FineRecordKind.MaximumBytes(pair.Key, limits):F1}");
             TestContext.WriteLine($"ENTRY storedInPrimary={stored} monster={monster} trap={trap} placement={placement} assignment={assignment} codec={codec}");
             var over = worst.Where(p => p.Value * 2 > FineRecordKind.MaximumBytes(p.Key, limits)).Select(p => p.Key).ToArray();
-            Assert.That(over.Except(H1F4RecoveryIntegrationTests.AwaitingOwnerDecision), Is.Empty, "At most half of each limit. " + Changed);
+            Assert.That(over, Is.Empty, "At most half of each limit. " + Changed);
         }
 
         [Serializable] sealed class PolicyFile { public PolicyRow[] Records = null; }

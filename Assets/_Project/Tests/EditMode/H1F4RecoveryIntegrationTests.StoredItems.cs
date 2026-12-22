@@ -257,10 +257,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return Convert.FromBase64String(encoded).Length;
         }
 
-        // Approved 2026-12-21 at 96 KiB, measured above half of it: the primary also holds the stored monsters' and traps'
-        // own records. The owner decides the new value; the entry goes away with that decision.
-        internal static readonly string[] AwaitingOwnerDecision = { FineRecordKind.Primary };
-
         static int LiveParties(OccupiedRootBench bench) =>
             OccupiedRootBench.ConfirmedExpeditions(bench.Coordinator()).Values.Cast<object>().Count(p => !TimeInitialized(p, "RetiredAt"));
 
@@ -358,7 +354,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length, Is.GreaterThanOrEqualTo(window), "Run history");
             TestContext.WriteLine($"READY observations={observed} seconds={watch.Elapsed.TotalSeconds:F0} roots={bench.Roots}");
             if (bench.Reference.Inputs.Count == 0) bench.Observe(1);
-            Assert.That(RootReopenAndContinue("mixed", bench, fill, steps).Except(AwaitingOwnerDecision), Is.Empty, "Above half its limit");
+            Assert.That(RootReopenAndContinue("mixed", bench, fill, steps), Is.Empty, "Above half its limit");
         }
 
         // Every item withdrawn: storage alone holds everything the record cap allows.
@@ -371,7 +367,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             fill.Withdraw(bench.First); fill.Withdraw(bench.Second);
             Assert.That(fill.Active, Is.Zero);
             Assert.That(fill.Stored, Is.GreaterThan(128));
-            Assert.That(RootReopenAndContinue("stored monsters", bench, fill, 6).Except(AwaitingOwnerDecision), Is.Empty, "Above half its limit");
+            Assert.That(RootReopenAndContinue("stored monsters", bench, fill, 6), Is.Empty, "Above half its limit");
         }
 
         [Test, Timeout(600000)]
@@ -383,7 +379,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             fill.Withdraw(bench.First); fill.Withdraw(bench.Second);
             Assert.That(fill.Active, Is.Zero);
             Assert.That(fill.Stored, Is.GreaterThan(128));
-            Assert.That(RootReopenAndContinue("stored corridor traps", bench, fill, 6).Except(AwaitingOwnerDecision), Is.Empty, "Above half its limit");
+            Assert.That(RootReopenAndContinue("stored corridor traps", bench, fill, 6), Is.Empty, "Above half its limit");
         }
 
         // Defect found by the full layout (2026-12-21): a root retires the input that started the automatic visitor

@@ -8,7 +8,7 @@ Three saves, all at exactly 165 spatial records. "Full layout" is the fullest du
 
 | Record | Limit (B) | Full layout | Stored monsters | Stored corridor traps |
 | --- | --- | --- | --- | --- |
-| **`primary`** | 98,304 | **52,294 (53%)** | **64,340 (65%)** | **50,924 (52%)** |
+| `primary` | 196,608 | 52,294 (27%) | 64,340 (33%) | 50,924 (26%) |
 | `primary-floor` | 131,072 | 32,194 (25%) | 24,945 (19%) | 28,422 (22%) |
 | `primary-history` | 40,960 | 10,982 (27%) | none | none |
 | `runtime` | 81,920 | 18,298 (22%) | 21,448 (26%) | 23,034 (28%) |
@@ -24,7 +24,7 @@ Three saves, all at exactly 165 spatial records. "Full layout" is the fullest du
 | Files | 512 | 49 (10%) | 15 (3%) | 15 (3%) |
 | Document | 1,376,846 | 175,292 (13%) | 104,058 (8%) | 108,472 (8%) |
 
-Only `primary` is above half its limit. The [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives its worst case and the open decision.
+Every row is under half its limit. `primary` was measured against 96 KiB first, where it reached 65%. The owner raised it to 192 KiB on 2026-12-22. The [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives the worst cases.
 
 **Behavior.** Every save compacted, reopened cold to the same bytes and continued exactly like a twin that never took the root. One more item over the record cap was refused with every file unchanged.
 

@@ -21,9 +21,9 @@ Every required item and test from [revision 2](Root-Format-Design-Revision-2-202
 
 ## 1. Summary
 
-Sections 2 to 7 list 98 items: 93 done, 3 pending, 2 deferred, none missing.
+Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 
-- **Pending.** The owner's decision on the `primary` record limit, the independent review and the fresh soak tier.
+- **Pending.** The independent review and the fresh soak tier.
 - **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy (activation PR 2).
 - **Done here, with a later part.** Splitting continuity and apparatus by floor (P2), the shared evidence probe and the wiring of the deletion (both activation PR 2).
 - **Missing until 2026-12-21.** The rows that say "added 2026-12-21", "extended 2026-12-21" or "corrected 2026-12-21" were missing or incomplete when steps 4 and 5 were first reported complete. They are in `c4bc70f1`, `f4d21321` and the commit that adds this file.
@@ -37,7 +37,7 @@ Sections 2 to 7 list 98 items: 93 done, 3 pending, 2 deferred, none missing.
 | Record store beside the save | Review decision 3 | Done | `FineRecordStore.cs` | Store and Set tests below |
 | Active document stays at 1,376,846 bytes | Review decision 5 | Done | Unchanged `save_spatial_migration_limits.json` | H1 `H1FineRetentionThresholdMeasurement` (soak, pending) |
 | Approved record, count, closure and file limits | Revision 2 decision 2 | Done | `fine_store_limits.json`, `FineStoreLimits.cs` | Codec `ProductionStoreLimitsLoadWithTheApprovedValues`, `StoreLimitsRefuseDeviations` |
-| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Pending. Limits raised for stored items by owner decision 2026-12-21. `primary` still measures above half and waits for the owner | `fine_store_limits.json` | `FineRootLimitDerivationTests`; Stored cases (section 8); [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) |
+| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Done. Limits raised for stored items by owner decisions of 2026-12-21 and, for `primary`, 2026-12-22 | `fine_store_limits.json` | `FineRootLimitDerivationTests`; Stored cases (section 8); [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) |
 | Folder-set wording in the retention decision and operations document | Review decision 6 | Done | Both documents | |
 | Storage tooling change inside this PR, after PR #289 | Review decision 6 | Done | `development_storage.py` | Section 7 |
 | An unopenable save cannot be deleted | Revision 2 decision 3 | Done | `DeleteFineFolderSet` in `DetachedCanonicalWriteAuthority.cs` | Set `H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint` |

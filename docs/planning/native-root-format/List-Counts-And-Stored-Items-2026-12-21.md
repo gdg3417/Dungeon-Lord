@@ -81,6 +81,8 @@ Stored items hit the native root's limits at different points. "Base" is the lar
 
 Option A: a native list limit of 256 in `fine_store_limits.json`, `primary` 96 KiB, `primary-floor` 128 KiB and `continuity` 128 KiB. Schema 23 and its shared limit of 128 stay unchanged. Work stops if a native list other than stored items could exceed 128 entries at two floors, or if any native list could exceed 256 at five floors. Under today's record cap neither is the case. Once the cap is raised above 267 records, stored items alone could pass 256, so the list limit must rise with the cap. The test in section 6 enforces this.
 
+On 2026-12-22 the owner raised `primary` again, to 192 KiB, because its worst case passed half of 96 KiB.
+
 ## 6. Derivation
 
 `FineRootLimitDerivationTests.TheNativeLimitsAdmitEveryStateUpToTheRecordCap` holds this derivation. It pins the record cap, the content rules and the native commands, computes the worst case with the production writers, and fails when any of them changes. **Milestone 4 must raise the 165-record cap, and must derive these limits again in the same change.**
@@ -89,12 +91,12 @@ The smallest dungeon that can hold content uses 11 records, so at most 154 items
 
 | Record | Worst case | Limit | Share |
 | --- | --- | --- | --- |
-| `primary` | 94,276 B: 426 B per stored monster, 8 KiB of fixed parts and a run result of 20 KiB | 98,304 B | **95.9%** |
+| `primary` | 94,276 B: 426 B per stored monster, 8 KiB of fixed parts and a run result of 20 KiB | 196,608 B | 48.0% |
 | `primary-floor` | 63,734 B: 341 B per item stored from a corridor, 18 placed items and 6 KiB of structure | 131,072 B | 48.6% |
 | `runtime` | 35,696 B: 152 B per stored item and a run result of 10 KiB | 81,920 B | 43.6% |
 | `continuity` | 34,252 B: 222 B per monster | 131,072 B | 26.1% |
 | `apparatus` | 16,388 B: 106 B per trap | 65,536 B | 25.0% |
 
-**Open: `primary`.** It fits its limit but exceeds half of it. The estimate behind 96 KiB counted 205 B per stored item. The `primary` record also holds each stored monster's and trap's own entry, until P2 splits those lists. A limit of **192 KiB** puts the worst case at 48%.
+**`primary` was raised twice.** Against the 96 KiB approved first, its worst case is 95.9%. That estimate counted 205 B per stored item. The `primary` record also holds each stored monster's and trap's own entry, until P2 splits those lists. The owner raised the limit to **192 KiB** on 2026-12-22.
 
 `primary-floor` assumes one room per floor, which is all that native commands can build today. The test pins the list of native commands, so a new building command also forces a new derivation.
