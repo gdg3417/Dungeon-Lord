@@ -37,7 +37,7 @@ Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Sec
 | Record store beside the save | Review decision 3 | Done | `FineRecordStore.cs` | Store and Set tests below |
 | Active document stays at 1,376,846 bytes | Review decision 5 | Done | Unchanged `save_spatial_migration_limits.json` | H1 `H1FineRetentionThresholdMeasurement` (soak, pending) |
 | Approved record, count, closure and file limits | Revision 2 decision 2 | Done | `fine_store_limits.json`, `FineStoreLimits.cs` | Codec `ProductionStoreLimitsLoadWithTheApprovedValues`, `StoreLimitsRefuseDeviations` |
-| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Pending, step 10 | | |
+| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Pending. Stopped 2026-12-21 for an owner decision: stored items can exceed three limits | | [List counts and stored items](List-Counts-And-Stored-Items-2026-12-21.md) |
 | Folder-set wording in the retention decision and operations document | Review decision 6 | Done | Both documents | |
 | Storage tooling change inside this PR, after PR #289 | Review decision 6 | Done | `development_storage.py` | Section 7 |
 | An unopenable save cannot be deleted | Revision 2 decision 3 | Done | `DeleteFineFolderSet` in `DetachedCanonicalWriteAuthority.cs` | Set `H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint` |

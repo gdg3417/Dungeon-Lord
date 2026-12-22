@@ -15,6 +15,8 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 [Requirement-Checklist.md](Requirement-Checklist.md) lists every required item and test from these documents, with the code and test that satisfies it, or its status.
 
+[List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) is the first part of step 10: list counts for deviation D-3, and an open owner decision on stored items.
+
 Later owner-approved deviations found during implementation (D-1, D-2, D-3 and the native-only evidence probe) are recorded in the pull request description. D-3 is also in the checklist.
 
 ## About these copies
