@@ -40,6 +40,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string DurabilityUnavailable = "fine.store.durability_unavailable";
         internal const string InUse = "fine.store.in_use";
         internal const string RecordInvalid = "fine.store.record_invalid";
+        // A record over its kind's approved byte limit at capture (revision 2, 9.2). The root is refused before
+        // anything is written; retention keeps signalling and play continues.
+        internal const string RecordLimit = "fine.store.record_limit";
         internal const string UnresolvedEvidence = "fine.store.unresolved_evidence";
         // A player-confirmed folder-set deletion was interrupted; only the explicit delete or reset workflow
         // may finish it (revision 3, 5.1 rule 4).
@@ -270,6 +273,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineRecordReference Add(string kind, byte[] frameBytes)
         {
+            if (frameBytes != null && frameBytes.Length > FineRecordKind.MaximumBytes(kind, limits))
+                throw new FineStoreException(FineStoreReason.RecordLimit);
             var reference = new FineRecordReference(kind, FineRecordKind.Version, FineCodec.Sha256(frameBytes));
             FineRecordCheck.Check(reference, frameBytes, limits);
             if (records.TryGetValue(reference.Name, out byte[] existing))

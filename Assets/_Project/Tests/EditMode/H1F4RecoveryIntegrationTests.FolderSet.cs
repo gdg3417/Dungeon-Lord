@@ -475,6 +475,27 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(refused.Message, Is.EqualTo(FineDetachedForeground.RootFloorCapacity));
             }
             finally { state.Floors = floors; runtime.spatialFloors = aliased; }
+
+            // The configured caps, not only the looser format bounds.
+            int window = bench.Inputs.Configuration.MaxRunHistoryEntries;
+            Assert.That(window, Is.LessThan(FineRootTestLimits.Production.Store.HistoryReferences));
+            var recent = runtime.runHistory.RecentOutcomes;
+            try
+            {
+                runtime.runHistory.RecentOutcomes = Enumerable.Range(0, window + 1).Select(_ => new RunOutcomeRecord()).ToArray();
+                Assert.That(Assert.Throws<FineStoreException>(() => bench.CaptureRoot(coordinator)).Reason, Is.EqualTo(FineStoreReason.Capacity));
+            }
+            finally { runtime.runHistory.RecentOutcomes = recent; }
+            var expeditions = OccupiedRootBench.ConfirmedExpeditions(coordinator);
+            object party = expeditions.Values.Cast<object>().First();
+            var extra = Enumerable.Range(1000, bench.Inputs.TwoFloor.Capacity + window + 2 - expeditions.Count).ToArray();
+            try
+            {
+                foreach (int key in extra) expeditions.Add(key, party);
+                Assert.That(Assert.Throws<FineStoreException>(() => bench.CaptureRoot(coordinator)).Reason, Is.EqualTo(FineStoreReason.Capacity));
+            }
+            finally { foreach (int key in extra) expeditions.Remove(key); }
+            Assert.DoesNotThrow(() => bench.CaptureRoot(coordinator));
         }
 
         // Revision 2, 13.2 item 8: a root whose record exceeds its approved limit is refused before anything is
@@ -494,8 +515,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var before = DirectoryState(directory);
             var transition = new FineNativeBootstrap.OccupiedRootTransition(bench.Live.Session.GetCurrentBytes(),
                 bench.NewContext(bench.Time, new FineRootLimits(loaded.Limits, FineRootTestLimits.Bounds)));
-            var refused = Assert.Catch<IOException>(() => { while (!transition.Continue(16)) { } });
-            TestContext.WriteLine("OVER LIMIT " + refused.GetType().Name + " " + refused.Message);
+            var refused = Assert.Throws<FineStoreException>(() => { while (!transition.Continue(16)) { } });
+            Assert.That(refused.Reason, Is.EqualTo(FineStoreReason.RecordLimit));
             Assert.That(transition.Verified, Is.False);
             AssertSameState(before, DirectoryState(directory));
             Assert.That(Due(), Is.True, "A root is still due.");

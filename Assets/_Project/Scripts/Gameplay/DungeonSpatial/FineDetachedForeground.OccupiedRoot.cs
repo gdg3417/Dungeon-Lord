@@ -176,6 +176,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Every floor of the runtime counts, visited or not.
             if (visits.Length > NativeFloorCapacity || FineRuntimeCodec.Floors(s.Runtime).Length > NativeFloorCapacity)
                 throw new InvalidOperationException(RootFloorCapacity);
+            // The configured source caps, tighter than the format bounds (revision 3, 6.2): the run-history window,
+            // and live parties plus one receipt per history entry plus the opening receipt.
+            int window = inputs.Configuration.MaxRunHistoryEntries;
+            if ((s.Runtime.runHistory?.RecentOutcomes?.Length ?? 0) > window || s.Expeditions.Count > inputs.TwoFloor.Capacity + window + 1)
+                throw new FineStoreException(FineStoreReason.Capacity);
             var counters = new Dictionary<string, FineRootRecords.Counters>(StringComparer.Ordinal);
             for (int i = 0; i < visits.Length; i++)
                 if (!counters.TryAdd(visits[i].Floor, new FineRootRecords.Counters(s.VacancyEpisodes[i], s.ConditionRevisions[i], s.Maintained[i])))
@@ -197,7 +202,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // The admission basis is a runtime record; a fresh exact decode of the admission record.
                 if (party.Snapshot != null)
                     writer.Reference(FineRootRecords.Basis(records, ReadRuntime(party.AdmissionRuntime), limits));
-                writer.Bytes(RunCheckpointCodec.Bytes(body => WriteRootExpedition(body, party)), limits.Store.ExpeditionBytes);
+                FineRootRecords.Body(writer, RunCheckpointCodec.Bytes(body => WriteRootExpedition(body, party)), limits.Store.ExpeditionBytes);
                 expeditions.Add(records.Add(FineRecordKind.Expedition, writer.Frame(FineRecordKind.Expedition, FineRecordKind.Version)));
             }
 
@@ -229,7 +234,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             manifest.Count(expeditions.Count, limits.Store.ExpeditionReferences);
             foreach (var reference in expeditions) manifest.Reference(reference);
             byte[] bytes = manifest.Frame(FineRecordKind.Manifest, FineRecordKind.Version);
-            if (bytes.Length > limits.Store.ManifestBytes) throw new FineStoreException(FineStoreReason.Capacity);
+            if (bytes.Length > limits.Store.ManifestBytes) throw new FineStoreException(FineStoreReason.RecordLimit);
             return bytes;
         }
 

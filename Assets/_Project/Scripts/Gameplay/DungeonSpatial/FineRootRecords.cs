@@ -50,8 +50,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static FineRecordReference Opaque(CandidateRecordResolver sink, string kind, byte[] bytes, FineStoreLimits limits)
         {
             var writer = new FineCodecWriter();
-            writer.Bytes(bytes, FineRecordKind.MaximumBytes(kind, limits));
+            Body(writer, bytes, FineRecordKind.MaximumBytes(kind, limits));
             return sink.Add(kind, writer.Frame(kind, FineRecordKind.Version));
+        }
+
+        // A record body at capture. Over its limit, the root is refused with the record-limit reason.
+        internal static void Body(FineCodecWriter writer, byte[] bytes, int maximum)
+        {
+            if (bytes != null && bytes.Length > maximum) throw new FineStoreException(FineStoreReason.RecordLimit);
+            writer.Bytes(bytes, maximum);
         }
 
         internal static byte[] ReadOpaque(IFineRecordSource source, FineRecordReference reference, string kind, FineStoreLimits limits)
@@ -83,20 +90,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var writer = new FineCodecWriter();
                 writer.Count(floor.Segments.Length, FinePrimarySegments.Members.Length);
-                foreach (byte[] segment in floor.Segments) writer.Bytes(segment, store.PrimaryFloorBytes);
+                foreach (byte[] segment in floor.Segments) Body(writer, segment, store.PrimaryFloorBytes);
                 return sink.Add(FineRecordKind.PrimaryFloor, writer.Frame(FineRecordKind.PrimaryFloor, FineRecordKind.Version));
             }).ToArray();
             var primaryHistory = split.History.Select(element =>
             {
                 var writer = new FineCodecWriter();
-                writer.Bytes(element, store.PrimaryHistoryBytes);
+                Body(writer, element, store.PrimaryHistoryBytes);
                 return sink.Add(FineRecordKind.PrimaryHistory, writer.Frame(FineRecordKind.PrimaryHistory, FineRecordKind.Version));
             }).ToArray();
             if (primaryHistory.Length > store.HistoryReferences) throw new FineStoreException(FineStoreReason.Capacity);
             var pages = Pages(sink, floors, primaryFloors, runtimeFloors, limits);
 
             var primaryWriter = new FineCodecWriter();
-            primaryWriter.Bytes(split.Skeleton, store.PrimaryBytes);
+            Body(primaryWriter, split.Skeleton, store.PrimaryBytes);
             primaryWriter.Count(split.Points.Length, FinePrimarySegments.Members.Length + 1);
             foreach (var point in split.Points) { primaryWriter.I32(point.Offset); primaryWriter.I32(point.Member); }
             References(primaryWriter, pages, store.FloorPageReferences);
