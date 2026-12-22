@@ -141,9 +141,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             (RootTransition == null
                 ? ReferenceRoot == predecessor.ReferenceRoot && Accepted >= predecessor.Accepted &&
                     Processed.CompareTo(predecessor.Processed) >= 0 && Wall.CompareTo(predecessor.Wall) >= 0
+                // Timed saves (2026-12-22): a root binds its exact predecessor and may also move the dungeon forward.
+                // Neither its horizons nor its wall boundary may move backwards.
                 : RootTransition.PriorRoot == predecessor.ReferenceRoot && RootTransition.PriorTranscript == predecessor.Transcript &&
-                    Confirmed == predecessor.Confirmed && Accepted == predecessor.Accepted &&
-                    Processed.Equals(predecessor.Processed) && Closed == predecessor.Closed && Wall.Equals(predecessor.Wall));
+                    Accepted >= predecessor.Accepted && Processed.CompareTo(predecessor.Processed) >= 0 &&
+                    Closed >= predecessor.Closed && Wall.CompareTo(predecessor.Wall) >= 0);
 
         internal bool Matches(byte[] active, FineSavePublicationBinding binding, SpatialSerializedInputLimits limits)
         {
@@ -363,6 +365,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (files.Exists(paths.Pending) || files.Exists(paths.Preparation) ||
                 DiscoverOwnedEvidence(paths.Active, files, maximumEvidence).Any()) throw new IOException();
             if (files.Exists(paths.Current)) files.DeleteFile(paths.Current);
+            DeleteFallback(activePath, paths, files, maximumStoreFiles);
             files.FlushDirectory(paths.Directory);
 
             string lockPath = FineStorePaths.Lock(store);
@@ -390,6 +393,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             files.FlushDirectory(paths.Directory);
             files.DeleteFile(tombstone);
             files.FlushDirectory(paths.Directory);
+        }
+
+        // The reserved members of the previous-save fallback (timed-save design, 9.1) are deleted with the save. An
+        // unknown file in the backup folder stops the deletion, like one in the store.
+        private static void DeleteFallback(string activePath, FinePaths paths, IFineStoreFileSystem files, int maximumFiles)
+        {
+            string backup = FineStorePaths.OpenedBackup(activePath);
+            string[] members = { FineStorePaths.Previous(activePath), FineStorePaths.PreviousReceipt(activePath) };
+            paths.RequireContained(files, members.Append(backup).ToArray());
+            foreach (string member in members) if (files.Exists(member)) files.DeleteFile(member);
+            if (!files.DirectoryExists(backup)) return;
+            var listing = files.EnumerateFiles(backup, "*", maximumFiles + 2);
+            foreach (string path in listing)
+            {
+                string name = Path.GetFileName(path);
+                if (name != FineStorePaths.BackupDocument && name != FineStorePaths.BackupReceipt && !FineStorePaths.IsDigestName(name) ||
+                    !files.IsPathContainedWithoutRedirection(backup, path)) throw new IOException();
+            }
+            foreach (string path in listing) files.DeleteFile(path);
+            files.DeleteEmptyDirectoryContained(paths.Directory, backup);
         }
 
         internal static bool HasExactFinePredecessor(string path, ISpatialMigrationFileSystem files, byte[] bytes,
@@ -467,12 +490,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             if (!Same(files.ReadAllBytes(paths.Current), retained.Encode())) return refused;
 
-            // Retire only after one complete active/receipt pair has been proven.
-            if (selectsCurrent && pending != null) files.DeleteFile(paths.Pending);
-            if (preparing) files.DeleteFile(paths.Preparation);
-            // Creation can consume one of the evidence paths by moving it to Active.
+            // Retire only after one complete active/receipt pair has been proven. A staged document goes before the
+            // pending receipt that names it: the other order could leave a document that no receipt explains, which
+            // the next open refuses. Creation can consume one of the evidence paths by moving it to Active.
             foreach (string path in evidence)
                 if (files.Exists(path)) files.DeleteFile(path);
+            if (selectsCurrent && pending != null) files.DeleteFile(paths.Pending);
+            if (preparing) files.DeleteFile(paths.Preparation);
             files.FlushDirectory(paths.Directory);
             if (!Same(files.ReadAllBytes(paths.Active), bytes)) return refused;
             active = bytes;

@@ -691,6 +691,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
             }
 
+            // The running dungeon of this exact head (timed saves, 2026-12-22). From its first save on, this lease is
+            // no longer current, so the running dungeon is the only writer of the open save.
+            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock)
+            {
+                if (!IsCurrent || !(files is IFineStoreFileSystem store)) return null;
+                var receipt = ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files);
+                if (receipt == null || SpatialContractSha256.Compute(receipt.Encode()) != Receipt) return null;
+                var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(bytes, context, proof);
+                return validated.IsValid ? new FineLiveDungeon(path, store, Store, context, limits, settings, clock,
+                    proof.Run(), receipt, Binding, validated) : null;
+            }
+
             internal PendingNativeFineCut Prepare(string actualPath, ISpatialMigrationFileSystem actualFiles,
                 DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
                 SaveSpatialMigrationLimitsProfile actualLimits)
@@ -828,7 +840,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static FileDungeonDraftStore OpenFineStarterDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-starter-draft", files, limits,
-                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
+                FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
         internal static NativeCanonicalSaveResult CommitFineStarterDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
@@ -889,7 +901,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     journal = new DungeonDraftJournal {
                         FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = SpatialContractSha256.Compute(session.GetCurrentBytes()),
+                        BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context),
                         RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
                     };
                     previous = DungeonDraftFormat.Encode(journal);
@@ -955,7 +967,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static FileDungeonDraftStore OpenFineRoomContentDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-room-content-draft", files, limits,
-                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
+                FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
         internal static NativeCanonicalSaveResult CommitFineRoomContentDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
@@ -965,7 +977,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static FileDungeonDraftStore OpenFineFloorLayoutDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-floor-layout-draft", files, limits,
-                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
+                FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
         internal static NativeCanonicalSaveResult CommitFineFloorLayoutDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,

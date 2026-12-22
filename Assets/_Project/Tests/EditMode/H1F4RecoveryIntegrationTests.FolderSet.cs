@@ -315,6 +315,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string path = bench.Path, directory = System.IO.Path.GetDirectoryName(path);
             string store = path + FineStorePaths.DirectorySuffix, receipt = path + ".fine-input.receipt";
             string tombstone = FineStorePaths.Tombstone(path);
+            // The reserved members of the previous-save fallback (timed-save design, 9.1) belong to the set.
+            string backup = FineStorePaths.OpenedBackup(path);
+            System.IO.Directory.CreateDirectory(backup);
+            foreach (string member in new[] { FineStorePaths.Previous(path), FineStorePaths.PreviousReceipt(path),
+                System.IO.Path.Combine(backup, FineStorePaths.BackupDocument), System.IO.Path.Combine(backup, FineStorePaths.BackupReceipt),
+                System.IO.Path.Combine(backup, new string('a', 64)) }) File.WriteAllBytes(member, new byte[] { 1 });
             var storeLimits = FineRootTestLimits.Production.Store;
             var valid = DirectoryState(directory);
             var records = valid.Keys.Where(key => key.StartsWith("save.json" + FineStorePaths.DirectorySuffix + "/", StringComparison.Ordinal)).ToArray();
@@ -380,7 +386,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }
                     Release(path);
                 }
-                Assert.That(File.Exists(path) || File.Exists(receipt) || File.Exists(tombstone) || System.IO.Directory.Exists(store),
+                Assert.That(File.Exists(path) || File.Exists(receipt) || File.Exists(tombstone) || System.IO.Directory.Exists(store) ||
+                    System.IO.Directory.Exists(backup) || File.Exists(FineStorePaths.Previous(path)) || File.Exists(FineStorePaths.PreviousReceipt(path)),
                     Is.False, $"crash {crash}: the whole folder set is gone");
                 Assert.That(File.Exists(path + ".fine-input.pending") || File.Exists(path + ".fine-input.prepare"), Is.False);
                 if (reason == null) break;

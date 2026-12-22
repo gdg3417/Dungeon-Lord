@@ -140,8 +140,8 @@ A draft keeps its own existing file. It is tied to a digest of the dungeon's lay
 ### 3.5 When something goes wrong
 
 - **A save fails:** play continues and the game retries. This keeps item 3 of the 2026-10-24 policy.
-- **Unsaved play reaches its limit:** the main thread checks the age of the last completed save on every frame, not the saver itself. At the limit the dungeon stops with a clear message and a retry button.
-- **A background thread fails or hangs:** the main thread notices, stops play and shows the same message.
+- **Unsaved play reaches its limit:** the main thread compares the time played with the last completed save on every frame; the saver does not judge itself. At the limit the dungeon stops with a clear message and a retry button.
+- **A background thread fails or hangs:** the main thread notices, stops play and shows the same message. A PC that slept does not count as a hang.
 - **One event fails:** the dungeon stops with a message, and the last good state is saved. The player can retry. The game does not retry forever by itself.
 - **Pause and quit:** the dungeon stops, and the game waits for the save, each with its own limit. Stopping the wait loses automatic play only, because an action is never shown as done before it is saved.
 

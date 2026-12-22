@@ -250,6 +250,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             context?.IsFineNative != true || reconstruction == null ? Failure() :
                 ParseValidateContextAndRoundTrip(bytes, context, context.WritableSchema, true, reconstruction);
 
+        // A timed save before any of its records is on disk: the same validation as opening it, except the disk
+        // closure check. The save's writer reads every record itself before it replaces the document.
+        internal static DetachedCompleteSaveValidationResult ValidateNativeCandidate(byte[] bytes,
+            DetachedCurrentTargetValidationContext context, FineNativeBootstrap.ColdValidation reconstruction) =>
+            context?.IsFineNative != true || reconstruction == null ? Failure() :
+                ParseValidateContextAndRoundTrip(bytes, context, context.WritableSchema, true, reconstruction, recordsOnDisk: false);
+
         // Historical context validation proves production semantics, but grants no writable session authority.
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaFifteenAndRoundTrip(
             byte[] bytes, DetachedCurrentTargetValidationContext context) =>
@@ -278,7 +285,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static DetachedCompleteSaveValidationResult ParseValidateContextAndRoundTrip(byte[] bytes,
             DetachedCurrentTargetValidationContext context, int schemaVersion, bool currentTarget,
-            FineNativeBootstrap.ColdValidation reconstruction = null)
+            FineNativeBootstrap.ColdValidation reconstruction = null, bool recordsOnDisk = true)
         {
             using var diagnostic = ForegroundQualificationMetrics.Trace(ForegroundQualificationMetrics.Boundary.CompleteValidation);
             if (context == null) return Failure();
@@ -338,7 +345,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 reconstruction.TryBind(bytes, context, result, out publication))) return Failure();
             // TryBind compares the bytes with an already restored reconstruction; on its own it never proves the
             // records on disk. Every bound document ends with the disk closure check (revision 3, section 4).
-            if (fine && reconstruction != null && !FineNativeBootstrap.DiskClosure(bytes, context)) return Failure();
+            if (fine && reconstruction != null && recordsOnDisk && !FineNativeBootstrap.DiskClosure(bytes, context)) return Failure();
 
             // Registration 24 owns the fine envelope. Its inherited empty
             // structural shell uses the unchanged authored-route layout contract.

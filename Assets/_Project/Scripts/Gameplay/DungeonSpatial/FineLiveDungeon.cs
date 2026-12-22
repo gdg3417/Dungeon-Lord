@@ -1,0 +1,640 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    /// <summary>
+    /// The running native dungeon and its timed saves (design 2026-12-22, section 3). Inactive: nothing in production
+    /// creates one.
+    ///
+    /// The dungeon thread owns the running dungeon and is the only code that changes a saved value; every change from
+    /// elsewhere reaches it as an action. The saver thread builds and writes one save at a time from a complete copy.
+    /// The main thread reads finished pictures, asks for actions, and calls <see cref="Watch"/> on every frame.
+    /// </summary>
+    internal sealed class FineLiveDungeon : IDisposable
+    {
+        internal enum State { Running, Paused, Stopped, Closed }
+        internal enum StopReason { None, SavesFail, SaveUnknown, EventFailed, ThreadFailed }
+        internal enum ActionState { Waiting, Done, Refused, NotSaved, Unknown }
+
+        // A finished view of the dungeon. Nothing in it changes after it is published.
+        internal sealed class Picture
+        {
+            internal FineOuterTime At;
+            internal IReadOnlyDictionary<string, FineDetachedForeground.FloorObservation> OccupiedFloors;
+            internal int FinishedRuns;
+            // Refreshed less often than the floors: the values panels show, and what a draft is tied to.
+            internal SaveData Runtime;
+            internal string Layout;
+            internal IReadOnlyList<FineNativeRoomContent.Placement> Placements;
+            internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints;
+        }
+
+        internal sealed class PlayerAction
+        {
+            internal readonly FineNativeBootstrap.PlayerActionKind Kind;
+            internal readonly byte[] Journal;
+            internal readonly FileDungeonDraftStore Draft;
+            private int state;
+
+            internal PlayerAction(FineNativeBootstrap.PlayerActionKind kind, byte[] journal, FileDungeonDraftStore draft)
+            { Kind = kind; Journal = journal; Draft = draft; }
+
+            internal ActionState State => (ActionState)Volatile.Read(ref state);
+            /// <summary>The stable reason of a refusal. Null unless the action was refused.</summary>
+            internal string Reason { get; private set; }
+            /// <summary>What the player is shown while the action has no refusal reason of its own.</summary>
+            internal string MessageKey => State switch
+            {
+                ActionState.Waiting => "ui.living.save_pending",
+                ActionState.NotSaved => "ui.living.save_not_done",
+                ActionState.Unknown => "ui.living.save_unknown",
+                _ => null
+            };
+
+            // Diagnostics: the dungeon time and the preceding save the action was applied at, and the waiting time.
+            internal long AppliedAt { get; set; } = -1;
+            internal string AppliedAfter { get; set; }
+            internal double RequestedAt { get; set; }
+            internal double AnsweredAt { get; private set; }
+
+            internal void Answer(ActionState value, double now, string reason = null)
+            { Reason = reason; AnsweredAt = now; Volatile.Write(ref state, (int)value); }
+        }
+
+        internal sealed class PreviewRequest
+        {
+            internal readonly FineRoomContentIntent Intent;
+            private int done;
+
+            internal PreviewRequest(FineRoomContentIntent intent) { Intent = intent; }
+            internal bool Done => Volatile.Read(ref done) != 0;
+            internal FineNativeRoomContent.Effect Effect { get; private set; }
+            internal string Reason { get; private set; }
+
+            internal void Answer(FineNativeRoomContent.Effect effect, string reason)
+            { Effect = effect; Reason = reason; Volatile.Write(ref done, 1); }
+        }
+
+        private sealed class SaveJob
+        {
+            internal FineNativeBootstrap.RunningDungeon Copy;
+            internal FineAcceptedInputReceipt Previous;
+            internal UnixTimePoint Wall;
+            internal double CopiedAt;
+            internal bool Automatic, SettleOnly;
+            // Under the gate: a save may be cancelled only until it starts to write.
+            internal bool Cancel, Writing, Finished;
+            // Until the saver answers, nothing is known about the result.
+            internal TimedSaveOutcome Outcome = TimedSaveOutcome.Unknown;
+            internal FineNativeBootstrap.SavedDungeon Saved;
+            internal string Diagnostic;
+        }
+
+        private sealed class SaveCancelledException : Exception { }
+
+        private readonly SaveSpatialMigrationLimitsProfile limits;
+        private readonly TimedSaveSettings settings;
+        private readonly SimulationClock clock;
+        private readonly ExactCompleteSaveAtomicPersistence.TimedSaveWriter writer;
+        private readonly Thread dungeonThread, saverThread;
+
+        // Shared. The lists and flags are used only under the gate; the rest is volatile or interlocked.
+        private readonly object gate = new object();
+        private readonly List<PlayerAction> actions = new List<PlayerAction>();
+        private readonly List<PreviewRequest> previews = new List<PreviewRequest>();
+        private SaveJob job;
+        private bool closing, pauseWanted, flushWanted, flushed, retryWanted;
+        private volatile Picture picture;
+        private int state = (int)State.Running, stop = (int)StopReason.None;
+        private long playedThrough, savedThrough; // Dungeon milliseconds: the present, and the last completed save.
+        private int dungeonBeats, saverBeats;
+
+        // Owned by the main thread: what it has seen of the two threads.
+        private double lastWatch, dungeonSilent, saverSilent;
+        private int seenDungeonBeats, seenSaverBeats;
+
+        // Owned by the dungeon thread.
+        private FineNativeBootstrap.RunningDungeon running;
+        private FineAcceptedInputReceipt head;
+        private UnixTimePoint wall;
+        private double owed, nextSave, nextPanels;
+        private bool panelsStale, layoutChanged = true;
+        private FineNativeBootstrap.RunningDungeon unknownCopy;
+        private List<PlayerAction> unknownActions;
+
+        internal FineLiveDungeon(string path, IFineStoreFileSystem files, FineStoreSession store, DetachedCurrentTargetValidationContext context,
+            SaveSpatialMigrationLimitsProfile limits, TimedSaveSettings settings, SimulationClock clock,
+            FineNativeBootstrap.RunningDungeon dungeon, FineAcceptedInputReceipt receipt, FineSavePublicationBinding binding,
+            DetachedCompleteSaveValidationResult validated)
+        {
+            this.limits = limits ?? throw new ArgumentNullException(nameof(limits));
+            this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
+            running = dungeon ?? throw new InvalidOperationException(FineNativeBootstrap.RootUnsupported);
+            writer = new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(path, files, store, context.FineRootLimits.Store,
+                context.Limits.Serialized, receipt, binding);
+            head = receipt;
+            wall = receipt.Wall;
+            // Finish time an older save still owes, then let visitors start if the dungeon can attract them.
+            running.Advance(running.Core.AcceptedThrough.Milliseconds, () => validated);
+            running.StartVisitors(() => validated);
+            double now = Now();
+            lastWatch = now;
+            playedThrough = running.PlayedThrough;
+            savedThrough = receipt.Closed;
+            nextSave = now + Interval();
+            Publish(now, true);
+            dungeonThread = new Thread(DungeonLoop) { IsBackground = true, Name = "Native dungeon" };
+            saverThread = new Thread(SaverLoop) { IsBackground = true, Name = "Native dungeon saver" };
+            // The threads end before the engine shuts down. Close saves first; this is the last resort without it.
+            UnityEngine.Application.quitting += Dispose;
+#if UNITY_EDITOR
+            // Leaving play mode or reloading scripts in the Editor does not end the process.
+            UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
+            UnityEditor.EditorApplication.quitting += Dispose;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += Dispose;
+#endif
+            saverThread.Start();
+            dungeonThread.Start();
+        }
+
+        // ---- Main thread ---------------------------------------------------------------------------------
+
+        internal Picture Latest => picture;
+        internal StopReason Stopped => (StopReason)Volatile.Read(ref stop);
+        internal State Status
+        {
+            get
+            {
+                var current = (State)Volatile.Read(ref state);
+                return current != State.Closed && Stopped != StopReason.None ? State.Stopped : current;
+            }
+        }
+        internal string StopMessageKey => Stopped switch
+        {
+            StopReason.None => null,
+            StopReason.SavesFail => "ui.living.save_stopped",
+            StopReason.SaveUnknown => "ui.living.save_unknown",
+            _ => "ui.living.play_stopped"
+        };
+        internal string Diagnostic { get; private set; }
+        internal int AutomaticSaves { get; private set; }
+        internal int CancelledSaves { get; private set; }
+
+        /// <summary>Called on every frame. The limit on unsaved play and the health of both threads are judged here, so
+        /// that a failed or hung thread cannot leave the game playing without saving.</summary>
+        internal void Watch()
+        {
+            double now = Now();
+            // When the whole game stood still, for example while the PC slept, the threads could not answer either. One
+            // gap between two frames therefore counts as at most a part of the limit.
+            double seen = Math.Min(Math.Max(0, now - lastWatch), settings.ThreadStallSeconds / 4.0);
+            lastWatch = now;
+            if (Status != State.Running) { dungeonSilent = saverSilent = 0; return; }
+            int beats = Volatile.Read(ref dungeonBeats);
+            dungeonSilent = beats == seenDungeonBeats ? dungeonSilent + seen : 0;
+            seenDungeonBeats = beats;
+            beats = Volatile.Read(ref saverBeats);
+            saverSilent = beats == seenSaverBeats ? saverSilent + seen : 0;
+            seenSaverBeats = beats;
+            if (!dungeonThread.IsAlive || !saverThread.IsAlive || dungeonSilent > settings.ThreadStallSeconds || saverSilent > settings.ThreadStallSeconds)
+                Stop(StopReason.ThreadFailed, "A background thread ended or stopped responding.");
+            else if (Interlocked.Read(ref playedThrough) - Interlocked.Read(ref savedThrough) > settings.MaximumUnsavedSeconds * 1000L)
+                Stop(StopReason.SavesFail, null);
+        }
+
+        /// <summary>Asks for a player action. It goes ahead of an automatic save, and its state becomes Done only after
+        /// the save that contains it is on disk.</summary>
+        internal PlayerAction Request(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null, FileDungeonDraftStore draft = null)
+        {
+            var action = new PlayerAction(kind, (byte[])journal?.Clone(), draft) { RequestedAt = Now() };
+            lock (gate)
+            {
+                if (closing || Stopped != StopReason.None) action.Answer(ActionState.Refused, Now(), FineLiveReason.Stopped);
+                else { actions.Add(action); Monitor.PulseAll(gate); }
+            }
+            return action;
+        }
+
+        /// <summary>What a room edit would do now. Nothing is changed or saved.</summary>
+        internal PreviewRequest Preview(FineRoomContentIntent intent)
+        {
+            var request = new PreviewRequest(intent.Copy());
+            lock (gate)
+            {
+                if (closing) request.Answer(null, FineLiveReason.Stopped);
+                else { previews.Add(request); Monitor.PulseAll(gate); }
+            }
+            return request;
+        }
+
+        /// <summary>Stops play and saves now. Waits for the save, up to the configured limit. True when everything is
+        /// saved.</summary>
+        internal bool Pause() => Flush(settings.PauseWaitSeconds);
+
+        internal void Resume()
+        {
+            lock (gate) { pauseWanted = false; Monitor.PulseAll(gate); }
+        }
+
+        /// <summary>Tries again after play has stopped. An unknown save is settled first.</summary>
+        internal void Retry()
+        {
+            lock (gate) { retryWanted = true; Monitor.PulseAll(gate); }
+        }
+
+        /// <summary>Saves now and ends both threads. True when everything is saved.</summary>
+        internal bool Close()
+        {
+            bool saved = Flush(settings.QuitWaitSeconds);
+            Dispose();
+            return saved;
+        }
+
+        public void Dispose()
+        {
+            UnityEngine.Application.quitting -= Dispose;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+            UnityEditor.EditorApplication.quitting -= Dispose;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= Dispose;
+#endif
+            lock (gate) { closing = true; Monitor.PulseAll(gate); }
+            Volatile.Write(ref state, (int)State.Closed);
+            // Both are background threads, so a stuck save cannot keep the process alive.
+            dungeonThread.Join(1000);
+            saverThread.Join(1000);
+        }
+
+#if UNITY_EDITOR
+        private void OnPlayModeChanged(UnityEditor.PlayModeStateChange change)
+        { if (change == UnityEditor.PlayModeStateChange.ExitingPlayMode) Dispose(); }
+#endif
+
+        private bool Flush(int seconds)
+        {
+            lock (gate)
+            {
+                if (closing) return false;
+                pauseWanted = flushWanted = true;
+                flushed = false;
+                Monitor.PulseAll(gate);
+                double until = Now() + seconds;
+                while (flushWanted && Now() < until && Stopped == StopReason.None && dungeonThread.IsAlive) Monitor.Wait(gate, 20);
+                return flushed;
+            }
+        }
+
+        // ---- Dungeon thread ------------------------------------------------------------------------------
+
+        private void DungeonLoop()
+        {
+            ForegroundQualificationMetrics.SuppressedOnThisThread = true;
+            double last = Now();
+            try
+            {
+                while (true)
+                {
+                    double now = Now();
+                    Interlocked.Increment(ref dungeonBeats);
+                    List<PlayerAction> batch = null;
+                    List<PreviewRequest> asked = null;
+                    bool pause, flush, retry;
+                    lock (gate)
+                    {
+                        if (closing) break;
+                        if (actions.Count > 0) { batch = new List<PlayerAction>(actions); actions.Clear(); }
+                        if (previews.Count > 0) { asked = new List<PreviewRequest>(previews); previews.Clear(); }
+                        pause = pauseWanted; flush = flushWanted; retry = retryWanted; retryWanted = false;
+                    }
+                    CollectAutomaticSave();
+                    if (retry && Stopped != StopReason.None) { TryAgain(); last = Now(); continue; }
+                    asked?.ForEach(Answer);
+                    if (Stopped != StopReason.None)
+                    {
+                        batch?.ForEach(Refuse);
+                        last = now;
+                        Rest(20);
+                        continue;
+                    }
+                    if (batch != null) { Act(batch); continue; } // Time passes meanwhile, up to the allowed lag.
+                    if (flush) { SaveAndPause(); last = Now(); continue; }
+                    if (pause) { last = now; Rest(20); continue; }
+                    if (Status == State.Paused)
+                    {
+                        Volatile.Write(ref state, (int)State.Running);
+                        last = now; owed = 0; nextSave = now + Interval();
+                    }
+
+                    // Time beyond the allowed lag is dropped: it is neither played now nor credited later.
+                    owed = Math.Min(owed + Math.Max(0, now - last) * 1000, settings.MaximumLagMilliseconds);
+                    last = now;
+                    long step = Math.Min((long)owed, settings.StepMilliseconds);
+                    if (step > 0)
+                    {
+                        owed -= step;
+                        int events;
+                        try { events = running.Advance(checked(running.Core.AcceptedThrough.Milliseconds + step), ValidateNow); }
+                        catch (Exception error)
+                        {
+                            // The failed event changed nothing. What happened before it is kept, and is saved now.
+                            Stop(StopReason.EventFailed, error.ToString());
+                            Publish(now, true);
+                            StartAutomaticSave(now);
+                            continue;
+                        }
+                        Interlocked.Exchange(ref playedThrough, running.PlayedThrough);
+                        panelsStale |= events > 0;
+                        if (events > 0 || panelsStale && now >= nextPanels) Publish(now, panelsStale && now >= nextPanels);
+                    }
+                    if (now >= nextSave) StartAutomaticSave(now);
+                    if (owed < settings.StepMilliseconds) Rest(Math.Max(1, (int)(settings.StepMilliseconds - owed)));
+                }
+            }
+            catch (Exception error) { Stop(StopReason.ThreadFailed, error.ToString()); }
+            finally
+            {
+                lock (gate)
+                {
+                    actions.ForEach(Refuse); actions.Clear();
+                    previews.ForEach(request => request.Answer(null, FineLiveReason.Stopped)); previews.Clear();
+                }
+            }
+        }
+
+        private void Refuse(PlayerAction action) => action.Answer(ActionState.Refused, Now(), FineLiveReason.Stopped);
+
+        private void Rest(int milliseconds)
+        {
+            lock (gate)
+                if (!closing && actions.Count == 0 && previews.Count == 0 && !retryWanted && !flushWanted) Monitor.Wait(gate, milliseconds);
+        }
+
+        private DetachedCompleteSaveValidationResult ValidateNow() => Validate(running);
+
+        private DetachedCompleteSaveValidationResult Validate(FineNativeBootstrap.RunningDungeon dungeon) =>
+            dungeon.BuildSave(head, NextWall(), limits, () => { }).Validated;
+
+        private void Answer(PreviewRequest request)
+        {
+            try { request.Answer(running.PreviewRoomContent(request.Intent), null); }
+            catch (Exception error) when (IsRefusal(error)) { request.Answer(null, error.Message); }
+        }
+
+        private static bool IsRefusal(Exception error) => error is InvalidDataException || error is InvalidOperationException ||
+            error is ArgumentException || error is OverflowException || error is FormatException;
+
+        // Applies every waiting action to one copy and saves it. An action that the rules refuse is refused alone. The
+        // dungeon continues from the copy only when its save is on disk.
+        private void Act(List<PlayerAction> batch)
+        {
+            FinishAutomaticSave(cancel: true);
+            if (Stopped != StopReason.None) { batch.ForEach(Refuse); return; }
+            var next = running;
+            var applied = new List<PlayerAction>();
+            foreach (var action in batch)
+            {
+                var before = next;
+                var trial = before.Copy();
+                try
+                {
+                    trial.Apply(action.Kind, action.Journal, () => Validate(before));
+                    action.AppliedAt = trial.PlayedThrough;
+                    action.AppliedAfter = head.Candidate;
+                    next = trial;
+                    applied.Add(action);
+                }
+                catch (Exception error) when (IsRefusal(error)) { action.Answer(ActionState.Refused, Now(), error.Message); }
+            }
+            if (applied.Count == 0) return;
+            var saved = SaveWithRetries(next);
+            if (saved.Outcome == TimedSaveOutcome.Done) { Adopt(next, saved.Saved.Validated, applied); return; }
+            if (saved.Outcome == TimedSaveOutcome.Unknown) { unknownCopy = next; unknownActions = applied; }
+            Answer(applied, saved.Outcome == TimedSaveOutcome.Unknown ? ActionState.Unknown : ActionState.NotSaved);
+        }
+
+        private void Adopt(FineNativeBootstrap.RunningDungeon next, DetachedCompleteSaveValidationResult validated, List<PlayerAction> applied)
+        {
+            running = next;
+            layoutChanged = true;
+            running.StartVisitors(() => validated ?? ValidateNow());
+            // The draft of a finished action is no longer needed. If it cannot be deleted now, its baseline no longer
+            // matches the layout, so it can only be discarded.
+            foreach (var action in applied) action.Draft?.Delete(action.Journal);
+            Publish(Now(), true);
+            Answer(applied, ActionState.Done);
+        }
+
+        private void Answer(List<PlayerAction> applied, ActionState result)
+        { foreach (var action in applied) action.Answer(result, Now()); }
+
+        // Pause and quit: play stops, and everything up to now is saved.
+        private void SaveAndPause()
+        {
+            FinishAutomaticSave(cancel: true);
+            bool saved = Stopped == StopReason.None && SaveWithRetries(running).Outcome == TimedSaveOutcome.Done;
+            Volatile.Write(ref state, (int)State.Paused);
+            lock (gate) { flushed = saved; flushWanted = false; Monitor.PulseAll(gate); }
+        }
+
+        // The player's Retry. An unknown save is settled from the document on disk. Then the dungeon is saved, and play
+        // continues only when that works. After a failed event play simply continues, and stops again if it fails again.
+        private void TryAgain()
+        {
+            FinishAutomaticSave(cancel: false);
+            if (Stopped == StopReason.SaveUnknown)
+            {
+                var settled = RunJob(new SaveJob { SettleOnly = true });
+                if (settled.Outcome == TimedSaveOutcome.Unknown) return;
+                head = writer.Head;
+                wall = head.Wall;
+                if (unknownCopy != null)
+                {
+                    var copy = unknownCopy; var waiting = unknownActions;
+                    unknownCopy = null; unknownActions = null;
+                    if (settled.Outcome == TimedSaveOutcome.Done) Adopt(copy, null, waiting);
+                    else Answer(waiting, ActionState.NotSaved);
+                }
+            }
+            if (SaveWithRetries(running).Outcome != TimedSaveOutcome.Done) return;
+            owed = 0;
+            nextSave = Now() + Interval();
+            Volatile.Write(ref stop, (int)StopReason.None);
+        }
+
+        private void StartAutomaticSave(double now)
+        {
+            lock (gate) if (job != null) return;
+            var next = new SaveJob { Copy = running.Copy(), Previous = head, Wall = NextWall(), CopiedAt = now, Automatic = true };
+            nextSave = now + Interval();
+            lock (gate) { job = next; Monitor.PulseAll(gate); }
+        }
+
+        private void CollectAutomaticSave()
+        {
+            SaveJob finished;
+            lock (gate)
+            {
+                if (job == null || !job.Finished) return;
+                finished = job;
+                job = null;
+            }
+            Collect(finished);
+        }
+
+        // Waits for an automatic save that is under way. One that has not started to write is cancelled: the save that
+        // comes next contains everything it would have saved.
+        private void FinishAutomaticSave(bool cancel)
+        {
+            lock (gate)
+            {
+                if (job == null) return;
+                if (cancel && !job.Writing) job.Cancel = true;
+            }
+            WaitForSaver();
+            CollectAutomaticSave();
+        }
+
+        // Nothing changes `dungeon` while its own thread waits here, so it needs no further copy.
+        private SaveJob SaveWithRetries(FineNativeBootstrap.RunningDungeon dungeon)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                var saved = RunJob(new SaveJob { Copy = dungeon, Previous = head, Wall = NextWall(), CopiedAt = Now() });
+                if (saved.Outcome != TimedSaveOutcome.Failed || attempt >= settings.ActionSaveAttempts) return saved;
+                double until = Now() + settings.ActionRetryMilliseconds / 1000.0;
+                lock (gate) while (!closing && Now() < until) { Interlocked.Increment(ref dungeonBeats); Monitor.Wait(gate, 10); }
+            }
+        }
+
+        private SaveJob RunJob(SaveJob next)
+        {
+            lock (gate) { job = next; Monitor.PulseAll(gate); }
+            WaitForSaver();
+            lock (gate) if (next.Finished) job = null;
+            if (next.Finished && !next.SettleOnly) Collect(next);
+            return next;
+        }
+
+        private void WaitForSaver()
+        {
+            lock (gate)
+                while (job != null && !job.Finished && !closing) { Interlocked.Increment(ref dungeonBeats); Monitor.Wait(gate, 50); }
+        }
+
+        private void Collect(SaveJob finished)
+        {
+            if (finished.Cancel && !finished.Writing) { CancelledSaves++; return; }
+            if (finished.Outcome == TimedSaveOutcome.Done)
+            {
+                head = finished.Saved.Receipt;
+                wall = finished.Wall;
+                Interlocked.Exchange(ref savedThrough, finished.Saved.Receipt.Closed);
+                if (finished.Automatic) AutomaticSaves++;
+                nextSave = Math.Max(nextSave, finished.CopiedAt + Interval());
+                return;
+            }
+            Diagnostic = finished.Diagnostic;
+            if (finished.Outcome == TimedSaveOutcome.Unknown) Stop(StopReason.SaveUnknown, finished.Diagnostic);
+            else nextSave = Now() + settings.SaveRetrySeconds;
+        }
+
+        private int Interval() => settings.SaveIntervalSeconds(running.Core.ActiveFloorCount);
+
+        // The later of the last saved wall time and now. A clock that moved back, or cannot be read, blocks nothing.
+        private UnixTimePoint NextWall()
+        {
+            UnixTimePoint now = null;
+            try { now = clock.CaptureUtc(); }
+            catch (Exception error) when (IsRefusal(error)) { }
+            return now == null || now.Seconds <= 0 || now.CompareTo(wall) < 0 ? wall : now;
+        }
+
+        private void Publish(double now, bool panels)
+        {
+            var before = picture;
+            var next = new Picture {
+                At = running.Core.ProcessedThrough, OccupiedFloors = running.Core.ObserveOccupiedFloors(),
+                FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
+                Placements = before?.Placements, Footprints = before?.Footprints
+            };
+            if (panels)
+            {
+                next.Runtime = running.Core.CaptureNativeRuntime();
+                nextPanels = now + settings.PanelRefreshMilliseconds / 1000.0;
+                panelsStale = false;
+            }
+            if (layoutChanged)
+            {
+                next.Layout = running.Layout();
+                next.Placements = running.Placements;
+                next.Footprints = running.Footprints;
+                layoutChanged = false;
+            }
+            picture = next;
+        }
+
+        private void Stop(StopReason reason, string diagnostic)
+        {
+            if (Interlocked.CompareExchange(ref stop, (int)reason, (int)StopReason.None) == (int)StopReason.None && diagnostic != null)
+                Diagnostic = diagnostic;
+        }
+
+        // ---- Saver thread --------------------------------------------------------------------------------
+
+        private void SaverLoop()
+        {
+            ForegroundQualificationMetrics.SuppressedOnThisThread = true;
+            try
+            {
+                while (true)
+                {
+                    SaveJob next;
+                    Interlocked.Increment(ref saverBeats);
+                    lock (gate)
+                    {
+                        if (closing) return;
+                        if (job == null || job.Finished) { Monitor.Wait(gate, 200); continue; }
+                        next = job;
+                    }
+                    var outcome = TimedSaveOutcome.Failed;
+                    try
+                    {
+                        if (next.SettleOnly) outcome = writer.Settle();
+                        else
+                        {
+                            next.Saved = next.Copy.BuildSave(next.Previous, next.Wall, limits, () => Checkpoint(next));
+                            lock (gate)
+                            {
+                                if (next.Cancel) throw new SaveCancelledException();
+                                next.Writing = true;
+                            }
+                            outcome = writer.Write(next.Saved);
+                            next.Diagnostic = writer.Diagnostic;
+                        }
+                    }
+                    catch (SaveCancelledException) { next.Diagnostic = FineLiveReason.Cancelled; }
+                    catch (Exception error)
+                    {
+                        // A save that cannot be built has written nothing, so the old one is still there.
+                        next.Diagnostic = error.ToString();
+                        if (next.Writing) outcome = TimedSaveOutcome.Unknown;
+                    }
+                    lock (gate) { next.Outcome = outcome; next.Finished = true; Monitor.PulseAll(gate); }
+                }
+            }
+            catch (Exception error) { Stop(StopReason.ThreadFailed, error.ToString()); }
+        }
+
+        private void Checkpoint(SaveJob current)
+        {
+            Interlocked.Increment(ref saverBeats);
+            lock (gate) if (current.Cancel) throw new SaveCancelledException();
+        }
+
+        private double Now() => clock.MonotonicSeconds;
+    }
+}

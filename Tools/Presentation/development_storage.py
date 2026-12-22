@@ -25,7 +25,7 @@ RESERVATIONS = ('TestResults/qualification-supervisor-reservation', 'Temp/qualif
 OWNER_SAVE = 'save_primary.json'
 # The files beside a native save's document that make it one folder set. The rollback and candidate files of an
 # interrupted publication (.canonical-write-*) belong to the set too, but older saves also use that name.
-NATIVE_MEMBER = re.compile(r'(.+)\.(?:fine-records|fine-input\.(?:receipt|pending|prepare)|deleting)', re.I)
+NATIVE_MEMBER = re.compile(r'(.+)\.(?:fine-records|fine-input\.(?:receipt|pending|prepare)|deleting|previous(?:\.receipt)?|opened-backup)', re.I)
 CAMPAIGN_RECORD_ROLES = {
     'campaign.json': {'original-campaign', 'original-verdict'},
     'historical-abandonment.json': {'abandonment-receipt'},

@@ -3557,7 +3557,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var original = baseline.Session.GetCurrentBytes();
             var journal = new DungeonDraftJournal {
                 FormatVersion = FineSuccessorRegistry.DraftJournal,
-                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(original),
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(original, context),
                 RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
             };
             byte[] empty = DungeonDraftFormat.Encode(journal);
@@ -4109,7 +4109,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                             EdgeId = forkCorridor.EdgeId, EdgeLineage = forkSite.Lineage, Segment = 0, X = 2, Y = 1, QuarterTurns = 1 } } } };
                     var forkStore = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(forkPath, forkFiles, forked.Session, forkContext, fixture.Profile);
                     var forkJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = SpatialContractSha256.Compute(forked.Session.GetCurrentBytes()),
+                        BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(forked.Session.GetCurrentBytes(), forkContext),
                         RuleIdentity = forkContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
                     byte[] forkJournalStart = DungeonDraftFormat.Encode(forkJournal);
                     Assert.That(forkStore.Write(null, forkJournalStart), Is.True);
@@ -4198,7 +4198,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         baselineSave.Session, liveContext, fixture.Profile);
                     var next = new DungeonDraftJournal {
                         FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = SpatialContractSha256.Compute(baselineSave.Session.GetCurrentBytes()),
+                        BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(baselineSave.Session.GetCurrentBytes(), liveContext),
                         RuleIdentity = liveContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
                     };
                     byte[] startBytes = DungeonDraftFormat.Encode(next);
@@ -4269,7 +4269,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
             var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(baseline.Session.GetCurrentBytes()),
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(baseline.Session.GetCurrentBytes(), context),
                 RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
             var empty = DungeonDraftFormat.Encode(journal);
             Assert.That(draft.Write(null, empty), Is.True);
@@ -4329,7 +4329,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.False, "A paid shell still needs eligible authored geometry.");
             CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
             var layoutJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(durable),
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(durable, reopenedContext),
                 RuleIdentity = reopenedContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
             var layoutStore = DetachedCanonicalWriteAuthority.OpenFineFloorLayoutDraft(path, files, layoutBase.Session, reopenedContext, fixture.Profile);
             var prefix = DungeonDraftFormat.Encode(layoutJournal);
@@ -4393,7 +4393,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }};
                 var contentStore = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(path, files, live.Session, liveContext, fixture.Profile);
                 var contents = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(live.Session.GetCurrentBytes()),
+                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(live.Session.GetCurrentBytes(), liveContext),
                     RuleIdentity = liveContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
                 var initialJournal = DungeonDraftFormat.Encode(contents);
                 Assert.That(contentStore.Write(null, initialJournal), Is.True);
@@ -5280,7 +5280,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, next.Session, secondContext, fixture.Profile);
                 var acknowledged = DungeonDraftFormat.Encode(new DungeonDraftJournal {
                     FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                    BaselineFingerprint = SpatialContractSha256.Compute(next.Session.GetCurrentBytes()),
+                    BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(next.Session.GetCurrentBytes(), secondContext),
                     RuleIdentity = secondContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
                 });
                 Assert.That(draft.Write(null, acknowledged), Is.True);
@@ -5389,7 +5389,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var store = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, secondRoot.Session, finalContext, fixture.Profile);
                 var journal = new DungeonDraftJournal {
                     FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                    BaselineFingerprint = SpatialContractSha256.Compute(secondRoot.Session.GetCurrentBytes()),
+                    BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(secondRoot.Session.GetCurrentBytes(), finalContext),
                     RuleIdentity = finalContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
                 };
                 var seed = DungeonDraftFormat.Encode(journal);
@@ -5672,10 +5672,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(test.Publish(prior, next, expectedReceipt: new string('f', 64)), Is.EqualTo(required));
             Assert.That(test.Publish(prior, test.Transition(previous, root, priorTranscript: new string('f', 64)),
                 expectedReceipt: predecessor), Is.EqualTo(required));
-            Assert.That(test.Publish(prior, test.Transition(previous, root, confirmed: new string('f', 64)),
-                expectedReceipt: predecessor), Is.EqualTo(required));
-            Assert.That(test.Publish(prior, test.Transition(previous, root, accepted: 3),
-                expectedReceipt: predecessor), Is.EqualTo(required));
+            Assert.That(test.Publish(prior, test.Transition(previous, root, accepted: 1),
+                expectedReceipt: predecessor), Is.EqualTo(required), "A root never moves accepted time backwards.");
 
             CollectionAssert.AreEqual(prior, test.Files.ReadAllBytes(test.Path));
             CollectionAssert.AreEqual(evidence, test.Files.ReadAllBytes(test.ReceiptPath));

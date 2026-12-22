@@ -11,7 +11,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // Native bootstrap and starter construction. The foreground coordinator
     // supplies the cuts and reducers used by detached expeditions.
-    internal static class FineNativeBootstrap
+    internal static partial class FineNativeBootstrap
     {
         internal const string Owner = "fineForeground";
         private const string Invalid = "save.fine_bootstrap_invalid";
@@ -118,7 +118,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        internal sealed class ColdValidation
+        internal sealed partial class ColdValidation
         {
             private readonly byte[] candidate;
             private readonly DetachedCurrentTargetValidationContext context;
@@ -263,25 +263,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var cursor = ForkConfirmed();
                 if (cursor.Starter == null) throw new InvalidOperationException(RootUnsupported);
                 var limits = context.Limits.Serialized;
-                var primary = cursor.Primary();
-                if (Identity(primary, limits) != reference.ConfirmedIdentity) throw new InvalidDataException(Invalid);
+                if (Identity(cursor.Primary(), limits) != reference.ConfirmedIdentity) throw new InvalidDataException(Invalid);
                 // The manifest is captured from the causal coordinator itself, never from a fork: a fork copies
                 // the runtime through the codec, which can move a double by one unit in the last place, and the
                 // restored coordinator must equal the causal one exactly. Capture is read-only.
-                var input = new FineDetachedForeground.RootManifestInput {
-                    Template = Canonical(cursor.Template, limits), Primary = Canonical(primary, limits),
-                    PriorRoot = reference.RootIdentity, PriorTranscript = SpatialContractSha256.Compute(reference.Encode(limits)),
-                    ReplayableFrom = replay.Coordinator.NextSequence, Closed = reference.ClosedThrough
-                };
-                var captured = new CandidateRecordResolver(rootLimits.Store);
-                var root = WriteOccupiedRoot(replay.Coordinator.CaptureOccupiedRoot(input, captured), limits);
-                candidateRecords = captured;
-                var boundary = new FineForegroundReference.RootBoundary(checked(sequence + 1), reference.AcceptedThrough,
-                    reference.ProcessedThrough, cursor.Wall);
-                var next = FineForegroundReference.Create(Identity(root, limits), reference.RecoveryContext,
-                    reference.ConfirmedIdentity, reference.AcceptedThrough, reference.ProcessedThrough, reference.ClosedThrough,
-                    Array.Empty<FineForegroundReference.RecordedInput>(), limits, boundary);
-                return Encode(primary, root, id, boundary.Sequence, next, limits);
+                return EncodeOccupiedRoot(replay, context, id, checked(sequence + 1), reference.RootIdentity,
+                    SpatialContractSha256.Compute(reference.Encode(limits)), cursor.Wall, out candidateRecords);
             }
 
             // The verified head: replay is complete and regenerates the committed bytes exactly.
@@ -476,7 +463,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return null;
                 var cursor = replay.ForkForCut();
                 string predecessor = SpatialContractSha256.Compute(candidate);
-                cursor.EditRoom(journal, predecessor);
+                cursor.EditRoom(journal);
                 var input = FineForegroundReference.RecordedInput.EditRoom(reference.ProcessedThrough, predecessor,
                     new UTF8Encoding(false, true).GetString(journal));
                 var limits = context.Limits.Serialized;
@@ -510,7 +497,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 var cursor = replay.ForkForCut();
                 string predecessor = SpatialContractSha256.Compute(candidate);
-                cursor.BuildFloorLayout(journal, predecessor);
+                cursor.BuildFloorLayout(journal);
                 return SealCommand(cursor, FineForegroundReference.RecordedInput.BuildFloorLayout(reference.ProcessedThrough,
                     predecessor, new UTF8Encoding(false, true).GetString(journal)), out next);
             }
@@ -652,7 +639,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var cursor = Reconstruct(origin, context, prior);
             string predecessor = SpatialContractSha256.Compute(original);
             string journal = new UTF8Encoding(false, true).GetString(acknowledgedJournal);
-            cursor.BuildStarter(acknowledgedJournal, predecessor);
+            cursor.BuildStarter(acknowledgedJournal);
             var input = FineForegroundReference.RecordedInput.BuildStarter(prior.Reference.ProcessedThrough, predecessor, journal);
             var primary = cursor.Primary();
             var inputs = prior.Reference.Inputs.Append(input);
@@ -874,13 +861,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             AcceptObservation(input.AcceptedThrough, input.WallEndpoint,
                                 input.Kind == FineForegroundReference.InputKind.ObserveWithSchedule);
                         else if (input.Kind == FineForegroundReference.InputKind.StarterDraft)
-                            BuildStarter(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
+                            BuildStarter(Encoding.UTF8.GetBytes(input.Draft));
                         else if (input.Kind == FineForegroundReference.InputKind.RoomContentDraft)
-                            EditRoom(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
+                            EditRoom(Encoding.UTF8.GetBytes(input.Draft));
                         else if (input.Kind == FineForegroundReference.InputKind.FloorShell)
                             ConstructFloorShell();
                         else if (input.Kind == FineForegroundReference.InputKind.FloorLayoutDraft)
-                            BuildFloorLayout(Encoding.UTF8.GetBytes(input.Draft), input.Predecessor);
+                            BuildFloorLayout(Encoding.UTF8.GetBytes(input.Draft));
                         else if (input.Kind == FineForegroundReference.InputKind.FloorActivation)
                             ActivateFloorTwo();
                         else if (input.Kind == FineForegroundReference.InputKind.ManualAdmission)
@@ -1005,13 +992,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Wall = wall;
             }
 
-            internal void EnsureNativeLayout(DetachedCompleteSaveValidationResult verified)
+            internal void EnsureNativeLayout(DetachedCompleteSaveValidationResult verified, string visitorOrigin = null)
             {
                 if (!Coordinator.HasNativeLayout)
-                    Coordinator = FineDetachedForeground.PrepareNativeAdmission(verified, context);
+                    Coordinator = FineDetachedForeground.PrepareNativeAdmission(verified, context, visitorOrigin);
             }
 
-            private DungeonDraftCommand ReadCommand(byte[] bytes, string predecessorIdentity, DungeonDraftCommandKind kind)
+            private DungeonDraftCommand ReadCommand(byte[] bytes, DungeonDraftCommandKind kind)
             {
                 if (bytes.Length > limits.MaximumInputBytes ||
                     !Coordinator.ProcessedThrough.Equals(Coordinator.AcceptedThrough))
@@ -1020,15 +1007,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var command = journal.Commands?.SingleOrDefault();
                 if (!bytes.AsSpan().SequenceEqual(DungeonDraftFormat.Encode(journal)) ||
                     journal.FormatVersion != FineSuccessorRegistry.DraftJournal || journal.PrefixSequence != 1 ||
-                    journal.BaselineFingerprint != predecessorIdentity || journal.RuleIdentity != context.FineRecoveryDigest ||
+                    journal.BaselineFingerprint != LayoutIdentity(Primary(), limits) || journal.RuleIdentity != context.FineRecoveryDigest ||
                     command?.Kind != kind || command.Sequence != 1 || !command.HasExactPayload)
                     throw new InvalidDataException(Invalid);
                 return command;
             }
 
-            internal void EditRoom(byte[] bytes, string predecessorIdentity)
+            internal void EditRoom(byte[] bytes)
             {
-                var command = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineRoomContent);
+                var command = ReadCommand(bytes, DungeonDraftCommandKind.FineRoomContent);
                 EditRoom(command.FineRoomContent);
             }
 
@@ -1069,10 +1056,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Starter = new StarterEffect(serialized.Value, investment);
             }
 
-            internal void BuildFloorLayout(byte[] bytes, string predecessorIdentity)
+            internal void BuildFloorLayout(byte[] bytes)
             {
                 if (Starter == null || context.FineFloorRules == null) throw new InvalidDataException(Invalid);
-                var intent = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineFloorLayout).FineFloorLayout;
+                var intent = ReadCommand(bytes, DungeonDraftCommandKind.FineFloorLayout).FineFloorLayout;
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var baseline = runtime.validatedCanonicalSpatialState;
                 var shell = baseline.Floors.SingleOrDefault(item => item.FloorIndex == 1 && item.FloorInstanceId == intent.Room.FloorInstanceId);
@@ -1138,10 +1125,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Starter = new StarterEffect(serialized.Value, Starter.Investment);
             }
 
-            internal void BuildStarter(byte[] bytes, string predecessorIdentity)
+            internal void BuildStarter(byte[] bytes)
             {
                 if (Starter != null) throw new InvalidDataException(Invalid);
-                var command = ReadCommand(bytes, predecessorIdentity, DungeonDraftCommandKind.FineStarter);
+                var command = ReadCommand(bytes, DungeonDraftCommandKind.FineStarter);
                 var draft = new DungeonDraftContext(context);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 if (runtime.structureRuntime.PlacementLocked) throw new InvalidDataException(Invalid);
@@ -1393,6 +1380,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 error is FormatException || error is OverflowException || error is InvalidOperationException ||
                 error is IndexOutOfRangeException || error is NullReferenceException)
             { return false; }
+        }
+
+        // The complete document of one occupied root with an empty suffix, captured from this cursor's exact state.
+        // Its records are returned in memory. Capture is read-only.
+        private static byte[] EncodeOccupiedRoot(ReplayCursor cursor, DetachedCurrentTargetValidationContext context, string id,
+            long sequence, string priorRoot, string priorTranscript, UnixTimePoint wall, out CandidateRecordResolver records)
+        {
+            var rootLimits = context.FineRootLimits ?? throw new InvalidOperationException(RootUnsupported);
+            if (cursor.Starter == null) throw new InvalidOperationException(RootUnsupported);
+            var limits = context.Limits.Serialized;
+            var coordinator = cursor.Coordinator;
+            var primary = cursor.Primary();
+            var input = new FineDetachedForeground.RootManifestInput {
+                Template = Canonical(cursor.Template, limits), Primary = Canonical(primary, limits),
+                PriorRoot = priorRoot, PriorTranscript = priorTranscript,
+                ReplayableFrom = coordinator.NextSequence, Closed = coordinator.ClosedThrough.Value
+            };
+            records = new CandidateRecordResolver(rootLimits.Store);
+            var root = WriteOccupiedRoot(coordinator.CaptureOccupiedRoot(input, records), limits);
+            var boundary = new FineForegroundReference.RootBoundary(sequence, coordinator.AcceptedThrough.Milliseconds,
+                coordinator.ProcessedThrough, wall);
+            var reference = Reference(coordinator, Identity(root, limits), context.FineRecoveryDigest, Identity(primary, limits),
+                Array.Empty<FineForegroundReference.RecordedInput>(), limits, boundary);
+            return Encode(primary, root, id, sequence, reference, limits);
         }
 
         private static ContractJsonNode WriteOccupiedRoot(byte[] manifest, SpatialSerializedInputLimits limits)

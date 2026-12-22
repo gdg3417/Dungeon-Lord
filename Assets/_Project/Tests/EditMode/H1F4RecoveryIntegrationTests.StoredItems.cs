@@ -127,7 +127,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var b = Bench;
                 var store = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(b.Path, b.Files, b.Live.Session, b.Context, b.Profile);
                 var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                    BaselineFingerprint = SpatialContractSha256.Compute(b.Live.Session.GetCurrentBytes()), RuleIdentity = b.Context.FineRecoveryDigest,
+                    BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(b.Live.Session.GetCurrentBytes(), b.Context), RuleIdentity = b.Context.FineRecoveryDigest,
                     Commands = Array.Empty<DungeonDraftCommand>() };
                 byte[] empty = DungeonDraftFormat.Encode(journal);
                 Assert.That(store.Write(null, empty), Is.True);

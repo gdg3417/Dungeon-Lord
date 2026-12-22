@@ -1,7 +1,10 @@
 """Offline tool for a native save's folder set. See the native registry, "Native root format v2".
 
 A native save is one unit: <save>, <save>.fine-input.receipt (plus .fine-input.pending and .fine-input.prepare
-when present), <save>.deleting when present, and <save>.fine-records/ with all its contents.
+when present), <save>.deleting when present, and <save>.fine-records/ with all its contents. The names
+<save>.previous, <save>.previous.receipt and <save>.opened-backup/ are reserved for the previous-save fallback
+(timed-save design, 9.1). They belong to the set when present. They are reported, and are not part of the identity,
+because the save opens without them.
 
   identity <save>            Verify the set, then print its identity.
   verify <save>              Check that every file the save needs is present and unaltered.
@@ -53,6 +56,8 @@ DECIMAL = r"(?:0|[1-9][0-9]{0,18})"
 TEMPORARY = re.compile(rf"\.tmp-{DECIMAL}-{DECIMAL}")
 QUARANTINE = re.compile(rf"[0-9a-f]{{64}}\.quarantine-{DECIMAL}")
 LOCK = ".session.lock"
+PREVIOUS, PREVIOUS_RECEIPT, OPENED_BACKUP = ".previous", ".previous.receipt", ".opened-backup"
+BACKUP_NAMES = ("document", "receipt")
 
 
 class Refused(Exception):
@@ -264,9 +269,29 @@ class FolderSet:
             "pinned_by": pinned[0],
             # An interrupted publication. The game's own recovery finishes it at the next open.
             "recovery_outstanding": bool(evidence) or "pending" in receipts or "prepare" in receipts,
+            "fallback": self.fallback(),
             "other_files": {kind: names for kind, names in sorted(kinds.items()) if kind not in ("active", "lock")},
             "note": "Files are present and unaltered. Only opening the save in the game proves it is fully valid.",
         }
+
+    def fallback(self):
+        """The reserved members of the previous-save fallback that are present, by file name and digest."""
+        found = {}
+        for suffix in (PREVIOUS, PREVIOUS_RECEIPT):
+            path = self.sibling(suffix)
+            if os.path.lexists(path):
+                if redirected(path) or not path.is_file():
+                    raise Refused(f"{path.name} is not a plain file")
+                found[suffix] = sha256(path.read_bytes())
+        backup = self.sibling(OPENED_BACKUP)
+        if os.path.lexists(backup):
+            if redirected(backup) or not backup.is_dir():
+                raise Refused("the backup folder is not a plain directory")
+            for path in sorted(backup.iterdir()):
+                if redirected(path) or not path.is_file() or path.name not in BACKUP_NAMES and not DIGEST.fullmatch(path.name):
+                    raise Refused(f"the backup folder holds an unknown file: {path.name}")
+                found[OPENED_BACKUP + "/" + path.name] = sha256(path.read_bytes())
+        return found
 
     def listing(self):
         if not os.path.lexists(self.store):

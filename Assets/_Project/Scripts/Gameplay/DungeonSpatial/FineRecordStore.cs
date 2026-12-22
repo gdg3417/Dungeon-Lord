@@ -133,6 +133,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static string Lock(string storeDirectory) => Path.Combine(storeDirectory, LockName);
         // The deletion tombstone: the renamed document of a folder set being deleted (revision 3, 5.1).
         internal static string Tombstone(string savePath) => savePath + ".deleting";
+        // Reserved for the previous-save fallback of activation PR 2 (timed-save design, 9.1). Nothing writes them yet;
+        // the folder-set deletion and tools already treat them as members of the save.
+        internal static string Previous(string savePath) => savePath + ".previous";
+        internal static string PreviousReceipt(string savePath) => savePath + ".previous.receipt";
+        internal static string OpenedBackup(string savePath) => savePath + ".opened-backup";
+        internal const string BackupDocument = "document", BackupReceipt = "receipt";
         internal static string Temporary(string storeDirectory, long sequence, int index) =>
             Path.Combine(storeDirectory, TemporaryPrefix + Decimal(sequence) + "-" + Decimal(index));
         internal static string Quarantine(string storeDirectory, string digestName, int index) =>

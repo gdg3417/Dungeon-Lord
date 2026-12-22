@@ -238,6 +238,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidDataException(Invalid);
             foreach (var floor in spatial.Floors)
             {
+                // A bought floor without any room yet has no route to project and holds no content.
+                if (floor.ActivationState == FloorActivationState.Inactive && floor.Layout.Rooms.Length == 0 &&
+                    floor.RoomContents.Assignments.Length == 0 &&
+                    corridors.Assignments.All(item => item.FloorInstanceId != floor.FloorInstanceId)) continue;
                 var projection = Project(floor, context);
                 var geometry = projection.Geometry;
                 var loot = new List<HashSet<FineCell>>();

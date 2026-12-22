@@ -213,7 +213,14 @@ class RetirementTests(unittest.TestCase):
     def test_native_save_retires_only_as_its_whole_folder_set(self):
         save = self.native_save()
         record = next(path for path in save.store.iterdir() if path.name != native.tool.LOCK)
-        for part in (save.path, save.store, save.sibling('receipt'), record):
+        # The reserved members of the previous-save fallback cannot be retired alone either.
+        reserved = [save.path.with_name(save.path.name + suffix) for suffix in (native.tool.PREVIOUS, native.tool.PREVIOUS_RECEIPT)]
+        for path in reserved:
+            path.write_bytes(b'1')
+        backup = save.path.with_name(save.path.name + native.tool.OPENED_BACKUP)
+        backup.mkdir()
+        (backup / 'document').write_bytes(b'1')
+        for part in (save.path, save.store, save.sibling('receipt'), record, *reserved, backup, backup / 'document'):
             with self.subTest(part=part.name):
                 self.assert_refused('part-of-a-native-save', part)
                 with self.assertRaisesRegex(ValueError, 'part-of-a-native-save'):

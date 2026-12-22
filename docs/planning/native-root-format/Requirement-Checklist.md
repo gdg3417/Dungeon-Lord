@@ -15,6 +15,7 @@ Every required item and test from [revision 2](Root-Format-Design-Revision-2-202
 | Windows | `FineRecordStoreTests.cs`, class `FineRecordStoreWindowsTests` (real file system) |
 | Set | `H1F4RecoveryIntegrationTests.FolderSet.cs` (real native saves) |
 | H1 | the other `H1F4RecoveryIntegrationTests*.cs` files (real native saves) |
+| Timed | `H1F4RecoveryIntegrationTests.TimedSaves.cs` (real native saves) |
 | Tool | `test_fine_folder_set.py`, `test_development_storage.py` |
 
 `H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation` and `H1FineEmptyRootColdTransitionPreservesOwedTickAndPrefix` are named cases of the method `H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis`.
@@ -194,18 +195,25 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 | Design and rule text corrected for M1 to M9 | Check, 3 | Done | Design, native registry, Specs 17 and 28, decision log, development rules | |
 | Release blocker: updates must not lock saves out | Owner, 2026-12-22 | Recorded | Registry, "Before public release"; decision log; design 9.2 | |
 | Fallback contract with a full backup at open | M9, owner | Contract done. Built in PR 2, before activation | Design 9.1 | |
-| Fallback file names known to the tools and the deletion | M9 | Pending | | |
-| Settings file, strict loader, outside every identity | Design 4 | Pending | | |
-| Relaxed receipt rule: a root may move forward, never backwards | Design 3.7 | Pending | | |
-| Write order, checked at every crash point | M1 | Pending | | |
-| Done, failed or unknown after an error | M2 | Pending | | |
-| Damaged record replaced from memory | M3 | Pending | | |
-| Drafts tied to layout and placed content | M4 | Pending | | |
-| One owner thread, and the main-thread watcher | M5 | Pending | | |
-| Clock moved back; dropped time | M6 | Pending | | |
-| Threaded play equals single-threaded play | M8 | Pending | | |
-| Same gameplay at 2, 5 and 10 s, with building | Design 7, Q2 | Pending | | |
-| Action cancels a save in step 1; waiting actions share a save; quick retries; threads stop with play mode | S1 to S4 | Pending | | |
-| Checks that protect no player removed from saving | Check, Q4 | Pending | | |
-| Early measurement with the real dungeon screen | Owner, 2026-12-22 | Pending | | |
+| Fallback file names known to the tools and the deletion | M9 | Done | `FineRecordStore.cs`, `FineAcceptedInputReceipt.cs`, `fine_folder_set.py`, `development_storage.py` | Set `H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint`; Tool `test_reserved_fallback_files_belong_to_the_set_but_not_to_its_identity` |
+| Settings file, strict loader, outside every identity | Design 4 | Done | `timed_save.json`, `TimedSaveSettings.cs` | `TimedSaveSettingsTests.cs`; Timed `H1FineAnOpenDraftSurvivesTimedSavesACrashAndASettingsChange` |
+| Relaxed receipt rule: a root may move forward, never backwards | Design 3.7 | Done | `FineAcceptedInputReceipt.cs` | H1 `H1FineRootTransitionRejectsStalePredecessorAndChangedState` |
+| Write order, checked at every crash point | M1 | Done | `FineTimedSaveWriter.cs` | Timed `H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave` |
+| Done, failed or unknown after an error | M2 | Done | `FineTimedSaveWriter.cs`, `FineLiveDungeon.cs` | Timed `H1FineTimedSaveErrorAtEveryStepReportsWhatIsOnDiskAndTheNextSaveWorks`, `H1FinePlayerActionIsDoneNotDoneOrUnknownAsTheDiskSays` |
+| Damaged record replaced from memory | M3 | Done | `FineTimedSaveWriter.cs` | Timed `H1FineTimedSaveReplacesADamagedRecordFromMemory` |
+| Drafts tied to layout and placed content | M4 | Done | `FineNativeBootstrap.Timed.cs` (`LayoutIdentity`) | Timed `H1FineAnOpenDraftSurvivesTimedSavesACrashAndASettingsChange` |
+| One owner thread, and the main-thread watcher | M5 | Done. The list of main-thread writes is PR 2 | `FineLiveDungeon.cs` | Timed `H1FinePlayStopsWithAMessageWhenSavingFailsAnEventFailsOrAThreadHangs` |
+| Clock moved back; dropped time | M6 | Done | `FineLiveDungeon.cs` | Timed `H1FineClockChangesAndDroppedTimeNeitherBlockNorEarnAndPauseAndQuitSave` |
+| Threaded play equals single-threaded play | M8 | Done | | Timed `H1FineThreadedPlayWithSavesAndActionsEqualsTheSamePlayOnOneThread` |
+| Same gameplay at 2, 5 and 10 s, with building | Design 7, Q2 | Done | | Timed `H1FineTimedSavesEveryTwoFiveOrTenSecondsGiveTheSameDungeon` |
+| Action cancels a save in step 1; waiting actions share a save; quick retries; threads stop with play mode | S1 to S4 | Done. Stopping with play mode has no test of its own | `FineLiveDungeon.cs` | Timed `H1FinePlayerActionsGoFirstAndShareOneSave`, `H1FinePlayerActionIsDoneNotDoneOrUnknownAsTheDiskSays` |
+| Checks that protect no player removed from saving | Check, Q4 | Done | `FineTimedSaveWriter.cs`, `FineDetachedForeground.Running.cs` | The wider comparison is kept in every Timed equality test |
+| Early measurement with the real dungeon screen | Owner, 2026-12-22 | Done, every target met | [Results](Timed-Save-Early-Measurement-2026-12-22.md) | |
 | Old per-event saving, replay proof and root threshold removed | Design 9 | Pending the owner's agreement: it lowers counts pinned by an inactive-path guard | | |
+
+**Defects found while building it, all fixed here**
+- A bought second floor without any room made every complete save, and every edit of the first floor, refuse. Older than timed saves. Fixed in `FineNativeRoomContent.Validate`; covered by the building case of the interval test.
+- Each admitted party read the monster recovery rules again through `Resources.Load`, which only the main thread may do. Native play now uses the rules it was opened with (`ActiveFloorRunSnapshot.Create`).
+- H1 recovery deleted a pending receipt before the staged document it names. A crash between the two would have left a save that refuses to open. The order is reversed.
+
+**Implementation choice for the code review.** The origin that a visit's identity is derived from is now the save's id and the dungeon time, not the digest of the last saved document. It fills the same field, no rule reads it, and no identity depends on when the game saved.

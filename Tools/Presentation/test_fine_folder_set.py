@@ -153,6 +153,25 @@ class FolderSetTests(unittest.TestCase):
         self.save.write(self.save.document(Reference="AAE="))
         self.assertNotEqual(identity, self.save.verify()["identity"])
 
+    def test_reserved_fallback_files_belong_to_the_set_but_not_to_its_identity(self):
+        identity = self.save.verify()["identity"]
+        source = (ROOT / "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRecordStore.cs").read_text(encoding="utf-8-sig")
+        for value in (tool.PREVIOUS, tool.PREVIOUS_RECEIPT, tool.OPENED_BACKUP, *tool.BACKUP_NAMES):
+            self.assertIn(f'"{value}"', source)
+        self.assertEqual({}, self.save.verify()["fallback"])
+        name = self.save.path.name
+        (self.folder / (name + tool.PREVIOUS)).write_bytes(b"1")
+        (self.folder / (name + tool.PREVIOUS_RECEIPT)).write_bytes(b"2")
+        backup = self.folder / (name + tool.OPENED_BACKUP)
+        backup.mkdir()
+        for member in (*tool.BACKUP_NAMES, "a" * 64):
+            (backup / member).write_bytes(b"3")
+        report = self.save.verify()
+        self.assertEqual(identity, report["identity"])
+        self.assertEqual(5, len(report["fallback"]))
+        (backup / "stranger").write_bytes(b"4")
+        self.refused("unknown file")
+
     def test_every_missing_or_altered_record_is_refused(self):
         for kind, name in self.save.records.items():
             path = self.save.store / name

@@ -61,7 +61,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // The adverse build is the fullest two-floor layout today's native commands can make: one basic room on the
             // first floor, the large chamber on the second, and long corridors with every trap slot researched. It has no
             // content yet, and test prices of one mana so that storage can be filled to the record cap.
-            internal static OccupiedRootBench Build(bool adverse = false)
+            // `single` stops after the first floor and its bare room, with the mana to build the second floor in play.
+            internal static OccupiedRootBench Build(bool adverse = false, bool single = false)
             {
                 if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
                 var b = new OccupiedRootBench();
@@ -75,7 +76,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 b.Manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
                 var balance = JsonUtility.FromJson<ContentAcquisitionEconomyConfiguration>(
                     File.ReadAllText("Assets/_Project/Resources/content_acquisition_economy.json"));
-                balance.StartingMana = adverse ? 1000 : 750;
+                balance.StartingMana = adverse || single ? 1000 : 750;
                 if (adverse) foreach (var price in balance.Prices) price.Mana = 1;
                 Assert.That(ContentAcquisitionEconomySnapshot.TryCreate(balance, b.Inputs.Economy, b.Fixture.Profile.Canonical,
                     out b.Acquisition), Is.True);
@@ -97,7 +98,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
                 var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(b.Path, b.Files, baseline.Session, context, b.Profile);
                 var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(baseline.Session.GetCurrentBytes()),
+                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(baseline.Session.GetCurrentBytes(), context),
                     RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
                 var empty = DungeonDraftFormat.Encode(journal);
                 Assert.That(draft.Write(null, empty), Is.True);
@@ -119,6 +120,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(draft.Write(empty, acknowledged), Is.True);
                 var built = DetachedCanonicalWriteAuthority.CommitFineStarterDraft(b.Path, b.Files, baseline.Session, context, b.Profile, acknowledged);
                 Assert.That(built.IsSuccess, Is.True, built.Reason);
+                if (single)
+                {
+                    b.Time = new TimeService(new SimpleLogger(false), b.Inputs.Bootstrap.tickSeconds,
+                        b.Inputs.Bootstrap.timeRules.detectClockSkewSeconds, b.Wall, () => b.Wall.Seconds - 100d + b.Wall.Fraction / 10000000d);
+                    b.Context = b.NewContext(b.Time);
+                    b.Live = OpenHeld(b.Path, b.Files, b.Context, b.Profile);
+                    Assert.That(b.Live.IsSuccess, Is.True, b.Live.Reason);
+                    b.Time.AdoptFineForeground(b.Live);
+                    return b;
+                }
                 var purchased = DetachedCanonicalWriteAuthority.ConstructFineFloorShell(b.Path, b.Files, built.Session, context, b.Profile,
                     new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
                 Assert.That(purchased.IsSuccess, Is.True, purchased.Reason);
@@ -127,7 +138,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var layoutBase = OpenHeld(b.Path, b.Files, layoutContext, b.Profile);
                 Assert.That(layoutBase.IsSuccess, Is.True, layoutBase.Reason);
                 var layoutJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(layoutBase.Session.GetCurrentBytes()),
+                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(layoutBase.Session.GetCurrentBytes(), layoutContext),
                     RuleIdentity = layoutContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
                 var layoutStore = DetachedCanonicalWriteAuthority.OpenFineFloorLayoutDraft(b.Path, b.Files, layoutBase.Session, layoutContext, b.Profile);
                 var prefix = DungeonDraftFormat.Encode(layoutJournal);
@@ -180,7 +191,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     } };
                 var store = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(b.Path, b.Files, live.Session, b.Context, b.Profile);
                 var contents = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(live.Session.GetCurrentBytes()),
+                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(live.Session.GetCurrentBytes(), b.Context),
                     RuleIdentity = b.Context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
                 var initialJournal = DungeonDraftFormat.Encode(contents);
                 Assert.That(store.Write(null, initialJournal), Is.True);

@@ -114,6 +114,7 @@ Requirements:
 - Use the [selective regression policy](../../Docs/testing/qualification-supervisor.md#selective-regression-qualification) for proposed combined regression assessments. Keep original verdicts and adverse evidence intact. Independent review decides gate acceptance.
 - Sprint closeout must follow the relevant sprint closeout checklist.
 - At development closeout, record artifact dispositions, ownership release, and continuing dependencies. Review completed worktrees within seven days of verified preservation. Check the storage budget before allocating another warm checkout or starting a large build. Follow the [storage lifecycle procedure](development-storage-operations.md).
+- A pull request is not finished until its leftovers are listed, approved by the owner and removed, and the project is back near the 75 GB target of the [storage retention decision](../../Docs/planning/decisions/development-storage-retention-2026-12-17.md). Leftovers include worktrees, evidence folders, Unity Libraries, builds, test save folders and scratch files. Never delete owner saves, unmerged work or original test verdicts. Report the project's total size at each closeout. (Owner decision, 2026-12-22.)
 
 Required evidence:
 - PR summaries must list Unit/SIT/UAT applicability.
