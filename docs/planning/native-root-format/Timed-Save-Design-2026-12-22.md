@@ -278,7 +278,7 @@ Approved by the owner on 2026-12-22, as corrected by M7. The documents named her
 1. The settings file and its checks.
 2. The new save: build, reload, compare, write, and the relaxed receipt rule.
 3. The background dungeon and saver, including immediate saves and failure handling.
-4. Removal of code that is no longer needed: saving at every event, root verification by replay and its catch-up logic, and the root threshold. This lowers counts that an inactive-path guard pins, so it needs the owner's agreement first.
+4. Removal of code that is no longer needed: saving at every event, root verification by replay and its catch-up logic, and the root threshold. This lowers counts that an inactive-path guard pins. The owner agreed on 2026-12-22. See [the removal record](Removed-Per-Event-Saving-2026-12-22.md).
 5. Tests, rule text, speed measurement, and an impacted stage.
 
 **Moves to activation PR 2:**

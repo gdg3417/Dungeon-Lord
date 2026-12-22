@@ -101,6 +101,7 @@ The owner approved the [timed-save design](../native-root-format/Timed-Save-Desi
 5. **Previous-save fallback** is required in activation PR 2, before activation. It includes one full backup copy made each time a save opens successfully.
 6. **H2.** Other notes that H2 stays paused apply to schema 23 only.
 7. **Public-release blocker, beside the split of the save by floor.** A game update or balance change must not stop existing saves from opening. Today it would, because a native save opens only with exactly the same rules hash.
+8. **The old saving at every event is removed in activation PR 1**, with its history replay, its root threshold and its tests. The owner approved lowering the inactive-path guard only for deleted code, and pinning every way to start the running dungeon. [The removal record](../native-root-format/Removed-Per-Event-Saving-2026-12-22.md) maps every removed test.
 
 ## Active milestone dispositions (2026-11-27)
 

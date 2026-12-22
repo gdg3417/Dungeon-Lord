@@ -41,37 +41,38 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal sealed partial class ColdValidation
         {
             // The running dungeon of this verified head. The head itself is not changed by it.
-            internal RunningDungeon Run() => replay?.Complete == true && replay.Starter != null
-                ? new RunningDungeon(replay.ForkForCut(), context, id) : null;
+            internal RunningDungeon Run() => new RunningDungeon(restored?.Copy() ?? new NativeState(origin, context, id), context, id);
 
-            internal bool RestoresExactly(RunningDungeon running) => replay?.Complete == true &&
-                running.Core.SameSavedState(replay.Coordinator);
+            // Without a room the save's floorless primary is the current one, so it is not compared with the opening one.
+            internal bool RestoresExactly(RunningDungeon running) => restored != null && running.Core.SameSavedState(restored.Coordinator) &&
+                (restored.Starter == null || Identity(restored.Template, context.Limits.Serialized) == Identity(running.Template, context.Limits.Serialized));
         }
 
-        internal enum PlayerActionKind { RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission }
+        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission }
 
         // The dungeon in memory. One thread owns an instance; a copy shares nothing that either side changes.
         internal sealed class RunningDungeon
         {
-            private readonly ReplayCursor cursor;
+            private readonly NativeState state;
             private readonly DetachedCurrentTargetValidationContext context;
             private readonly string id;
 
-            internal RunningDungeon(object verifiedCursor, DetachedCurrentTargetValidationContext context, string id)
+            internal RunningDungeon(object restoredState, DetachedCurrentTargetValidationContext context, string id)
             {
-                cursor = verifiedCursor as ReplayCursor ?? throw new InvalidDataException(Invalid);
+                state = restoredState as NativeState ?? throw new InvalidDataException(Invalid);
                 this.context = context;
                 this.id = id;
             }
 
-            internal FineDetachedForeground Core => cursor.Coordinator;
-            internal long PlayedThrough => cursor.Coordinator.ProcessedThrough.Milliseconds;
+            internal FineDetachedForeground Core => state.Coordinator;
+            internal ContractJsonNode Template => state.Template;
+            internal long PlayedThrough => state.Coordinator.ProcessedThrough.Milliseconds;
             internal IReadOnlyList<FineNativeRoomContent.Placement> Placements =>
-                cursor.Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>();
-            internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints => cursor.Content?.Footprints;
-            internal string Layout() => LayoutIdentity(cursor.Primary(), context.Limits.Serialized);
+                state.Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>();
+            internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints => state.Content?.Footprints;
+            internal string Layout() => LayoutIdentity(state.Primary(), context.Limits.Serialized);
 
-            internal RunningDungeon Copy() => new RunningDungeon(cursor.ForkForCut(), context, id);
+            internal RunningDungeon Copy() => new RunningDungeon(state.Copy(), context, id);
 
             // Play up to `through`. Visitors start arriving at a tick, never at a moment that depends on how the time
             // was divided: until their schedule runs, time advances one tick at a time. `validated` supplies a full
@@ -99,7 +100,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal void StartVisitors(Func<DetachedCompleteSaveValidationResult> validated)
             {
                 if (!Core.CanSeedNativeSchedule()) return;
-                if (!Core.HasNativeLayout) cursor.EnsureNativeLayout(validated(), VisitorOrigin());
+                if (!Core.HasNativeLayout) state.EnsureNativeLayout(validated(), VisitorOrigin());
                 Core.SeedNativeSchedule();
             }
 
@@ -118,12 +119,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 switch (kind)
                 {
-                    case PlayerActionKind.RoomContent: cursor.EditRoom(journal); break;
-                    case PlayerActionKind.FloorLayout: cursor.BuildFloorLayout(journal); break;
-                    case PlayerActionKind.FloorShell: cursor.ConstructFloorShell(); break;
-                    case PlayerActionKind.FloorActivation: cursor.ActivateFloorTwo(); break;
+                    case PlayerActionKind.Starter: state.BuildStarter(journal); break;
+                    case PlayerActionKind.RoomContent: state.EditRoom(journal); break;
+                    case PlayerActionKind.FloorLayout: state.BuildFloorLayout(journal); break;
+                    case PlayerActionKind.FloorShell: state.ConstructFloorShell(); break;
+                    case PlayerActionKind.FloorActivation: state.ActivateFloorTwo(); break;
                     case PlayerActionKind.ManualAdmission:
-                        if (!Core.HasNativeLayout) cursor.EnsureNativeLayout(validated(), VisitorOrigin());
+                        if (!Core.HasNativeLayout) state.EnsureNativeLayout(validated(), VisitorOrigin());
                         Core.AdmitManual(VisitorOrigin());
                         break;
                     default: throw new InvalidDataException(Invalid);
@@ -133,7 +135,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent)
             {
                 if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
-                return ((ReplayCursor)cursor.ForkForCut()).EditRoom(intent.Copy());
+                return state.Copy().EditRoom(intent.Copy());
             }
 
             // Step 1 of a timed save (design, 3.2): encode this exact state, reload it from its bytes, require the
@@ -142,11 +144,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal SavedDungeon BuildSave(FineAcceptedInputReceipt previous, UnixTimePoint wall,
                 SaveSpatialMigrationLimitsProfile limits, Action checkpoint)
             {
-                byte[] document = EncodeOccupiedRoot(cursor, context, id, checked(previous.Sequence + 1), previous.ReferenceRoot,
+                byte[] document = EncodeSave(state, context, id, checked(previous.Sequence + 1), previous.ReferenceRoot,
                     previous.Transcript, wall, out var records);
                 checkpoint();
                 var reloaded = new ColdValidation(document, context, records);
-                while (!reloaded.Continue(64)) checkpoint();
                 checkpoint();
                 if (!reloaded.RestoresExactly(this)) throw new InvalidDataException(FineLiveReason.ReloadDiffers);
                 checkpoint();
@@ -160,7 +161,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var receipt = FineAcceptedInputReceipt.Issue(validated.FinePublication, document, previous, serialized);
                 if (!receipt.Matches(document, validated.FinePublication, serialized)) throw new InvalidDataException(FineLiveReason.WouldNotOpen);
                 var closure = FineRecordClosure.Compute(RootReferences(document, context), records, context.FineRootLimits.Store);
-                return new SavedDungeon(document, closure.Records, receipt, validated);
+                return new SavedDungeon(document, closure.Records, receipt, validated, reloaded);
             }
         }
 
@@ -171,10 +172,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal IReadOnlyList<FineStoredRecord> Records { get; }
             internal FineAcceptedInputReceipt Receipt { get; }
             internal DetachedCompleteSaveValidationResult Validated { get; }
+            internal ColdValidation Reloaded { get; }
 
             internal SavedDungeon(byte[] document, IReadOnlyList<FineStoredRecord> records, FineAcceptedInputReceipt receipt,
-                DetachedCompleteSaveValidationResult validated)
-            { Document = document; Records = records; Receipt = receipt; Validated = validated; }
+                DetachedCompleteSaveValidationResult validated, ColdValidation reloaded)
+            { Document = document; Records = records; Receipt = receipt; Validated = validated; Reloaded = reloaded; }
         }
     }
 }

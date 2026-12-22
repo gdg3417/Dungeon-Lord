@@ -207,10 +207,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         /// <summary>Asks for a player action. It goes ahead of an automatic save, and its state becomes Done only after
-        /// the save that contains it is on disk.</summary>
-        internal PlayerAction Request(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null, FileDungeonDraftStore draft = null)
+        /// the save that contains it is on disk. An action that buys something needs the purchase permission.</summary>
+        internal PlayerAction Request(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null, FileDungeonDraftStore draft = null,
+            GateEvaluationInput? permission = null)
         {
             var action = new PlayerAction(kind, (byte[])journal?.Clone(), draft) { RequestedAt = Now() };
+            string refusal = DetachedCanonicalWriteAuthority.FineActionRefusal(kind, journal, permission);
+            if (refusal != null) { action.Answer(ActionState.Refused, Now(), refusal); return action; }
             lock (gate)
             {
                 if (closing || Stopped != StopReason.None) action.Answer(ActionState.Refused, Now(), FineLiveReason.Stopped);

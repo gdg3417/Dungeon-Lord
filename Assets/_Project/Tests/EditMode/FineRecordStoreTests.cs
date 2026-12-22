@@ -10,9 +10,8 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    // Root format revision 3, implementation step 3: the native record store fine.store.v1 (revision 2,
-    // sections 6 and 7; revision 3, sections 3 to 6). The publication host here is a test double; step 4
-    // wires the real H1 root publication to the same sequence.
+    // The native record store fine.store.v1 (root format revision 2, sections 6 and 7; revision 3, sections 3 to 6) as the
+    // timed-save writer uses it (timed-save design, 3.2). In memory, with synthetic documents and records.
     public sealed class FineRecordStoreTests
     {
         private const string SaveDirectory = @"C:\fine-store-fixture";
@@ -29,7 +28,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        private static FineStoreLimits Small(int storeFiles = 12, int quarantine = 2, int closure = 8192, int record = 1024)
+        private static FineStoreLimits Small(int storeFiles = 12, int closure = 8192, int record = 1024)
         {
             string json = "{\"Schema\":\"fine_store_limits\",\"SchemaVersion\":1," + string.Join(",", new[]
             {
@@ -39,7 +38,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }.Select(name => "\"" + name + "\":" + record)) +
                 ",\"MaximumHistoryReferences\":100,\"MaximumExpeditionReferences\":32,\"MaximumFloorPageReferences\":8," +
                 "\"MaximumFloorPageEntries\":64,\"MaximumClosureBytes\":" + closure + ",\"MaximumStoreFiles\":" + storeFiles +
-                ",\"MaximumQuarantineFiles\":" + quarantine + ",\"MaximumListEntries\":256}\n";
+                ",\"MaximumListEntries\":256}\n";
             FineStoreLimitsLoadResult result = FineStoreLimitsLoader.Load(json);
             Assert.That(result.IsSuccess, result.Reason);
             return result.Limits;
@@ -81,42 +80,85 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        [Test]
-        public void PublicationWritesEachRecordOnceUnderItsDigestAndRewritesOnlyChangedRecords()
+        // One open save: its session, its writer and the synthetic saves that follow each other.
+        private sealed class Slot : IDisposable
         {
-            FineStoreLimits limits = Production;
-            var files = new MemoryStoreFileSystem();
-            var host = new Host(files, limits);
-            var store = new FineStorePublication(SavePath, files, limits);
+            private static readonly SpatialSerializedInputLimits Serialized = new SpatialSerializedInputLimits(1 << 16, 4096, 1024, 4096, 8);
+            internal readonly MemoryStoreFileSystem Files;
+            private readonly FineStoreLimits limits;
+            internal readonly FineStoreSession Session;
+            internal ExactCompleteSaveAtomicPersistence.TimedSaveWriter Writer;
+            private readonly FineSavePublicationBinding first;
 
-            var first = new Root(limits, "floor-1");
-            FineStorePublicationResult result = store.Publish(1, first.Roots, first.Candidate, host.For(first.Roots));
-            Assert.That(result.Outcome, Is.EqualTo(FineStorePublicationOutcome.Published));
-            Assert.That(result.RecordsWritten, Is.EqualTo(12));
-            Assert.That(files.Directories, Does.Contain(Store));
-            foreach (FineRecordReference reference in first.All)
+            internal Slot(MemoryStoreFileSystem files, FineStoreLimits limits)
             {
-                byte[] bytes = files.ReadAllBytes(Path.Combine(Store, reference.Name));
-                Assert.That(FineCodec.Hex(FineCodec.Sha256(bytes)), Is.EqualTo(reference.Name));
+                Files = files; this.limits = limits;
+                Session = FineStoreSession.Acquire(SavePath, files);
+                string root = new string('1', 64);
+                first = new FineSavePublicationBinding(new string('c', 32), 1, FineForegroundReference.Create(root, new string('2', 64), root, 0,
+                    new FineOuterTime(0, 0), 0, Serialized), new UnixTimePoint(100, 0));
+                byte[] document = Encoding.UTF8.GetBytes("document 1");
+                var receipt = FineAcceptedInputReceipt.Issue(first, document, null, Serialized);
+                files.Put(SavePath, document); files.Put(SavePath + ".fine-input.receipt", receipt.Encode());
+                Writer = NewWriter(receipt, first);
             }
+
+            internal ExactCompleteSaveAtomicPersistence.TimedSaveWriter NewWriter(FineAcceptedInputReceipt receipt, FineSavePublicationBinding binding = null) =>
+                new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(SavePath, Files, Session, limits, Serialized, receipt, binding ?? first);
+
+            // The next save of this slot, holding the records of `root`.
+            internal FineNativeBootstrap.SavedDungeon Next(Root root, string text)
+            {
+                var head = Writer.Head;
+                long sequence = head.Sequence + 1, at = head.Accepted + 1;
+                var boundary = new FineForegroundReference.RootBoundary(sequence, at, new FineOuterTime(at, 0), new UnixTimePoint(100, 0));
+                var reference = FineForegroundReference.Create(FineCodec.Hex(FineCodec.Sha256(Encoding.UTF8.GetBytes(text))), head.RecoveryContext,
+                    head.Confirmed, at, new FineOuterTime(at, 0), at, Serialized, boundary);
+                var binding = new FineSavePublicationBinding(head.SaveId, sequence, reference, new UnixTimePoint(100, 0),
+                    rootTransition: new FineReferenceRootTransition(head.ReferenceRoot, head.Transcript));
+                byte[] document = Encoding.UTF8.GetBytes(text);
+                return new FineNativeBootstrap.SavedDungeon(document, FineRecordClosure.Compute(root.Roots, root.Candidate, limits).Records,
+                    FineAcceptedInputReceipt.Issue(binding, document, head, Serialized),
+                    new DetachedCompleteSaveValidationResult(document, null) { FinePublication = binding }, null);
+            }
+
+            internal void Save(Root root, string text)
+            {
+                var saved = Next(root, text);
+                Assert.That(Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), Writer.Diagnostic);
+                Assert.That(Files.ReadAllBytes(SavePath), Is.EqualTo(saved.Document));
+            }
+
+            public void Dispose() => Session.Dispose();
+        }
+
+        [Test]
+        public void ASaveWritesEachRecordOnceUnderItsDigestAndRewritesOnlyChangedRecords()
+        {
+            var files = new MemoryStoreFileSystem();
+            using var slot = new Slot(files, Production);
+            var first = new Root(Production, "floor-1");
+            int writes = files.DurableWrites;
+            slot.Save(first, "document 2");
+            Assert.That(files.DurableWrites - writes, Is.EqualTo(12 + 2), "Every record, the receipt and the document");
+            foreach (FineRecordReference reference in first.All)
+                Assert.That(FineCodec.Hex(FineCodec.Sha256(files.ReadAllBytes(Path.Combine(Store, reference.Name)))), Is.EqualTo(reference.Name));
             Assert.That(files.NamesIn(Store).Where(FineStorePaths.IsTemporaryName), Is.Empty);
 
-            // Same state again: nothing is rewritten.
-            int writes = files.DurableWrites;
-            result = store.Publish(2, first.Roots, first.Candidate, host.For(first.Roots));
-            Assert.That(result.RecordsWritten, Is.Zero);
-            Assert.That(files.DurableWrites, Is.EqualTo(writes));
+            // Same records again: none is rewritten.
+            writes = files.DurableWrites;
+            slot.Save(first, "document 3");
+            Assert.That(files.DurableWrites - writes, Is.EqualTo(2));
 
             // One floor changes: its two floor records, the page, primary and runtime are new; the other floor,
-            // template, history, apparatus and continuity are not rewritten. GC removes the superseded records.
-            var second = new Root(limits, "floor-1-changed");
-            result = store.Publish(3, second.Roots, second.Candidate, host.For(second.Roots));
-            Assert.That(result.RecordsWritten, Is.EqualTo(5));
-            Assert.That(result.FilesDeleted, Is.EqualTo(5));
+            // template, history, apparatus and continuity are not rewritten. Cleanup removes the superseded records.
+            var second = new Root(Production, "floor-1-changed");
+            writes = files.DurableWrites; int deletes = files.Deletes;
+            slot.Save(second, "document 4");
+            Assert.That(files.DurableWrites - writes, Is.EqualTo(5 + 2));
+            Assert.That(files.Deletes - deletes, Is.EqualTo(5));
             Assert.That(files.NamesIn(Store).OrderBy(n => n, StringComparer.Ordinal),
-                Is.EqualTo(second.All.Select(r => r.Name).Distinct().OrderBy(n => n, StringComparer.Ordinal)));
-            Assert.That(host.Commits, Is.EqualTo(3));
-            Assert.That(files.MutationsOutsideBoundary, Is.Zero);
+                Is.EqualTo(second.All.Select(r => r.Name).Append(FineStorePaths.LockName).Distinct().OrderBy(n => n, StringComparer.Ordinal)));
         }
 
         [Test]
@@ -193,17 +235,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
-        public void SweepAndGcDeleteOnlyExactTemporaryNamesAndUnreachableDigestFiles()
+        public void CleanupDeletesOnlyExactTemporaryNamesAndUnusedDigestFiles()
         {
-            FineStoreLimits limits = Production;
             var files = new MemoryStoreFileSystem();
-            files.Directories.Add(Store);
+            using var slot = new Slot(files, Production);
             string orphan = Path.Combine(Store, new string('a', 64));
             string redirectedOrphan = Path.Combine(Store, new string('b', 64));
             string[] kept =
             {
                 Path.Combine(Store, new string('F', 64)), Path.Combine(Store, new string('c', 63)),
-                Path.Combine(Store, new string('c', 64) + ".quarantine-0"), Path.Combine(Store, ".session.lock"),
+                Path.Combine(Store, new string('c', 64) + ".old"), Path.Combine(Store, FineStorePaths.LockName),
                 Path.Combine(Store, ".tmp-01-2"), Path.Combine(Store, ".TMP-5-5"), Path.Combine(Store, ".tmp-1-"),
                 Path.Combine(Store, ".tmp-1-2.bak"), Path.Combine(Store, "notes.txt"), redirectedOrphan
             };
@@ -211,207 +252,98 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (string path in kept.Concat(removed)) files.Put(path, new byte[] { 1 });
             files.Redirected.Add(redirectedOrphan);
             files.Directories.Add(Path.Combine(Store, new string('d', 64)));
-
-            var root = new Root(limits, "floor-1");
-            FineStorePublicationResult result = new FineStorePublication(SavePath, files, limits)
-                .Publish(41, root.Roots, root.Candidate, new Host(files, limits).For(root.Roots));
-            Assert.That(result.Outcome, Is.EqualTo(FineStorePublicationOutcome.Published));
-            Assert.That(result.FilesDeleted, Is.EqualTo(removed.Length));
+            slot.Save(new Root(Production, "floor-1"), "document 2");
             foreach (string path in kept) Assert.That(files.Exists(path), Is.True, path);
             foreach (string path in removed) Assert.That(files.Exists(path), Is.False, path);
             Assert.That(files.Directories, Does.Contain(Path.Combine(Store, new string('d', 64))));
         }
 
-        [Test]
-        public void ListingBeyondItsCapDeletesNothingAndWritesNothing()
+        // A store over its file limit, before or after this save's records are counted, refuses before anything is written.
+        [TestCase(16, 16)]
+        [TestCase(13, 2)]
+        public void AStoreOverItsFileLimitWritesAndDeletesNothing(int limit, int present)
         {
-            FineStoreLimits limits = Small(storeFiles: 16);
+            FineStoreLimits limits = Small(storeFiles: limit);
             var files = new MemoryStoreFileSystem();
-            files.Directories.Add(Store);
-            for (int i = 0; i < 17; i++) files.Put(Path.Combine(Store, ".tmp-1-" + i), new byte[] { 1 });
-            var root = new Root(limits, "floor-1");
-            int before = files.Count;
-            AssertRefused(() => new FineStorePublication(SavePath, files, limits)
-                .Publish(2, root.Roots, root.Candidate, new Host(files, limits).For(root.Roots)), FineStoreReason.Capacity, "listing cap");
+            using var slot = new Slot(files, limits);
+            for (int i = 0; i < present; i++) files.Put(Path.Combine(Store, "notes-" + i), new byte[] { 1 });
+            var saved = slot.Next(new Root(limits, "floor-1"), "document 2");
+            int before = files.Count, writes = files.DurableWrites;
+            Assert.That(slot.Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Failed));
             Assert.That(files.Count, Is.EqualTo(before));
             Assert.That(files.Deletes, Is.Zero);
-            Assert.That(files.DurableWrites, Is.Zero);
+            Assert.That(files.DurableWrites, Is.EqualTo(writes));
+            Assert.That(files.ReadAllBytes(SavePath), Is.EqualTo(Encoding.UTF8.GetBytes("document 1")));
         }
 
         [Test]
-        public void CapacityRefusalComesBeforeAnyWrite()
+        public void AFailedSaveLeavesTemporaryFilesAndTheSameSaveSucceedsAgain()
         {
-            FineStoreLimits limits = Small(storeFiles: 13);
-            var files = new MemoryStoreFileSystem();
-            files.Directories.Add(Store);
-            files.Put(Path.Combine(Store, new string('c', 64) + ".quarantine-0"), new byte[] { 1 });
-            files.Put(Path.Combine(Store, "notes.txt"), new byte[] { 1 });
-            var root = new Root(limits, "floor-1");
-            AssertRefused(() => new FineStorePublication(SavePath, files, limits)
-                .Publish(1, root.Roots, root.Candidate, new Host(files, limits).For(root.Roots)), FineStoreReason.Capacity, "file count");
-            Assert.That(files.DurableWrites, Is.Zero);
-        }
-
-        [Test]
-        public void AFailedRootLeavesTemporaryFilesAndTheRetryWithTheSameSequenceSucceeds()
-        {
-            FineStoreLimits limits = Production;
             var files = new MemoryStoreFileSystem { FailMoveAfter = 3 };
-            var host = new Host(files, limits);
-            var root = new Root(limits, "floor-1");
-            var store = new FineStorePublication(SavePath, files, limits);
-            Assert.Throws<IOException>(() => store.Publish(7, root.Roots, root.Candidate, host.For(root.Roots)));
+            using var slot = new Slot(files, Production);
+            var saved = slot.Next(new Root(Production, "floor-1"), "document 2");
+            Assert.That(slot.Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Failed));
             Assert.That(files.NamesIn(Store).Where(FineStorePaths.IsTemporaryName), Is.Not.Empty);
-            Assert.That(host.Commits, Is.Zero);
+            Assert.That(files.ReadAllBytes(SavePath), Is.EqualTo(Encoding.UTF8.GetBytes("document 1")));
 
             files.FailMoveAfter = -1;
-            FineStorePublicationResult result = store.Publish(7, root.Roots, root.Candidate, host.For(root.Roots));
-            Assert.That(result.Outcome, Is.EqualTo(FineStorePublicationOutcome.Published));
+            Assert.That(slot.Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), slot.Writer.Diagnostic);
             Assert.That(files.NamesIn(Store).Where(FineStorePaths.IsTemporaryName), Is.Empty);
-            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12));
+            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 1));
         }
 
+        // Another writer moved the save on, or this session no longer holds the lock: nothing is touched.
         [Test]
-        public void ExistingDigestFilesAreAcceptedWhenEqualAndQuarantinedWhenUnreferencedAndDifferent()
+        public void AStaleHeadOrAReleasedLockLeavesTheStoreUntouched()
         {
-            FineStoreLimits limits = Small(quarantine: 1);
-            var root = new Root(limits, "floor-1");
-            FineRecordReference first = root.All[0];
-            string firstPath = Path.Combine(Store, first.Name);
-
-            // A file with the right bytes appears under the name between the sweep and the write: accepted.
             var files = new MemoryStoreFileSystem();
-            files.BeforeDurableWrite = path => { if (!files.Exists(firstPath)) files.Put(firstPath, root.Candidate.Read(first).Bytes); };
-            FineStorePublicationResult result = new FineStorePublication(SavePath, files, limits)
-                .Publish(1, root.Roots, root.Candidate, new Host(files, limits).For(root.Roots));
-            Assert.That(result.RecordsWritten, Is.EqualTo(11));
-            Assert.That(files.NamesIn(Store).Where(FineStorePaths.IsQuarantineName), Is.Empty);
-
-            // Different bytes under the name, referenced by no selectable document: quarantined, never deleted.
-            files = new MemoryStoreFileSystem();
-            var host = new Host(files, limits);
-            files.BeforeDurableWrite = path => { if (!files.Exists(firstPath)) files.Put(firstPath, new byte[] { 9, 9 }); };
-            result = new FineStorePublication(SavePath, files, limits).Publish(1, root.Roots, root.Candidate, host.For(root.Roots));
-            Assert.That(result.Diagnostics, Does.Contain(FineStoreReason.QuarantinedDiagnostic));
-            Assert.That(files.ReadAllBytes(firstPath), Is.EqualTo(root.Candidate.Read(first).Bytes));
-            Assert.That(files.ReadAllBytes(Path.Combine(Store, first.Name + ".quarantine-0")), Is.EqualTo(new byte[] { 9, 9 }));
-
-            // At the quarantine bound a root that would quarantine is refused.
-            var next = new Root(limits, "floor-1-next");
-            FineRecordReference nextPage = next.All.First(r => r.Kind == FineRecordKind.FloorPage);
-            string nextPath = Path.Combine(Store, nextPage.Name);
-            files.BeforeDurableWrite = path => { if (!files.Exists(nextPath)) files.Put(nextPath, new byte[] { 7 }); };
-            AssertRefused(() => new FineStorePublication(SavePath, files, limits)
-                .Publish(2, next.Roots, next.Candidate, host.For(next.Roots)), FineStoreReason.Capacity, "quarantine bound");
-            Assert.That(files.Exists(Path.Combine(Store, first.Name + ".quarantine-0")), Is.True);
-        }
-
-        [Test]
-        public void ACorruptRecordOfTheActiveDocumentRefusesThePublicationAndPreservesEveryByte()
-        {
-            FineStoreLimits limits = Production;
-            var files = new MemoryStoreFileSystem();
-            var host = new Host(files, limits);
-            var root = new Root(limits, "floor-1");
-            var store = new FineStorePublication(SavePath, files, limits);
-            store.Publish(1, root.Roots, root.Candidate, host.For(root.Roots));
-            string corrupted = Path.Combine(Store, root.All[3].Name);
-            files.Put(corrupted, new byte[] { 0 });
-            files.Put(Path.Combine(Store, ".tmp-1-0"), new byte[] { 1 });
-            int count = files.Count, deletes = files.Deletes;
-
-            var next = new Root(limits, "floor-1-next");
-            AssertRefused(() => store.Publish(2, next.Roots, next.Candidate, host.For(next.Roots)), FineStoreReason.RecordInvalid, "active corrupt");
-            Assert.That(files.Count, Is.EqualTo(count));
-            Assert.That(files.Deletes, Is.EqualTo(deletes));
-            Assert.That(files.ReadAllBytes(corrupted), Is.EqualTo(new byte[] { 0 }));
-        }
-
-        [Test]
-        public void StaleHeadAndOutstandingRecoveryLeaveTheStoreUntouched()
-        {
-            FineStoreLimits limits = Production;
-            var files = new MemoryStoreFileSystem();
-            files.Directories.Add(Store);
+            using var slot = new Slot(files, Production);
             files.Put(Path.Combine(Store, ".tmp-3-0"), new byte[] { 1 });
             files.Put(Path.Combine(Store, new string('a', 64)), new byte[] { 1 });
-            var root = new Root(limits, "floor-1");
-            var store = new FineStorePublication(SavePath, files, limits);
-
-            var stale = new Host(files, limits) { Head = false };
-            Assert.That(store.Publish(4, root.Roots, root.Candidate, stale.For(root.Roots)).Outcome,
-                Is.EqualTo(FineStorePublicationOutcome.StaleHead));
-            var pending = new Host(files, limits) { Recovery = true };
-            Assert.That(store.Publish(4, root.Roots, root.Candidate, pending.For(root.Roots)).Outcome,
-                Is.EqualTo(FineStorePublicationOutcome.RecoveryPending));
-            Assert.That(files.Count, Is.EqualTo(2));
-            Assert.That(files.Deletes + files.DurableWrites + files.Moves, Is.Zero);
-            Assert.That(stale.Commits + pending.Commits, Is.Zero);
+            var root = new Root(Production, "floor-1");
+            var saved = slot.Next(root, "document 2");
+            files.Put(SavePath, Encoding.UTF8.GetBytes("another document"));
+            int before = files.Count, mutations = files.Deletes + files.DurableWrites + files.Moves;
+            Assert.That(slot.Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Unknown));
+            files.Put(SavePath, Encoding.UTF8.GetBytes("document 1"));
+            slot.Session.Dispose();
+            Assert.That(slot.Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Failed));
+            Assert.That(slot.Writer.Diagnostic, Is.EqualTo(FineStoreReason.InUse));
+            Assert.That(files.Count, Is.EqualTo(before));
+            Assert.That(files.Deletes + files.DurableWrites + files.Moves, Is.EqualTo(mutations));
         }
 
         [Test]
         public void AFileSystemWithoutTheStoreDurabilityModelIsRefusedBeforeWriting()
         {
-            FineStoreLimits limits = Production;
-            var root = new Root(limits, "floor-1");
             var plain = new PlainFileSystem();
-            AssertRefused(() => new FineStorePublication(SavePath, plain, limits)
-                .Publish(1, root.Roots, root.Candidate, new Host(null, limits).For(root.Roots)),
-                FineStoreReason.DurabilityUnavailable, "no store interface");
+            AssertRefused(() => FineStoreSession.Acquire(SavePath, plain), FineStoreReason.DurabilityUnavailable, "no store interface");
             Assert.That(plain.Calls, Is.Zero);
 
-            var files = new MemoryStoreFileSystem { FlushFails = true };
-            AssertRefused(() => new FineStorePublication(SavePath, files, limits)
-                .Publish(1, root.Roots, root.Candidate, new Host(files, limits).For(root.Roots)),
-                FineStoreReason.DurabilityUnavailable, "directory probe fails");
+            var files = new MemoryStoreFileSystem();
+            using var slot = new Slot(files, Production);
+            files.FlushFails = true;
+            Assert.Throws<IOException>(() => slot.NewWriter(slot.Writer.Head), "The folder cannot be flushed");
+            files.FlushFails = false;
+            files.Redirected.Add(Store);
+            Assert.Throws<IOException>(() => slot.NewWriter(slot.Writer.Head), "A redirected store");
             Assert.That(files.DurableWrites + files.Moves + files.Deletes, Is.Zero);
-            Assert.That(files.Directories, Does.Not.Contain(Store));
-
-            var redirected = new MemoryStoreFileSystem();
-            redirected.Directories.Add(Store);
-            redirected.Redirected.Add(Store);
-            AssertRefused(() => new FineStorePublication(SavePath, redirected, limits)
-                .Publish(1, root.Roots, root.Candidate, new Host(redirected, limits).For(root.Roots)),
-                FineStoreReason.DurabilityUnavailable, "redirected store directory");
-            Assert.That(redirected.DurableWrites, Is.Zero);
         }
 
         [Test]
-        public void ReadbackThatFindsANewRecordMissingOnDiskRefusesAndDoesNotRetire()
+        public void AFailedCleanupNeverUndoesAFinishedSaveAndTheNextSaveTriesAgain()
         {
-            FineStoreLimits limits = Production;
             var files = new MemoryStoreFileSystem();
-            var root = new Root(limits, "floor-1");
-            var host = new Host(files, limits);
-            // Fault injection between step 8 (re-read and hash) and the readback of step 9.
-            host.BeforeReadback = () => files.DeleteFile(Path.Combine(Store, root.All[5].Name));
-            AssertRefused(() => new FineStorePublication(SavePath, files, limits).Publish(1, root.Roots, root.Candidate,
-                host.For(root.Roots)), FineStoreReason.RecordInvalid, "missing at readback");
-            Assert.That(host.Retired, Is.Zero);
-        }
-
-        [Test]
-        public void GcFailureIsADiagnosticAndNeverUndoesTheCommit()
-        {
-            FineStoreLimits limits = Production;
-            var files = new MemoryStoreFileSystem();
-            var host = new Host(files, limits);
-            var store = new FineStorePublication(SavePath, files, limits);
-            var first = new Root(limits, "floor-1");
-            store.Publish(1, first.Roots, first.Candidate, host.For(first.Roots));
-            var second = new Root(limits, "floor-1-next");
-            host.AfterCommit = () => files.FailDeletes = true;
-            FineStorePublicationResult result = store.Publish(2, second.Roots, second.Candidate, host.For(second.Roots));
-            Assert.That(result.Outcome, Is.EqualTo(FineStorePublicationOutcome.Published));
-            Assert.That(result.Diagnostics, Does.Contain(FineStoreReason.GcFailedDiagnostic));
-            Assert.That(host.Retired, Is.EqualTo(2));
-            Assert.That(host.Active, Is.EqualTo(second.Roots));
-
-            // The next root's sweep removes what the failed GC left.
+            using var slot = new Slot(files, Production);
+            slot.Save(new Root(Production, "floor-1"), "document 2");
+            files.FailDeletes = true;
+            var second = new Root(Production, "floor-1-next");
+            slot.Save(second, "document 3");
+            Assert.That(slot.Writer.Diagnostic, Is.Not.Null);
             files.FailDeletes = false;
-            host.AfterCommit = null;
-            result = store.Publish(3, second.Roots, second.Candidate, host.For(second.Roots));
-            Assert.That(result.FilesDeleted, Is.EqualTo(5));
+            int deletes = files.Deletes;
+            slot.Save(second, "document 4");
+            Assert.That(files.Deletes - deletes, Is.EqualTo(5));
         }
 
         [Test]
@@ -424,9 +356,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(FineStorePaths.IsTemporaryName(".tmp-12-345"), Is.True);
             foreach (string name in new[] { ".tmp-", ".tmp-1", ".tmp--1-2", ".tmp-01-1", ".tmp-1-01", ".tmp-1-2-3", ".tmp-1-x", "x.tmp-1-2" })
                 Assert.That(FineStorePaths.IsTemporaryName(name), Is.False, name);
-            Assert.That(FineStorePaths.IsQuarantineName(new string('e', 64) + ".quarantine-3"), Is.True);
-            Assert.That(FineStorePaths.IsQuarantineName(new string('e', 64) + ".quarantine-03"), Is.False);
-            Assert.That(FineStorePaths.IsQuarantineName(new string('e', 64) + ".quarantine-"), Is.False);
             Assert.That(FineStorePaths.Temporary(Store, 12, 3), Is.EqualTo(Path.Combine(Store, ".tmp-12-3")));
         }
 
@@ -448,58 +377,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var exception = Assert.Throws<FineStoreException>(action, label);
             Assert.That(exception.Reason, Is.EqualTo(reason), label);
-        }
-
-        private sealed class Host : IFineStorePublicationHost
-        {
-            private readonly MemoryStoreFileSystem files;
-            private readonly FineStoreLimits limits;
-            private IReadOnlyList<FineRecordReference> candidate;
-            private bool inside;
-            internal Host(MemoryStoreFileSystem files, FineStoreLimits limits)
-            {
-                this.files = files; this.limits = limits;
-                if (files != null) files.InsideBoundary = () => inside;
-            }
-            internal bool Head = true;
-            internal bool Recovery;
-            internal int Commits, Retired;
-            internal IReadOnlyList<FineRecordReference> Active = Array.Empty<FineRecordReference>();
-            internal Action BeforeReadback, AfterCommit;
-
-            internal Host For(IReadOnlyList<FineRecordReference> roots) { candidate = roots; return this; }
-
-            public IDisposable EnterCoordinationBoundary()
-            {
-                Assert.That(inside, Is.False, "the boundary is not re-entrant");
-                inside = true;
-                return new Leave(() => inside = false);
-            }
-            public bool CandidatePredecessorIsCommittedHead() => Head;
-            public bool RecoveryObligationExists() => Recovery;
-            public IReadOnlyList<FineRecordReference> ActiveRoots() => Active;
-
-            // Stands in for H1 stage, replace and validated readback: the document switches, then the disk
-            // closure check runs through the disk resolver, then retirement.
-            public void CommitAndReadBack(DiskRecordResolver disk)
-            {
-                Assert.That(inside, Is.True);
-                Commits++;
-                IReadOnlyList<FineRecordReference> previous = Active;
-                Active = candidate;
-                BeforeReadback?.Invoke();
-                try { FineRecordClosure.Compute(candidate, disk, limits); }
-                catch { Active = previous; throw; }
-                Retired++;
-                AfterCommit?.Invoke();
-            }
-
-            private sealed class Leave : IDisposable
-            {
-                private readonly Action action;
-                internal Leave(Action action) { this.action = action; }
-                public void Dispose() => action();
-            }
         }
 
         // Implements only ISpatialMigrationFileSystem: any call fails the test.
@@ -525,11 +402,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             private readonly HashSet<string> locks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             internal readonly HashSet<string> Directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { SaveDirectory };
             internal readonly HashSet<string> Redirected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            internal Func<bool> InsideBoundary;
-            internal Action<string> BeforeDurableWrite;
             internal int FailMoveAfter = -1;
             internal bool FlushFails, FailDeletes;
-            internal int DurableWrites, Moves, Deletes, MutationsOutsideBoundary;
+            internal int DurableWrites, Moves, Deletes;
 
             internal int Count => files.Count;
             internal void Put(string path, byte[] bytes) => files[path] = (byte[])bytes.Clone();
@@ -537,23 +412,21 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 files.Keys.Where(p => string.Equals(Path.GetDirectoryName(p), directory, StringComparison.OrdinalIgnoreCase))
                     .Select(Path.GetFileName);
 
-            private void Mutation()
-            {
-                if (InsideBoundary == null || !InsideBoundary()) MutationsOutsideBoundary++;
-            }
-
             public bool Exists(string path) => files.ContainsKey(path);
             public byte[] ReadAllBytes(string path) =>
                 files.TryGetValue(path, out byte[] bytes) ? (byte[])bytes.Clone() : throw new FileNotFoundException(path);
             public void WriteAllBytesDurable(string path, byte[] bytes)
             {
-                Mutation();
-                BeforeDurableWrite?.Invoke(path);
                 if (files.ContainsKey(path) || !Directories.Contains(Path.GetDirectoryName(path))) throw new IOException("create-new");
                 files[path] = (byte[])bytes.Clone();
                 DurableWrites++;
             }
-            public void ReplaceSameDirectoryAtomic(string stagingPath, string activePath) => throw new NotSupportedException();
+            public void ReplaceSameDirectoryAtomic(string stagingPath, string activePath)
+            {
+                if (!files.ContainsKey(stagingPath) || !files.ContainsKey(activePath)) throw new IOException("replace");
+                files[activePath] = files[stagingPath];
+                files.Remove(stagingPath);
+            }
             public void FlushDirectory(string directoryPath)
             {
                 if (FlushFails) throw new IOException("probe");
@@ -577,7 +450,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             public void MoveSameDirectoryAtomic(string sourcePath, string destinationPath)
             {
-                Mutation();
                 if (FailMoveAfter == 0) throw new IOException("injected move failure");
                 if (FailMoveAfter > 0) FailMoveAfter--;
                 if (!files.ContainsKey(sourcePath) || files.ContainsKey(destinationPath)) throw new IOException("no-clobber");
@@ -587,7 +459,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             public void DeleteFile(string path)
             {
-                Mutation();
                 if (FailDeletes) throw new IOException("injected delete failure");
                 files.Remove(path);
                 Deletes++;
@@ -595,14 +466,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             public bool DirectoryExists(string path) => Directories.Contains(path);
             public void CreateDirectoryContained(string containingDirectory, string path)
             {
-                Mutation();
                 if (!string.Equals(Path.GetDirectoryName(path), containingDirectory, StringComparison.OrdinalIgnoreCase) ||
                     !Directories.Contains(containingDirectory)) throw new IOException("not a direct child");
                 Directories.Add(path);
             }
             public void DeleteEmptyDirectoryContained(string containingDirectory, string path)
             {
-                Mutation();
                 if (files.Keys.Any(p => string.Equals(Path.GetDirectoryName(p), path, StringComparison.OrdinalIgnoreCase)))
                     throw new IOException("not empty");
                 Directories.Remove(path);

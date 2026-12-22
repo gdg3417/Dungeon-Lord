@@ -13,67 +13,11 @@ using NUnit.Framework;
 namespace DungeonBuilder.M0.Tests.EditMode
 {
     // Step 10 (owner decision 2026-12-21, option A). Native play has no cap on stored items below the save's total
-    // spatial record cap, so every state up to that cap must be storable as a root. These saves fill the fullest
+    // spatial record cap, so every state up to that cap must be storable. These saves fill the fullest
     // two-floor layout today's native commands can build, then fill storage to the cap through real purchases and
     // withdrawals, and measure every record kind, the manifest, the closure and the document.
     public partial class H1F4RecoveryIntegrationTests
     {
-        // Where a root publication's time goes, from the operations the production code performs on the file system.
-        // The phases follow revision 3, section 3.1. Measurement only: nothing here is a threshold.
-        sealed class BoundaryTrace : IDisposable
-        {
-            readonly RecordingFileSystem files;
-            readonly string save;
-            readonly Stopwatch watch = Stopwatch.StartNew();
-            readonly List<(string Operation, string Path, double Begin, double End)> events = new List<(string, string, double, double)>();
-            double started;
-            internal double TotalMs;
-
-            internal BoundaryTrace(RecordingFileSystem value, string path)
-            {
-                files = value; save = path;
-                files.Timed = (operation, at, starting) =>
-                {
-                    double now = watch.Elapsed.TotalMilliseconds;
-                    if (starting) started = now; else events.Add((operation, at, started, now));
-                };
-            }
-
-            public void Dispose() { files.Timed = null; TotalMs = watch.Elapsed.TotalMilliseconds; }
-
-            internal (string Phase, double Ms)[] Phases(int closureRecords)
-            {
-                bool Store(string path) => path.IndexOf(FineStorePaths.DirectorySuffix, StringComparison.Ordinal) >= 0;
-                bool Mutation(string operation) => operation != "read";
-                int commit = events.FindIndex(e => e.Operation == "atomic replacement" && e.Path == save);
-                int probe = events.FindIndex(e => e.Operation == "directory flush");
-                int firstWrite = events.FindIndex(e => e.Operation == "durable write" && Store(e.Path));
-                Assert.That(probe >= 0 && firstWrite > probe && commit > firstWrite, Is.True, "Probe, record writes, then the document commit.");
-                int lastWrite = events.FindLastIndex(commit, e => Mutation(e.Operation) && Store(e.Path));
-                int stage = events.FindIndex(lastWrite + 1, e => Mutation(e.Operation));
-                var reads = events.Skip(lastWrite + 1).Take(stage - lastWrite - 1).Where(e => e.Operation == "read" && Store(e.Path)).ToArray();
-                Assert.That(reads.Length, Is.GreaterThanOrEqualTo(closureRecords), "Every record of the closure is read back from disk before the commit.");
-                double reread = reads[closureRecords - 1].End;
-                int retire = events.FindIndex(commit + 1, e => Mutation(e.Operation) && e.Operation != "directory flush");
-                int lastRetire = events.FindLastIndex(e => Mutation(e.Operation) && !Store(e.Path));
-                double retireBegin = retire < 0 ? events[commit].End : events[retire].Begin, retireEnd = Math.Max(retireBegin, events[lastRetire].End);
-                return new[] {
-                    ("candidate closure and probe", events[probe].End),
-                    ("head check and sweep", events[firstWrite].Begin - events[probe].End),
-                    ("record writes", events[lastWrite].End - events[firstWrite].Begin),
-                    ("re-read and hash", reread - events[lastWrite].End),
-                    ("candidate validation before staging", events[stage].Begin - reread),
-                    ("stage and replace", events[commit].End - events[stage].Begin),
-                    ("validated readback", retireBegin - events[commit].End),
-                    ("retirement", retireEnd - retireBegin),
-                    ("cleanup and new lease", TotalMs - retireEnd)
-                };
-            }
-        }
-
-        static string Describe(OccupiedRootBench.TransitionReport report) => $"verificationMs={report.ValidationMs:F0} publishMs={report.PublishMs:F0} " +
-            string.Join(" ", report.Boundary.Phases(report.Store.Records.Count).Select(p => $"[{p.Phase}]={p.Ms:F1}"));
-
         sealed class StorageFill
         {
             internal readonly OccupiedRootBench Bench;
@@ -125,20 +69,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal NativeCanonicalSaveResult Commit(FineRoomContentIntent intent)
             {
                 var b = Bench;
-                var store = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(b.Path, b.Files, b.Live.Session, b.Context, b.Profile);
-                var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                    BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(b.Live.Session.GetCurrentBytes(), b.Context), RuleIdentity = b.Context.FineRecoveryDigest,
-                    Commands = Array.Empty<DungeonDraftCommand>() };
-                byte[] empty = DungeonDraftFormat.Encode(journal);
-                Assert.That(store.Write(null, empty), Is.True);
-                journal.PrefixSequence = 1;
-                journal.Commands = new[] { intent.Command(1) };
-                byte[] acknowledged = DungeonDraftFormat.Encode(journal);
-                Assert.That(store.Write(empty, acknowledged), Is.True);
-                var result = DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(b.Path, b.Files, b.Live.Session, b.Context, b.Profile,
-                    acknowledged, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
-                if (!result.IsSuccess) { Assert.That(store.Delete(acknowledged), Is.True); return result; }
-                b.Live = result; b.Time.AdoptFineForeground(result);
+                var result = CommitDraft(b.Path, b.Files, b.Live, b.Context, b.Profile, FineNativeBootstrap.PlayerActionKind.RoomContent, intent.Command(1), Paid);
+                if (!result.IsSuccess) return result;
+                b.Adopt(result);
                 Edits++;
                 return result;
             }
@@ -179,8 +112,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 return count;
             }
 
-            void KeepShort() { if (DetachedCanonicalWriteAuthority.FineRetentionDue(Bench.Live.Session, Bench.Context, Bench.Profile)) Bench.Transition(); }
-
             // Buy the sites on both floors, then replace them until the save holds exactly the record cap. One more
             // purchase must then be refused with nothing on disk changed.
             internal void ToTheCap(Func<string, FineRoomPurchase[]> sites)
@@ -197,7 +128,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var swap = sites(floor);
                     var result = Commit(Replace(floor, swap.Take(Math.Min(room, swap.Length)).ToArray()));
                     Assert.That(result.IsSuccess, Is.True, $"round {round}, {room} records left, mana {Bench.Live.RuntimeProjection.structureRuntime.ManaReserve}: {result.Reason}");
-                    KeepShort();
                 }
                 Assert.That(Records(), Is.EqualTo(Cap));
                 string directory = System.IO.Path.GetDirectoryName(Bench.Path);
@@ -233,7 +163,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // Every record kind, the manifest, the closure, the file count and the document against the production limits.
         // Returns the ones above half, so that a caller can state which it expects.
-        static string[] MeasureAgainstLimits(string label, OccupiedRootBench bench, OccupiedRootBench.TransitionReport report)
+        static string[] MeasureAgainstLimits(string label, OccupiedRootBench bench, OccupiedRootBench.SaveReport report)
         {
             var limits = FineRootTestLimits.Production.Store;
             var rows = report.Store.Records.Values.GroupBy(r => r.Kind).OrderBy(g => g.Key, StringComparer.Ordinal)
@@ -241,7 +171,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             rows.Add(("manifest", 1, ManifestBytes(bench), limits.ManifestBytes));
             rows.Add(("closure", report.Store.Records.Count, report.Store.Bytes, limits.ClosureBytes));
             rows.Add(("files", report.Store.Records.Count, report.Store.Records.Count, limits.StoreFiles));
-            rows.Add(("document", 1, report.AfterBytes, bench.Limits.MaximumInputBytes));
+            rows.Add(("document", 1, report.DocumentBytes, bench.Limits.MaximumInputBytes));
             foreach (var row in rows)
                 TestContext.WriteLine($"SIZE {label} {row.Name} count={row.Count} largest={row.Size} limit={row.Limit} percent={100.0 * row.Size / row.Limit:F1}");
             return rows.Where(r => r.Size * 2 > r.Limit).Select(r => r.Name).ToArray();
@@ -260,13 +190,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
         static int LiveParties(OccupiedRootBench bench) =>
             OccupiedRootBench.ConfirmedExpeditions(bench.Coordinator()).Values.Cast<object>().Count(p => !TimeInitialized(p, "RetiredAt"));
 
-        // Root the save, reopen it cold, and continue beside a twin that never takes the root.
-        static string[] RootReopenAndContinue(string label, OccupiedRootBench bench, StorageFill fill, int steps)
+        // Save the dungeon, reopen it cold, and continue beside a twin that never saves.
+        static string[] SaveReopenAndContinue(string label, OccupiedRootBench bench, StorageFill fill, int steps)
         {
-            // The first visit fixes the hash of the document it opened from, which later identities carry. Have it before
-            // the root, so that the save and its twin share it.
-            if (!bench.Coordinator().HasNativeLayout) { Assert.That(bench.Admit(), Is.True); bench.Observe(1); }
-            bench.Roots = 0; bench.LastSequenceBeforeRoot = null;
             var twin = bench.Twin();
             // The former limits refuse to capture this state, although the game accepted it.
             var former = FormerLimits();
@@ -278,39 +204,30 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(refusal, Is.Not.Null, "The former limits refuse this state.");
             string reason = (refusal as FineStoreException)?.Reason ?? ((FineCodecException)refusal).Reason;
 
-            var report = bench.Transition();
-            TestContext.WriteLine($"ROOT {label} formerLimitsReason={reason} {fill.Summary()} live={LiveParties(bench)} " +
-                $"history={bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length} document={report.BeforeBytes}->{report.AfterBytes} " +
-                $"written={report.NewRecords}/{report.NewRecordBytes}B {Describe(report)}");
+            var report = bench.Save();
+            TestContext.WriteLine($"SAVE {label} formerLimitsReason={reason} {fill.Summary()} live={LiveParties(bench)} " +
+                $"history={bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length} {report}");
             var over = MeasureAgainstLimits(label, bench, report);
             bench.AssertSameExecution(twin);
-            var reopened = bench.ColdOpen(out double coldMs, out _);
-            CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
-            var watch = new Stopwatch();
-            int cuts = 0;
+            CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), bench.ColdOpen(out double coldMs).Session.GetCurrentBytes());
             for (int step = 0; step < steps; step++)
             {
                 Assert.That(twin.Admit(), Is.EqualTo(bench.Admit()), "Admission decisions agree");
-                watch.Start(); cuts += bench.Observe(1); watch.Stop();
-                twin.Observe(1);
+                bench.Observe(1); twin.Observe(1);
             }
             bench.AssertSameExecution(twin);
-            var second = bench.Transition();
-            bench.AssertSameExecution(twin);
-            reopened = bench.ColdOpen(out _, out _);
-            CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
-            TestContext.WriteLine($"CONTINUED {label} steps={steps} msPerPlayedSecond={watch.Elapsed.TotalMilliseconds / Math.Max(1, steps):F0} cutsPerPlayedSecond={(double)cuts / Math.Max(1, steps):F1} coldOpenMs={coldMs:F0} " +
-                $"second root written={second.NewRecords}/{second.NewRecordBytes}B {Describe(second)}");
+            CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), bench.ColdOpen(out _).Session.GetCurrentBytes());
+            TestContext.WriteLine($"CONTINUED {label} steps={steps} coldOpenMs={coldMs:F0} last {bench.Save()}");
             return over;
         }
 
         // The full layout with storage filled to the record cap from rooms and corridors, a finished run and two parties inside.
         [Test, Timeout(840000)]
-        public void H1FineFullLayoutWithStorageFilledToTheRecordCapRootsReopensAndContinuesExactly() => FullLayoutAtTheRecordCap(1, 6);
+        public void H1FineFullLayoutWithStorageFilledToTheRecordCapSavesReopensAndContinuesExactly() => FullLayoutAtTheRecordCap(1, 6);
 
         // The same with full run history first. The history takes about 13 minutes to play in the Editor, so this one is Soak.
         [Test, Category("RetentionMeasurement"), Category(TestTiers.Soak), Timeout(3600000)]
-        public void H1FineFullLayoutStorageAndRunHistoryAtTheirCapsRootReopenAndContinueExactly()
+        public void H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly()
         {
             TestTiers.RequireEditModeRunner();
             FullLayoutAtTheRecordCap(int.MaxValue, 12);
@@ -327,10 +244,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(++observed, Is.LessThan(1500));
                 if (admit) bench.Admit();
                 bench.Observe(1);
-                if (DetachedCanonicalWriteAuthority.FineRetentionDue(bench.Live.Session, bench.Context, bench.Profile)) bench.Transition();
                 if (observed % 40 == 0)
                     TestContext.WriteLine($"PROGRESS observations={observed} seconds={watch.Elapsed.TotalSeconds:F0} admissions={bench.Admissions} live={LiveParties(bench)} " +
-                        $"history={bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length} terminals={bench.Execution?.TerminalCount} roots={bench.Roots}");
+                        $"history={bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length} terminals={bench.Execution?.TerminalCount}");
             }
 
             // Most of the history comes from light content, which runs faster; the last run crosses the full layout.
@@ -341,7 +257,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(first.IsSuccess, Is.True, first.Reason);
                 while (bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length < window) Step(admit: true);
                 while (LiveParties(bench) > 0) Step(admit: false);
-                TestContext.WriteLine($"HISTORY observations={observed} seconds={watch.Elapsed.TotalSeconds:F0} roots={bench.Roots}");
+                TestContext.WriteLine($"HISTORY observations={observed} seconds={watch.Elapsed.TotalSeconds:F0}");
             }
             fill.ToTheCap(floor => fill.Sites(floor));
             TestContext.WriteLine($"FILL seconds={watch.Elapsed.TotalSeconds:F0} {fill.Summary()}");
@@ -352,14 +268,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int finished = bench.Execution?.TerminalCount ?? 0;
             while ((bench.Execution?.TerminalCount ?? 0) == finished || LiveParties(bench) < bench.Inputs.TwoFloor.Capacity) Step(admit: true);
             Assert.That(bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length, Is.GreaterThanOrEqualTo(window), "Run history");
-            TestContext.WriteLine($"READY observations={observed} seconds={watch.Elapsed.TotalSeconds:F0} roots={bench.Roots}");
-            if (bench.Reference.Inputs.Count == 0) bench.Observe(1);
-            Assert.That(RootReopenAndContinue("mixed", bench, fill, steps), Is.Empty, "Above half its limit");
+            TestContext.WriteLine($"READY observations={observed} seconds={watch.Elapsed.TotalSeconds:F0}");
+            Assert.That(SaveReopenAndContinue("mixed", bench, fill, steps), Is.Empty, "Above half its limit");
         }
 
         // Every item withdrawn: storage alone holds everything the record cap allows.
         [Test, Timeout(600000)]
-        public void H1FineStorageHoldingOnlyMonstersAtTheRecordCapRootsReopensAndContinuesExactly()
+        public void H1FineStorageHoldingOnlyMonstersAtTheRecordCapSavesReopensAndContinuesExactly()
         {
             var bench = OccupiedRootBench.Build(adverse: true);
             var fill = new StorageFill(bench);
@@ -367,11 +282,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             fill.Withdraw(bench.First); fill.Withdraw(bench.Second);
             Assert.That(fill.Active, Is.Zero);
             Assert.That(fill.Stored, Is.GreaterThan(128));
-            Assert.That(RootReopenAndContinue("stored monsters", bench, fill, 6), Is.Empty, "Above half its limit");
+            Assert.That(SaveReopenAndContinue("stored monsters", bench, fill, 6), Is.Empty, "Above half its limit");
         }
 
         [Test, Timeout(600000)]
-        public void H1FineStorageHoldingOnlyCorridorTrapsAtTheRecordCapRootsReopensAndContinuesExactly()
+        public void H1FineStorageHoldingOnlyCorridorTrapsAtTheRecordCapSavesReopensAndContinuesExactly()
         {
             var bench = OccupiedRootBench.Build(adverse: true);
             var fill = new StorageFill(bench);
@@ -379,14 +294,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             fill.Withdraw(bench.First); fill.Withdraw(bench.Second);
             Assert.That(fill.Active, Is.Zero);
             Assert.That(fill.Stored, Is.GreaterThan(128));
-            Assert.That(RootReopenAndContinue("stored corridor traps", bench, fill, 6), Is.Empty, "Above half its limit");
+            Assert.That(SaveReopenAndContinue("stored corridor traps", bench, fill, 6), Is.Empty, "Above half its limit");
         }
 
-        // Defect found by the full layout (2026-12-21): a root retires the input that started the automatic visitor
-        // schedule but keeps the schedule. The next observation tried to start it again and was refused, so time could
-        // never advance in that save. The rooted save must keep accepting time exactly like a save without the root.
+        // Defect found by the full layout (2026-12-21): a save kept the automatic visitor schedule but lost the input that
+        // started it, and time could never advance again in that save. A saved dungeon with a running schedule must keep
+        // accepting time exactly like one that was never saved, also after an edit.
         [Test, Timeout(600000)]
-        public void H1FineARootWithARunningVisitorScheduleKeepsAcceptingTime()
+        public void H1FineASavedDungeonWithARunningVisitorScheduleKeepsAcceptingTime()
         {
             var bench = OccupiedRootBench.Build(adverse: true);
             var fill = new StorageFill(bench);
@@ -398,64 +313,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bench.Observe(1);
             Assert.That(bench.Coordinator().HasNativeSchedule, Is.True, "Full floors attract automatic visitors.");
             var twin = bench.Twin();
-            bench.Transition();
-            Assert.That(bench.Reference.Inputs, Is.Empty);
             for (int step = 0; step < 4; step++) { bench.Observe(1); twin.Observe(1); }
             bench.AssertSameExecution(twin);
-            var reopened = bench.ColdOpen(out _, out _);
-            CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
 
-            // A content edit while the schedule runs: the live save and a cold replay of it must agree on the exact runtime.
             Assert.That(LiveParties(bench), Is.Zero);
             fill.Withdraw(bench.First);
-            for (int step = 0; step < 2; step++)
-            {
-                reopened = bench.ColdOpen(out _, out _);
-                CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
-                bench.Observe(1);
-            }
-        }
-
-        // Normal content: how long a root publication holds the save, by phase, how long an admission waits, and what a
-        // coordinator fork costs against a plain JsonUtility copy (decision D8). Measurement only, no thresholds.
-        [Test, Timeout(600000)]
-        public void H1FineRootPublicationTimeIsRecordedByPhase()
-        {
-            var bench = OccupiedRootBench.Build();
-            var admissions = new List<double>();
-            var watch = new Stopwatch();
-            for (int root = 0; root < 8; root++)
-            {
-                for (int step = 0; step < 6; step++)
-                {
-                    watch.Restart();
-                    if (bench.Admit()) admissions.Add(watch.Elapsed.TotalMilliseconds);
-                    bench.Observe(1);
-                }
-                var report = bench.Transition();
-                TestContext.WriteLine($"BOUNDARY normal root={root} records={report.Store.Records.Count} bytes={report.Store.Bytes} written={report.NewRecords}/{report.NewRecordBytes}B {Describe(report)}");
-            }
-            admissions.Sort();
-            TestContext.WriteLine($"ADMISSION count={admissions.Count} medianMs={admissions[admissions.Count / 2]:F1} maxMs={admissions.Last():F1}");
-            MeasureForks("normal", bench);
-        }
-
-        static void MeasureForks(string label, OccupiedRootBench bench)
-        {
-            var runtime = OccupiedRootBench.RuntimeOf(bench.Coordinator());
-            var copy = (Func<SaveData, SaveData>)typeof(FineDetachedForeground).GetMethod("CopyRuntime", BindingFlags.Static | BindingFlags.NonPublic)
-                .CreateDelegate(typeof(Func<SaveData, SaveData>));
-            double Median(Action action)
-            {
-                var times = new List<double>();
-                for (int i = 0; i < 60; i++) { var one = Stopwatch.StartNew(); action(); if (i >= 10) times.Add(one.Elapsed.TotalMilliseconds); }
-                times.Sort(); return times[times.Count / 2];
-            }
-            double codec = Median(() => copy(runtime));
-            double json = Median(() => UnityEngine.JsonUtility.FromJson<SaveData>(UnityEngine.JsonUtility.ToJson(runtime)));
-            Assert.That(FineExactRuntime.Difference(runtime, copy(runtime)), Is.Null);
-            TestContext.WriteLine($"FORK {label} codecMs={codec:F3} jsonUtilityMs={json:F3} codecBytes={FineRootRecords.Full(runtime, FineCodecBounds.InProcess).Length} " +
-                $"jsonBytes={UnityEngine.JsonUtility.ToJson(runtime).Length}");
+            twin = bench.Twin();
+            for (int step = 0; step < 2; step++) { bench.Observe(1); twin.Observe(1); }
+            bench.AssertSameExecution(twin);
         }
     }
 }

@@ -1,0 +1,141 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using NUnit.Framework;
+
+namespace DungeonBuilder.M0.Tests.EditMode
+{
+    // Long play on the production limits profile, saved every second, and the file and state helpers of the native tests.
+    public partial class H1F4RecoveryIntegrationTests
+    {
+        // Wraps the real file system and reports every mutating operation after it completes, so a test
+        // can capture the durable state at each step of a save.
+        sealed class RecordingFileSystem : IFineStoreFileSystem
+        {
+            readonly ISpatialMigrationFileSystem inner;
+            internal Action<string, string> AfterMutation;
+            // Timing of every read and mutation (step 10 measurement): operation, path, and whether it is starting.
+            internal Action<string, string, bool> Timed;
+            T Read<T>(string path, Func<T> read) { Timed?.Invoke("read", path, true); T value = read(); Timed?.Invoke("read", path, false); return value; }
+            void Mutate(string operation, string path, Action mutate)
+            { Timed?.Invoke(operation, path, true); mutate(); Timed?.Invoke(operation, path, false); AfterMutation?.Invoke(operation, path); }
+            internal RecordingFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
+
+            // The record store's directory operations, delegated to the real file system (test wrapper only).
+            IFineStoreFileSystem Store => inner as IFineStoreFileSystem ?? throw new IOException("The wrapped file system has no record store support.");
+            public bool DirectoryExists(string path) => Store.DirectoryExists(path);
+            public void CreateDirectoryContained(string containingDirectory, string path) => Store.CreateDirectoryContained(containingDirectory, path);
+            public void DeleteEmptyDirectoryContained(string containingDirectory, string path) => Store.DeleteEmptyDirectoryContained(containingDirectory, path);
+            public IDisposable OpenExclusive(string path) => Store.OpenExclusive(path);
+            public bool Exists(string path) => inner.Exists(path);
+            public byte[] ReadAllBytes(string path) => Read(path, () => inner.ReadAllBytes(path));
+            public void WriteAllBytesDurable(string path, byte[] bytes) => Mutate("durable write", path, () => inner.WriteAllBytesDurable(path, bytes));
+            public void ReplaceSameDirectoryAtomic(string staging, string active) => Mutate("atomic replacement", active, () => inner.ReplaceSameDirectoryAtomic(staging, active));
+            public void MoveSameDirectoryAtomic(string source, string destination) => Mutate("no-clobber move", destination, () => inner.MoveSameDirectoryAtomic(source, destination));
+            public void DeleteFile(string path) => Mutate("evidence retirement", path, () => inner.DeleteFile(path));
+            public void FlushDirectory(string path) => Mutate("directory flush", path, () => inner.FlushDirectory(path));
+            public IReadOnlyList<string> EnumerateFiles(string directory, string pattern, int maximum) => inner.EnumerateFiles(directory, pattern, maximum);
+            public bool IsPathContainedWithoutRedirection(string directory, string path) => inner.IsPathContainedWithoutRedirection(directory, path);
+        }
+
+        // The save folder's files, including the record store folder (<save>.fine-records/), keyed by relative path.
+        // The store session lock is held exclusively by the open session and has no content; it is left out.
+        static Dictionary<string, byte[]> DirectoryState(string directory) =>
+            Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Where(file => !IsSessionLock(file)).ToDictionary(
+                file => file.Substring(directory.Length + 1).Replace('\\', '/'), file => File.ReadAllBytes(file));
+
+        static bool IsSessionLock(string file) => System.IO.Path.GetFileName(file) == FineStorePaths.LockName;
+
+        static void RestoreDirectory(string directory, Dictionary<string, byte[]> state)
+        {
+            foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
+                if (!IsSessionLock(file)) File.Delete(file);
+            foreach (var pair in state)
+            {
+                string path = System.IO.Path.Combine(directory, pair.Key.Replace('/', System.IO.Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+                File.WriteAllBytes(path, pair.Value);
+            }
+        }
+
+        // Which expedition states exist right now, read from the committed coordinator. Test-only reflection.
+        static HashSet<string> ExpeditionStates(FineDetachedForeground coordinator)
+        {
+            const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+            bool Initialized(object owner, string field) => TimeInitialized(owner, field);
+            object Field(object owner, string field) => owner.GetType().GetField(field, any).GetValue(owner);
+            var states = new HashSet<string>();
+            foreach (object party in OccupiedRootBench.ConfirmedExpeditions(coordinator).Values)
+            {
+                if (Initialized(party, "RetiredAt")) continue;
+                states.Add("live");
+                if (Field(party, "Combat") != null) states.Add("combat");
+                if (Field(party, "Withdrawal") != null) states.Add("withdrawal");
+                if (Field(party, "PendingTransition") != null) states.Add("pendingTransfer");
+                if (Initialized(party, "TransferDue")) states.Add("transferDue");
+                if (Initialized(party, "LandedAt")) states.Add("landed");
+                if (Initialized(party, "MaintenanceAt")) states.Add("maintenance");
+                if ((bool)Field(party, "WaitingForVacancy")) states.Add("waitingForVacancy");
+                if ((bool)Field(party, "RetreatRequired")) states.Add("retreatRequired");
+                if (((System.Collections.ICollection)Field(party, "Collections")).Count > 0) states.Add("collecting");
+            }
+            return states;
+        }
+
+        static bool TimeInitialized(object owner, string field)
+        {
+            const BindingFlags any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+            object time = owner.GetType().GetField(field, any).GetValue(owner);
+            return (bool)time.GetType().GetField("IsInitialized", any).GetValue(time);
+        }
+
+        // Bursts of admission with overlapping parties, then stretches in which parties finish and the dungeon idles. Every
+        // second ends in a real save, and play goes on from the reopened one, until every state an expedition can be in
+        // was saved and reopened several times. The result equals the same play without one save, and no save grows with
+        // the time played.
+        [Test, Category("RetentionQualification"), Category(TestTiers.Soak), Timeout(14400000)]
+        public void H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded()
+        {
+            TestTiers.RequireEditModeRunner();
+            var bench = OccupiedRootBench.Build();
+            var twin = bench.Twin();
+            string[] required = { "collecting", "combat", "landed", "maintenance", "pendingTransfer", "transferDue", "waitingForVacancy" };
+            var saved = new Dictionary<string, int>();
+            const int minimum = 800, maximum = 6000, times = 3;
+            int seconds = 0, across = 0;
+            long largestDocument = 0, largestStore = 0;
+            var live = new HashSet<int>();
+            var watch = Stopwatch.StartNew();
+            while (seconds < minimum || required.Any(state => !saved.TryGetValue(state, out int n) || n < times))
+            {
+                Assert.That(++seconds, Is.LessThan(maximum), "Not saved often enough: " + string.Join(" ", required.Where(s => !saved.TryGetValue(s, out int n) || n < times)));
+                if (seconds % 400 < 240) Assert.That(twin.Admit(), Is.EqualTo(bench.Admit()), "Admission decisions agree");
+                bench.Observe(1); twin.Observe(1);
+                foreach (string state in ExpeditionStates(bench.Coordinator())) saved[state] = saved.TryGetValue(state, out int n) ? n + 1 : 1;
+                var now = OccupiedRootBench.ConfirmedExpeditions(bench.Coordinator()).Values.Cast<object>().Where(party => !TimeInitialized(party, "RetiredAt"))
+                    .Select(party => (int)party.GetType().GetField("Sequence", TimedAny).GetValue(party)).ToHashSet();
+                across += live.Count(sequence => !now.Contains(sequence));
+                live = now;
+                largestDocument = Math.Max(largestDocument, bench.Live.Session.GetCurrentBytes().Length);
+                largestStore = Math.Max(largestStore, bench.Store().Bytes);
+                if (seconds % 40 == 0) bench.AssertSameExecution(twin);
+                if (seconds % 400 == 0) TestContext.WriteLine($"PROGRESS seconds={seconds} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount} elapsedS={watch.Elapsed.TotalSeconds:F0}");
+            }
+            bench.AssertSameExecution(twin);
+            CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), bench.ColdOpen(out double coldMs).Session.GetCurrentBytes());
+            TestContext.WriteLine($"LONGPLAY seconds={seconds} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount} carriedAcrossASave={across} " +
+                $"largestDocument={largestDocument} largestStore={largestStore} coldOpenMs={coldMs:F0} elapsedS={watch.Elapsed.TotalSeconds:F0}");
+            TestContext.WriteLine("SAVEDWITHSTATE " + string.Join(" ", saved.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
+            Assert.That(across, Is.GreaterThan(0), "Expeditions were saved unfinished and finished later.");
+            Assert.That(bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length, Is.LessThanOrEqualTo(bench.Inputs.Configuration.MaxRunHistoryEntries));
+            Assert.That(largestDocument, Is.LessThan(bench.Limits.MaximumInputBytes));
+            Assert.That(largestStore, Is.LessThan(FineRootTestLimits.Production.Store.ClosureBytes));
+        }
+    }
+}
+#endif

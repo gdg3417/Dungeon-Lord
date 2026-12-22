@@ -46,14 +46,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!FineAcceptedInputReceipt.IsHex(saveId, 32) || sequence < 1 || reference == null ||
                 wall == null || wall.Seconds <= 0 ||
-                (rootTransition != null
-                    ? reference.SegmentRoot == null || reference.SegmentRoot.Sequence != sequence ||
-                        reference.Inputs.Count != 0 || reference.AcceptedThrough != reference.SegmentRoot.Accepted ||
-                        !reference.ProcessedThrough.Equals(reference.SegmentRoot.Processed) || !wall.Equals(reference.SegmentRoot.Wall) ||
-                        rootTransition.PriorRoot == reference.RootIdentity
-                    : reference.SegmentRoot != null && reference.SegmentRoot.Sequence >= sequence) ||
-                reference.Inputs.Any(input => input.IsObservation &&
-                    input.WallEndpoint.CompareTo(wall) > 0))
+                (rootTransition == null) != (reference.SegmentRoot == null) || (rootTransition == null) != (sequence == 1) ||
+                rootTransition != null && (reference.SegmentRoot.Sequence != sequence || !wall.Equals(reference.SegmentRoot.Wall) ||
+                    rootTransition.PriorRoot == reference.RootIdentity))
                 throw new InvalidDataException(FineAcceptedInputReceipt.Invalid);
             SaveId = saveId;
             Sequence = sequence;
@@ -95,7 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             bool initial = sequence == 1;
             if (!IsHex(saveId, 32) || sequence < 1 ||
-                rootTransition != null && (initial || rootTransition.PriorRoot == root) ||
+                (rootTransition == null) != initial || rootTransition?.PriorRoot == root ||
                 (initial ? predecessor != "" || previousReceipt != "" :
                     !IsHex(predecessor, 64) || !IsHex(previousReceipt, 64) || predecessor == candidate) ||
                 !IsHex(candidate, 64) || !IsHex(root, 64) || !IsHex(transcript, 64) ||
@@ -138,14 +133,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Sequence == predecessor.Sequence + 1 && SaveId == predecessor.SaveId &&
             Predecessor == predecessor.Candidate && PreviousReceipt == SpatialContractSha256.Compute(predecessor.Encode()) &&
             RecoveryContext == predecessor.RecoveryContext &&
-            (RootTransition == null
-                ? ReferenceRoot == predecessor.ReferenceRoot && Accepted >= predecessor.Accepted &&
-                    Processed.CompareTo(predecessor.Processed) >= 0 && Wall.CompareTo(predecessor.Wall) >= 0
-                // Timed saves (2026-12-22): a root binds its exact predecessor and may also move the dungeon forward.
-                // Neither its horizons nor its wall boundary may move backwards.
-                : RootTransition.PriorRoot == predecessor.ReferenceRoot && RootTransition.PriorTranscript == predecessor.Transcript &&
-                    Accepted >= predecessor.Accepted && Processed.CompareTo(predecessor.Processed) >= 0 &&
-                    Closed >= predecessor.Closed && Wall.CompareTo(predecessor.Wall) >= 0);
+            // Every later save is a root: it binds its exact predecessor and may move the dungeon forward. Neither its
+            // horizons nor its wall boundary may move backwards.
+            RootTransition != null && RootTransition.PriorRoot == predecessor.ReferenceRoot && RootTransition.PriorTranscript == predecessor.Transcript &&
+            Accepted >= predecessor.Accepted && Processed.CompareTo(predecessor.Processed) >= 0 &&
+            Closed >= predecessor.Closed && Wall.CompareTo(predecessor.Wall) >= 0;
 
         internal bool Matches(byte[] active, FineSavePublicationBinding binding, SpatialSerializedInputLimits limits)
         {
@@ -235,12 +227,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        // Only after the owning validator has authenticated this candidate
-        // may H1 issue a receipt. Startup uses the same validator to regenerate
-        // candidate semantics, and separately verifies the retained evidence.
-        internal static string PersistFine(string activePath, ISpatialMigrationFileSystem files,
-            byte[] original, byte[] candidate, SpatialSerializedInputLimits limits,
-            Func<byte[], FineSavePublicationBinding> validate, string expectedPredecessorReceipt = null)
+        // Writes the first document of a new save. The owning validator authenticates the candidate before H1 issues its
+        // receipt. Every later save is written by the timed-save writer.
+        internal static string CreateFine(string activePath, ISpatialMigrationFileSystem files, byte[] candidate,
+            SpatialSerializedInputLimits limits, Func<byte[], FineSavePublicationBinding> validate)
         {
             if (files == null || candidate == null || validate == null || !limits.IsValid)
                 return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
@@ -249,50 +239,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var paths = new FinePaths(activePath, files);
                 var binding = validate((byte[])candidate.Clone());
                 if (binding == null) return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
-                if (binding.RootTransition != null && expectedPredecessorReceipt == null)
+                if (files.Exists(paths.Active) || RecoverFine(paths, files, limits, validate, out _, out _) != FineOpenState.Missing)
                     return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                // A stale caller must not retire the actual current transaction's evidence.
-                if (original == null ? files.Exists(paths.Active) : !files.Exists(paths.Active) ||
-                    !Same(files.ReadAllBytes(paths.Active), original))
-                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                var status = RecoverFine(paths, files, limits, validate, out var active, out var previous);
-                if (original == null ? status != FineOpenState.Missing :
-                    status != FineOpenState.Confirmed || !Same(active, original))
-                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                if (expectedPredecessorReceipt != null && (previous == null ||
-                    expectedPredecessorReceipt != SpatialContractSha256.Compute(previous.Encode())))
-                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                if (original != null && Same(original, candidate))
-                    return previous.Matches(candidate, binding, limits) ? null :
-                        DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                var next = FineAcceptedInputReceipt.Issue(binding, candidate, previous, limits);
+                var first = FineAcceptedInputReceipt.Issue(binding, candidate, null, limits);
 
                 // Stage initial bytes before publication evidence. A creation
                 // candidate without that evidence cannot authorize a reset.
-                if (original == null)
-                {
-                    string creation = paths.CreationCandidate(next.Candidate);
-                    paths.RequireContained(files, creation);
-                    files.WriteAllBytesDurable(creation, candidate);
-                    if (!Same(files.ReadAllBytes(creation), candidate)) throw new IOException();
-                }
+                string creation = paths.CreationCandidate(first.Candidate);
+                paths.RequireContained(files, creation);
+                files.WriteAllBytesDurable(creation, candidate);
+                if (!Same(files.ReadAllBytes(creation), candidate)) throw new IOException();
 
-                byte[] receipt = next.Encode();
+                byte[] receipt = first.Encode();
                 files.WriteAllBytesDurable(paths.Preparation, receipt);
                 if (!Same(files.ReadAllBytes(paths.Preparation), receipt)) throw new IOException();
                 files.MoveSameDirectoryAtomic(paths.Preparation, paths.Pending);
                 files.FlushDirectory(paths.Directory);
 
-                if (original != null)
-                {
-                    var result = Persist(activePath, files, original, candidate, limits.MaximumCollectionRecords,
-                        durable => next.Matches(durable, validate(durable), limits));
-                    if (result != null) return result;
-                }
-
-                return RecoverFine(paths, files, limits, validate, out var durableActive, out var durableReceipt) ==
-                    FineOpenState.Confirmed && Same(durableActive, candidate) && durableReceipt.Sequence == next.Sequence
-                        ? null : DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+                return RecoverFine(paths, files, limits, validate, out var active, out _) == FineOpenState.Confirmed && Same(active, candidate)
+                    ? null : DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
             }
             catch { return DetachedCanonicalWriteAuthority.RecoveryRequiredReason; }
         }
@@ -316,21 +281,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return FineOpenState.RecoveryRequired;
         }
 
-        // Root store publication, step 4: the active document and its current receipt are exactly this head,
-        // whatever else H1 holds.
-        internal static bool IsCommittedFineHead(string path, ISpatialMigrationFileSystem files, byte[] bytes, string receiptIdentity)
-        {
-            try
-            {
-                var paths = new FinePaths(path, files);
-                return files.Exists(paths.Active) && files.Exists(paths.Current) && Same(files.ReadAllBytes(paths.Active), bytes) &&
-                    SpatialContractSha256.Compute(files.ReadAllBytes(paths.Current)) == receiptIdentity;
-            }
-            catch { return false; }
-        }
-
-        // Root store publication, step 5: a pending or prepared receipt, or any owned H1 evidence, is an
-        // obligation H1 recovery resolves before the store may sweep. Unreadable state counts as one.
+        // A pending or prepared receipt, or any owned H1 evidence, is an obligation H1 recovery resolves before the save
+        // may be deleted. Unreadable state counts as one.
         internal static bool HasFineRecoveryObligation(string path, ISpatialMigrationFileSystem files, int maximumEvidence)
         {
             try
@@ -379,8 +331,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     string name = Path.GetFileName(path);
                     if (string.Equals(name, FineStorePaths.LockName, StringComparison.Ordinal)) continue;
-                    if (!(FineStorePaths.IsDigestName(name) || FineStorePaths.IsTemporaryName(name) ||
-                          FineStorePaths.IsQuarantineName(name)) || !files.IsPathContainedWithoutRedirection(store, path))
+                    if (!(FineStorePaths.IsDigestName(name) || FineStorePaths.IsTemporaryName(name)) || !files.IsPathContainedWithoutRedirection(store, path))
                         throw new IOException();
                     doomed.Add(path);
                 }

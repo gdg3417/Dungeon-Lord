@@ -67,211 +67,62 @@
   },
   "cases": [
     {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineSustainedMixedInputsWellBeyondTheRecordBoundStayBounded",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.SustainedRetention.cs",
+      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded",
+      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.LongPlay.cs",
       "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineSustainedMixedInputsWellBeyondTheRecordBoundStayBounded"
+        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded"
       ],
       "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineSustainedMixedInputsWellBeyondTheRecordBoundStayBounded"
-      ],
-      "kind": "qualification",
-      "requirements": [
-        "R3",
-        "R4",
-        "R5",
-        "R6",
-        "R10"
-      ],
-      "identifiers": [
-        "retention.occupied.v1",
-        "fine.root.occupied.v2",
-        "fine.store.v1",
-        "fine.codec.v1",
-        "FineRetentionDue",
-        "TransitionOccupiedFineRoot",
-        "OccupiedRootTransition"
-      ],
-      "paths": [
-        "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
-        "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json"
-      ],
-      "short_form_counterpart": null,
-      "no_counterpart_reason": "Not built in this PR: the short-form regular counterparts of the soak cost review (section 6, lever L6) were not among the levers the owner decided on 2026-12-17. Existing regular tests cover the same logic at small scale (see Docs/testing/soak-requirements-map.md); a scaled counterpart for this case is an open follow-up."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineTranscriptCapRefusesWithAPlayerFacingReasonChangesNothingAndStaysRecoverable",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.RetentionCap.cs",
-      "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineTranscriptCapRefusesWithAPlayerFacingReasonChangesNothingAndStaysRecoverable"
-      ],
-      "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineTranscriptCapRefusesWithAPlayerFacingReasonChangesNothingAndStaysRecoverable"
+        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded"
       ],
       "kind": "qualification",
       "requirements": [
         "R1",
-        "R2"
-      ],
-      "identifiers": [
-        "retention.occupied.v1",
-        "fine.root.occupied.v2",
-        "fine.store.v1",
-        "fine.codec.v1",
-        "FineRetentionDue",
-        "TransitionOccupiedFineRoot",
-        "OccupiedRootTransition",
-        "ui.living.retention_capacity",
-        "RetentionCapacityReason"
-      ],
-      "paths": [
-        "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
-        "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json"
-      ],
-      "short_form_counterpart": null,
-      "no_counterpart_reason": "Not built in this PR: the short-form regular counterparts of the soak cost review (section 6, lever L6) were not among the levers the owner decided on 2026-12-17. Existing regular tests cover the same logic at small scale (see Docs/testing/soak-requirements-map.md); a scaled counterpart for this case is an open follow-up."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineSustainedOverlappingPartiesTakeRepeatedRootsAtTheConfiguredThreshold",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.SustainedRetention.cs",
-      "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineSustainedOverlappingPartiesTakeRepeatedRootsAtTheConfiguredThreshold"
-      ],
-      "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineSustainedOverlappingPartiesTakeRepeatedRootsAtTheConfiguredThreshold"
-      ],
-      "kind": "qualification",
-      "requirements": [
+        "R2",
+        "R3",
         "R4",
-        "R5",
-        "R6",
-        "R10"
+        "R5"
       ],
       "identifiers": [
-        "retention.occupied.v1",
         "fine.root.occupied.v2",
         "fine.store.v1",
         "fine.codec.v1",
-        "FineRetentionDue",
-        "TransitionOccupiedFineRoot",
-        "OccupiedRootTransition"
+        "TimedSaveWriter",
+        "BuildSave",
+        "RunningDungeon",
+        "SameSavedState"
       ],
       "paths": [
         "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
+        "Assets/_Project/Data/Production/Save/fine_store_limits.json",
         "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json"
       ],
-      "short_form_counterpart": null,
-      "no_counterpart_reason": "Not built in this PR: the short-form regular counterparts of the soak cost review (section 6, lever L6) were not among the levers the owner decided on 2026-12-17. Existing regular tests cover the same logic at small scale (see Docs/testing/soak-requirements-map.md); a scaled counterpart for this case is an open follow-up."
+      "short_form_counterpart": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineTimedSavesEveryTwoFiveOrTenSecondsGiveTheSameDungeon",
+      "no_counterpart_reason": null
     },
     {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineRetentionThresholdMeasurement",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.RetentionThreshold.cs",
-      "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineRetentionThresholdMeasurement"
-      ],
-      "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineRetentionThresholdMeasurement"
-      ],
-      "kind": "measurement",
-      "requirements": [
-        "R9"
-      ],
-      "identifiers": [
-        "retention.occupied.v1",
-        "fine.root.occupied.v2",
-        "fine.store.v1",
-        "fine.codec.v1",
-        "OccupiedRootTransition"
-      ],
-      "paths": [
-        "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
-        "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json"
-      ],
-      "short_form_counterpart": null,
-      "no_counterpart_reason": "Not built in this PR: the short-form regular counterparts of the soak cost review (section 6, lever L6) were not among the levers the owner decided on 2026-12-17. Existing regular tests cover the same logic at small scale (see Docs/testing/soak-requirements-map.md); a scaled counterpart for this case is an open follow-up."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineOccupiedRootGrowthPublishesEveryRootAndContinuesExactly",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.OccupiedRootMeasurements.cs",
-      "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineOccupiedRootGrowthPublishesEveryRootAndContinuesExactly"
-      ],
-      "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineOccupiedRootGrowthPublishesEveryRootAndContinuesExactly"
-      ],
-      "kind": "measurement",
-      "requirements": [
-        "R6",
-        "R7",
-        "R8"
-      ],
-      "identifiers": [
-        "retention.occupied.v1",
-        "fine.root.occupied.v2",
-        "fine.store.v1",
-        "fine.codec.v1",
-        "FineRetentionDue",
-        "TransitionOccupiedFineRoot",
-        "OccupiedRootTransition",
-        "fine.root.occupied_invalid"
-      ],
-      "paths": [
-        "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
-        "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json"
-      ],
-      "short_form_counterpart": null,
-      "no_counterpart_reason": "Not built in this PR: the short-form regular counterparts of the soak cost review (section 6, lever L6) were not among the levers the owner decided on 2026-12-17. Existing regular tests cover the same logic at small scale (see Docs/testing/soak-requirements-map.md); a scaled counterpart for this case is an open follow-up."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.cs",
-      "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens"
-      ],
-      "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens"
-      ],
-      "kind": "qualification",
-      "requirements": [
-        "R1"
-      ],
-      "identifiers": [
-        "ui.living.retention_capacity",
-        "RetentionCapacityReason",
-        "AcceptFineBootstrapObservation",
-        "ProcessFineNativeCut"
-      ],
-      "paths": [
-        "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json",
-        "Assets/_Project/Data/Production/Save/save_spatial_migration_limits.json"
-      ],
-      "short_form_counterpart": null,
-      "no_counterpart_reason": "Not built in this PR: the short-form regular counterparts of the soak cost review (section 6, lever L6) were not among the levers the owner decided on 2026-12-17. Existing regular tests cover the same logic at small scale (see Docs/testing/soak-requirements-map.md); a scaled counterpart for this case is an open follow-up."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsRootReopenAndContinueExactly",
+      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly",
       "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.StoredItems.cs",
       "edit_mode_names": [
-        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsRootReopenAndContinueExactly"
+        "DungeonBuilder.M0.EditorTools.Tests.H1F4RecoveryContract.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly"
       ],
       "play_mode_names_excluded": [
-        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsRootReopenAndContinueExactly"
+        "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly"
       ],
       "kind": "measurement",
       "requirements": [
-        "R6",
-        "R7",
-        "R8"
+        "R3",
+        "R4",
+        "R5"
       ],
       "identifiers": [
-        "retention.occupied.v1",
         "fine.root.occupied.v2",
         "fine.store.v1",
         "fine.codec.v1",
-        "FineRetentionDue",
-        "TransitionOccupiedFineRoot",
-        "OccupiedRootTransition",
-        "fine.root.occupied_invalid",
+        "TimedSaveWriter",
+        "BuildSave",
+        "RunningDungeon",
+        "SameSavedState",
         "HasNativeSchedule"
       ],
       "paths": [
@@ -281,26 +132,11 @@
         "Assets/_Project/Data/Production/Save/structural_content_removal_policy.json",
         "Assets/_Project/Resources/research_projects.json"
       ],
-      "short_form_counterpart": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutWithStorageFilledToTheRecordCapRootsReopensAndContinuesExactly",
+      "short_form_counterpart": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineFullLayoutWithStorageFilledToTheRecordCapSavesReopensAndContinuesExactly",
       "no_counterpart_reason": null
     }
   ],
   "reviewed_regular_long_timeouts": [
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineRootTransitionRecoversExactlyFromAnInterruptionAtEveryStage",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.SustainedRetention.cs",
-      "reason": "R11 and registry line 21: interruption at every durable H1 stage around a root. Measured 143 s in the retained campaign; the 3,600,000 ms Timeout is an upper bound. Regular tier."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineStaleAndCompetingRootPublicationsAreRefusedAndCaughtUp",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.SustainedRetention.cs",
-      "reason": "Stale validation and competing publications. Short. The 3,600,000 ms Timeout is an upper bound. Regular tier."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.EditMode.H1F4RecoveryIntegrationTests.H1FineRetentionThresholdIsBoundToTheRecoveryContextAndTheQueryIsReadOnly",
-      "file": "Assets/_Project/Tests/EditMode/H1F4RecoveryIntegrationTests.SustainedRetention.cs",
-      "reason": "Threshold binding. Short. The 1,800,000 ms Timeout is an upper bound. Regular tier."
-    },
     {
       "case": "DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonTwoFloorEditorProductionProfile",
       "file": "Assets/_Project/Editor/DungeonSpatial/Tests/LivingDungeonTwoFloorProductionProfileSceneTests.cs",

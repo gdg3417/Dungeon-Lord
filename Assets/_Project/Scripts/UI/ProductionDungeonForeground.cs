@@ -53,7 +53,7 @@ namespace DungeonBuilder.M0
         {
             var canonical = root?.SaveService.CanonicalSession;
             bool fine = canonical?.NativeFineContinuation != null;
-            bool observingReplay = replay != null || fineReplay != null;
+            bool observingReplay = replay != null;
             bool hide = IsEditing || fineRoomEditor != null || legacy || observingReplay || !root.ForegroundPresentationActive;
             var fineView = fine && !hide ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null;
             var view = fine ? null : root?.ForegroundActivity?.ForFloor(selectedFloor);
@@ -143,7 +143,7 @@ namespace DungeonBuilder.M0
                 foregroundLabelSize = Vector2.zero;
             }
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
-            if (fineReplay == null) world?.PresentFineForeground(fineView);
+            world?.PresentFineForeground(fineView);
             PresentForegroundPartyLabel();
         }
 

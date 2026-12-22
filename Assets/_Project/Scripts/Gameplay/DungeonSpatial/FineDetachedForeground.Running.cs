@@ -84,7 +84,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool SameSavedState(FineDetachedForeground other)
         {
             if (other == null || current != null || other.current != null || sequence != other.sequence ||
-                opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
+                visits.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
                 scheduleProfile != other.scheduleProfile || admitImmediately != other.admitImmediately ||
                 automaticMovement != other.automaticMovement || reversePartyEnumeration != other.reversePartyEnumeration ||
                 !confirmed.Clock.IsConfirmedBoundary || !other.confirmed.Clock.IsConfirmedBoundary ||

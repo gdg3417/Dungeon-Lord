@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ApparatusBytes = values[9]; ContinuityBytes = values[10]; ManifestBytes = values[11];
             HistoryReferences = values[12]; ExpeditionReferences = values[13]; FloorPageReferences = values[14];
             FloorPageEntries = values[15]; ClosureBytes = values[16]; StoreFiles = values[17];
-            QuarantineFiles = values[18]; ListEntries = values[19];
+            ListEntries = values[18];
         }
 
         public int TemplateBytes { get; }
@@ -40,7 +40,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int FloorPageEntries { get; }
         public int ClosureBytes { get; }
         public int StoreFiles { get; }
-        public int QuarantineFiles { get; }
         public int ListEntries { get; }
 
         internal int LargestRecordBytes => Math.Max(Math.Max(Math.Max(TemplateBytes, PrimaryBytes),
@@ -76,7 +75,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             "MaximumFloorPageBytes", "MaximumExpeditionBytes", "MaximumApparatusBytes", "MaximumContinuityBytes",
             "MaximumManifestBytes", "MaximumHistoryReferences", "MaximumExpeditionReferences",
             "MaximumFloorPageReferences", "MaximumFloorPageEntries", "MaximumClosureBytes", "MaximumStoreFiles",
-            "MaximumQuarantineFiles", "MaximumListEntries"
+            "MaximumListEntries"
         };
 
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
@@ -117,7 +116,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure(InvalidReason);
             var limits = new FineStoreLimits(values);
             if (limits.FloorPageEntries != FloorPageFanOut || limits.LargestRecordBytes > limits.ClosureBytes ||
-                limits.ManifestBytes > limits.ClosureBytes || limits.QuarantineFiles >= limits.StoreFiles)
+                limits.ManifestBytes > limits.ClosureBytes)
                 return Failure(InvalidReason);
             return new FineStoreLimitsLoadResult(limits, null);
         }

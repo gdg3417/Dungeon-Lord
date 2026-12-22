@@ -7,7 +7,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // Native record store fine.store.v1 (root format revision 2, sections 6 and 7; revision 3, sections 3 to 6).
     // Records are codec frames named by the lowercase hex SHA-256 of their bytes, in <save>.fine-records/.
     // A record has meaning only through a reference reachable from an H1-selected document; directory
-    // listing is used only by the sweep, GC and the capacity check and never decides a validation outcome.
+    // listing is used only by cleanup and the capacity check and never decides a validation outcome. The timed-save
+    // writer (FineTimedSaveWriter.cs) is the only code that writes records.
 
     /// <summary>
     /// The directory and lock operations the record store needs beyond <see cref="ISpatialMigrationFileSystem"/>
@@ -40,15 +41,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string DurabilityUnavailable = "fine.store.durability_unavailable";
         internal const string InUse = "fine.store.in_use";
         internal const string RecordInvalid = "fine.store.record_invalid";
-        // A record over its kind's approved byte limit at capture (revision 2, 9.2). The root is refused before
-        // anything is written; retention keeps signalling and play continues.
+        // A record over its kind's approved byte limit at capture (revision 2, 9.2). The save is refused before
+        // anything is written, and play goes on up to the limit on unsaved time.
         internal const string RecordLimit = "fine.store.record_limit";
         internal const string UnresolvedEvidence = "fine.store.unresolved_evidence";
         // A player-confirmed folder-set deletion was interrupted; only the explicit delete or reset workflow
         // may finish it (revision 3, 5.1 rule 4).
         internal const string DeletionPending = "fine.store.deletion_pending";
-        internal const string GcFailedDiagnostic = "fine.store.diagnostic.gc_failed";
-        internal const string QuarantinedDiagnostic = "fine.store.diagnostic.record_quarantined";
     }
 
     /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 1.</summary>
@@ -125,7 +124,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string DirectorySuffix = ".fine-records";
         internal const string LockName = ".session.lock";
         private const string TemporaryPrefix = ".tmp-";
-        private const string QuarantineInfix = ".quarantine-";
 
         internal static string StoreDirectory(string savePath) => savePath + DirectorySuffix;
         internal static string Record(string storeDirectory, FineRecordReference reference) =>
@@ -141,9 +139,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string BackupDocument = "document", BackupReceipt = "receipt";
         internal static string Temporary(string storeDirectory, long sequence, int index) =>
             Path.Combine(storeDirectory, TemporaryPrefix + Decimal(sequence) + "-" + Decimal(index));
-        internal static string Quarantine(string storeDirectory, string digestName, int index) =>
-            Path.Combine(storeDirectory, digestName + QuarantineInfix + Decimal(index));
-
         internal static bool IsDigestName(string name)
         {
             if (name == null || name.Length != 2 * FineCodec.DigestBytes) return false;
@@ -159,14 +154,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             string rest = name.Substring(TemporaryPrefix.Length);
             int dash = rest.IndexOf('-');
             return dash > 0 && IsCanonicalDecimal(rest.Substring(0, dash)) && IsCanonicalDecimal(rest.Substring(dash + 1));
-        }
-
-        internal static bool IsQuarantineName(string name)
-        {
-            if (name == null || name.Length <= 2 * FineCodec.DigestBytes + QuarantineInfix.Length) return false;
-            return IsDigestName(name.Substring(0, 2 * FineCodec.DigestBytes)) &&
-                string.CompareOrdinal(name, 2 * FineCodec.DigestBytes, QuarantineInfix, 0, QuarantineInfix.Length) == 0 &&
-                IsCanonicalDecimal(name.Substring(2 * FineCodec.DigestBytes + QuarantineInfix.Length));
         }
 
         private static bool IsCanonicalDecimal(string text)
@@ -417,211 +404,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return false;
             }
             catch { return true; }
-        }
-    }
-
-    internal enum FineStorePublicationOutcome { Published, StaleHead, RecoveryPending }
-
-    internal sealed class FineStorePublicationResult
-    {
-        internal FineStorePublicationResult(FineStorePublicationOutcome outcome, IReadOnlyList<string> diagnostics,
-            int written, int deleted)
-        { Outcome = outcome; Diagnostics = diagnostics; RecordsWritten = written; FilesDeleted = deleted; }
-        internal FineStorePublicationOutcome Outcome { get; }
-        internal IReadOnlyList<string> Diagnostics { get; }
-        internal int RecordsWritten { get; }
-        internal int FilesDeleted { get; }
-    }
-
-    /// <summary>What a root publication gives the store (revision 3, 3.1). The host owns the coordination
-    /// boundary, the lineage head, H1 recovery and the H1 commit with its validated readback.</summary>
-    internal interface IFineStorePublicationHost
-    {
-        /// <summary>Enters the publication coordination boundary; disposing leaves it.</summary>
-        IDisposable EnterCoordinationBoundary();
-        /// <summary>Step 4: the candidate's predecessor receipt is still the committed head.</summary>
-        bool CandidatePredecessorIsCommittedHead();
-        /// <summary>Step 5: a pending or prepared H1 receipt exists.</summary>
-        bool RecoveryObligationExists();
-        /// <summary>The root references of the active (committed) document, or none when it has no store
-        /// records. Read from disk by the host.</summary>
-        IReadOnlyList<FineRecordReference> ActiveRoots();
-        /// <summary>Step 9: stage, replace, validated readback (ending with the disk closure check through
-        /// <paramref name="disk"/>) and retirement. Throws on any failure, without retiring.</summary>
-        void CommitAndReadBack(DiskRecordResolver disk);
-    }
-
-    /// <summary>Steps 2 and 4 to 10 of the root publication sequence (revision 3, 3.1). Step 1, the
-    /// in-memory verification, is done by the caller before it constructs this.</summary>
-    internal sealed class FineStorePublication
-    {
-        private readonly string savePath;
-        private readonly string saveDirectory;
-        private readonly string storeDirectory;
-        private readonly ISpatialMigrationFileSystem files;
-        private readonly FineStoreLimits limits;
-
-        internal FineStorePublication(string savePath, ISpatialMigrationFileSystem files, FineStoreLimits limits)
-        {
-            this.savePath = savePath ?? throw new ArgumentNullException(nameof(savePath));
-            this.files = files ?? throw new ArgumentNullException(nameof(files));
-            this.limits = limits ?? throw new ArgumentNullException(nameof(limits));
-            saveDirectory = Path.GetDirectoryName(savePath);
-            storeDirectory = FineStorePaths.StoreDirectory(savePath);
-        }
-
-        internal DiskRecordResolver Disk => DiskRecordResolver.For(savePath, files, limits);
-
-        internal FineStorePublicationResult Publish(long sequence, IReadOnlyList<FineRecordReference> candidateRoots,
-            CandidateRecordResolver candidate, IFineStorePublicationHost host)
-        {
-            if (sequence < 0 || candidateRoots == null || candidate == null || host == null)
-                throw new ArgumentException("A store publication needs its sequence, candidate and host.");
-            // Candidate closure in memory first: its bounds are checked before anything is touched.
-            FineRecordClosure candidateClosure = FineRecordClosure.Compute(candidateRoots, candidate, limits);
-            IFineStoreFileSystem store = ProbeDurability();
-            var diagnostics = new List<string>();
-            using (host.EnterCoordinationBoundary())
-            {
-                if (!host.CandidatePredecessorIsCommittedHead())
-                    return new FineStorePublicationResult(FineStorePublicationOutcome.StaleHead, diagnostics, 0, 0);
-                if (host.RecoveryObligationExists())
-                    return new FineStorePublicationResult(FineStorePublicationOutcome.RecoveryPending, diagnostics, 0, 0);
-                FineRecordClosure active = FineRecordClosure.Compute(host.ActiveRoots() ?? Array.Empty<FineRecordReference>(),
-                    Disk, limits);
-                bool storeExists = store.DirectoryExists(storeDirectory);
-                if (storeExists) RequireContained(storeDirectory);
-                int deleted = storeExists ? Sweep(active.Names()) : 0;
-
-                // Step 6: capacity, before any write.
-                List<string> listing = storeExists ? List() : new List<string>();
-                var present = new HashSet<string>(StringComparer.Ordinal);
-                int quarantined = 0;
-                foreach (string path in listing)
-                {
-                    string name = Path.GetFileName(path);
-                    if (FineStorePaths.IsDigestName(name)) present.Add(name);
-                    else if (FineStorePaths.IsQuarantineName(name)) quarantined++;
-                }
-                int added = 0;
-                foreach (FineStoredRecord record in candidateClosure.Records)
-                    if (!present.Contains(record.Reference.Name)) added++;
-                if (listing.Count + added > limits.StoreFiles || quarantined > limits.QuarantineFiles)
-                    throw new FineStoreException(FineStoreReason.Capacity);
-
-                // Step 7: write new records.
-                if (!storeExists) store.CreateDirectoryContained(saveDirectory, storeDirectory);
-                RequireContained(storeDirectory);
-                HashSet<string> referencedBySelectable = active.Names();
-                int written = 0, index = 0;
-                foreach (FineStoredRecord record in candidateClosure.Records)
-                {
-                    if (present.Contains(record.Reference.Name) && referencedBySelectable.Contains(record.Reference.Name)) continue;
-                    written += WriteRecord(sequence, index++, record, referencedBySelectable, ref quarantined, diagnostics) ? 1 : 0;
-                }
-
-                // Step 8: re-read and hash every record of the candidate closure from disk.
-                DiskRecordResolver disk = Disk;
-                foreach (FineStoredRecord record in candidateClosure.Records) disk.Read(record.Reference);
-
-                // Step 9: H1 commit and validated readback, resolving every record from disk.
-                host.CommitAndReadBack(disk);
-
-                // Step 10: GC. A failure records a diagnostic and never undoes the commit.
-                try
-                {
-                    FineRecordClosure committed = FineRecordClosure.Compute(host.ActiveRoots() ?? Array.Empty<FineRecordReference>(),
-                        disk, limits);
-                    if (host.RecoveryObligationExists()) diagnostics.Add(FineStoreReason.GcFailedDiagnostic);
-                    else deleted += Sweep(committed.Names());
-                }
-                catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-                { diagnostics.Add(FineStoreReason.GcFailedDiagnostic); }
-                return new FineStorePublicationResult(FineStorePublicationOutcome.Published, diagnostics, written, deleted);
-            }
-        }
-
-        // Revision 2, 7.7 and revision 3, 3.1 step 2: refuse before writing anything when the injected file
-        // system cannot provide the H1 durability model.
-        private IFineStoreFileSystem ProbeDurability()
-        {
-            if (!(files is IFineStoreFileSystem store)) throw new FineStoreException(FineStoreReason.DurabilityUnavailable);
-            try { store.FlushDirectory(saveDirectory); }
-            catch (Exception exception) when (exception is IOException || exception is PlatformNotSupportedException ||
-                exception is UnauthorizedAccessException || exception is NotSupportedException)
-            { throw new FineStoreException(FineStoreReason.DurabilityUnavailable); }
-            return store;
-        }
-
-        private void RequireContained(string path)
-        {
-            if (!files.IsPathContainedWithoutRedirection(saveDirectory, path))
-                throw new FineStoreException(FineStoreReason.DurabilityUnavailable);
-        }
-
-        private List<string> List()
-        {
-            try { return new List<string>(files.EnumerateFiles(storeDirectory, "*", limits.StoreFiles)); }
-            catch (IOException) { throw new FineStoreException(FineStoreReason.Capacity); }
-        }
-
-        // The pre-write sweep (revision 3, 3.1 step 5) and GC (revision 2, 7.3) share one rule: delete only
-        // exact temporary names and digest names outside the closure; never a
-        // quarantined file, the lock, any other name, a subdirectory or a path reached through a reparse point.
-        // Nothing is deleted if the listing exceeds its cap.
-        private int Sweep(HashSet<string> keep)
-        {
-            List<string> listing = List();
-            var doomed = new List<string>();
-            foreach (string path in listing)
-            {
-                string name = Path.GetFileName(path);
-                bool candidate = FineStorePaths.IsTemporaryName(name) || FineStorePaths.IsDigestName(name) && !keep.Contains(name);
-                if (!candidate) continue;
-                if (!files.IsPathContainedWithoutRedirection(storeDirectory, path)) continue;
-                doomed.Add(path);
-            }
-            foreach (string path in doomed) files.DeleteFile(path);
-            return doomed.Count;
-        }
-
-        // Revision 2, 7.4: temporary write, no-clobber move, and the existing-name rule.
-        private bool WriteRecord(long sequence, int index, FineStoredRecord record, HashSet<string> referencedBySelectable,
-            ref int quarantined, List<string> diagnostics)
-        {
-            string target = FineStorePaths.Record(storeDirectory, record.Reference);
-            string temporary = FineStorePaths.Temporary(storeDirectory, sequence, index);
-            files.WriteAllBytesDurable(temporary, record.Bytes);
-            if (!files.Exists(target))
-            {
-                files.MoveSameDirectoryAtomic(temporary, target);
-                return true;
-            }
-            byte[] existing = files.ReadAllBytes(target);
-            if (FineCodec.DigestEquals(FineCodec.Sha256(existing), record.Reference.Digest))
-            {
-                files.DeleteFile(temporary);
-                return false;
-            }
-            if (referencedBySelectable.Contains(record.Reference.Name))
-                throw new FineStoreException(FineStoreReason.RecordInvalid);
-            if (quarantined >= limits.QuarantineFiles) throw new FineStoreException(FineStoreReason.Capacity);
-            string quarantine = NextQuarantine(record.Reference.Name);
-            files.MoveSameDirectoryAtomic(target, quarantine);
-            quarantined++;
-            diagnostics.Add(FineStoreReason.QuarantinedDiagnostic);
-            files.MoveSameDirectoryAtomic(temporary, target);
-            return true;
-        }
-
-        private string NextQuarantine(string digestName)
-        {
-            for (int n = 0; n < limits.StoreFiles; n++)
-            {
-                string path = FineStorePaths.Quarantine(storeDirectory, digestName, n);
-                if (!files.Exists(path)) return path;
-            }
-            throw new FineStoreException(FineStoreReason.Capacity);
         }
     }
 }

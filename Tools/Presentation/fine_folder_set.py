@@ -8,19 +8,14 @@ because the save opens without them.
 
   identity <save>            Verify the set, then print its identity.
   verify <save>              Check that every file the save needs is present and unaltered.
-  clear-quarantine <save>    List quarantined files and the code that confirms exactly that list. With
-                             --confirm <code> --receipts <existing directory>, delete them and write a receipt.
-                             The only writing command. Close the game first.
 
-verify is necessary, not sufficient. It reads frame headers and reference tables and hashes every record, and it
+The tool only reads. verify is necessary, not sufficient. It reads frame headers and reference tables and hashes every record, and it
 checks that a receipt pins the document. It does not decode payloads: only opening the save in the game proves that
 the save is fully valid. Exit codes: 0 success, 1 refused, 2 usage.
 """
 import argparse
 import base64
 import binascii
-from contextlib import contextmanager
-import datetime
 import hashlib
 import json
 import os
@@ -54,7 +49,6 @@ KINDS = {
 DIGEST = re.compile(r"[0-9a-f]{64}")
 DECIMAL = r"(?:0|[1-9][0-9]{0,18})"
 TEMPORARY = re.compile(rf"\.tmp-{DECIMAL}-{DECIMAL}")
-QUARANTINE = re.compile(rf"[0-9a-f]{{64}}\.quarantine-{DECIMAL}")
 LOCK = ".session.lock"
 PREVIOUS, PREVIOUS_RECEIPT, OPENED_BACKUP = ".previous", ".previous.receipt", ".opened-backup"
 BACKUP_NAMES = ("document", "receipt")
@@ -257,7 +251,7 @@ class FolderSet:
         kinds = {}
         for name in listing:
             kind = ("lock" if name == LOCK else "active" if name in records else "unreachable" if DIGEST.fullmatch(name) else
-                    "temporary" if TEMPORARY.fullmatch(name) else "quarantined" if QUARANTINE.fullmatch(name) else "unknown")
+                    "temporary" if TEMPORARY.fullmatch(name) else "unknown")
             kinds.setdefault(kind, []).append(name)
         identity = {"document": digest, "receipts": receipts, "records": sorted(records)}
         return {
@@ -337,80 +331,17 @@ class FolderSet:
                 raise Refused("the record set is over its limit")
         return sizes
 
-    def quarantined(self):
-        return [{"name": name, "bytes": (self.store / name).stat().st_size, "sha256": sha256((self.store / name).read_bytes())}
-                for name in self.listing() if QUARANTINE.fullmatch(name)]
-
-
-@contextmanager
-def session_lock(store):
-    """The game's own session lock: an exclusive open of .session.lock. Fails while the game has the save open."""
-    if sys.platform != "win32":
-        raise Refused("clearing quarantined files is supported on Windows only")
-    import ctypes
-    from ctypes import wintypes
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
-                                   wintypes.DWORD, wintypes.HANDLE]
-    kernel.CreateFileW.restype = wintypes.HANDLE
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    read_write, no_sharing, open_always, normal = 0xC0000000, 0, 4, 0x80
-    handle = kernel.CreateFileW(str(store / LOCK), read_write, no_sharing, None, open_always, normal, None)
-    if handle == wintypes.HANDLE(-1).value:
-        raise Refused(f"the save is in use: close the game first (Windows error {ctypes.get_last_error()})")
-    try:
-        yield
-    finally:
-        kernel.CloseHandle(handle)
-
-
-def clear_quarantine(save, confirm=None, receipts=None, limits=None):
-    folder = FolderSet(save, limits)
-    if not any(QUARANTINE.fullmatch(name) for name in folder.listing()):
-        folder.verify()
-        return {"status": "nothing-to-clear"}
-    if confirm is not None and (receipts is None or not Path(receipts).is_dir()):
-        raise Refused("--receipts must name an existing directory")
-    with session_lock(folder.store):
-        report = folder.verify()
-        if report["recovery_outstanding"]:
-            raise Refused("an interrupted publication is outstanding: open the save in the game first")
-        files = folder.quarantined()
-        code = sha256(canonical({"save": str(folder.save), "identity": report["identity"], "files": files}))
-        if confirm is None:
-            return {"status": "confirmation-required", "save": str(folder.save), "files": files, "confirm": code}
-        if confirm != code:
-            raise Refused("the confirmation code does not match the current list: nothing was deleted")
-        now = datetime.datetime.now(datetime.timezone.utc)
-        receipt = {"schema": 1, "operation": "clear-quarantine", "save": str(folder.save), "identity": report["identity"],
-                   "confirm": code, "started_utc": now.isoformat(), "files": files, "status": "started"}
-        path = Path(receipts) / f"clear-quarantine-{now:%Y%m%dT%H%M%S%fZ}-{code[:12]}.json"
-        with open(path, "x", encoding="utf-8") as stream:
-            json.dump(receipt, stream, indent=2)
-        for item in files:
-            (folder.store / item["name"]).unlink()
-        receipt["status"] = "cleared"
-        path.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
-        return {"status": "cleared", "files": files, "receipt": str(path)}
-
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("identity", "verify", "clear-quarantine"):
-        command = commands.add_parser(name)
-        command.add_argument("save")
-        if name == "clear-quarantine":
-            command.add_argument("--confirm")
-            command.add_argument("--receipts")
+    for name in ("identity", "verify"):
+        commands.add_parser(name).add_argument("save")
     options = parser.parse_args(arguments)
     try:
-        if options.command == "clear-quarantine":
-            result = clear_quarantine(options.save, options.confirm, options.receipts)
-        else:
-            result = FolderSet(options.save).verify()
-            if options.command == "identity":
-                result = {"identity": result["identity"], **result["parts"]}
+        result = FolderSet(options.save).verify()
+        if options.command == "identity":
+            result = {"identity": result["identity"], **result["parts"]}
     except (Refused, OSError) as error:
         print(json.dumps({"status": "refused", "reason": str(error)}, indent=2))
         return 1

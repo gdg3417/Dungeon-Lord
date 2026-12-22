@@ -54,9 +54,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             DetachedCompleteSaveContract.ParseValidateNativeReadback(opened.Session.GetCurrentBytes(), bench.Context, Proof(opened));
 
         static ExactCompleteSaveAtomicPersistence.TimedSaveWriter Writer(OccupiedRootBench bench, NativeCanonicalSaveResult opened) =>
-            new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(bench.Path, bench.Files, Held(bench.Path, bench.Files),
-                bench.Context.FineRootLimits.Store, bench.Limits,
-                ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(bench.Path, bench.Files), opened.Validation.FinePublication);
+            NativeWriter(bench.Path, bench.Files, opened, bench.Context);
 
         static FineNativeBootstrap.SavedDungeon BuildTimed(OccupiedRootBench bench, FineNativeBootstrap.RunningDungeon dungeon,
             FineAcceptedInputReceipt head, long wallSeconds = 0)
@@ -387,7 +385,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var writer = Writer(bench, opened);
             Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
             foreach (var record in shared) CollectionAssert.AreEqual(record.Bytes, File.ReadAllBytes(System.IO.Path.Combine(store, record.Reference.Name)));
-            Assert.That(Directory.GetFiles(store).Any(file => FineStorePaths.IsQuarantineName(System.IO.Path.GetFileName(file))), Is.False);
             Assert.That(Directory.GetFiles(store).Length, Is.EqualTo(saved.Records.Count + 1), "Only the records of the save and the session lock are left.");
             CollectionAssert.AreEqual(saved.Document, Reopen(bench).Session.GetCurrentBytes());
         }
@@ -425,7 +422,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         static FineLiveDungeon.PlayerAction Do(FineLiveDungeon live, FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null)
         {
-            var action = live.Request(kind, journal);
+            var action = live.Request(kind, journal, null, Paid);
             Until(live, () => action.State != FineLiveDungeon.ActionState.Waiting, kind.ToString());
             return action;
         }
@@ -491,7 +488,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string layout = live.Latest.Layout;
             Until(live, Building, "an automatic save being built");
             string room = FirstRoom(bench);
-            var first = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, Journal(bench, layout, BuyItems(bench, bench.First, StarterItems(room)).Command(1)));
+            var first = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, Journal(bench, layout, BuyItems(bench, bench.First, StarterItems(room)).Command(1)), null, Paid);
             Assert.That(first.MessageKey, Is.EqualTo("ui.living.save_pending").Or.Null);
             Until(live, () => first.State != FineLiveDungeon.ActionState.Waiting, "the action");
             Assert.That(first.State, Is.EqualTo(FineLiveDungeon.ActionState.Done), first.Reason);
@@ -503,7 +500,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             lock (gate)
             {
                 refused = live.Request(FineNativeBootstrap.PlayerActionKind.FloorActivation);
-                shell = live.Request(FineNativeBootstrap.PlayerActionKind.FloorShell);
+                shell = live.Request(FineNativeBootstrap.PlayerActionKind.FloorShell, null, null, Paid);
                 admit = live.Request(FineNativeBootstrap.PlayerActionKind.ManualAdmission);
             }
             Until(live, () => admit.State != FineLiveDungeon.ActionState.Waiting, "three actions");
@@ -559,7 +556,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Unknown), action.Reason);
                 Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.SaveUnknown));
                 Assert.That(live.StopMessageKey, Is.EqualTo("ui.living.save_unknown"));
-                Assert.That(live.Request(FineNativeBootstrap.PlayerActionKind.FloorShell).State, Is.EqualTo(FineLiveDungeon.ActionState.Refused));
+                Assert.That(live.Request(FineNativeBootstrap.PlayerActionKind.FloorShell, null, null, Paid).State, Is.EqualTo(FineLiveDungeon.ActionState.Refused));
                 live.Retry(); Thread.Sleep(500);
                 Assert.That(live.Status, Is.EqualTo(FineLiveDungeon.State.Stopped), "Still unknown.");
                 bench.Files.Timed = null;
@@ -696,7 +693,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var again = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(bench.Path, bench.Files, after.Session, bench.Context, bench.Profile);
             CollectionAssert.AreEqual(acknowledged, again.Read(), "The draft is still readable.");
             live = GoLive(bench, after, TimedSettings(interval: 7, step: 50, lag: 500), new LiveClock(1));
-            var action = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, acknowledged, again);
+            var action = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, acknowledged, again, Paid);
             Until(live, () => action.State != FineLiveDungeon.ActionState.Waiting, "the draft");
             Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Done), action.Reason);
             Assert.That(again.HasRetainedEvidence, Is.False, "An applied draft is removed.");

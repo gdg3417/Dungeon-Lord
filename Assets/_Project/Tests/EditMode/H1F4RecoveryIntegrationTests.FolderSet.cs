@@ -12,7 +12,7 @@ using Fixture = DungeonBuilder.M0.Tests.EditMode.DetachedCanonicalWriteAuthority
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    // Root format revision 3, P1 step 5: the store session lock on every native open, creation and publication
+    // Root format revision 3, P1 step 5: the store session lock on every native open, creation and save
     // (3.4), unresolved store evidence and the deletion tombstone (revision 2, 7.6), the disk closure check at
     // every readback (section 4, C2) and the folder-set deletion primitive (section 5).
     public partial class H1F4RecoveryIntegrationTests
@@ -132,7 +132,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal RecoveryRuntimeInputs Inputs;
             internal byte[] Manifest;
             internal Clock Wall = new Clock();
-            internal TimeService Time;
             internal string Receipt => Path + ".fine-input.receipt";
             internal string Store => Path + FineStorePaths.DirectorySuffix;
 
@@ -149,8 +148,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 s.Fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
                 s.Inputs = WithActiveMana(s.Fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
                 s.Manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
-                s.Time = new TimeService(new SimpleLogger(false), s.Inputs.Bootstrap.tickSeconds, 300, s.Wall,
-                    () => s.Wall.Seconds - 100d + s.Wall.Fraction / 10000000d);
                 return s;
             }
 
@@ -160,7 +157,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     LegacyGameplayConfigurationContract.SerializeCanonical(Inputs.Configuration),
                     Fixture.Profile.Canonical, Inputs.Occupancy, monsterRecovery: Inputs.Monsters);
                 context.BindRecoveryInputs(Inputs);
-                context.BindFineNative(Manifest, Time, rootLimits: FineRootTestLimits.Production);
+                context.BindFineNative(Manifest, rootLimits: FineRootTestLimits.Production);
                 return context;
             }
 
@@ -173,9 +170,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // Revision 3, 3.4 and section 10 item 7: a second session cannot take the lock, nothing opens or creates a
-        // native save without it, and a session that closed can no longer publish through its lease.
+        // native save without it, and a session that closed can no longer save.
         [Test]
-        public void H1FineStoreSessionLockGuardsOpenCreationAndEveryPublication()
+        public void H1FineStoreSessionLockGuardsOpenCreationAndEverySave()
         {
             var save = WindowsNativeSave.Prepare();
             var held = Held(save.Path, save.Files);
@@ -194,33 +191,30 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var context = save.NewContext();
             var opened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(save.Path, save.Files, context, save.Fixture.Profile, held);
             Assert.That(opened.IsSuccess, Is.True, opened.Reason);
-            save.Time.AdoptFineForeground(opened);
-            save.Wall.Fraction = 10001;
-            var observation = save.Time.CaptureForegroundObservation(opened.Session);
+            var writer = NativeWriter(save.Path, save.Files, opened, context);
+            var played = Play(save.Path, save.Files, opened, save.Fixture.Profile, 1).BuildSave(writer.Head, writer.Head.Wall, save.Fixture.Profile, () => { });
             byte[] document = File.ReadAllBytes(save.Path), receipt = File.ReadAllBytes(save.Receipt);
 
-            // The session closes: its lease can no longer publish, and the save keeps every byte.
+            // The session closes: neither its writer nor its editor can save, and the save keeps every byte.
+            void RefusesEverySave(string when)
+            {
+                Assert.That(writer.Write(played), Is.EqualTo(TimedSaveOutcome.Failed), when);
+                Assert.That(writer.Diagnostic, Is.EqualTo(FineStoreReason.InUse), when);
+                Assert.That(CommitDraft(save.Path, save.Files, opened, context, save.Fixture.Profile, FineNativeBootstrap.PlayerActionKind.Starter,
+                    StarterCommand("compat.floor.00"), null).Reason, Is.EqualTo(FineStoreReason.InUse), when);
+                CollectionAssert.AreEqual(document, File.ReadAllBytes(save.Path));
+                CollectionAssert.AreEqual(receipt, File.ReadAllBytes(save.Receipt));
+            }
             Release(save.Path);
-            var closed = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(save.Path, save.Files, opened.Session,
-                context, save.Fixture.Profile, observation);
-            Assert.That(closed.Reason, Is.EqualTo(FineStoreReason.InUse));
-            CollectionAssert.AreEqual(document, File.ReadAllBytes(save.Path));
-            CollectionAssert.AreEqual(receipt, File.ReadAllBytes(save.Receipt));
+            RefusesEverySave("closed");
 
-            // A later session takes the lock; the old lease stays refused, the new session publishes.
+            // A later session takes the lock; the old one stays refused, the new session saves.
             var later = Held(save.Path, save.Files);
-            var stale = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(save.Path, save.Files, opened.Session,
-                context, save.Fixture.Profile, observation);
-            Assert.That(stale.Reason, Is.EqualTo(FineStoreReason.InUse), "A lease opened under a released lock never publishes again.");
-            CollectionAssert.AreEqual(document, File.ReadAllBytes(save.Path));
+            RefusesEverySave("A session opened under a released lock never saves again.");
             var laterContext = save.NewContext();
             var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(save.Path, save.Files, laterContext, save.Fixture.Profile, later);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
-            save.Time.AdoptFineForeground(reopened);
-            save.Wall.Fraction = 20002;
-            var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(save.Path, save.Files, reopened.Session,
-                laterContext, save.Fixture.Profile, save.Time.CaptureForegroundObservation(reopened.Session));
-            Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
+            PlayAndSave(save.Path, save.Files, reopened, laterContext, save.Fixture.Profile, 1);
         }
 
         // Revision 2, 7.6 and revision 3, 5.1: without its document, a store holding any file other than the lock is
@@ -258,45 +252,36 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(again.IsSuccess, Is.True, again.Reason);
         }
 
-        // Revision 3, section 4 and section 10 item 4 (C2): a record that vanishes after the store's re-read and
-        // before H1's readback is caught by the readback's own disk closure check, not by an earlier cached
-        // validation. The publication is refused, the committed head and its receipt stay, and recovery reopens it.
+        // Revision 3, section 4 and section 10 item 4 (C2), as amended by the timed-save design, 3.2: every record is read
+        // back right after it is written, before the document is replaced. One that is missing or differs fails the save;
+        // the old save, its receipt and its records stay, and the same session saves again.
         [Test, Timeout(600000)]
-        public void H1FineRootReadbackThatFindsARecordMissingOnDiskRefusesAndDoesNotRetire()
+        public void H1FineASaveWhoseNewRecordCannotBeReadBackFailsAndKeepsTheOldSave([Values(true, false)] bool missing)
         {
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 4; step++) { bench.Admit(); bench.Observe(1); }
-            byte[] head = bench.Live.Session.GetCurrentBytes();
-            var transition = new FineNativeBootstrap.OccupiedRootTransition(head, bench.Context);
-            while (!transition.Continue(16)) { }
-            Assert.That(transition.Proves(head), Is.True);
-            string store = bench.Path + FineStorePaths.DirectorySuffix, receiptPath = bench.Path + ".fine-input.receipt";
-            var existing = new HashSet<string>(System.IO.Directory.Exists(store)
-                ? System.IO.Directory.GetFiles(store).Select(System.IO.Path.GetFileName) : Array.Empty<string>(), StringComparer.Ordinal);
-            byte[] receiptBefore = File.ReadAllBytes(receiptPath);
-            string deleted = null;
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            byte[] head = File.ReadAllBytes(bench.Path), receipt = File.ReadAllBytes(bench.Path + ".fine-input.receipt");
+            var writer = Writer(bench, bench.Live);
+            bench.Dungeon.Advance(bench.Dungeon.PlayedThrough + 1000, () => throw new InvalidOperationException());
+            var saved = BuildTimed(bench, bench.Dungeon, writer.Head);
+            string struck = null;
             bench.Files.AfterMutation = (operation, path) =>
             {
-                if (deleted != null || operation != "durable write" || !path.EndsWith(".fine-input.prepare", StringComparison.Ordinal)) return;
-                deleted = System.IO.Directory.GetFiles(store).Where(file => !existing.Contains(System.IO.Path.GetFileName(file)) &&
-                    FineStorePaths.IsDigestName(System.IO.Path.GetFileName(file))).OrderBy(file => file, StringComparer.Ordinal).First();
-                File.Delete(deleted);
+                if (struck != null || operation != "no-clobber move" || !FineStorePaths.IsDigestName(System.IO.Path.GetFileName(path))) return;
+                struck = path;
+                if (missing) File.Delete(path); else File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
             };
-            NativeCanonicalSaveResult rooted;
-            try { rooted = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(bench.Path, bench.Files, bench.Live.Session, bench.Context, bench.Profile, transition); }
+            try { Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Failed)); }
             finally { bench.Files.AfterMutation = null; }
-            Assert.That(deleted, Is.Not.Null, "A record of the new root was deleted after the store's re-read, before H1's readback.");
-            Assert.That(rooted.IsSuccess, Is.False, "The readback found a record missing on disk.");
-            CollectionAssert.AreEqual(head, File.ReadAllBytes(bench.Path), "The committed head stays.");
-            CollectionAssert.AreEqual(receiptBefore, File.ReadAllBytes(receiptPath), "The committed receipt is not replaced.");
-            Assert.That(File.Exists(bench.Path + ".fine-input.pending"), Is.True, "The staged receipt is not retired by the refused publication.");
-
-            // Recovery selects the committed head, whose records are all intact, and retires the refused stage.
-            var reopened = OpenHeld(bench.Path, bench.Files, bench.NewContext(null), bench.Profile);
-            Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
-            CollectionAssert.AreEqual(head, reopened.Session.GetCurrentBytes());
-            Assert.That(File.Exists(bench.Path + ".fine-input.pending"), Is.False);
-            TestContext.WriteLine($"C2 deleted={System.IO.Path.GetFileName(deleted)} reason={rooted.Reason}");
+            Assert.That(struck, Is.Not.Null);
+            CollectionAssert.AreEqual(head, File.ReadAllBytes(bench.Path));
+            CollectionAssert.AreEqual(receipt, File.ReadAllBytes(bench.Path + ".fine-input.receipt"));
+            var state = DirectoryState(directory);
+            CollectionAssert.AreEqual(head, Reopen(bench).Session.GetCurrentBytes());
+            RestoreDirectory(directory, state);
+            Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
+            CollectionAssert.AreEqual(saved.Document, Reopen(bench).Session.GetCurrentBytes());
         }
 
         // Revision 3, section 5 and section 10 items 5 and 6: deletion needs the lock, refuses an invalid folder set or
@@ -307,11 +292,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 4; step++) { bench.Admit(); bench.Observe(1); }
-            var transition = new FineNativeBootstrap.OccupiedRootTransition(bench.Live.Session.GetCurrentBytes(), bench.Context);
-            while (!transition.Continue(16)) { }
-            var rooted = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(bench.Path, bench.Files, bench.Live.Session, bench.Context, bench.Profile, transition);
-            Assert.That(rooted.IsSuccess, Is.True, rooted.Reason);
-            bench.Live = rooted; bench.Time.AdoptFineForeground(bench.Live);
             string path = bench.Path, directory = System.IO.Path.GetDirectoryName(path);
             string store = path + FineStorePaths.DirectorySuffix, receipt = path + ".fine-input.receipt";
             string tombstone = FineStorePaths.Tombstone(path);
@@ -331,14 +311,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Held(path, bench.Files);
             Assert.That(Assert.Throws<FineStoreException>(() => FineStoreSession.Acquire(path, bench.Files)).Reason,
                 Is.EqualTo(FineStoreReason.InUse));
-            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null), bench.Profile, null),
+            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(), bench.Profile, null),
                 Is.EqualTo(FineStoreReason.InUse));
             AssertSameState(valid, DirectoryState(directory));
 
             // An outstanding recovery obligation (registry line 15) refuses before anything is touched.
             File.WriteAllBytes(path + ".fine-input.pending", File.ReadAllBytes(receipt));
             var obligation = DirectoryState(directory);
-            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null), bench.Profile,
+            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(), bench.Profile,
                 Held(path, bench.Files)), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
             AssertSameState(obligation, DirectoryState(directory));
             File.Delete(path + ".fine-input.pending");
@@ -350,7 +330,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             damaged[damaged.Length / 2] ^= 0x5a;
             File.WriteAllBytes(corrupt, damaged);
             var invalid = DirectoryState(directory);
-            string refused = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null), bench.Profile,
+            string refused = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(), bench.Profile,
                 Held(path, bench.Files));
             Assert.That(refused, Is.Not.Null, "An invalid folder set is not deleted.");
             AssertSameState(invalid, DirectoryState(directory));
@@ -364,7 +344,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(crash, Is.LessThan(storeLimits.StoreFiles + 16));
                 RestoreDirectory(directory, valid);
                 var crashing = new CrashingStoreFileSystem(bench.Files, crash);
-                string reason = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, crashing, bench.NewContext(null),
+                string reason = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, crashing, bench.NewContext(),
                     bench.Profile, Held(path, crashing));
                 Release(path);
                 if (reason != null)
@@ -372,7 +352,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(crashing.Crashed, Is.True, $"Only the injected crash stops a valid deletion ({reason}).");
                     if (File.Exists(tombstone))
                     {
-                        Assert.That(OpenHeld(path, bench.Files, bench.NewContext(null), bench.Profile).Reason,
+                        Assert.That(OpenHeld(path, bench.Files, bench.NewContext(), bench.Profile).Reason,
                             Is.EqualTo(FineStoreReason.DeletionPending), $"crash {crash}");
                         Assert.That(DetachedCanonicalWriteAuthority.ResumeFineFolderSetDeletion(path, bench.Files, storeLimits,
                             bench.Profile, Held(path, bench.Files)), Is.Null, $"crash {crash}");
@@ -381,7 +361,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     else
                     {
                         AssertSameState(valid, DirectoryState(directory));
-                        Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(null),
+                        Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, bench.Files, bench.NewContext(),
                             bench.Profile, Held(path, bench.Files)), Is.Null, $"crash {crash}");
                     }
                     Release(path);
@@ -439,7 +419,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 12; step++) { bench.Admit(); bench.Observe(1); }
-            bench.Transition();
             var split = FinePrimarySegments.Segment(System.Text.Encoding.UTF8.GetBytes(bench.PrimaryText()), bench.Limits);
             Assert.That(split.Floors.Select(f => f.Id), Is.EquivalentTo(new[] { bench.First, bench.Second }));
             Assert.That(ContractJson.TryParse(split.Skeleton, bench.Limits, new SpatialIssueCollector(8), out var skeleton), Is.True);
@@ -505,14 +484,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.DoesNotThrow(() => bench.CaptureRoot(coordinator));
         }
 
-        // Revision 2, 13.2 item 8: a root whose record exceeds its approved limit is refused before anything is
-        // written. Retention keeps signalling that a root is due, and play continues.
+        // Revision 2, 13.2 item 8: a save whose record exceeds its approved limit is refused before anything is written.
+        // Play continues, and the same dungeon saves under the approved limits.
         [Test, Timeout(600000)]
-        public void H1FineRootOverARecordLimitIsRefusedAndPlayContinues()
+        public void H1FineASaveOverARecordLimitIsRefusedAndPlayContinues()
         {
             var bench = OccupiedRootBench.Build();
-            bool Due() => DetachedCanonicalWriteAuthority.FineRetentionDue(bench.Live.Session, bench.Context, bench.Profile);
-            for (int step = 0; !Due(); step++) { Assert.That(step, Is.LessThan(200)); bench.Admit(); bench.Observe(1); }
+            for (int step = 0; step < 12; step++) { bench.Admit(); bench.Observe(1); }
             string json = File.ReadAllText(FineStoreLimitsLoader.ProductionPath);
             string tight = System.Text.RegularExpressions.Regex.Replace(json, "\"MaximumExpeditionBytes\":[0-9]+", "\"MaximumExpeditionBytes\":1024");
             Assert.That(tight, Is.Not.EqualTo(json));
@@ -520,32 +498,34 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
             string directory = System.IO.Path.GetDirectoryName(bench.Path);
             var before = DirectoryState(directory);
-            var transition = new FineNativeBootstrap.OccupiedRootTransition(bench.Live.Session.GetCurrentBytes(),
-                bench.NewContext(bench.Time, new FineRootLimits(loaded.Limits, FineRootTestLimits.Bounds)));
-            var refused = Assert.Throws<FineStoreException>(() => { while (!transition.Continue(16)) { } });
+            var refused = Assert.Throws<FineStoreException>(() => SaveUnder(bench, new FineRootLimits(loaded.Limits, FineRootTestLimits.Bounds)));
             Assert.That(refused.Reason, Is.EqualTo(FineStoreReason.RecordLimit));
-            Assert.That(transition.Verified, Is.False);
             AssertSameState(before, DirectoryState(directory));
-            Assert.That(Due(), Is.True, "A root is still due.");
-            int inputs = bench.Reference.Inputs.Count;
+            long played = bench.Dungeon.PlayedThrough;
             bench.Admit(); bench.Observe(1);
-            Assert.That(bench.Reference.Inputs.Count, Is.GreaterThan(inputs), "Play continues.");
-            Assert.That(bench.Transition().Result.IsSuccess, Is.True, "The same state roots under the approved limits.");
+            Assert.That(bench.Dungeon.PlayedThrough, Is.GreaterThan(played), "Play continues, and the same dungeon saves.");
+        }
+
+        // The bench's dungeon as a running dungeon with other limits would save it.
+        static FineNativeBootstrap.SavedDungeon SaveUnder(OccupiedRootBench bench, FineRootLimits limits)
+        {
+            var context = bench.NewContext(limits);
+            var other = (FineNativeBootstrap.RunningDungeon)Activator.CreateInstance(typeof(FineNativeBootstrap.RunningDungeon), TimedAny, null,
+                new object[] { typeof(FineNativeBootstrap.RunningDungeon).GetField("state", TimedAny).GetValue(bench.Dungeon), context,
+                    (string)typeof(FineNativeBootstrap.RunningDungeon).GetField("id", TimedAny).GetValue(bench.Dungeon) }, null);
+            return BuildTimed(bench, other, ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(bench.Path, bench.Files));
         }
 
         // Revision 2, 13.1 on a real root with finished and live expeditions. History de-duplication: every history
         // entry is stored once and shared by the runtime and the admission bases. Write set: a finished expedition's
-        // record is not rewritten by the next root. Engine pin (D7): the canonical primary is JsonUtility text, so an
+        // record is not rewritten by the next save. Engine pin (D7): the canonical primary is JsonUtility text, so an
         // engine upgrade that changes that text is a root format change and must not pass unnoticed.
         [Test, Timeout(600000)]
         public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
         {
-            const string engine = "6000.3.2f1", pinned = "3ebe09165d20c715c8b721f9d12a936836a849be9e0b3cbd4b58fe2e68d0365c";
+            const string engine = "6000.3.2f1", pinned = "42e43df108fd08b0367c67cb3d1d1a9a6765261bf14c25db0fa362cf76d6102a";
             var bench = OccupiedRootBench.Build();
-            for (int step = 0; !DetachedCanonicalWriteAuthority.FineRetentionDue(bench.Live.Session, bench.Context, bench.Profile); step++)
-            { Assert.That(step, Is.LessThan(200)); bench.Admit(); bench.Observe(1); }
-            bench.Admit(); bench.Observe(1);
-            bench.Transition();
+            for (int step = 0; step < 49; step++) { bench.Admit(); bench.Observe(1); }
 
             // Random run and execution ids are masked; everything else is deterministic.
             string text = System.Text.RegularExpressions.Regex.Replace(bench.PrimaryText(), "[0-9a-f]{64}", "#");
@@ -581,7 +561,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(before, Is.Not.Empty);
             var written = before.Values.ToDictionary(name => name, name => File.GetLastWriteTimeUtc(System.IO.Path.Combine(bench.Path + FineStorePaths.DirectorySuffix, name)));
             for (int step = 0; step < 2; step++) { bench.Admit(); bench.Observe(1); }
-            bench.Transition();
             var after = Finished();
             foreach (var expedition in before)
             {
@@ -610,21 +589,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
             for (int step = 0; step < 12; step++) { bench.Admit(); bench.Observe(1); }
             string directory = System.IO.Path.GetDirectoryName(bench.Path);
             var before = DirectoryState(directory);
-            byte[] head = bench.Live.Session.GetCurrentBytes();
             // The save's two floors are one element more than this limit allows.
-            var tight = new FineNativeBootstrap.OccupiedRootTransition(head, bench.NewContext(bench.Time, Limit(1)));
-            Assert.That(Assert.Throws<FineCodecException>(() => { while (!tight.Continue(16)) { } }).Reason, Is.EqualTo(FineCodec.InvalidReason));
-            Assert.That(tight.Verified, Is.False);
+            Assert.That(Assert.Throws<FineCodecException>(() => SaveUnder(bench, Limit(1))).Reason, Is.EqualTo(FineCodec.InvalidReason));
             AssertSameState(before, DirectoryState(directory));
 
-            var raised = new FineNativeBootstrap.OccupiedRootTransition(head, bench.NewContext(bench.Time, Limit(512)));
-            while (!raised.Continue(16)) { }
-            bench.Transition();
-            byte[] rooted = bench.Live.Session.GetCurrentBytes();
-            CollectionAssert.AreEqual(rooted, raised.Candidate, "The limit is not part of the format.");
-            var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time, Limit(512)), bench.Profile);
-            Assert.That(opened.IsSuccess, Is.True, opened.Reason);
-            CollectionAssert.AreEqual(rooted, opened.Session.GetCurrentBytes());
+            var raised = SaveUnder(bench, Limit(512));
+            CollectionAssert.AreEqual(SaveUnder(bench, production).Document, raised.Document, "The limit is not part of the format.");
+            Assert.That(Writer(bench, bench.Live).Write(raised), Is.EqualTo(TimedSaveOutcome.Done));
+            foreach (var limits in new[] { Limit(512), production })
+            {
+                var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(limits), bench.Profile);
+                Assert.That(opened.IsSuccess, Is.True, opened.Reason);
+                CollectionAssert.AreEqual(raised.Document, opened.Session.GetCurrentBytes());
+            }
         }
 
         static void AssertSameState(Dictionary<string, byte[]> expected, Dictionary<string, byte[]> actual)
@@ -633,9 +610,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (var pair in expected) CollectionAssert.AreEqual(pair.Value, actual[pair.Key], pair.Key);
         }
 
-        // Revision 2, section 10: a native save is one folder set. A copy of the whole set, taken with no publication
+        // Revision 2, section 10: a native save is one folder set. A copy of the whole set, taken with no save
         // running, opens as exactly the same save and continues identically. A set mixed from two moments is refused
-        // with every byte kept, in both directions: a root's cleanup removes the records only the older document used.
+        // with every byte kept, in both directions: a save's cleanup removes the records only the older document used.
         [Test, Timeout(600000)]
         public void H1FineFolderSetCopyOpensExactlyAndAMixedSetIsRefused()
         {
@@ -643,18 +620,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
             void Play(int steps) { for (int step = 0; step < steps; step++) { bench.Admit(); bench.Observe(1); } }
             string directory = System.IO.Path.GetDirectoryName(bench.Path);
             Play(12);
-            var first = bench.Transition();
-            Assert.That(first.NewRecords, Is.EqualTo(first.Store.Records.Count), "The first root writes every record it references.");
             var older = DirectoryState(directory);
-            Play(4);
-            var second = bench.Transition();
-            Assert.That(second.NewRecords, Is.GreaterThan(0).And.LessThan(second.Store.Records.Count), "Unchanged records are not rewritten.");
-            Assert.That(second.NewRecordBytes, Is.LessThan(second.Store.Bytes));
-            TestContext.WriteLine($"STORE first {first.NewRecords}/{first.NewRecordBytes}B {first.Store}");
-            TestContext.WriteLine($"STORE second {second.NewRecords}/{second.NewRecordBytes}B {second.Store}");
+            Play(3);
+            bench.Admit();
+            bench.Dungeon.Advance(bench.Dungeon.PlayedThrough + 1000, () => throw new InvalidOperationException());
+            var report = bench.Save();
+            Assert.That(report.NewRecords, Is.GreaterThan(0).And.LessThan(report.Store.Records.Count), "Unchanged records are not rewritten.");
+            Assert.That(report.NewRecordBytes, Is.LessThan(report.Store.Bytes));
+            TestContext.WriteLine($"STORE {report}");
             var newer = DirectoryState(directory);
 
             var copy = bench.Twin();
+            copy.Saves = true;
             CollectionAssert.AreEquivalent(newer.Keys, DirectoryState(System.IO.Path.GetDirectoryName(copy.Path)).Keys);
             for (int step = 0; step < 3; step++)
             {
@@ -669,7 +646,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             void Refused(Dictionary<string, byte[]> set, string what)
             {
                 RestoreDirectory(directory, set);
-                var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time), bench.Profile);
+                var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(), bench.Profile);
                 Assert.That(opened.IsSuccess, Is.False, what);
                 AssertSameState(set, DirectoryState(directory));
             }
@@ -690,7 +667,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (var set in new[] { older, newer })
             {
                 RestoreDirectory(directory, set);
-                var whole = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time), bench.Profile);
+                var whole = OpenHeld(bench.Path, bench.Files, bench.NewContext(), bench.Profile);
                 Assert.That(whole.IsSuccess, Is.True, whole.Reason);
                 CollectionAssert.AreEqual(set[System.IO.Path.GetFileName(bench.Path)], whole.Session.GetCurrentBytes());
             }

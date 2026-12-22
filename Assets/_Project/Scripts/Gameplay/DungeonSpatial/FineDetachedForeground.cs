@@ -631,7 +631,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long TotalTicks => confirmed.Runtime.totalTicks;
         internal double? PaidResearchUnits => confirmed.Runtime.researchProgress?.ProgressUnits;
         internal FineOuterTime ProcessedThrough => confirmed.Clock.ProcessedThrough;
-        internal int LastPromotedEventCount { get; private set; }
         internal FineOuterTime AcceptedThrough => confirmed.Clock.AcceptedThrough;
         internal long? ClosedThrough => confirmed.Clock.ClosedThrough;
         // The owner-facing view reads one confirmed cut. Timed targets describe
@@ -652,19 +651,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineOuterTime TransferDue { get; }
             internal IReadOnlyList<(FineMotion.ActorDefinition Body, FineMotion.ObservedTransit? Transit, bool Held)> Actors { get; }
             internal IReadOnlyList<FineCell> CorpseCells { get; }
-
-            internal bool SamePresentation(FloorObservation other) =>
-                other != null && AdmittedAt.Equals(other.AdmittedAt) && Sequence == other.Sequence &&
-                ProtectedRetreat == other.ProtectedRetreat && WaitingForDestination == other.WaitingForDestination &&
-                LandingBlocked == other.LandingBlocked && CombatPending == other.CombatPending &&
-                CollectionPending == other.CollectionPending && RetreatProgress == other.RetreatProgress &&
-                CarriedLoot == other.CarriedLoot && AdmittedMembers == other.AdmittedMembers &&
-                TransferDue.Equals(other.TransferDue) && CorpseCells.SequenceEqual(other.CorpseCells) &&
-                Actors.Count == other.Actors.Count && Actors.Zip(other.Actors, (left, right) =>
-                    left.Body.Id == right.Body.Id && left.Body.Adventurer == right.Body.Adventurer &&
-                    left.Body.Anchor.Equals(right.Body.Anchor) && left.Body.Orientation == right.Body.Orientation &&
-                    left.Body.Health == right.Body.Health && left.Body.Mask.Offsets.SequenceEqual(right.Body.Mask.Offsets) &&
-                    left.Held == right.Held && Nullable.Equals(left.Transit, right.Transit)).All(equal => equal);
 
             private FloorObservation(FineOuterTime processedAt, Expedition party)
             {
@@ -697,43 +683,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!RootCurrent()) throw new InvalidOperationException(Invalid);
             return FloorObservation.FromConfirmed(this, floor);
-        }
-
-        internal sealed class NativeReplayFrame
-        {
-            internal FineOuterTime At { get; }
-            internal string FloorId { get; }
-            internal FloorObservation Occupied { get; }
-            internal IReadOnlyList<FineMotion.ActorDefinition> FinalBodies { get; }
-            internal string Outcome { get; }
-            internal int ExtractedLoot { get; }
-            internal bool Terminal => Outcome != null;
-
-            internal NativeReplayFrame(string floor, FloorObservation occupied)
-            { FloorId = floor; At = occupied.ProcessedAt; Occupied = occupied; }
-
-            internal NativeReplayFrame(string floor, TerminalReceipt terminal, FineMotion.ActorDefinition[] bodies)
-            {
-                FloorId = floor; At = terminal.At; Outcome = terminal.Reason; ExtractedLoot = terminal.ExtractedLoot;
-                FinalBodies = Array.AsReadOnly((FineMotion.ActorDefinition[])bodies.Clone());
-            }
-        }
-
-        internal SavedSpatialFloor CopyNativeReplayFloor(string floor)
-        {
-            RequireIdle();
-            return CanonicalSpatialSaveContracts.CopyFloor(
-                confirmed.Runtime.spatialFloors.Single(item => item.FloorInstanceId == floor));
-        }
-
-        internal NativeReplayFrame CaptureNativeReplayFrame(int run)
-        {
-            if (owner != null) throw new InvalidOperationException(Invalid);
-            RequireIdle();
-            if (!confirmed.Expeditions.TryGetValue(run, out var party)) return null;
-            string floor = visits[party.FloorOrdinal].Floor;
-            return party.CompletedRun != null ? new NativeReplayFrame(floor, party.CompletedRun, party.FinalBodies) :
-                new NativeReplayFrame(floor, ObserveConfirmedFloor(floor));
         }
 
         internal FineMotion.ActorDefinition[] Roster => RosterFor(sequence);
@@ -775,9 +724,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineDetachedForeground(owner, time, root, lineage, owned, context, runtime, rows, manifest, placement, admitImmediately, automaticMovement);
         }
 
-        // Cold reconstruction has no live session or observation capability.
-        // Its only starting point is the independently validated native genesis.
-        internal static FineDetachedForeground OpenNativeEmptyReplay(DetachedCompleteSaveValidationResult genesis,
+        // A native dungeon has no live session or observation capability here.
+        // Its only starting point is an independently validated floorless primary.
+        internal static FineDetachedForeground OpenNativeEmpty(DetachedCompleteSaveValidationResult genesis,
             DetachedCurrentTargetValidationContext context, byte[] manifest)
         {
             if (genesis?.FinePublication?.Sequence != 1 || genesis.State.Floors.Length != 0 ||
@@ -814,21 +763,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed.FundingRevision = funding;
         }
 
-        // Prepare the ordinary coordinator from a validated native publication.
-        // This detached entry point grants neither a live clock nor authority to save occupied cuts.
-        internal static FineDetachedForeground PrepareNativeAdmission(NativeCanonicalSaveResult reopened,
-            DetachedCurrentTargetValidationContext context)
-        {
-            if (reopened?.IsSuccess != true || reopened.Validation?.FinePublication == null)
-                throw new InvalidOperationException(Invalid);
-            var session = reopened.Session;
-            var owned = session.ValidateForegroundPredecessor(context, out var predecessor);
-            if (predecessor == null) throw new InvalidOperationException(Invalid);
-            return PrepareNativeAdmission(owned, context);
-        }
-
+        // Prepare the ordinary coordinator, with its compiled layout, from a validated native save.
         internal static FineDetachedForeground PrepareNativeAdmission(DetachedCompleteSaveValidationResult owned,
-            DetachedCurrentTargetValidationContext context, string visitorOrigin = null)
+            DetachedCurrentTargetValidationContext context, string visitorOrigin)
         {
             var publication = owned?.FinePublication;
             if (publication == null || publication.Execution != null ||
@@ -848,6 +785,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 visitorOrigin: visitorOrigin);
         }
 
+        // Accepts time without running it. Play uses RunTo; the test that runs every event twice uses this.
         internal void ReplayNativeHorizon(long through)
         {
             if (owner != null) throw new InvalidOperationException(Invalid);
@@ -917,7 +855,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal TrapApparatusState NativeApparatus => confirmed.Apparatus;
         internal MonsterContinuityState NativeContinuity => confirmed.Continuity.Copy();
 
-        // This commitment is regenerated from the input reference. It cannot restore
+        // This commitment is regenerated from the restored dungeon. It cannot restore
         // execution or supply a command; each runtime owner remains authoritative.
         private string NativeExecutionIdentity(State s) => RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
         {
@@ -1591,7 +1529,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             RequireInputBoundary();
             var next = confirmed.Fork();
             var expedition = Admit(next, next.Clock.ProcessedThrough, nativePredecessor: nativePredecessor);
-            transcript.Add(new Input(expedition.Sequence));
+            // Only a detached expedition keeps its inputs. A native dungeon is saved as its state.
+            if (owner != null) transcript.Add(new Input(expedition.Sequence));
             confirmed = next;
             return expedition.Sequence;
         }
@@ -1622,7 +1561,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void RequireInputBoundary()
         {
             RequireIdle();
-            ReserveTranscriptInput();
+            if (owner != null) ReserveTranscriptInput();
             if (!confirmed.Clock.ProcessedThrough.Equals(confirmed.Clock.AcceptedThrough))
                 throw new InvalidOperationException("fine.foreground.owed_prefix");
         }
@@ -1873,7 +1812,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException("fine.foreground.invalid_delta");
             }
             confirmed = expected;
-            LastPromotedEventCount = tx.Applied;
             current = null;
             return true;
         }

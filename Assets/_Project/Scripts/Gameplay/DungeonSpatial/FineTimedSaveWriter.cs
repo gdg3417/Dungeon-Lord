@@ -169,7 +169,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     foreach (string path in files.EnumerateFiles(store, "*", storeLimits.StoreFiles))
                     {
                         string name = Path.GetFileName(path);
-                        if (FineStorePaths.IsTemporaryName(name) || FineStorePaths.IsDigestName(name) && !used.Contains(name)) files.DeleteFile(path);
+                        if ((FineStorePaths.IsTemporaryName(name) || FineStorePaths.IsDigestName(name) && !used.Contains(name)) &&
+                            files.IsPathContainedWithoutRedirection(store, path)) files.DeleteFile(path);
                     }
                 }
                 catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { Diagnostic = error.Message; }

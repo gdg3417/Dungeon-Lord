@@ -9,9 +9,8 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     // fine.root.occupied.v2 coordinator manifest and records (root format revision 2, as amended by
-    // revision 3). It captures the complete detached validator coordinator at a confirmed boundary,
-    // restores it strictly from records resolved through the given source, and proves restoration equal
-    // to the causal replay it came from. It never restores a live foreground capability: owner, time and
+    // revision 3). It captures the complete detached coordinator at a confirmed boundary, restores it
+    // strictly from records resolved through the given source, and compares two of them. It never restores a live foreground capability: owner, time and
     // lease stay absent.
     internal sealed partial class FineDetachedForeground
     {
@@ -31,7 +30,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         // The manifest fields the native bootstrap owns: the floorless template and the confirmed primary
-        // (canonical bytes), the prior root and transcript digests, the replay boundary and the closed horizon.
+        // (canonical bytes), the prior root and reference digests, the next run and the closed horizon.
         internal sealed class RootManifestInput
         {
             internal byte[] Template, Primary;
@@ -859,11 +858,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Complete equivalence of two detached coordinators at a confirmed boundary:
         // the confirmed state, compiled visits, regenerated admission captures and
         // current obligations, and every coordinator field that shapes the future.
-        // The opening transcript is provenance, not state, and is not compared.
+        // What visits derive their identity from counts only once a layout is prepared, which sets it anew.
+        // The wider form with the text of the runtime; saves use SameSavedState, and a test keeps both.
         internal bool SameOccupiedState(FineDetachedForeground other)
         {
             if (other == null || current != null || other.current != null || sequence != other.sequence ||
-                opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
+                visits.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
                 scheduleProfile != other.scheduleProfile || admitImmediately != other.admitImmediately ||
                 automaticMovement != other.automaticMovement || reversePartyEnumeration != other.reversePartyEnumeration ||
                 !confirmed.Clock.IsConfirmedBoundary || !other.confirmed.Clock.IsConfirmedBoundary ||
