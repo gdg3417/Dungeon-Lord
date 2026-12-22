@@ -1,0 +1,173 @@
+# Requirement checklist
+
+Every required item and test from [revision 2](Root-Format-Design-Revision-2-2026-12-18.md), [revision 3](Root-Format-Design-Revision-3-2026-12-18.md), the [independent review](Root-Format-Design-Review-2026-12-18.md), the [check of revision 2](Root-Format-Design-Revision-2-Check-2026-12-18.md) and the owner decisions, with the code and test that satisfies it. Started 2026-12-21 because steps 4 and 5 had been reported complete with required items missing.
+
+**Status values.** *Done*: implemented, and the named test covers it. *Pending*: due in a later step of this PR. *Deferred*: assigned to a later slice or PR by the approved design. A test counts as passed only where the pull request's results table lists its commit.
+
+**Paths.** Code is in `Assets/_Project/Scripts/Gameplay/DungeonSpatial/`, tests in `Assets/_Project/Tests/EditMode/`, tools in `Tools/Presentation/`. Test classes are shortened:
+
+| Short | File |
+| --- | --- |
+| Codec | `FineCodecTests.cs` |
+| Runtime | `FineRuntimeCodecTests.cs` |
+| Records | `FineRootRecordsTests.cs` |
+| Store | `FineRecordStoreTests.cs` (in-memory file system) |
+| Windows | `FineRecordStoreTests.cs`, class `FineRecordStoreWindowsTests` (real file system) |
+| Set | `H1F4RecoveryIntegrationTests.FolderSet.cs` (real native saves) |
+| H1 | the other `H1F4RecoveryIntegrationTests*.cs` files (real native saves) |
+| Tool | `test_fine_folder_set.py`, `test_development_storage.py` |
+
+`H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation` and `H1FineEmptyRootColdTransitionPreservesOwedTickAndPrefix` are named cases of the method `H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis`.
+
+## 1. Summary
+
+Sections 2 to 7 list 98 items: 89 done, 7 pending, 2 deferred, none missing. Section 8 lists the step 10 measurements, which overlap the pending items.
+
+- **Pending.** Step 10: the half-limit check, the synthetic five-floor partition test, the adverse five-floor guard, the synthetic 500-floor test and the boundary duration. Step 11 and the merge candidate: the independent review and the fresh soak tier.
+- **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy (activation PR 2).
+- **Done here, with a later part.** Splitting continuity and apparatus by floor (P2), the shared evidence probe and the wiring of the deletion (both activation PR 2).
+- **Missing until 2026-12-21.** The rows that say "added 2026-12-21", "extended 2026-12-21" or "corrected 2026-12-21" were missing or incomplete when steps 4 and 5 were first reported complete. They are in `c4bc70f1`, `f4d21321` and the commit that adds this file.
+- **How it was checked.** A script confirmed that every test and file named here exists. Whether each test really covers its requirement is the implementer's own reading, for the independent review to confirm.
+
+## 2. Owner decisions
+
+| Item | Source | Status | Code | Test or evidence |
+| --- | --- | --- | --- | --- |
+| Split the root now; segment the save primary before public release | Review decision 2 | Done; the later split is deferred to P2 | `FineRootRecords.cs`, `FinePrimarySegments.cs` | Registry, "Before public release" |
+| Record store beside the save | Review decision 3 | Done | `FineRecordStore.cs` | Store and Set tests below |
+| Active document stays at 1,376,846 bytes | Review decision 5 | Done | Unchanged `save_spatial_migration_limits.json` | H1 `H1FineRetentionThresholdMeasurement` (soak, pending) |
+| Approved record, count, closure and file limits | Revision 2 decision 2 | Done | `fine_store_limits.json`, `FineStoreLimits.cs` | Codec `ProductionStoreLimitsLoadWithTheApprovedValues`, `StoreLimitsRefuseDeviations` |
+| Stop if a record kind measures above half its limit | Revision 2 decision 2 | Pending, step 10 | | |
+| Folder-set wording in the retention decision and operations document | Review decision 6 | Done | Both documents | |
+| Storage tooling change inside this PR, after PR #289 | Review decision 6 | Done | `development_storage.py` | Section 7 |
+| An unopenable save cannot be deleted | Revision 2 decision 3 | Done | `DeleteFineFolderSet` in `DetachedCanonicalWriteAuthority.cs` | Set `H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint` |
+| Continuity and apparatus stay global, with reasons | Revision 3 decision, option B | Done | `FinePrimarySegments.DeclaredGlobal` | Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
+| `fineRoomPlacements` ordered by floor, then assignment (schema 24 only) | Revision 3 decision, option R | Done | `FinePrimarySegments.Members` | Records `PrimarySegmentationRefusesFloorsOutOfEachMembersOrder` |
+| Structure ids start with their floor's id | Revision 3 decision | Done | `StructuralInvestment.NativeFloorPrefixRefusal` | Records `StructuralInvestmentIdsMustStartWithTheirOwnFloorsId` |
+| Two floors in both activation PRs | 2026-12-18 decision | Done | `NativeFloorCapacity` | Records `ARootManifestWithMoreThanTwoFloorsIsRefusedAndTwoAreRead` |
+| Independent review of the implemented code | Decisions 1 and 4 | Pending, step 11 and merge candidate | | |
+
+## 3. Codec
+
+| Item | Source | Status | Code | Test or evidence |
+| --- | --- | --- | --- | --- |
+| Frame layout, strict header, codec version | Rev 2, 4.1 | Done | `FineCodec.cs` | Codec `GoldenFrameMatchesTheIndependentEncodingAndRoundTrips`, `HeaderMismatchesAreRefused` |
+| Reference table equals the payload's references | Rev 2, 4.1 | Done | `FineCodecReader` | Codec `TheReferenceTableMustEqualThePayloadReferences` |
+| Rule 1, aliasing | Rev 2, 4.2 | Done, with approved deviations D-1 and D-2 (see the pull request) | `FineCodecCapture` | Runtime `CaptureRefusesWhatTheCodecCannotRestoreExactly`; Records `OnlyAZeroLengthArrayMayBeSharedInACapture`, `ASharedEmptyArrayRestoresToTheSameEncodingAndASharedNonEmptyArrayIsRefused`, `ASharedObjectAcrossTheRecordsOfOneRuntimeIsRefused`, `LatestOutcomeThatIsTheLastHistoryEntryIsReconnectedAndAnyOtherIsWrittenInFull` |
+| Rule 2, no normalization on decode | Rev 2, 4.2 | Done | `CheckCanonicalCorridor` | Runtime `CaptureRefusesWhatTheCodecCannotRestoreExactly` |
+| Rule 3, exact types, no polymorphic positions | Rev 2, 4.2 | Done | `FineCodecCapture`, `FineCodecGenerator.cs` | Same test; the generator throws |
+| Rule 4, enums and flags | Rev 2, 4.2 | Done | `FineCodecWriter.Enum`, `Flags` | Codec `PrimitiveDomainsAreStrict` |
+| Rule 5, invalid strings refused; every string field records its source | Rev 2, 4.2 | Done | `FineCodecGenerator.StringSource` | Codec `CaptureRefusesValuesTheCodecCannotCarryExactly` |
+| Rule 6, a bound for every collection field, checked before allocation | Rev 2, 4.2 | Done, with approved deviation D-3 (section 9) | `fine_codec_schema_v1.json`, `FineCodecBounds` | Runtime `ReaderBoundsAreEnforcedBeforeAllocation`; Set `H1FineAListOverTheConfiguredLimitIsRefusedAndRaisingTheLimitKeepsTheFormat` |
+| Rule 7, the codec's own string length prefix | Rev 2, 4.2 | Done | `FineCodec.cs` | Codec `StringsUseTheCodecsOwnFourBytePrefixIncludingTheKind` |
+| Dictionary and set keys strictly ascending | Rev 2, 4.2 | Done | `FineCodecReader.RequireAscending` | Codec `KeysMustBeOrdinalStrictlyAscending` |
+| Schema table, generator, no drift | Rev 2, 4 | Done | `FineCodecGenerator.cs` | Runtime `GeneratedOutputsMatchTheGenerator` |
+| Every runtime field encoded, declared absent or justified | Rev 2, 13.1 | Done | `FineExactRuntime.cs` | H1 `EveryRuntimeFieldIsSerializedCarriedOrJustified` |
+| Rewards and `NativeExecutionIdentity` in the codec | Rev 2, 4.3 | Done | `FineRuntimeCodec.Rewards` | Runtime `RewardsRoundTripExactlyAndRefuseAnythingElse` |
+| Forks through the codec; a root is captured from the causal coordinator, never from a fork (D8) | Rev 2, 12.1 | Done | `CopyRuntime`, `RecordExactRuntime` | H1 `NestedNullsAreRestoredExactlyByTheRootAndByEveryFork`, `ImportDropsHostOnlyMembersAndACoordinatorForkRefusesThem` |
+| `FineExactRuntime` table retired, `Difference` kept (D9) | Rev 2, 4.5 | Done | `FineExactRuntime.cs` | H1 `OccupiedRootRuntimeRecordIsBitExactWhereTheCodecIsNot` |
+| `link.xml` preserves the 54 runtime types | Rev 2, 4.5 | Done | `Assets/_Project/link.xml` | Runtime `GeneratedOutputsMatchTheGenerator` |
+| Codec check inside a Windows player | Rev 2, 4.5 and 13.2 item 10 | Deferred to A5. It gates activation, not this PR's merge | | |
+
+## 4. Root, records and segmentation
+
+| Item | Source | Status | Code | Test or evidence |
+| --- | --- | --- | --- | --- |
+| Eleven record kinds | Rev 2, 4.4 | Done | `FineRecordKind` | Records `MainRootRecordsReassembleThePrimaryTheRuntimeAndTheCounters`, `AdmissionBasisSplitsIntoPagedRecordsAndReadsBackExactly`; Tool `test_format_constants_match_the_game` |
+| Manifest fields and references | Rev 2, 6 | Done | `CaptureOccupiedRoot`, `ReadRootManifest` | H1 `H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation` (each field corrupted once) |
+| No page list in the manifest; primary and runtime reference the same pages | Rev 2, 6 | Done | `FineRootRecords.ReadMain` | Same test |
+| Floor count from the page entries; two-floor capacity at capture and restore | Rev 2, 6; addendum | Done. Corrected 2026-12-21: floors without counters were not counted | `NativeFloorCapacity` | Records `ARootManifestWithMoreThanTwoFloorsIsRefusedAndTwoAreRead`; Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
+| Primary stored as canonical bytes and reassembled byte for byte | Rev 2, 5.1 and 5.2 | Done | `FinePrimarySegments.cs` | Records `PrimarySegmentsReassembleExactlyAndHoldOneRunPerFloor` |
+| Partition test on real two-floor captures | Rev 2, 5.3 | Done | Capture proves every split | Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
+| Partition test on a synthetic five-floor state | Rev 2, 5.3 | Pending, step 10 | | |
+| Floor-key test for the primary | Rev 2, 5.3 | Done, added 2026-12-21 | `FinePrimarySegments.DeclaredGlobal` | Same Set test |
+| Floor-key test for the runtime (C8) | Rev 3, 7.2 | Done, added 2026-12-21 | `FineRuntimeCodec.DeclaredGlobal` | Records `EveryFloorKeyedRuntimeListIsSplitByFloorOrDeclaredGlobal` |
+| Floor order declared per member | Rev 3, 7.2 | Done. The declarations are tables in code, not columns of the JSON schema file | `FinePrimarySegments.Members` | Records `PrimaryReassemblesExactlyWhenFloorIndexOrderDiffersFromFloorIdOrder` |
+| Page entries carry the floor's id and index | Rev 3, 7.2 | Done | `FineRootRecords.Pages` | Records `AdmissionBasisSplitsIntoPagedRecordsAndReadsBackExactly` |
+| `StoreReferences` present, empty and a cleanup root | Rev 2, 5.4 | Done, added 2026-12-21 | `FineNativeBootstrap.StoreReferences` | Set `H1FineStoreReferencesIsPresentAndEmptyAndAnythingElseIsRefused` |
+| Restoration checks, second independent decode, strict re-capture | Rev 2, 7.8 | Done | `RestoreOccupiedRoot` | H1 `H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation` |
+| Unknown kinds and versions refused; v1 refused without migration | Rev 2, 7.9 | Done | `ReadSegmentRoot` | Same test; Records `UnknownKindsVersionsAndMissingRecordsAreRefused`; H1 `H1FineEmptyRootColdTransitionPreservesOwedTickAndPrefix` (`fine.root.empty.v1` accepted) |
+| Record over its limit refused with `fine.store.record_limit` | Rev 2, 9.2 | Done, added 2026-12-21 | `FineRootRecords.Body` | Set `H1FineRootOverARecordLimitIsRefusedAndPlayContinues` |
+| Counts checked against the configured caps | Rev 3, 6.2 | Done, added 2026-12-21 | `CaptureOccupiedRoot` | Set `H1FineRootKeepsOnlyDeclaredFloorListsGlobalAndCaptureRefusesAThirdFloor` |
+| Source cap named for continuity and apparatus | Rev 3, 6.3 | Done | Validation cap of 165 records, unchanged | Step 10 measures the size per entry |
+
+## 5. Store, publication, recovery and deletion
+
+| Item | Source | Status | Code | Test or evidence |
+| --- | --- | --- | --- | --- |
+| Six authority conditions | Rev 2, 7.1 | Done | Registry, "Native root format v2" | The tests in this section |
+| Publication order, steps 1 to 11 | Rev 3, 3.1 | Done | `FineStorePublication.Publish` | Store `PublicationWritesEachRecordOnceUnderItsDigestAndRewritesOnlyChangedRecords` |
+| Durability probe before any write | Rev 2, 7.7 | Done | `ProbeDurability` | Store `AFileSystemWithoutTheStoreDurabilityModelIsRefusedBeforeWriting` |
+| Head check and sweep before writing (C1) | Rev 3, 3.1 | Done | `FineStorePublication` | Store `StaleHeadAndOutstandingRecoveryLeaveTheStoreUntouched`, `SweepAndGcDeleteOnlyExactTemporaryNamesAndUnreachableDigestFiles` |
+| Capacity check before any write | Rev 3, 3.1 | Done | Same | Store `CapacityRefusalComesBeforeAnyWrite`, `ListingBeyondItsCapDeletesNothingAndWritesNothing` |
+| Cleanup never undoes a commit | Rev 2, 7.3 | Done | Same | Store `GcFailureIsADiagnosticAndNeverUndoesTheCommit` |
+| Temporary name, move, quarantine | Rev 2, 7.4 | Done | `WriteRecord` | Store `ExistingDigestFilesAreAcceptedWhenEqualAndQuarantinedWhenUnreferencedAndDifferent`, `ACorruptRecordOfTheActiveDocumentRefusesThePublicationAndPreservesEveryByte` |
+| Crash table, every stage cold-opened | Rev 3, 3.2 | Done | | H1 `H1FineRootTransitionRecoversExactlyFromAnInterruptionAtEveryStage` |
+| Every on-disk validation resolves records from disk (F5, C2) | Rev 3, 4 | Done | `FineNativeBootstrap.DiskClosure` | Set `H1FineRootReadbackThatFindsARecordMissingOnDiskRefusesAndDoesNotRetire`, `H1FineFolderSetCopyOpensExactlyAndAMixedSetIsRefused` |
+| Session lock | Rev 3, 3.4 | Done | `FineStoreSession` | Set `H1FineStoreSessionLockGuardsOpenCreationAndEveryPublication`; Windows `SessionLockIsExclusiveAcrossHandlesAndReleasedOnDispose` |
+| Records without their document are unresolved evidence | Rev 2, 7.6 | Done on the native paths. The shared probe is deferred to activation PR 2 (owner decision 2026-12-21) | `FineStoreEvidence` | Set `H1FineStoreEvidenceAndTheDeletionTombstoneRefuseOpenAndCreationPreservingEveryByte` |
+| Deletion rules, order and resume (C3) | Rev 3, 5.1 | Done, inactive. Wiring to the game is deferred to activation PR 2 | `DeleteFineFolderSet` | Set `H1FineFolderSetDeletionRequiresAValidSetAndTheLockAndResumesAtEveryCrashPoint` |
+| Contained directory operations | Rev 3, 5.2 | Done | `WindowsSpatialMigrationFileSystem.cs` | Windows `StoreDirectoryIsCreatedContainedAndDeletedOnlyWhenEmpty` |
+| Residual power-loss risk recorded | Rev 2, 7.7 | Done | Registry, "Durability" | |
+| P2 must amend condition 3 and the cleanup rule (C7) | Rev 3, 7.3 | Done as a recorded requirement for P2 | Registry, "Before public release" | |
+| Boundary duration measured (C10) | Rev 3, 8 | Pending, step 10 | | |
+
+## 6. Required test lists
+
+| Test | Source | Status | Test |
+| --- | --- | --- | --- |
+| Golden vectors: nulls, empty, -0.0, subnormals, decimal scale, non-BMP text | Rev 2, 13.1 | Done | Codec `GoldenFrameMatchesTheIndependentEncodingAndRoundTrips`; Runtime `RuntimeRoundTripIsExactAndReencodesIdentically`, `OutcomeRoundTripIsExactAndReencodesIdentically` |
+| Strict refusals: trailing bytes, truncation, bad values | Rev 2, 13.1 | Done | Codec `EveryTruncationAndAnyTrailingByteIsRefused`, `PrimitiveDomainsAreStrict`; Runtime `EveryPayloadTruncationIsRefused` |
+| Store refusals; unknown files ignored | Rev 2, 13.1 | Done | Store `DiskResolverRefusesMissingTruncatedWrongHashWrongKindAndOversizedRecords`, `SweepAndGcDeleteOnlyExactTemporaryNamesAndUnreachableDigestFiles` |
+| Write set: an unchanged floor is not rewritten | Rev 2, 13.1 | Done | Store `PublicationWritesEachRecordOnceUnderItsDigestAndRewritesOnlyChangedRecords` |
+| Write set: a finished expedition is not rewritten | Rev 2, 13.1 | Done, added 2026-12-21 | Set `H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned` |
+| History stored once and shared | Rev 2, 13.1 | Done, added 2026-12-21 | Same |
+| Engine pin on the canonical text (D7) | Rev 2, 13.1 | Done, added 2026-12-21 | Same |
+| Five-floor adverse guard against every limit | Rev 2, 13.1 | Pending, step 10 | |
+| Synthetic 500-floor test | Rev 2, 9.6 | Pending, step 10 | |
+| Both inactive-successor guards | Rev 2, 13.1 | Done. One reference count changed from 1 to 2 for the inactive deletion, for the code review | H1 `ProductionAuthorityCannotReachTheInactiveNativeSuccessor`; `ProductionSpatialContentLoadingTests` `InactiveNativeSuccessorHasNoNewProductionCaller` |
+| 13.2 item 1: cleanup against a root in flight | Rev 2; review 5.12 | Done | H1 `H1FineStaleAndCompetingRootPublicationsAreRefusedAndCaughtUp`; Store `StaleHeadAndOutstandingRecoveryLeaveTheStoreUntouched` |
+| 13.2 item 2: crash during a record write, then a retry | Same | Done | Store `AFailedRootLeavesTemporaryFilesAndTheRetryWithTheSameSequenceSucceeds` |
+| 13.2 item 3: missing document with records | Same | Done | Set `H1FineStoreEvidenceAndTheDeletionTombstoneRefuseOpenAndCreationPreservingEveryByte` |
+| 13.2 item 4: missing, truncated or altered record on a real save | Same | Done, extended 2026-12-21 | Set `H1FineFolderSetCopyOpensExactlyAndAMixedSetIsRefused` |
+| 13.2 item 5: apparatus and continuity altered | Same | Done, added 2026-12-21 (every record kind the manifest references) | H1 `H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation` |
+| 13.2 item 6: segmentation, partition and floor keys | Same | Done | Section 4 |
+| 13.2 item 7: junction, uppercase and near-digest names | Same | Done, junction added 2026-12-21 | Windows `AStoreDirectoryThatIsAJunctionIsRefusedAndItsTargetIsUntouched`; Store `StoreNamesAreRecognisedExactly` |
+| 13.2 item 8: over a limit at capture | Same | Done, added 2026-12-21 | Set `H1FineRootOverARecordLimitIsRefusedAndPlayContinues`; Store `ClosureIsDeterministicAndRefusesBeyondItsBoundsOrUnderTwoKinds` |
+| 13.2 item 9: real Windows file system | Same | Done | The Windows class |
+| 13.2 item 11: codec rules | Same | Done | Section 3 |
+| Rev 3 items 1 to 4: stale temporary files, orphans, stale candidate, readback | Rev 3, 10 | Done | Store `AFailedRootLeavesTemporaryFilesAndTheRetryWithTheSameSequenceSucceeds`, `CapacityRefusalComesBeforeAnyWrite`, `StaleHeadAndOutstandingRecoveryLeaveTheStoreUntouched`, `ReadbackThatFindsANewRecordMissingOnDiskRefusesAndDoesNotRetire` |
+| Rev 3 items 5 to 8: deletion, lock, directory operations | Rev 3, 10 | Done | Section 5 |
+| Rev 3 item 9: quarantine tool | Rev 3, 10 | Done | Tool class `ClearQuarantineTests` |
+| Rev 3 item 12: receipt that does not pin the document | Rev 3, 10 | Done | Tool `test_a_document_without_a_receipt_that_pins_it_is_refused` |
+| Soak manifest identifiers | Rev 2, 13.4 | Done | `check_soak_manifest.py` |
+| Fresh soak tier | Rev 2, 13.4 | Pending, merge candidate | |
+
+## 7. Folder set, tools and documents
+
+| Item | Source | Status | Where | Test |
+| --- | --- | --- | --- | --- |
+| Definition | Rev 2, 10.1 | Done | Registry, "Folder set" | |
+| Copy rule | Rev 2, 10.2 | Done, stricter. The allowance to copy while the game runs is not documented, because such a copy can be refused | UAT document | Set `H1FineFolderSetCopyOpensExactlyAndAMixedSetIsRefused` |
+| Identity and offline verifier | Rev 2, 10.3 and 10.4; Rev 3, 9 | Done | `fine_folder_set.py` | Tool class `FolderSetTests` |
+| Quarantine clearing | Rev 3, 5.3 | Done | `fine_folder_set.py` | Tool class `ClearQuarantineTests` |
+| Storage tool: protected owner set, one retirement unit, folder-set dependency | Rev 2, 10.5 | Done | `development_storage.py` | Tool `test_native_save_retires_only_as_its_whole_folder_set`, `test_incomplete_native_set_blocks_its_target`, `test_owner_save_folder_set_is_always_protected`, `test_native_dependency_is_pinned_by_its_folder_set_identity` |
+| UAT rules for native saves | Rev 2, 10.5 | Done | UAT document | |
+| Supervisor evidence copies the whole set | Rev 2, 10.5 | Deferred to activation PR 2. The supervisor copies no save today; the UAT rules already apply | | |
+| Other scripts that name the save | Rev 2, 10.5 | Done. None copies or reads a native save | | |
+| Registry and decision log | Rev 2, 12.2 | Done | Both documents | |
+
+## 8. Step 10 measurements (all pending)
+
+Record sizes against half their limits; adverse five-floor state; synthetic 500 floors; fork cost against `JsonUtility` (D8); boundary duration by step (C10); size per apparatus and continuity entry; list counts for D-3.
+
+## 9. Deviation D-3: one shared list limit
+
+Revision 2, sections 4.2 (rule 6) and 9.3, asks for a separate limit on every list field, taken from that field's own content cap. The owner accepted one shared limit of 128 entries on 2026-12-21.
+
+- **Where it is set.** `MaximumRawArrayElements` in `save_spatial_migration_limits.json`, the same limit that applies to the save itself.
+- **Not part of the save format.** Records hold each list's own count, never the limit. The limits file is not one of the inputs hashed into the recovery context. Raising the limit needs no new format version, and saves written before still open with the same bytes. Lowering it could refuse a save that was valid before.
+- **Side effect of a change.** Schema-23 layout drafts hash this value, so an open schema-23 draft no longer matches its rules after a change. Saves are not affected.
+- **Total or per floor.** Lists that are split into floor records are still checked as a total across all floors when they are joined.
+- **Test.** Set `H1FineAListOverTheConfiguredLimitIsRefusedAndRaisingTheLimitKeepsTheFormat`.
+- **Step 10** reports, for each list, the largest count seen, the largest that two floors at maximum allowed content can reach, and a five-floor projection. Work stops for the owner if a list could exceed 64 entries at two floors or 128 at five.

@@ -526,6 +526,100 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(bench.Transition().Result.IsSuccess, Is.True, "The same state roots under the approved limits.");
         }
 
+        // Revision 2, 13.1 on a real root with finished and live expeditions. History de-duplication: every history
+        // entry is stored once and shared by the runtime and the admission bases. Write set: a finished expedition's
+        // record is not rewritten by the next root. Engine pin (D7): the canonical primary is JsonUtility text, so an
+        // engine upgrade that changes that text is a root format change and must not pass unnoticed.
+        [Test, Timeout(600000)]
+        public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
+        {
+            const string engine = "6000.3.2f1", pinned = "3ebe09165d20c715c8b721f9d12a936836a849be9e0b3cbd4b58fe2e68d0365c";
+            var bench = OccupiedRootBench.Build();
+            for (int step = 0; !DetachedCanonicalWriteAuthority.FineRetentionDue(bench.Live.Session, bench.Context, bench.Profile); step++)
+            { Assert.That(step, Is.LessThan(200)); bench.Admit(); bench.Observe(1); }
+            bench.Admit(); bench.Observe(1);
+            bench.Transition();
+
+            // Random run and execution ids are masked; everything else is deterministic.
+            string text = System.Text.RegularExpressions.Regex.Replace(bench.PrimaryText(), "[0-9a-f]{64}", "#");
+            text = System.Text.RegularExpressions.Regex.Replace(text, "[0-9a-f]{32}", "@");
+            Assert.That((Application.unityVersion, SpatialContractSha256.Compute(System.Text.Encoding.UTF8.GetBytes(text))),
+                Is.EqualTo((engine, pinned)), "fine.test.canonical_text_changed: if the engine changed the text, this is a root format change " +
+                "(native registry, root format v2). If the bench's content changed, pin the new text.");
+
+            var runtime = OccupiedRootBench.RuntimeOf(bench.Coordinator());
+            int entries = runtime.runHistory.RecentOutcomes.Length;
+            Assert.That(entries, Is.GreaterThanOrEqualTo(2));
+            var closure = FineRecordClosure.Compute(FineNativeBootstrap.RootReferences(bench.Live.Session.GetCurrentBytes(), bench.Context),
+                bench.Context.FineStoreRecords, FineRootTestLimits.Production.Store).Records;
+            Assert.That(closure.Count(r => r.Reference.Kind == FineRecordKind.History), Is.EqualTo(entries));
+            Assert.That(closure.Count(r => r.Reference.Kind == FineRecordKind.PrimaryHistory), Is.EqualTo(entries));
+            var runtimes = closure.Where(r => r.Reference.Kind == FineRecordKind.Runtime).ToArray();
+            Assert.That(runtimes.Length, Is.GreaterThan(1), "The runtime and at least one admission basis");
+            Assert.That(runtimes.Sum(r => r.Frame.References.Count(c => c.Kind == FineRecordKind.History)), Is.GreaterThan(entries),
+                "Admission bases reference the shared history records.");
+
+            // Expedition references follow the five fixed manifest references, in sequence order.
+            Dictionary<int, string> Finished()
+            {
+                var expeditions = OccupiedRootBench.ConfirmedExpeditions(bench.Coordinator());
+                var references = FineNativeBootstrap.RootReferences(bench.Live.Session.GetCurrentBytes(), bench.Context).Skip(5).ToArray();
+                var keys = expeditions.Keys.Cast<int>().OrderBy(k => k).ToArray();
+                Assert.That(references.Length, Is.EqualTo(keys.Length));
+                Assert.That(references.All(r => r.Kind == FineRecordKind.Expedition), Is.True);
+                return keys.Select((key, i) => (key, references[i].Name)).Where(e => TimeInitialized(expeditions[e.key], "RetiredAt"))
+                    .ToDictionary(e => e.key, e => e.Name);
+            }
+            var before = Finished();
+            Assert.That(before, Is.Not.Empty);
+            var written = before.Values.ToDictionary(name => name, name => File.GetLastWriteTimeUtc(System.IO.Path.Combine(bench.Path + FineStorePaths.DirectorySuffix, name)));
+            for (int step = 0; step < 2; step++) { bench.Admit(); bench.Observe(1); }
+            bench.Transition();
+            var after = Finished();
+            foreach (var expedition in before)
+            {
+                Assert.That(after[expedition.Key], Is.EqualTo(expedition.Value), "A finished expedition keeps its record");
+                Assert.That(File.GetLastWriteTimeUtc(System.IO.Path.Combine(bench.Path + FineStorePaths.DirectorySuffix, expedition.Value)),
+                    Is.EqualTo(written[expedition.Value]), "and the file is not rewritten");
+            }
+        }
+
+        // Deviation D-3 (owner decision 2026-12-21): every codec list shares one configured limit. A list over it is
+        // refused with a stable reason and nothing on disk changes. The limit is configuration only: a save written
+        // under one limit has the same bytes under a higher one and opens there, so raising it needs no new format.
+        [Test, Timeout(600000)]
+        public void H1FineAListOverTheConfiguredLimitIsRefusedAndRaisingTheLimitKeepsTheFormat()
+        {
+            var production = FineRootTestLimits.Production;
+            Assert.That(production.Codec.ArrayElements, Is.EqualTo(128));
+            FineRootLimits Limit(int elements) => new FineRootLimits(production.Store, new FineCodecBounds(elements, production.Codec.StringBytes));
+            var atLimit = FineRuntimeCodecTests.Runtime();
+            atLimit.integrityFlags = Enumerable.Range(0, 128).Select(i => "flag." + i).ToArray();
+            Assert.DoesNotThrow(() => FineRootRecords.Full(atLimit, production.Codec));
+            atLimit.integrityFlags = atLimit.integrityFlags.Append("flag.128").ToArray();
+            Assert.That(Assert.Throws<FineCodecException>(() => FineRootRecords.Full(atLimit, production.Codec)).Reason, Is.EqualTo(FineCodec.InvalidReason));
+
+            var bench = OccupiedRootBench.Build();
+            for (int step = 0; step < 12; step++) { bench.Admit(); bench.Observe(1); }
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            var before = DirectoryState(directory);
+            byte[] head = bench.Live.Session.GetCurrentBytes();
+            // The save's two floors are one element more than this limit allows.
+            var tight = new FineNativeBootstrap.OccupiedRootTransition(head, bench.NewContext(bench.Time, Limit(1)));
+            Assert.That(Assert.Throws<FineCodecException>(() => { while (!tight.Continue(16)) { } }).Reason, Is.EqualTo(FineCodec.InvalidReason));
+            Assert.That(tight.Verified, Is.False);
+            AssertSameState(before, DirectoryState(directory));
+
+            var raised = new FineNativeBootstrap.OccupiedRootTransition(head, bench.NewContext(bench.Time, Limit(256)));
+            while (!raised.Continue(16)) { }
+            bench.Transition();
+            byte[] rooted = bench.Live.Session.GetCurrentBytes();
+            CollectionAssert.AreEqual(rooted, raised.Candidate, "The limit is not part of the format.");
+            var opened = OpenHeld(bench.Path, bench.Files, bench.NewContext(bench.Time, Limit(256)), bench.Profile);
+            Assert.That(opened.IsSuccess, Is.True, opened.Reason);
+            CollectionAssert.AreEqual(rooted, opened.Session.GetCurrentBytes());
+        }
+
         static void AssertSameState(Dictionary<string, byte[]> expected, Dictionary<string, byte[]> actual)
         {
             CollectionAssert.AreEquivalent(expected.Keys, actual.Keys);
