@@ -84,4 +84,29 @@ The middle column adds the largest value of each part. No single run reached all
 
 ## 4. Test results
 
-They follow when the runs have finished.
+Unity 6000.3.2f1, one Windows PC, 2026-12-22. The qualified runs used `be2a6c77`, whose `Assets`, `Packages` and `ProjectSettings` are identical to the code commit `cd32b804`.
+
+| Run | Result |
+| --- | --- |
+| Compile and discovery | Passed |
+| New and changed tests, the timed-save and record-store tests, and the guards, EditMode | 31 of 31 passed |
+| The same, PlayMode | 63 of 63 passed |
+| Long-play tests, once each in EditMode, in a throwaway copy of `cd32b804` | 2 of 2 passed. An early check, not the soak tier |
+
+The record-store tests, the settings tests and the guards exist only in PlayMode. By the owner's decision the full suite was not run again. It runs at the merge candidate.
+
+**The running dungeon on its threads, 15 minutes of real time.** It played all 900 seconds and never stopped. It wrote 159 automatic saves, made way for actions 16 times, and finished 33 player actions, the slowest in 431 ms. 39 parties finished, and the save opened again.
+
+| Minute | Save document | Record files | Memory in use after clean-up |
+| ---: | ---: | ---: | ---: |
+| 1 | 19 KB | 12 | 730.5 MB |
+| 3 | 43 KB | 28 | 732.0 MB |
+| 5 | 77 KB | 45 | 733.2 MB |
+| 7 | 87 KB | 50 | 733.0 MB |
+| 10 | 85 KB | 47 | 732.6 MB |
+| 12 | 84 KB | 49 | 733.2 MB |
+| 14 | 84 KB | 47 | 734.8 MB |
+
+Sizes level off after about six minutes, when the history of ten runs is full. The memory is the Editor's managed memory with everything loaded. Memory outside it was not measured: the value the test prints for it is always 0.
+
+**Saved every second for 800 seconds of play.** The document grows to 84 KB at second 160 and then stays between 82 and 84 KB. The records stay between 124 and 194 KB in the printed samples and reach 228 KB at most.
