@@ -145,7 +145,7 @@ Verdict: work may continue to A4. The items below were fixed first, in commit `a
 **Found while planning A4: player actions that native play cannot do yet.** The running dungeon can build the first room, edit room and corridor contents, build, lay out and open the second floor, and let a party in. It has no action for:
 
 - starting, changing or claiming research. Today's way refuses a native save. The second floor needs a finished research project, so a new native save could not reach it. The tests set that research directly;
-- upgrading monsters outside the room editor;
+- upgrading monsters;
 - moving, adding or removing rooms and corridors after they are built, with undo;
 - closing a floor again.
 
