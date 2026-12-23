@@ -117,6 +117,19 @@ This changes the split of 2026-12-17, under which activation PR 1 would also hav
 
 Items 2 to 5 are required in PR 2, before activation. [The full list](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
+## 2026-12-22 Final tests of activation PR 1
+
+The full regular suite replaced the separate impacted stage for the final tests of PR 1 (PR #290). The full suite contains every impacted test. This applies to those tests only. It does not change the testing policy.
+
+## 2026-12-23 Activation PR 2
+
+1. **Building while adventurers are inside a floor stays possible (D1).** Adventurers inside keep the floor as it was when they entered. New visitors see the new one. This keeps [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) for native play. Native play still refuses a draft on an occupied floor (timed-save rule 9 of the [native registry](phase-8-fine-native-registry.md)). That check is removed when this is built, before activation.
+2. **The 30-second undo after saving stays on the developer screen only (D4)**, as [Phase 7A0 Decision 83](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-83---legacy-30-second-renovation-undo) says. Undo while drafting is required.
+3. **Test unlock.** Building the second floor needs `ac_100` and side branches need `ac_300`. No research project grants either, so working research does not make them reachable. Preview and development builds get a test unlock for both. A release build never contains it. The real permit research stays in the Architecture milestone ([DL-GAME-031](#dl-game-031-architecture-permits-shells-core-and-analysis)).
+4. **Slow test selection.** It is fixed as the first step inside PR 2, if a short measurement passes the stop rule of the plan. Otherwise the fix is dropped, and large selections use the full regular suite.
+
+The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

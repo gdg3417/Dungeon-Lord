@@ -238,7 +238,7 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | **A4.** The game opens, creates and runs a native save, and its real screens show the running dungeon | Activation plan; owner |
 | **A4 gets its own independent review** before the switch-over | Owner, 2026-12-22 |
 | **A5.** Measurements in a Windows build, limits approved by the owner, then pass or fail tests. Includes the check that a Windows build writes the same save bytes | Activation plan; Rev 2, 4.5 |
-| **Research** works: start, change and claim. The second floor depends on it | Owner, 2026-12-22 |
+| **Research** works: start, change and claim. A claim also updates the first-session goal, as today. **Corrected 2026-12-23:** research does not open the second floor. Building it needs `ac_100` and side branches need `ac_300`, and no project in `research_projects.json` grants either | Owner, 2026-12-22 and 2026-12-23 |
 | **Monster upgrades** work | Owner, 2026-12-22 |
 | **Renovation** works: moving, adding and removing rooms and corridors, with undo. More than one room per floor changes the record limits, which must be derived again | Owner, 2026-12-22 |
 | **Closing a floor** works | Owner, 2026-12-22 |
@@ -258,3 +258,35 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | The shared recovery-evidence probe, and the wiring of the folder-set deletion | Owner, 2026-12-21 |
 | The supervisor's evidence copies the whole save set | Rev 2, 10.5 |
 | The Windows shutdown hang, and owner play testing with a forced crash. F12 is decided there: adventurers freeze during an action save | Carried |
+
+**Added on 2026-12-23: items from the final review**
+
+| Item | Source |
+| --- | --- |
+| Compare things that happen by themselves too: passive mana, research time, monster and trap recovery, and time away | Final review |
+| Close the dungeon and its save on every way out, including a failed start and an error | Final review |
+| Show a separate message when Windows denies access to the save | Final review |
+| The cleanup of a full record folder also keeps the previous save | Final review |
+| `ProductionSpatialContentRecoveryTests.JournaledInterruptions_RecoverTheExactDeterministicCompleteSet` records why it failed | Final review |
+| The eight `Gd66GameRootBootIntegrationTests` cases for building and demolition run again before renovation is rebuilt | Final review |
+| The decision log records that the full suite replaced the separate impacted stage for the final PR 1 tests | Final review |
+
+**Added on 2026-12-23: losses found while planning.** Today's game can do these, native play cannot yet.
+
+| Item | Source |
+| --- | --- |
+| Building stays possible while adventurers are inside a floor. They keep the old floor, new visitors see the new one. Native play refuses it today (`fine.foreground.construction_occupied`) | Owner decision D1, 2026-12-23; Phase 7 Decisions 57 and 63 |
+| Recruiting a monster at a higher level | Plan |
+| Retiring a monster or a trap for good, with today's refund. Replacing a monster gives the refund too | Plan |
+| Several changes in one draft, saved or discarded together | Plan |
+| Several rooms in the first layout of the second floor | Plan |
+| Moving content directly to another floor stays one action. One save can hold changes on both floors | Owner, 2026-12-23 |
+| The older screen's information works on a new dungeon in development builds, or each item is listed for the owner's decision: First Dungeon Contract, next steps, run recommendations, Spoils Ledger, adventurer interest and party previews | Owner, 2026-12-23; Phase 7A0 Decisions 72 and 73 |
+
+**Added on 2026-12-23: owner corrections of the plan**
+
+| Item | Source |
+| --- | --- |
+| A test unlock for `ac_100` and `ac_300`, only in preview and development builds and never in a release build. The real permit research stays in the Architecture milestone (DL-GAME-031) | Owner, 2026-12-23 |
+| Before the switch-over, a table of every test that depends on the old save system or the old screens: still valid, moved, or replaced by which test. No test is deleted or skipped silently. The table also says what happens to the old code | Owner, 2026-12-23 |
+| A balance comparison: the same dungeon and the same simulated time, old against new, for mana, Heat, visitors, deaths and loot. No tuning changes without owner approval | Owner, 2026-12-23 |
