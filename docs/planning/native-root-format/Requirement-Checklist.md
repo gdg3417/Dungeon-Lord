@@ -286,6 +286,13 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 - **Fault found in Preview 1:** after a real mouse click on the X of the window, the window went away but the program kept running. Everything had been saved. Unity quit while Windows was still handling the click, and its last message was lost. The preview now ends one frame later (`NativePreviewQuit`). **Open for step 12:** the normal game uses the same Unity version and was not tested for this. It was not changed.
 - **Mana for each visit** with one Goblin and one Hidden Cache, visits 1 to 7: the current game loses 4.62, native play loses 4.89. The rules and prices are the same code. Fight mana is counted for each hit, and adventurers who move one by one hit a little differently. No balance was changed. Step 11 makes the full comparison.
 
+**Progress after step 4 (2026-12-23).** Written design and throwaway trial only: [Renovation-And-Occupied-Building-Design-2026-12-23.md](Renovation-And-Occupied-Building-Design-2026-12-23.md). No renovation code exists in the game. Review 1 and the owner's decision D2 come before step 8.
+
+- Completely full floors of 60 and 80 tiles work. One party's record then reached 225,453 bytes, 69% of its limit.
+- **Finding, to be fixed in step 8:** a party's record keeps a note for every step over a trap that it has already used (`FineTrapContacts.Reach`, `AlreadyActivated`). Nothing limits their number. The normal game cannot reach this.
+- With compact explored areas and without those notes, the largest record in play was 41,595 bytes, 13%.
+- Building while adventurers are inside worked in the trial. The estimate stays at 4 to 6 hours.
+
 **Record of "Access is denied" failures.** Every new one is added here with test, file and time.
 
 | Test | File | Time | Afterwards |
@@ -293,7 +300,7 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` | Not recorded by the test | 2026-12-23, PlayMode run of step 3 | Passed twice |
 | `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle` | `source.tmp` to `destination.tmp`, `WindowsSpatialMigrationFileSystem.Move` | 2026-12-23 16:02:48 UTC, full EditMode run | Its class passed five times out of five |
 
-None happened in the tests of step 3b.
+None happened in the tests of steps 3b and 4.
 
 **Added on 2026-12-23: items from the final review**
 
