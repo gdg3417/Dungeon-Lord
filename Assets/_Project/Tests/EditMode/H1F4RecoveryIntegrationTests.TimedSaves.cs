@@ -696,23 +696,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Reopen(bench);
         }
 
-        // From the moment the dungeon runs it is the only writer: the room editor of the same open save is refused, also with
-        // a draft it already acknowledged, and the dungeon cannot be started twice.
+        // From the moment the dungeon runs it is the only writer: the lease of the same open save is refused, also with a
+        // draft that was complete before, and the dungeon cannot be started twice.
         [Test, Timeout(600000)]
         public void H1FineStartingTheDungeonEndsEveryOtherWriterAtOnce()
         {
             var bench = OccupiedRootBench.Build(single: true);
             var opened = Reopen(bench);
             var lease = opened.Session.NativeFineContinuation;
-            var editor = lease.OpenRoomDraft();
-            Assert.That(editor.Acknowledge(BuyItems(bench, bench.First, StarterItems(FirstRoom(bench)))), Is.True, editor.Reason);
+            var change = BuyItems(bench, bench.First, StarterItems(FirstRoom(bench)));
+            byte[] draft = Journal(bench, FineNativeBootstrap.LayoutIdentity(opened.Session.GetCurrentBytes(), bench.Context), change.Command(1));
+            Assert.That(lease.PreviewRoomContent(change), Is.Not.Null);
             byte[] disk = File.ReadAllBytes(bench.Path);
             var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
             Assert.That(live.AutomaticSaves, Is.Zero, "No save of the running dungeon has replaced the opened one yet.");
-            Assert.That(editor.Commit(Paid).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
+            Assert.That(DetachedCanonicalWriteAuthority.CommitFineAction(bench.Path, bench.Files, opened.Session, bench.Context, bench.Profile,
+                FineNativeBootstrap.PlayerActionKind.RoomContent, draft, Paid).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
             Assert.That(DetachedCanonicalWriteAuthority.CommitFineAction(bench.Path, bench.Files, opened.Session, bench.Context, bench.Profile,
                 FineNativeBootstrap.PlayerActionKind.ManualAdmission).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
-            Assert.That(lease.OpenRoomDraft(), Is.Null);
+            Assert.Throws<InvalidDataException>(() => lease.PreviewRoomContent(change));
             Assert.That(lease.BeginLive(TimedSettings(), new LiveClock(1).Clock()), Is.Null, "A second running dungeon");
             CollectionAssert.AreEqual(disk, File.ReadAllBytes(bench.Path));
 
@@ -801,7 +803,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Again();
 
             // In a preview, with another preview and an action waiting behind it.
-            var broken = new FineLiveDungeon.PreviewRequest(null);
+            var broken = new FineLiveDungeon.PreviewRequest(new FineRoomContentIntent[] { null });
             FineLiveDungeon.PreviewRequest second;
             lock (gate)
             {

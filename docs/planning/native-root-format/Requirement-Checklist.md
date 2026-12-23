@@ -259,6 +259,18 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | The supervisor's evidence copies the whole save set | Rev 2, 10.5 |
 | The Windows shutdown hang, and owner play testing with a forced crash. F12 is decided there: adventurers freeze during an action save | Carried |
 
+**Progress after step 3 (2026-12-23), native preview only.** The normal game still cannot start native play (`NativeStartIsOnlyPossibleInThePreview`). A row is finished only when it holds for all of section 11, so this list names what works so far.
+
+| Item | Works in the preview | Still open |
+| --- | --- | --- |
+| A4 | Create, open and run a native save. The real screens show it (`NativePreviewSceneTests`) | Everything that later steps add to the screens |
+| F8 | First room and room content go through the running dungeon, with several changes in one draft | Research, upgrades, renovation, floors |
+| F11 | Refusals of step 3 have player text, with general messages for unknown codes | Texts of later steps |
+| N4, N5 | Done, for these actions and for a start that fails | Actions of later steps |
+| Leaving the game, a failed start, an error | The dungeon closes first, then its save | The Windows shutdown and forced crash play test |
+| Real pause and quit events | Connected | F7, time away |
+| Several changes in one draft | Done for room content | Changes on two floors |
+
 **Added on 2026-12-23: items from the final review**
 
 | Item | Source |

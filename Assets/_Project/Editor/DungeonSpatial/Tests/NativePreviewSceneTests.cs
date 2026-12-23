@@ -1,0 +1,352 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+
+namespace DungeonBuilder.M0.Tests
+{
+    // The native preview in the real scene with its real threads (activation PR 2, step 3): start, first room, room
+    // contents, visitors, pause, leaving and coming back, and every start or stop that goes wrong.
+    // These tests only run in an isolated product, whose folder holds test saves only. They delete nothing: their small
+    // saves stay in that folder and go with it when the isolated product is cleaned up.
+    public sealed class NativePreviewSceneTests
+    {
+        private const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        private const string CheapLoot = "placement.option.loot_node.hidden_cache";
+        private const string IsolatedProduct = "Dungeon Lord B3B2 Smoke ";
+
+        private sealed class PlayClock : IPreciseTimeSource
+        {
+            private readonly Stopwatch watch = Stopwatch.StartNew();
+            private readonly double speed;
+            internal volatile bool Fails;
+            internal PlayClock(double speed) => this.speed = speed;
+            public UnixTimePoint UtcNow() => new UnixTimePoint(UtcNowUnixSeconds(), 0);
+            public long UtcNowUnixSeconds() => 2000 + (long)Seconds;
+            private double Seconds { get { lock (watch) return watch.Elapsed.TotalSeconds * speed; } }
+            internal double Monotonic()
+            {
+                if (Fails && Thread.CurrentThread.Name == "Native dungeon") throw new TimeoutException("Test: the time cannot be read.");
+                return Seconds;
+            }
+        }
+
+        private string filename;
+        private TextAsset config;
+        private PlayClock clock;
+        private ProductionDungeonController controller;
+        private bool expectSave;
+
+        private GameRoot Root => GameRoot.Instance;
+        private FineLiveDungeon Live => Root.Native.Live;
+        private VisualElement Ui => controller.GetComponent<UIDocument>().rootVisualElement;
+        private string SavePath => Path.GetFullPath(Path.Combine(Application.persistentDataPath, filename));
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            Assert.That(Application.productName, Does.StartWith(IsolatedProduct), "Native scene tests need an isolated product.");
+            if (!Application.isPlaying)
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                    UnityEditor.SceneManagement.NewSceneMode.Single);
+                yield return new EnterPlayMode();
+            }
+            filename = "phase7a4-scene-" + Guid.NewGuid().ToString("N") + ".json";
+            expectSave = true;
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            SceneManager.sceneLoaded -= Isolate;
+            if (controller != null) UnityEngine.Object.Destroy(controller.gameObject);
+            if (Root != null) UnityEngine.Object.Destroy(Root.gameObject);
+            yield return null; yield return null;
+            LogAssert.ignoreFailingMessages = false;
+        }
+
+        private void Isolate(Scene scene, LoadSceneMode mode)
+        {
+            var value = JsonUtility.FromJson<BuildConfig>(Root.buildConfigJson.text);
+            value.save.fileName = filename;
+            config = new TextAsset(JsonUtility.ToJson(value));
+            Root.buildConfigJson = config;
+            Root.InjectSceneRecoveryClockForTests(clock, clock.Monotonic);
+            Root.RequestNativePlayForTests();
+        }
+
+        private IEnumerator Boot(double speed = 4)
+        {
+            if (Root != null) { UnityEngine.Object.Destroy(Root.gameObject); yield return null; }
+            Assert.That(Root == null, Is.True);
+            clock = new PlayClock(speed);
+            SceneManager.sceneLoaded -= Isolate; SceneManager.sceneLoaded += Isolate;
+            yield return SceneManager.LoadSceneAsync("Assets/_Project/Scenes/Bootstrap.unity");
+            // A root that was destroyed still answers through ?. in C#, so ask Unity whether it is there.
+            yield return Until(() => Root != null && Root.SaveService != null && (!expectSave || Root.Save != null), "the start");
+            Assert.Throws<InvalidOperationException>(() => Root.RequestNativePlayForTests(), "Only before the start.");
+            controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
+            Assert.That(controller, Is.Not.Null);
+            if (!expectSave) yield break;
+            yield return Until(() => controller.World != null, "the screens");
+            Focus(true);
+        }
+
+        private void Focus(bool focused)
+        {
+            typeof(GameRoot).GetMethod("OnApplicationPause", Any).Invoke(Root, new object[] { !focused });
+            typeof(GameRoot).GetMethod("OnApplicationFocus", Any).Invoke(Root, new object[] { focused });
+        }
+
+        private IEnumerator Until(Func<bool> done, string what, double seconds = 60)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!done())
+            {
+                if (watch.Elapsed.TotalSeconds > seconds)
+                    Assert.Fail("Waited too long for " + what + ". Banner: " + Root?.BannerMessage + " Dungeon: " +
+                        Root?.Native?.Live.Status + " " + Root?.Native?.Live.Diagnostic + " Feedback: " + Field("feedback"));
+                yield return null;
+            }
+        }
+
+        private object Field(string name) => controller == null ? null : typeof(ProductionDungeonController).GetField(name, Any)?.GetValue(controller);
+        private FineRoomEditor Editor => (FineRoomEditor)Field("fineRoomEditor");
+        private bool Shown(string name) => Ui.Q(name).resolvedStyle.display != DisplayStyle.None && Ui.Q(name).style.display != DisplayStyle.None;
+        private void Click(string name) => Click(Ui.Q<Button>(name));
+        private static void Click(Button button)
+        {
+            Assert.That(button?.enabledInHierarchy, Is.True, button?.name + " can be used");
+            for (VisualElement item = button; item != null; item = item.parent)
+                Assert.That(item.style.display != DisplayStyle.None && item.resolvedStyle.display != DisplayStyle.None, Is.True,
+                    button.name + " can be seen, but is hidden by " + item.name);
+            typeof(Clickable).GetMethod("SimulateSingleClick", Any).Invoke(button.clickable, new object[] { null, 0 });
+        }
+
+        private IEnumerator BuildFirstRoom()
+        {
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors, Is.Empty);
+            Click("buildFirstRoom");
+            Click("confirm");
+            yield return Until(() => Root.Save.validatedCanonicalSpatialState.Floors.Length == 1 && Field("firstRoomAction") == null, "the first room");
+            Assert.That(Shown("buildFirstRoom"), Is.False);
+        }
+
+        // Selects the room, a kind and a content, and taps a place in the room as a player does.
+        private IEnumerator Place(string categoryButton, string option, int x, int y, string choiceKey = null)
+        {
+            var floor = Root.Save.validatedCanonicalSpatialState.Floors.Single();
+            var room = floor.Layout.Rooms.Single();
+            controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
+            Assert.That(Field("fineRoom"), Is.EqualTo(room.RoomInstanceId), "The room is selected.");
+            Click(categoryButton);
+            string name = (string)typeof(ProductionDungeonController).GetMethod("ContentName", Any).Invoke(controller, new object[] { option });
+            if (choiceKey != null) name = string.Format(Root.Content.GetString(choiceKey, "missing"), name);
+            Click(Ui.Q("contentChoices").Query<Button>().ToList().First(item => item.text == name));
+            typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null).Invoke(controller,
+                new object[] { new Vector2(room.Anchor.X + (x + .5f) / FineProjection.Scale, room.Anchor.Y + (y + .5f) / FineProjection.Scale) });
+            yield return Until(() => !Editor.Calculating, "a preview");
+            Assert.That(Editor.Proposal, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " " + Field("feedback") +
+                " option " + Field("fineOption") + " item " + Field("fineAssignment"));
+            var quote = Editor.Quote;
+            Assert.That(Editor.Candidate, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " mana " + quote?.CurrentMana +
+                " cost " + quote?.Cost + " reserve " + quote?.RequiredReserveAfter + " wallet " + Root.Save.structureRuntime.ManaReserve);
+            int before = Editor.Changes.Count;
+            Click("confirmContent");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(before + 1));
+            yield return Until(() => !Editor.Calculating, "the draft");
+        }
+
+        private IEnumerator Edit()
+        {
+            yield return Until(() => Ui.Q<Button>("edit").enabledSelf, "the edit button");
+            Click("edit");
+        }
+
+        private IEnumerator SaveDraft()
+        {
+            yield return Until(() => Ui.Q<Button>("save").enabledSelf, "the save button");
+            Click("save");
+            yield return Until(() => Ui.Q("modal").style.display == DisplayStyle.Flex, "the review");
+            StringAssert.Contains(Root.Content.GetString("ui.native.commit_review", "missing"), Ui.Q<Label>("modalText").text);
+            Click("confirm");
+            yield return Until(() => Editor == null || Editor.Saving == null, "the save");
+            Assert.That(Editor, Is.Null, "Saved: " + Editor?.Reason);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator NewDungeonIsBuiltFilledVisitedLeftAndReopened()
+        {
+            yield return Boot();
+            Assert.That(Root.IsNativePlay, Is.True);
+            Assert.That(Root.TimeService, Is.Null, "The old game clock does not run.");
+            Assert.That(Path.GetFullPath(Root.SaveService.SavePath), Is.EqualTo(SavePath));
+            foreach (string hidden in new[] { "manageFloors", "floorManagement", "renovateRoutes", "legacy", "openResearch", "retry" })
+                Assert.That(Shown(hidden), Is.False, hidden);
+            double mana = Root.Save.structureRuntime.ManaReserve;
+            yield return BuildFirstRoom();
+
+            yield return Edit();
+            Assert.That(Editor, Is.Not.Null);
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.False, "Nothing to save yet.");
+            // The first room is free. One save buys two things and moves one of them.
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana), "The first room is free.");
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 3, "ui.dungeon.fine.move_item");
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            Assert.That(Root.NativePicture.Placements.Select(item => item.Local), Is.EquivalentTo(new[] { new FineCell(3, 3), new FineCell(5, 5) }));
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments.Length, Is.EqualTo(2));
+            Assert.That(Shown("edit"), Is.True);
+
+            // The dungeon runs by itself: visitors come and a run ends, and the screens keep up with it.
+            yield return Until(() => !string.IsNullOrEmpty(Root.Save.runHistory?.LatestOutcome?.RunId), "a finished visit", 180);
+
+            // Pausing stops the dungeon's time, and it goes on afterwards.
+            Focus(false);
+            Assert.That(Root.PauseLine, Does.Contain("Paused"));
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the pause");
+            Focus(true);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon to go on");
+
+            string layout = Root.NativePicture.Layout;
+            var native = Root.Native;
+            UnityEngine.Object.Destroy(Root.gameObject);
+            yield return null; yield return null;
+            Assert.That(native.IsClosed, Is.True, "Leaving closes the dungeon and its save.");
+            Assert.That(native.Live.Status, Is.EqualTo(FineLiveDungeon.State.Closed));
+
+            yield return Boot();
+            Assert.That(Root.Native.IsNew, Is.False);
+            Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
+            Assert.That(Root.NativePicture.Placements.Count, Is.EqualTo(2));
+            Assert.That(Root.Save.runHistory.LatestOutcome?.RunId, Is.Not.Null.And.Not.Empty);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator DraftIsUndoneKeptAcrossALeaveAndDiscarded()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            Click("cancelContent");
+            yield return Until(() => !Editor.Calculating, "the undo");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1));
+
+            yield return Boot();
+            yield return Edit();
+            yield return Until(() => !Editor.Calculating, "the kept draft");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "A draft survives leaving the game.");
+            Click("discard");
+            if (Ui.Q("modal").style.display == DisplayStyle.Flex) Click("confirm");
+            Assert.That(Editor, Is.Null);
+            Assert.That(Root.NativePicture.Placements?.Count ?? 0, Is.EqualTo(0));
+            yield return Edit();
+            Assert.That(Editor.Changes, Is.Empty);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator StoppedDungeonSaysSoAndRetryGoesOn()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            string layout = Root.NativePicture.Layout;
+            LogAssert.ignoreFailingMessages = true;
+            clock.Fails = true;
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Stopped, "the stop");
+            yield return null;
+            Assert.That(Shown("retry"), Is.True);
+            Assert.That(Shown("editActions"), Is.True);
+            Assert.That(Shown("save"), Is.False); Assert.That(Shown("discard"), Is.False);
+            Assert.That(Ui.Q<Button>("edit").enabledSelf, Is.False);
+            clock.Fails = false;
+            Click("retry");
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running && !Shown("retry"), "play to go on");
+
+            // A background thread that ended cannot go on: then the save is opened again from its last saved state.
+            var ended = Root.Native;
+            typeof(FineLiveDungeon).GetMethod("Stop", Any).Invoke(Live, new object[] { FineLiveDungeon.StopReason.ThreadFailed, "Test." });
+            yield return Until(() => Shown("retry"), "the second stop");
+            Click("retry");
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running && !Shown("retry"), "play to go on again");
+            Assert.That(Root.Native, Is.Not.SameAs(ended));
+            Assert.That(ended.IsClosed, Is.True);
+            Assert.That(Shown("retry"), Is.False);
+            Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
+            yield return Edit();
+            Assert.That(Shown("save"), Is.True);
+        }
+
+        // The speed check plays and reports by itself. Playing on from its closed save always gives the same bytes, and with
+        // the report of a Windows build (its path in this variable) also the bytes that the Windows build got.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator SpeedCheckReportsAndPlayingOnGivesTheSameBytes()
+        {
+            yield return Boot();
+            var settings = NativePreviewSettings.Load(Root.nativePreviewJson).SpeedCheck;
+            settings.ReportFileName = Path.GetFileNameWithoutExtension(filename) + ".report.json";
+            settings.Seconds = 8; settings.WarmUpSeconds = .1; settings.SecondsBetweenActions = .5; settings.PlayAheadSeconds = 120;
+            string file = Path.Combine(Application.persistentDataPath, settings.ReportFileName);
+            Root.gameObject.AddComponent<NativePreviewSpeedCheck>().Begin(Root, settings);
+            yield return Until(() => File.Exists(file), "the report");
+            var report = JsonUtility.FromJson<NativePreviewSpeedCheck.Report>(File.ReadAllText(file));
+            Assert.That(report.Result, Is.EqualTo("Done"));
+            Assert.That(report.Frames, Is.GreaterThan(0)); Assert.That(report.FramesPerSecond, Is.GreaterThan(0));
+            Assert.That(report.ActionWaitMs.Length, Is.GreaterThanOrEqualTo(2), "The first room and the purchases.");
+            Assert.That(Root.Native.IsClosed, Is.True);
+
+            byte[] saved = File.ReadAllBytes(SavePath);
+            Assert.That(report.PlayAhead.Length, Is.GreaterThan(1));
+            CollectionAssert.AreEqual(report.PlayAhead, Root.CloseAndPlayAhead(report.PlayAheadSeconds));
+            CollectionAssert.AreNotEqual(report.PlayAhead, Root.CloseAndPlayAhead(report.PlayAheadSeconds + 1));
+            CollectionAssert.AreEqual(saved, File.ReadAllBytes(SavePath), "Playing on writes nothing.");
+
+            string built = Environment.GetEnvironmentVariable("DUNGEON_NATIVE_PREVIEW_REPORT");
+            if (string.IsNullOrEmpty(built)) yield break;
+            string source = Path.Combine(Path.GetDirectoryName(built), NativePreviewSettings.Load(Root.nativePreviewJson).SpeedCheck.SaveFileName);
+            string copy = Path.Combine(Application.persistentDataPath, "windows-" + filename);
+            File.Copy(source, copy);
+            File.Copy(source + ".fine-input.receipt", copy + ".fine-input.receipt");
+            Directory.CreateDirectory(copy + FineStorePaths.DirectorySuffix);
+            foreach (string record in Directory.GetFiles(source + FineStorePaths.DirectorySuffix))
+                File.Copy(record, Path.Combine(copy + FineStorePaths.DirectorySuffix, Path.GetFileName(record)));
+            var windows = JsonUtility.FromJson<NativePreviewSpeedCheck.Report>(File.ReadAllText(built));
+            Assert.That(windows.PlayAhead.Length, Is.GreaterThan(1));
+            CollectionAssert.AreEqual(windows.PlayAhead, Root.CloseAndPlayAhead(windows.PlayAheadSeconds, copy));
+            UnityEngine.Debug.Log("Windows build and Editor agree on " + windows.PlayAhead.Length + " fingerprints.");
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator FailedStartKeepsTheSaveAndLetsGoOfIt()
+        {
+            byte[] damaged = System.Text.Encoding.UTF8.GetBytes("{\"schemaVersion\":24");
+            using (var stream = new FileStream(SavePath, FileMode.CreateNew, FileAccess.Write)) stream.Write(damaged, 0, damaged.Length);
+            expectSave = false;
+            LogAssert.ignoreFailingMessages = true;
+            yield return Boot();
+            yield return Until(() => !string.IsNullOrEmpty(Root.BannerMessage), "a message");
+            for (int i = 0; i < 5; i++) yield return null;
+            Assert.That(Root.Save, Is.Null);
+            Assert.That(Root.Native, Is.Null);
+            Assert.That(Root.BannerMessage, Does.Not.Contain("native.").And.Not.Contain("fine."), "The message is written for a player.");
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath));
+            var files = SpatialMigrationFileSystemSelector.Evaluate(SavePath).FileSystem;
+            using (FineStoreSession.Acquire(SavePath, files)) { }
+        }
+    }
+}
+#endif

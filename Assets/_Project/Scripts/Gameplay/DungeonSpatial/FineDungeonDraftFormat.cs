@@ -30,7 +30,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Purchases.All(p => p?.Location?.HasExactPayload == true &&
                 !string.IsNullOrEmpty(p.OptionId) && !string.IsNullOrEmpty(p.CategoryId)) &&
             Moves.All(m => m?.HasExactPayload == true && m.FloorInstanceId == FloorInstanceId &&
-                m.Source.RoomInstanceId == m.Destination.RoomInstanceId && m.Source.EdgeId == m.Destination.EdgeId);
+                (m.Source.RoomInstanceId ?? string.Empty) == (m.Destination.RoomInstanceId ?? string.Empty) &&
+                (m.Source.EdgeId ?? string.Empty) == (m.Destination.EdgeId ?? string.Empty)); // Unset and empty are one address.
 
         internal virtual bool HasExactPayload => HasValidPlacements && Purchases.Length + Moves.Length > 0;
         internal virtual FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
@@ -141,6 +142,40 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
             Commands = new[] { RoomContent?.Command(Sequence) }
         };
+    }
+
+    // Several room changes in one draft, in the order the player made them. One change keeps its own encoding above. An entry
+    // without custody work is an ordinary change.
+    [Serializable]
+    internal sealed class FineRoomChangesJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineRoomCustodyIntent[] RoomChanges;
+
+        internal static FineRoomCustodyIntent Entry(DungeonDraftCommand command)
+        {
+            if (command?.Kind != DungeonDraftCommandKind.FineRoomContent || !command.HasExactPayload) throw new ArgumentException();
+            return JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(command.FineRoomContent));
+        }
+
+        internal static FineRoomChangesJournal From(DungeonDraftJournal value) => new FineRoomChangesJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence, RoomChanges = value.Commands.Select(Entry).ToArray()
+        };
+
+        internal DungeonDraftJournal Expand()
+        {
+            if (RoomChanges == null || RoomChanges.Length < 2) throw new ArgumentException();
+            return new DungeonDraftJournal {
+                FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint, RuleIdentity = RuleIdentity,
+                PrefixSequence = PrefixSequence, Commands = RoomChanges.Select((entry, index) =>
+                    (entry.Returns.Length + entry.Redeployments.Length == 0 && string.IsNullOrEmpty(entry.RemovalIdentity)
+                        ? new FineRoomContentIntent { FloorInstanceId = entry.FloorInstanceId, PriceIdentity = entry.PriceIdentity,
+                            Purchases = entry.Purchases, Moves = entry.Moves } : entry).Command(index + 1L)).ToArray()
+            };
+        }
     }
 
     [Serializable]

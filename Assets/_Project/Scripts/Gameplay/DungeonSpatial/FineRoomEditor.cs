@@ -1,0 +1,212 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    /// <summary>
+    /// Edits the content of rooms and corridors of the running native dungeon. The player collects changes in a durable
+    /// draft and saves them together. Play goes on meanwhile, so every quote comes from the dungeon as it is now, and the
+    /// save checks everything again. <see cref="Poll"/> is called on every frame of an open editor.
+    /// </summary>
+    internal sealed class FineRoomEditor
+    {
+        private readonly FineLiveDungeon live;
+        private readonly DetachedCurrentTargetValidationContext context;
+        private readonly SaveSpatialMigrationLimitsProfile limits;
+        private readonly ISpatialMigrationFileSystem files;
+        private readonly string path;
+        private readonly List<FineRoomContentIntent> changes = new List<FineRoomContentIntent>();
+        private FileDungeonDraftStore store;
+        private DungeonDraftJournal journal;
+        private byte[] acknowledged;
+        private FineLiveDungeon.PreviewRequest asked;
+
+        internal FineRoomEditor(string savePath, ISpatialMigrationFileSystem files, FineLiveDungeon live,
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        {
+            this.live = live ?? throw new ArgumentNullException(nameof(live));
+            this.files = files; this.context = context; this.limits = limits;
+            path = savePath + ".fine-room-content-draft";
+            Load();
+        }
+
+        internal string PriceIdentity => context.FineContentPricing?.Identity;
+        internal string RemovalIdentity => FineNativeRoomContent.RemovalIdentity(context.FineRemovalPolicy);
+        /// <summary>The changes in the draft, in their order.</summary>
+        internal IReadOnlyList<FineRoomContentIntent> Changes => changes;
+        /// <summary>The dungeon with the draft, and the change that is only tried out, if any.</summary>
+        internal FineNativeRoomContent.Effect Candidate { get; private set; }
+        internal Economy.StructuralEconomyPreview Quote { get; private set; }
+        internal FineRoomContentIntent Proposal { get; private set; }
+        internal string Reason { get; private set; }
+        /// <summary>The draft on disk cannot be read or belongs to another state of the dungeon. It can only be discarded.</summary>
+        internal bool Unreadable { get; private set; }
+        internal bool Calculating => asked != null;
+        internal FineLiveDungeon.PlayerAction Saving { get; private set; }
+
+        /// <summary>One assignment as the draft leaves it, without a change that is only tried out.</summary>
+        internal FineNativeRoomContent.Placement Placement(string assignment) =>
+            Placements.SingleOrDefault(item => item.AssignmentId == assignment);
+        internal IReadOnlyList<FineNativeRoomContent.Placement> Placements =>
+            drafted?.Placements ?? live.Latest.Placements ?? Array.Empty<FineNativeRoomContent.Placement>();
+        internal DetachedCanonicalSpatialSaveState Spatial => drafted?.Spatial ?? live.Latest.Runtime.validatedCanonicalSpatialState;
+        internal CorridorContentAuthority Corridors => drafted?.Corridors ?? live.Latest.Runtime.corridorContent;
+        internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints => drafted?.Footprints ?? live.Latest.Footprints;
+        private FineNativeRoomContent.Effect drafted;
+        private Economy.StructuralEconomyPreview draftedQuote;
+
+        private FileDungeonDraftStore Open() =>
+            new FileDungeonDraftStore(path, files, limits, live.Latest.Layout, context.FineRecoveryDigest);
+
+        // What is on disk is the truth: after a failed or uncertain write the draft is read again.
+        private void Load()
+        {
+            changes.Clear(); journal = null; acknowledged = null; drafted = null; draftedQuote = null; Candidate = null; Quote = null; Proposal = null;
+            Unreadable = false; Reason = null; asked = null;
+            store = Open();
+            try
+            {
+                acknowledged = store.Read();
+                if (acknowledged == null) return;
+                journal = DungeonDraftFormat.Parse(acknowledged);
+                if (journal.Commands.Any(command => command.Kind != DungeonDraftCommandKind.FineRoomContent)) throw new IOException();
+                changes.AddRange(journal.Commands.Select(command => command.FineRoomContent.Copy()));
+                Ask(null);
+            }
+            catch (Exception error) when (error is IOException || error is ArgumentException)
+            {
+                changes.Clear(); journal = null; acknowledged = null;
+                Unreadable = true; Reason = TransactionalDungeonDraft.RecoveryFailedReason;
+            }
+        }
+
+        private void Ask(FineRoomContentIntent proposal)
+        {
+            Proposal = proposal?.Copy();
+            Candidate = null; Quote = null;
+            var all = proposal == null ? changes.ToArray() : changes.Append(proposal).ToArray();
+            asked = all.Length == 0 ? null : live.Preview(all);
+            if (all.Length == 0) { drafted = null; draftedQuote = null; }
+        }
+
+        /// <summary>Takes finished answers of the running dungeon. True when something to show changed.</summary>
+        internal bool Poll()
+        {
+            if (asked == null || !asked.Done) return false;
+            var answer = asked;
+            asked = null;
+            Reason = answer.Reason;
+            Candidate = answer.Effect;
+            Quote = Economy.StructuralEconomyService.Combine(answer.Quotes);
+            if (Proposal == null && answer.Effect != null) { drafted = answer.Effect; draftedQuote = Quote; }
+            return true;
+        }
+
+        /// <summary>Tries a change out on top of the draft. The answer follows through <see cref="Poll"/>.</summary>
+        internal bool Preview(FineRoomContentIntent change)
+        {
+            if (Unreadable || Saving != null || change?.HasExactPayload != true) { Reason = TransactionalDungeonDraft.InvalidReason; return false; }
+            Reason = null;
+            Ask(change);
+            return true;
+        }
+
+        /// <summary>Drops the change that is only tried out.</summary>
+        internal void Forget()
+        {
+            if (Saving != null || Unreadable || Proposal == null) return;
+            Reason = null; Proposal = null; asked = null;
+            Candidate = drafted; Quote = draftedQuote;
+            if (drafted == null) Ask(null);
+        }
+
+        /// <summary>Asks again what the draft would do now, for the review before a save.</summary>
+        internal bool Refresh()
+        {
+            if (Saving != null || Unreadable || Proposal != null || changes.Count == 0) return false;
+            Reason = null;
+            Ask(null);
+            return true;
+        }
+
+        /// <summary>Puts the change that was tried out into the draft. True when it is on disk.</summary>
+        internal bool Accept()
+        {
+            if (Saving != null || asked != null || Candidate == null || Proposal == null) return false;
+            var accepted = Candidate;
+            if (!Write(changes.Append(Proposal).ToArray())) return false;
+            changes.Add(Proposal); Proposal = null; drafted = accepted; draftedQuote = Quote; Reason = null;
+            return true;
+        }
+
+        private bool Write(FineRoomContentIntent[] next)
+        {
+            if (journal == null)
+            {
+                var empty = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
+                    BaselineFingerprint = live.Latest.Layout, RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
+                byte[] first = DungeonDraftFormat.Encode(empty);
+                if (!store.Write(null, first)) return Failed(TransactionalDungeonDraft.PendingReason);
+                journal = empty; acknowledged = first;
+            }
+            // The store takes one more change at a time.
+            for (int count = journal.Commands.Length + 1; count <= next.Length; count++)
+            {
+                var longer = new DungeonDraftJournal { FormatVersion = journal.FormatVersion, DraftId = journal.DraftId,
+                    BaselineFingerprint = journal.BaselineFingerprint, RuleIdentity = journal.RuleIdentity, PrefixSequence = count,
+                    Commands = next.Take(count).Select((change, index) => change.Copy().Command(index + 1L)).ToArray() };
+                byte[] bytes = DungeonDraftFormat.Encode(longer);
+                if (!store.Write(acknowledged, bytes)) return Failed(TransactionalDungeonDraft.PendingReason);
+                journal = longer; acknowledged = bytes;
+            }
+            return true;
+        }
+
+        private bool Failed(string reason) { Load(); Reason = reason; return false; }
+
+        /// <summary>Takes the last change out of the draft.</summary>
+        internal bool Undo()
+        {
+            if (Saving != null || Unreadable || changes.Count == 0) return false;
+            var kept = changes.Take(changes.Count - 1).ToArray();
+            if (!store.Delete(acknowledged)) return Failed(TransactionalDungeonDraft.DeleteFailedReason);
+            journal = null; acknowledged = null; changes.Clear(); drafted = null; draftedQuote = null;
+            if (kept.Length > 0 && !Write(kept)) return false;
+            changes.AddRange(kept);
+            Reason = null;
+            Ask(null);
+            return true;
+        }
+
+        /// <summary>Removes the whole draft. A draft that cannot be read is removed as well.</summary>
+        internal bool Discard()
+        {
+            if (Saving != null) return false;
+            bool deleted = Unreadable
+                ? new FileDungeonDraftStore(path, files, limits).Delete(null) // The bounded cleanup of owned draft files.
+                : acknowledged == null || store.Delete(acknowledged);
+            if (!deleted) return Failed(TransactionalDungeonDraft.DeleteFailedReason);
+            Load();
+            return true;
+        }
+
+        /// <summary>Saves the draft as one player action. The dungeon deletes the draft when the save is on disk.</summary>
+        internal FineLiveDungeon.PlayerAction Save(GateEvaluationInput permission)
+        {
+            if (Saving != null || Unreadable || changes.Count == 0) return null;
+            return Saving = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, acknowledged, store, permission);
+        }
+
+        /// <summary>After an action that was not saved, the draft is still there and stays editable.</summary>
+        internal void ResumeAfterFailure()
+        {
+            if (Saving == null) return;
+            string reason = Saving.State == FineLiveDungeon.ActionState.Refused ? Saving.Reason : Saving.MessageKey;
+            Saving = null;
+            Load();
+            Reason = reason;
+        }
+    }
+}

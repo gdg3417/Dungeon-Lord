@@ -3304,8 +3304,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var authored = cold.Validation.State.Floors.Single();
             Assert.That(authored.Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
             Assert.That(authored.Layout.Edges.Count(edge => edge.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor), Is.EqualTo(1));
-            Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Positive);
-            Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(baseline.RuntimeProjection.structureRuntime.ManaReserve));
+            // The first room is free, as in every new dungeon.
+            Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Zero);
+            Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(baseline.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(Commit(valid).IsSuccess, Is.False, "The same draft cannot be spent twice.");
             if (!populate)
             {
@@ -3764,8 +3765,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var roomInstance = baselineSave.Validation.State.Floors.Single().Layout.Rooms.Single(item => item.RoomInstanceId == room);
                     var gross = fixture.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == roomInstance.RoomDefinitionId).GrossFootprint;
                     int frameWidth = gross.Width * FineProjection.Scale, frameHeight = gross.Height * FineProjection.Scale;
-                    var editor = DetachedCanonicalWriteAuthority.OpenFineRoomEditor(baselineSave.Session);
-                    Assert.That(editor, Is.Not.Null);
+                    string previewReason = null;
+                    // As the running dungeon answers a preview: a refused change has a reason and no effect.
+                    FineNativeRoomContent.Effect PreviewLoot(FineRoomContentIntent change)
+                    {
+                        previewReason = null;
+                        try { return baselineSave.Session.NativeFineContinuation.PreviewRoomContent(change); }
+                        catch (Exception error) when (error is InvalidDataException || error is InvalidOperationException)
+                        { previewReason = error.Message; return null; }
+                    }
                     byte[] saveBefore = files.ReadAllBytes(path);
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), saveBefore);
                     for (int turns = 0; turns < 4; turns++)
@@ -3778,15 +3786,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         {
                             string label = $"outside ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
                             FineNativeRoomContent.Effect refused = null;
-                            Assert.DoesNotThrow(() => refused = editor.Preview(MoveLoot(x, y, turns)), label);
+                            Assert.DoesNotThrow(() => refused = PreviewLoot(MoveLoot(x, y, turns)), label);
                             Assert.That(refused, Is.Null, label);
-                            Assert.That(editor.Reason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                            Assert.That(previewReason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
                         }
                         foreach (var (x, y) in new[] { (right, 0), (right, top / 2), (0, top), (right / 2, top), (right, top) })
                         {
                             string label = $"exact ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
-                            Assert.DoesNotThrow(() => editor.Preview(MoveLoot(x, y, turns)), label);
-                            Assert.That(editor.Reason, Is.Not.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                            Assert.DoesNotThrow(() => PreviewLoot(MoveLoot(x, y, turns)), label);
+                            Assert.That(previewReason, Is.Not.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
                         }
                         var (store, draftBytes) = Acknowledge(baselineSave, MoveLoot(right + 1, top + 1, turns));
                         var committed = CommitContent(baselineSave, draftBytes, null);

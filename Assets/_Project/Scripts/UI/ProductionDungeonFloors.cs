@@ -16,7 +16,7 @@ namespace DungeonBuilder.M0
         private int floorPreviewConfigurationVersion;
         private bool floorPreviewPermit;
         private double floorPreviewMana;
-        private bool CanManageFloors => initialized && HasCanonicalRuntime() && !IsEditing &&
+        private bool CanManageFloors => initialized && !IsNative && HasCanonicalRuntime() && !IsEditing &&
             recoveryBytes == null && recoveryReason == null;
 
         private void InitializeFloorManagement()

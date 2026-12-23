@@ -192,6 +192,11 @@ namespace DungeonBuilder.M0
             var replace = ui.Q<Button>("replaceMonster");
             var retire = ui.Q<Button>("retireMonster");
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
+            if (IsNative)
+            {
+                advance.style.display = replace.style.display = retire.style.display = cancel.style.display = DisplayStyle.None;
+                return;
+            }
             bool confirming = confirmingMonsterRetirement == record.AssignmentId;
             advance.style.display = DisplayStyle.Flex;
             retire.style.display = IsEditing ? DisplayStyle.Flex : DisplayStyle.None;

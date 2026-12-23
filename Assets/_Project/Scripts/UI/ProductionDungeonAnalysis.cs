@@ -30,6 +30,13 @@ namespace DungeonBuilder.M0
             if (!initialized || !HasCanonicalRuntime() || IsAnalysis || IsResearch || legacy) return;
             if (recoveryBytes != null || recoveryReason != null) { OfferRecovery(); return; }
             if (modal.style.display == DisplayStyle.Flex) return;
+            if (fineRoomEditor != null)
+            {
+                // The draft is on disk. Without changes there is nothing to decide.
+                if (NativeWaiting) return;
+                if (fineRoomEditor.Changes.Count > 0 || fineRoomEditor.Unreadable) { feedback = "ui.native.leave_edit"; Present(); return; }
+                CloseFineRoomEditor(); RebuildFloor(false); Present();
+            }
             if (!IsEditing) { navigate(); return; }
             Action discard = () => { if (Discard()) navigate(); };
             if (!draft.HasChanges) { discard(); return; }

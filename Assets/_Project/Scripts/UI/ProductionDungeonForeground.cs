@@ -51,11 +51,11 @@ namespace DungeonBuilder.M0
 
         private void PresentForegroundActivity()
         {
-            var canonical = root?.SaveService.CanonicalSession;
-            bool fine = canonical?.NativeFineContinuation != null;
+            bool fine = IsNative;
             bool observingReplay = replay != null;
             bool hide = IsEditing || fineRoomEditor != null || legacy || observingReplay || !root.ForegroundPresentationActive;
-            var fineView = fine && !hide ? DetachedCanonicalWriteAuthority.InspectFineForeground(canonical, selectedFloor) : null;
+            FineDetachedForeground.FloorObservation fineView = null;
+            if (fine && !hide && selectedFloor != null) root.Native?.Live.Latest.OccupiedFloors.TryGetValue(selectedFloor, out fineView);
             var view = fine ? null : root?.ForegroundActivity?.ForFloor(selectedFloor);
             bool activityAvailable = fine ? !hide : view != null;
             bool compact = safe.ClassListContains("compact-hud");

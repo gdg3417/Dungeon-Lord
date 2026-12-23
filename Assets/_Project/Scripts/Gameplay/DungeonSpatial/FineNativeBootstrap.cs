@@ -250,23 +250,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             private DungeonDraftCommand ReadCommand(byte[] bytes, DungeonDraftCommandKind kind)
             {
+                var commands = ReadCommands(bytes, kind);
+                return commands.Length == 1 ? commands[0] : throw new InvalidDataException(Invalid);
+            }
+
+            private DungeonDraftCommand[] ReadCommands(byte[] bytes, DungeonDraftCommandKind kind)
+            {
                 if (bytes.Length > limits.MaximumInputBytes ||
                     !Coordinator.ProcessedThrough.Equals(Coordinator.AcceptedThrough))
                     throw new InvalidDataException(Invalid);
                 var journal = DungeonDraftFormat.Parse(bytes);
-                var command = journal.Commands?.SingleOrDefault();
-                if (!bytes.AsSpan().SequenceEqual(DungeonDraftFormat.Encode(journal)) ||
-                    journal.FormatVersion != FineSuccessorRegistry.DraftJournal || journal.PrefixSequence != 1 ||
+                if (journal.Commands == null || journal.Commands.Length == 0 || !bytes.AsSpan().SequenceEqual(DungeonDraftFormat.Encode(journal)) ||
+                    journal.FormatVersion != FineSuccessorRegistry.DraftJournal || journal.PrefixSequence != journal.Commands.Length ||
                     journal.BaselineFingerprint != LayoutIdentity(Primary(), limits) || journal.RuleIdentity != context.FineRecoveryDigest ||
-                    command?.Kind != kind || command.Sequence != 1 || !command.HasExactPayload)
+                    journal.Commands.Where((command, index) => command?.Kind != kind || command.Sequence != index + 1L ||
+                        !command.HasExactPayload).Any())
                     throw new InvalidDataException(Invalid);
-                return command;
+                return journal.Commands;
             }
 
             internal void EditRoom(byte[] bytes)
             {
-                var command = ReadCommand(bytes, DungeonDraftCommandKind.FineRoomContent);
-                EditRoom(command.FineRoomContent);
+                foreach (var command in ReadCommands(bytes, DungeonDraftCommandKind.FineRoomContent)) EditRoom(command.FineRoomContent);
             }
 
             internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent)
@@ -407,18 +412,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 _ = new FineFloorProjection(final, draft.Production.Catalog,
                     new SpatialValidationWorkloadLimits(draft.SpatialLimits.Spatial.MaximumMaterializedTiles),
                     Array.Empty<FineCell>());
-                var room = floor.Layout.Rooms.Single();
-                var moved = final.Layout.Rooms.Single();
-                var movedRooms = !room.Anchor.Equals(moved.Anchor) || room.Orientation != moved.Orientation
-                    ? new[] { room.RoomInstanceId } : Array.Empty<string>();
-                var price = StructuralEconomyService.PreviewFinalContentDraft(baseline, candidate,
-                    StructuralInvestment.Zero(baseline), movedRooms, runtime.structureRuntime.ManaReserve,
-                    context.RecoveryInputs.Economy, null, explicitRetirements: Array.Empty<string>());
-                if (!price.IsAffordable) throw new InvalidDataException(price.Reason);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, draft.SpatialLimits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
-                Coordinator.ApplyNativeStarter(candidate, price.ResultingMana);
-                Starter = new StarterEffect(serialized.Value, price.Investment);
+                // The first room and its layout are free, as in every new dungeon, and count as no investment.
+                Coordinator.ApplyNativeStarter(candidate, runtime.structureRuntime.ManaReserve);
+                Starter = new StarterEffect(serialized.Value, StructuralInvestment.Zero(candidate));
             }
         }
 

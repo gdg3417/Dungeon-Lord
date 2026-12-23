@@ -159,23 +159,6 @@ namespace DungeonBuilder.M0
                 MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest
             }
             : null;
-        internal NativeCanonicalSaveResult CommitFineRoomEditor(DetachedCanonicalWriteAuthority.NativeFineRoomDraft draft,
-            GateEvaluationInput permission)
-        {
-            var time = _validationContext?.FineObservationOwner;
-            if (draft?.BelongsTo(_canonicalSession) != true || time?.FineClockFor(_canonicalSession) == null)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-            var result = draft.Commit(permission);
-            if (result.IsSuccess)
-            {
-                time.AdoptFineForeground(result);
-                _undo = null;
-                _canonicalSession = result.Session;
-                CanonicalRuntimePublished?.Invoke(result.RuntimeProjection);
-            }
-            return result;
-        }
-
         public bool TryRoomConstructionBaseCost(string definitionId, out double cost)
         { cost = 0; return _economy != null && _economy.TryRoom(definitionId, out cost); }
         public bool TryContentAcquisitionCost(string categoryId, string optionId, out double cost)
@@ -622,6 +605,7 @@ namespace DungeonBuilder.M0
 
         public SaveData LoadOrCreate(string contentVersion, out string banner)
         {
+            if (NativePlay) { banner = ForegroundBlocked().Reason; return null; }
             _undo = null;
             LastLoadCreatedNative = false;
             banner = string.Empty;
@@ -721,6 +705,7 @@ namespace DungeonBuilder.M0
 
         public SaveData RepairNarrowHallToBasicAndRetry(string contentVersion, out string banner)
         {
+            if (NativePlay) { banner = ForegroundBlocked().Reason; return null; }
             banner = string.Empty;
             if (!_narrowHallRepairAvailable || _canonicalFileSystem == null ||
                 !_canonicalFileSystem.Exists(SavePath))
@@ -1177,6 +1162,8 @@ namespace DungeonBuilder.M0
         public bool DeleteSave(out string banner)
         {
             banner = string.Empty;
+            // The native save has its own deletion. This one must never touch a native folder set.
+            if (NativePlay) { banner = "Failed to delete save."; return false; }
 
             try
             {

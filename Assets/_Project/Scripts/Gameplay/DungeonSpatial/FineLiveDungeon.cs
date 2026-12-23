@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     /// <summary>
-    /// The running native dungeon and its timed saves (design 2026-12-22, section 3). Inactive: nothing in production
-    /// creates one.
+    /// The running native dungeon and its timed saves (design 2026-12-22, section 3). Only the native preview creates one.
     ///
     /// The dungeon thread owns the running dungeon and is the only code that changes a saved value; every change from
     /// elsewhere reaches it as an action. The saver thread builds and writes one save at a time from a complete copy.
@@ -69,16 +69,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal sealed class PreviewRequest
         {
-            internal readonly FineRoomContentIntent Intent;
+            internal readonly FineRoomContentIntent[] Changes;
             private int done;
 
-            internal PreviewRequest(FineRoomContentIntent intent) { Intent = intent; }
+            internal PreviewRequest(FineRoomContentIntent[] changes) { Changes = changes; }
             internal bool Done => Volatile.Read(ref done) != 0;
+            /// <summary>The dungeon after the last change, and what each change costs.</summary>
             internal FineNativeRoomContent.Effect Effect { get; private set; }
+            internal Economy.StructuralEconomyPreview[] Quotes { get; private set; }
             internal string Reason { get; private set; }
 
-            internal void Answer(FineNativeRoomContent.Effect effect, string reason)
-            { Effect = effect; Reason = reason; Volatile.Write(ref done, 1); }
+            internal void Answer(FineNativeRoomContent.Effect[] effects, string reason)
+            {
+                Effect = effects?[effects.Length - 1]; Quotes = effects?.Select(effect => effect.Quote).ToArray();
+                Reason = reason; Volatile.Write(ref done, 1);
+            }
         }
 
         private sealed class SaveJob
@@ -254,10 +259,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return action;
         }
 
-        /// <summary>What a room edit would do now. Nothing is changed or saved.</summary>
-        internal PreviewRequest Preview(FineRoomContentIntent intent)
+        /// <summary>Nobody has to wait for this action any longer: it was refused, it was not saved, or it is saved and
+        /// shown. A dungeon that stopped with an action unanswered settles it with Retry, so that one is still open.</summary>
+        internal bool Settled(PlayerAction action) => action.State switch
         {
-            var request = new PreviewRequest(intent.Copy());
+            ActionState.Refused => true,
+            ActionState.NotSaved => true,
+            // The save is on disk. A dungeon that no longer runs may never publish another picture.
+            ActionState.Done => action.Shown || Status == State.Stopped || Status == State.Closed,
+            _ => Status == State.Closed
+        };
+
+        /// <summary>What these room changes would do now, one after another. Nothing is changed or saved.</summary>
+        internal PreviewRequest Preview(params FineRoomContentIntent[] changes)
+        {
+            if (changes == null || changes.Length == 0) throw new ArgumentException(TransactionalDungeonDraft.InvalidReason);
+            var request = new PreviewRequest(changes.Select(change => change.Copy()).ToArray());
             lock (gate)
             {
                 if (closing) request.Answer(null, FineLiveReason.Stopped);
@@ -443,7 +460,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private void Answer(PreviewRequest request)
         {
-            try { request.Answer(running.PreviewRoomContent(request.Intent), null); }
+            try { request.Answer(running.PreviewRoomContent(request.Changes), null); }
             catch (Exception error) when (IsRefusal(error)) { request.Answer(null, error.Message); }
         }
 
@@ -646,6 +663,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (panels)
             {
                 next.Runtime = running.Core.CaptureNativeRuntime();
+                // The screens read monster health and trap condition where every save shows them.
+                next.Runtime.monsterContinuity = running.Core.NativeContinuity;
+                next.Runtime.trapApparatus = running.Core.NativeApparatus;
                 nextPanels = now + settings.PanelRefreshMilliseconds / 1000.0;
                 panelsStale = false;
             }

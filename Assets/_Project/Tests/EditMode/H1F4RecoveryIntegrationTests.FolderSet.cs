@@ -523,7 +523,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test, Timeout(600000)]
         public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
         {
-            const string engine = "6000.3.2f1", pinned = "42e43df108fd08b0367c67cb3d1d1a9a6765261bf14c25db0fa362cf76d6102a";
+            const string engine = "6000.3.2f1", pinned = "1f78369f8469604e5de2702a3460b15ac84bdc1e37baa91e473455cc82c834e0";
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 49; step++) { bench.Admit(); bench.Observe(1); }
 

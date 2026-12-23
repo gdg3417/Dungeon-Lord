@@ -132,10 +132,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
             }
 
-            internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent)
+            // The changes in their order, each on top of the one before. One effect for each change.
+            internal FineNativeRoomContent.Effect[] PreviewRoomContent(params FineRoomContentIntent[] changes)
             {
                 if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
-                return state.Copy().EditRoom(intent.Copy());
+                var trial = state.Copy();
+                return changes.Select(change => trial.EditRoom(change.Copy())).ToArray();
             }
 
             // Step 1 of a timed save (design, 3.2): encode this exact state, reload it from its bytes, require the

@@ -1,0 +1,376 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace DungeonBuilder.M0
+{
+    // The screens of a running native dungeon. Nothing here saves: every action is a request to the dungeon, and the
+    // screen reports it as done only when its save is on disk and the dungeon shows it.
+    public sealed partial class ProductionDungeonController
+    {
+        private FineRoomEditor fineRoomEditor;
+        private string fineRoom, fineEdge, fineCategory, fineOption, fineAssignment;
+        private int fineQuarterTurns;
+        private bool fineReplacing, fineReviewing;
+        private NativePlay presentedNative;
+        private FineLiveDungeon.PlayerAction firstRoomAction;
+        private FineLiveDungeon.State presentedNativeStatus;
+        private string presentedNativeLayout;
+
+        private bool IsNative => root.IsNativePlay;
+        private FineLiveDungeon Live => root.Native?.Live;
+        private string NativeStopKey => IsNative ? Live?.StopMessageKey : null;
+        private bool NativeWaiting => firstRoomAction != null || fineRoomEditor?.Saving != null;
+        private bool CanActNative => Live?.Status == FineLiveDungeon.State.Running && !NativeWaiting;
+
+        private void UpdateNative()
+        {
+            if (!IsNative || Live == null) return;
+            if (!ReferenceEquals(presentedNative, root.Native))
+            {
+                // The save was opened again after a failure. The editor belonged to the dungeon that ended.
+                bool reopened = presentedNative != null;
+                presentedNative = root.Native;
+                if (reopened) { firstRoomAction = null; CloseFineRoomEditor(); Present(); }
+            }
+            if (firstRoomAction != null && Live.Settled(firstRoomAction))
+            {
+                var action = firstRoomAction;
+                firstRoomAction = null;
+                bool done = action.State == FineLiveDungeon.ActionState.Done;
+                root.RefreshNativePicture();
+                feedback = done ? null : ActionMessage(action);
+                Present();
+                document.rootVisualElement.Q<Button>(done ? "edit" : "buildFirstRoom").Focus();
+            }
+            if (fineRoomEditor?.Saving != null && Live.Settled(fineRoomEditor.Saving))
+            {
+                if (fineRoomEditor.Saving.State == FineLiveDungeon.ActionState.Done)
+                {
+                    CloseFineRoomEditor();
+                    root.RefreshNativePicture();
+                    feedback = "ui.dungeon.committed";
+                }
+                else { fineRoomEditor.ResumeAfterFailure(); feedback = fineRoomEditor.Reason; }
+                RebuildFloor(false); Present();
+            }
+            if (fineRoomEditor?.Poll() == true)
+            {
+                bool review = fineReviewing;
+                fineReviewing = false;
+                if (fineRoomEditor.Reason != null) feedback = fineRoomEditor.Reason;
+                else if (fineRoomEditor.Proposal != null) feedback = "ui.dungeon.content.preview";
+                if (fineRoomEditor.Proposal == null) RebuildFloor(false);
+                Present();
+                if (review && fineRoomEditor.Reason == null) ShowFineRoomReview();
+            }
+            if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
+        }
+
+        // The key a player reads when an action did not happen.
+        private static string ActionMessage(FineLiveDungeon.PlayerAction action) =>
+            action.State == FineLiveDungeon.ActionState.Refused ? action.Reason : action.MessageKey;
+
+        private void RetryNative() { root.RetryNativePlay(); Present(); }
+
+        private void BuildNativeFirstRoom()
+        {
+            if (!CanActNative) return;
+            firstRoomAction = root.Native.BuildFirstRoom();
+            feedback = null;
+            Present();
+        }
+
+        private void EnterFineRoomEdit()
+        {
+            if (!CanActNative) return;
+            fineRoomEditor = root.Native.OpenRoomEditor();
+            string retainedRoom = ContextRoomId, retainedEdge = selectedEdgeId;
+            CloseReplay();
+            CloseSheet();
+            ClearFineSelection();
+            fineRoom = retainedRoom;
+            fineEdge = retainedRoom == null ? retainedEdge : null;
+            feedback = fineRoomEditor.Reason ?? "ui.dungeon.fine.select_room";
+            if (fineRoomEditor.Changes.Count > 0)
+            {
+                selectedFloor = fineRoomEditor.Changes[fineRoomEditor.Changes.Count - 1].FloorInstanceId;
+                feedback = "ui.dungeon.content.confirmed";
+            }
+            Present();
+        }
+
+        private void CloseFineRoomEditor()
+        {
+            ClearFineSelection();
+            fineRoomEditor = null;
+            fineReviewing = false;
+            world?.PresentFinePlacementPreview(null, null);
+            renderState = draftContext.Copy(root.Save.validatedCanonicalSpatialState);
+        }
+
+        private void ClearFineSelection(bool keepRoom = false)
+        {
+            if (!keepRoom) { fineRoom = null; fineEdge = null; }
+            fineCategory = fineOption = fineAssignment = null;
+            fineQuarterTurns = 0;
+            fineReplacing = fineReviewing = false;
+            fineRoomEditor?.Forget();
+            world?.ClearPreview();
+        }
+
+        private void TapFineRoom(Vector2 point, TileCoordinate cell)
+        {
+            if (fineRoomEditor.Saving != null || fineRoomEditor.Unreadable) return;
+            var floor = renderState.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor);
+            if (floor == null) return;
+            string target = world.SelectContentRoom(cell);
+            if (fineOption == null && fineAssignment == null)
+            {
+                fineRoom = target;
+                fineEdge = target == null ? world.SelectCorridor(cell) : null;
+                ClearFineSelection(keepRoom: true);
+                feedback = fineRoom == null && fineEdge == null ? "ui.dungeon.fine.select_room" : "ui.dungeon.content.choose";
+                Present();
+                return;
+            }
+            var floorCell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
+            FineDraftLocation destination;
+            if (fineEdge != null)
+            {
+                var projection = new FineFloorProjection(floor, draftContext.Production.Catalog,
+                    new SpatialValidationWorkloadLimits(draftContext.SpatialLimits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                if (!projection.TryPassageAddress(fineEdge, floorCell, out var address)) return;
+                destination = new FineDraftLocation { EdgeId = address.EdgeId, EdgeLineage = address.Lineage,
+                    Segment = address.Segment, X = address.Offset.X, Y = address.Offset.Y, QuarterTurns = fineQuarterTurns };
+            }
+            else
+            {
+                if (target == null || target != fineRoom) return;
+                var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == fineRoom);
+                var bounds = draftContext.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+                var local = FineProjection.FromFloor(floorCell, bounds.Width * FineProjection.Scale, bounds.Height * FineProjection.Scale,
+                    room.Anchor, room.Orientation);
+                destination = new FineDraftLocation { RoomInstanceId = fineRoom, Segment = -1, X = local.X, Y = local.Y,
+                    QuarterTurns = fineQuarterTurns };
+            }
+            FineRoomContentIntent intent;
+            var existing = fineAssignment == null ? null : fineRoomEditor.Placement(fineAssignment);
+            if (existing == null)
+                intent = new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } };
+            else if (existing.InCustody)
+                intent = new FineRoomCustodyIntent { Redeployments = new[] { new FineRoomRedeployment {
+                    AssignmentId = fineAssignment, Location = destination } } };
+            else if (fineReplacing)
+                intent = new FineRoomCustodyIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity,
+                    Returns = new[] { fineAssignment }, Purchases = new[] { NewFinePurchase(destination) } };
+            else
+                intent = new FineRoomContentIntent { Moves = new[] { new FineDraftReposition { FloorInstanceId = selectedFloor,
+                    AssignmentId = fineAssignment, Source = new FineDraftLocation { RoomInstanceId = existing.RoomInstanceId,
+                        EdgeId = existing.EdgeId, EdgeLineage = existing.EdgeLineage, Segment = existing.Segment ?? -1,
+                        X = existing.Local.X, Y = existing.Local.Y, QuarterTurns = (int)existing.Orientation },
+                    Destination = destination } } };
+            PreviewFineRoomIntent(intent);
+        }
+
+        private FineRoomPurchase NewFinePurchase(FineDraftLocation location) =>
+            new FineRoomPurchase { CategoryId = fineCategory, OptionId = fineOption, Location = location };
+
+        private void PreviewFineRoomIntent(FineRoomContentIntent intent)
+        {
+            intent.FloorInstanceId = selectedFloor;
+            intent.PriceIdentity = fineRoomEditor.PriceIdentity;
+            // The answer of the running dungeon arrives within a few frames.
+            if (!fineRoomEditor.Preview(intent)) feedback = fineRoomEditor.Reason;
+            Present();
+        }
+
+        private bool ConfirmFineRoomChange()
+        {
+            if (fineRoomEditor.Proposal == null || fineRoomEditor.Candidate == null) return false;
+            bool accepted = fineRoomEditor.Accept();
+            string category = fineCategory;
+            if (accepted) { ClearFineSelection(keepRoom: true); fineCategory = category; }
+            feedback = accepted ? "ui.dungeon.content.confirmed" : fineRoomEditor.Reason;
+            RebuildFloor(false); Present();
+            return accepted;
+        }
+
+        // First drops a change that is only tried out, then takes back the last one in the draft.
+        private void CancelFineRoomChange()
+        {
+            if (fineRoomEditor.Saving != null) return;
+            if (fineRoomEditor.Proposal != null)
+            {
+                fineRoomEditor.Forget();
+                feedback = "ui.dungeon.content.choose";
+            }
+            else
+            {
+                ClearFineSelection(keepRoom: true);
+                feedback = fineRoomEditor.Undo() ? "ui.dungeon.content.choose" : fineRoomEditor.Reason;
+            }
+            RebuildFloor(false); Present();
+        }
+
+        private void PresentFineRoomEdit()
+        {
+            var ui = document.rootVisualElement;
+            var proposal = fineRoomEditor.Proposal;
+            bool saving = fineRoomEditor.Saving != null, editable = !saving && !fineRoomEditor.Unreadable;
+            safe.EnableInClassList("editing", true);
+            safe.EnableInClassList("normal-mode", false);
+            ui.Q<Label>("mode").text = Text("ui.dungeon.edit_mode");
+            ui.Q<Label>("sheetTitle").text = Text("ui.dungeon.sheet.edit");
+            ui.Q("floorSummary").style.display = DisplayStyle.None;
+            ui.Q("constructionCategories").style.display = DisplayStyle.Flex;
+            ui.Q("contextDetails").style.display = DisplayStyle.Flex;
+            ui.Q("edit").style.display = DisplayStyle.None;
+            ui.Q("editActions").style.display = DisplayStyle.Flex;
+            ui.Q<Button>("discard").SetEnabled(!saving);
+            ui.Q("replayRun").style.display = DisplayStyle.None;
+            ui.Q("renovateRoutes").style.display = DisplayStyle.None;
+            ui.Q("roomContentPanel").style.display = DisplayStyle.Flex;
+            ui.Q("contentBrowserSelector").style.display = DisplayStyle.None;
+            ui.Q("contentPlacementActions").style.display = editable && (proposal != null || fineRoomEditor.Changes.Count > 0)
+                ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q<Button>("confirmContent").SetEnabled(editable && proposal != null && fineRoomEditor.Candidate != null);
+            ui.Q<Button>("cancelContent").text = Text(proposal != null ? "ui.dungeon.construction.cancel" : "ui.dungeon.fine.undo");
+            bool selectedSite = fineRoom != null || fineEdge != null;
+            ui.Q<Label>("contentCapacity").text = Text(selectedSite ? "ui.dungeon.content.choose" : "ui.dungeon.fine.select_room") +
+                (fineRoomEditor.Changes.Count == 0 ? string.Empty : "\n" + Format("ui.dungeon.fine.draft_count", fineRoomEditor.Changes.Count));
+            // Corridors hold traps and loot. Monsters live in rooms.
+            foreach (var (name, id) in new[] { ("monstersCategory", MvpDungeonPlacementIds.MonsterCategoryId),
+                ("trapsCategory", MvpDungeonPlacementIds.TrapCategoryId), ("lootCategory", MvpDungeonPlacementIds.LootNodeCategoryId) })
+            {
+                var button = ui.Q<Button>(name);
+                button.SetEnabled(editable && (fineRoom != null || fineEdge != null && id != MvpDungeonPlacementIds.MonsterCategoryId));
+                button.EnableInClassList("selected-floor", fineCategory == id);
+                button.tooltip = Text(selectedSite ? "ui.dungeon.content.choose" : "ui.dungeon.fine.select_room");
+            }
+            var choices = ui.Q("contentChoices");
+            ArrangeCatalog(choices.GetFirstAncestorOfType<ScrollView>());
+            choices.Clear();
+            world.SetEdit(true);
+            if (fineRoom != null) world.PresentFineRoomPlacementGrid(fineRoom);
+            else if (fineEdge != null) world.PresentFineCorridorPlacementGrid(fineEdge);
+            string category = fineCategory;
+            if (editable && selectedSite && category != null)
+            {
+                if (fineOption != null || fineAssignment != null)
+                    choices.Add(new Button(() => { fineQuarterTurns = (fineQuarterTurns + 1) % 4; fineRoomEditor.Forget(); Present(); })
+                        { text = Text("ui.dungeon.fine.rotate") });
+                foreach (var option in draftContext.Configuration.MvpPlacementEffects.Where(item => item.CategoryId == category)
+                    .OrderBy(item => item.OptionId, StringComparer.Ordinal))
+                {
+                    string optionId = option.OptionId;
+                    choices.Add(new Button(() => {
+                        fineOption = optionId; if (!fineReplacing) fineAssignment = null;
+                        fineRoomEditor.Forget(); feedback = "ui.dungeon.content.position_hint"; Present();
+                    }) { text = ContentName(optionId) });
+                }
+                var floor = renderState.Floors.Single(item => item.FloorInstanceId == selectedFloor);
+                var placed = fineRoom != null
+                    ? floor.RoomContents.Assignments.Where(item => item.RoomInstanceId == fineRoom && item.CategoryId == category)
+                        .Select(item => (item.AssignmentId, item.OptionId))
+                    : corridorContents.Where(item => item.FloorInstanceId == selectedFloor &&
+                        item.EdgeId == fineEdge && item.CategoryId == category).Select(item => (item.AssignmentId, item.OptionId));
+                foreach (var item in placed)
+                {
+                    string id = item.AssignmentId;
+                    string name = ContentName(item.OptionId);
+                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: false)) { text = Format("ui.dungeon.fine.move_item", name) });
+                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: true)) { text = Format("ui.dungeon.fine.replace_item", name) });
+                    choices.Add(new Button(() => PreviewFineRoomIntent(new FineRoomCustodyIntent {
+                        RemovalIdentity = fineRoomEditor.RemovalIdentity, Returns = new[] { id }
+                    })) { text = Format("ui.dungeon.fine.return_item", name) });
+                }
+                foreach (var item in renderState.LifecycleAndOwnership.ReturnedContents.Where(item => item.CategoryId == category))
+                {
+                    string id = item.AssignmentId;
+                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: false)) {
+                        text = Format("ui.dungeon.fine.redeploy_item", ContentName(item.OptionId)) });
+                }
+            }
+
+            var candidate = fineRoomEditor.Candidate;
+            string target = proposal?.Moves.FirstOrDefault()?.AssignmentId ??
+                (proposal as FineRoomCustodyIntent)?.Redeployments.FirstOrDefault()?.AssignmentId;
+            if (target == null && proposal?.Purchases.Length > 0 && candidate != null)
+                target = candidate.Placements.LastOrDefault(item => fineRoomEditor.Placement(item.AssignmentId) == null)?.AssignmentId;
+            IReadOnlyList<FineCell> cells = null;
+            if (target != null) candidate?.Footprints?.TryGetValue(target, out cells);
+            world.PresentFinePlacementPreview(proposal?.FloorInstanceId, cells);
+        }
+
+        private void SelectExistingFineContent(string id, bool replace)
+        {
+            var placement = fineRoomEditor.Placement(id);
+            if (placement == null) return;
+            fineAssignment = id; fineReplacing = replace; fineOption = null;
+            fineQuarterTurns = (int)placement.Orientation; fineRoomEditor.Forget();
+            feedback = replace ? "ui.dungeon.content.choose" : "ui.dungeon.content.position_hint";
+            Present();
+        }
+
+        private bool CanSaveFineRoom => fineRoomEditor.Changes.Count > 0 && fineRoomEditor.Proposal == null && !fineRoomEditor.Calculating &&
+            !fineRoomEditor.Unreadable && CanActNative;
+
+        // Play went on since the last quote, so the review shows what the changes cost now.
+        private void ReviewFineRoomSave()
+        {
+            if (!CanSaveFineRoom) return;
+            fineReviewing = fineRoomEditor.Refresh();
+            Present();
+        }
+
+        private void ShowFineRoomReview()
+        {
+            ShowModal("ui.native.commit_review", () => CommitFineRoomEdit(), "ui.dungeon.save");
+            var text = document.rootVisualElement.Q<Label>("modalText");
+            text.text += "\n" + StructuralEconomyPresenter.Present(fineRoomEditor.Quote, Text, root.PassiveManaPerHourForPresentation);
+            var eligibility = root.DungeonDraftPurchaseEligibility();
+            if (fineRoomEditor.Quote?.ContentAcquisitions > 0 && !eligibility.Allowed) text.text += "\n" + Text(eligibility.MessageKey);
+        }
+
+        // True when the dungeon took the request. The result follows when it is saved.
+        private bool CommitFineRoomEdit()
+        {
+            if (!CanSaveFineRoom) return false;
+            var action = fineRoomEditor.Save(new GateEvaluationInput(RestrictedActionType.Purchase, root.IsOnline, root.VerificationPending));
+            Present();
+            return action != null && action.State != FineLiveDungeon.ActionState.Refused;
+        }
+
+        private bool DiscardFineRoomEdit()
+        {
+            if (!fineRoomEditor.Discard()) { feedback = fineRoomEditor.Reason; Present(); return false; }
+            CloseFineRoomEditor();
+            feedback = "ui.dungeon.discarded";
+            RebuildFloor(false); Present();
+            return true;
+        }
+
+        // Parts of the game that the preview does not have yet are not offered.
+        private void PresentNativeLimits()
+        {
+            if (!IsNative) return;
+            var ui = document.rootVisualElement;
+            foreach (string name in new[] { "manageFloors", "floorManagement", "renovateRoutes", "legacy", "openResearch" })
+                ui.Q(name).style.display = DisplayStyle.None;
+            if (firstRoomAction != null) ui.Q<Button>("buildFirstRoom").SetEnabled(false);
+            ui.Q<Button>("edit").SetEnabled(CanActNative);
+            ui.Q("roomsCategory").style.display = DisplayStyle.None;
+            bool stopped = NativeStopKey != null;
+            if (stopped || NativeWaiting) status.style.display = DisplayStyle.Flex;
+            ui.Q<Button>("retry").style.display = stopped ? DisplayStyle.Flex : DisplayStyle.None;
+            if (stopped) ui.Q("editActions").style.display = DisplayStyle.Flex;
+            foreach (string name in new[] { "save", "discard" })
+                ui.Q(name).style.display = stopped && fineRoomEditor == null ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+    }
+}

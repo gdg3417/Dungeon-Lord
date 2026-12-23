@@ -50,7 +50,7 @@ namespace DungeonBuilder.M0
         private void RefreshReplayAvailability()
         {
             var available = root.Save.runHistory.LatestOutcome;
-            if (root.SaveService.CanonicalSession?.NativeFineContinuation != null)
+            if (IsNative)
             {
                 // A native save keeps reports and Analysis of its finished runs, not their detailed playback.
                 replayAvailableOutcome = available;
@@ -83,7 +83,7 @@ namespace DungeonBuilder.M0
         public bool StartReplay()
         {
             if (!initialized || !HasCanonicalRuntime() || IsEditing || fineRoomEditor != null || recoveryBytes != null || recoveryReason != null) return false;
-            if (root.SaveService.CanonicalSession?.NativeFineContinuation != null) return false;
+            if (IsNative) return false;
             RunTransientEvidence.TryCorridorFingerprint(root.Save.runHistory.LatestOutcome, root.Save.corridorContent,
                 root.SaveSpatialMigrationLimits.Canonical, out var corridorFingerprint);
             if (!DungeonRunReplay.TryCreate(root.Save.runHistory.LatestOutcome, root.Save.validatedCanonicalSpatialState,

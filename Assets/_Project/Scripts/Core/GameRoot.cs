@@ -306,6 +306,7 @@ namespace DungeonBuilder.M0
 
         private void Update()
         {
+            if (Native != null) UpdateNativePlay();
             if (TimeService != null)
             {
                 if (TimeService.HasForegroundClock) UpdateForeground();
@@ -321,6 +322,7 @@ namespace DungeonBuilder.M0
         private void OnApplicationPause(bool pause)
         {
             foregroundApplicationPaused = pause;
+            if (IsNativePlay) { ApplyNativePause(); return; }
             if (isActiveAndEnabled) ApplyPauseState(pause || !foregroundApplicationFocused);
         }
 
@@ -331,6 +333,7 @@ namespace DungeonBuilder.M0
 
         public void ApplyApplicationQuit()
         {
+            if (IsNativePlay) { CloseNativePlay(save: true); return; }
             if (_explicitSaveDeleteQuiesced || SaveService == null || Save == null)
             {
                 return;
@@ -343,7 +346,7 @@ namespace DungeonBuilder.M0
         public bool TryDeleteSaveFromDevPanel(out string banner)
         {
             banner = string.Empty;
-            if (SaveService == null) return false;
+            if (SaveService == null || IsNativePlay) return false;
             bool quiesce = CanonicalMvpRouteProjection.IsCanonical(Save);
             bool deleted = SaveService.DeleteSave(out banner);
             if (quiesce) QuiesceAfterExplicitSaveDelete();
@@ -378,7 +381,7 @@ namespace DungeonBuilder.M0
 
         public void ApplyPauseState(bool pause)
         {
-            if (_explicitSaveDeleteQuiesced) return;
+            if (_explicitSaveDeleteQuiesced || IsNativePlay) return;
             if (pause)
             {
                 foregroundResumePending = false;
@@ -489,6 +492,7 @@ namespace DungeonBuilder.M0
         public bool InitializeServicesAndData()
         {
             EnsureContentAssetsAssigned();
+            EnsureNativeAssetsAssigned();
 
             Content.LoadAll(
                 contentBootstrapJson,
@@ -573,7 +577,14 @@ namespace DungeonBuilder.M0
                 SetBanner(Content.GetString(reason, reason));
                 return false;
             }
-            SaveService = new SaveService(Logger, Content.BuildConfig != null ? Content.BuildConfig.save : null);
+            SaveConfig saveConfig = Content.BuildConfig != null ? Content.BuildConfig.save : null;
+            if (StartsNative && !TryNativeSaveConfig(saveConfig, out saveConfig))
+            {
+                Logger.Error("Native start refused: " + NativePlay.NotAllowedReason);
+                SetBanner(NativeMessage(NativePlay.NotAllowedReason));
+                return false;
+            }
+            SaveService = new SaveService(Logger, saveConfig);
             SaveService.ConfigureCanonical(SaveSpatialMigrationLimits, Content.ProductionSpatialContent,
                 Content.SpatialLayoutCompatibilityProfiles, parsedRunConfig,
                 canonicalLegacyConfiguration, positionProfiles.Value, roomContentOccupancy);
@@ -613,6 +624,7 @@ namespace DungeonBuilder.M0
             SaveService.ConfigureFloorConstruction(floorConstructionProfiles, floorConstructionResearch);
             if (Content.ProductionSpatialContent == null)
             {
+                if (StartsNative) { SetBanner(NativeMessage(NativePlay.NotOpenedReason)); return false; }
                 SaveService.LoadOrCreate(contentVersion, out string invalidSpatialSaveBanner);
                 if (!string.IsNullOrEmpty(invalidSpatialSaveBanner))
                     SetBanner(Content.GetString(invalidSpatialSaveBanner, invalidSpatialSaveBanner));
@@ -620,6 +632,7 @@ namespace DungeonBuilder.M0
             }
             if (UsesAtomicRecoveryRuntime ? !TryConfigureRecoveryRuntime(spatialLimits.Limits) : !TryConfigureCanonicalPassiveMana())
                 return false;
+            if (StartsNative) return StartNativePlay(acquisition, removalPolicy, floorConstructionAsset);
             SaveService.CanonicalRuntimePublished += PublishCanonicalRuntime;
             SaveData loaded = SaveService.LoadOrCreate(contentVersion, out string saveBanner);
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD

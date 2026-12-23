@@ -334,8 +334,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !MatchesVocabulary(journal.FormatVersion, journal.BaselineFingerprint, journal.RuleIdentity) ||
                 journal.Commands.Length > limits.Raw.MaximumArrayElements || journal.PrefixSequence != journal.Commands.Length ||
                 journal.Commands.Length != 1 && journal.Commands.Any(command =>
-                    command?.Kind == DungeonDraftCommandKind.FineStarter || command?.Kind == DungeonDraftCommandKind.FineRoomContent ||
-                        command?.Kind == DungeonDraftCommandKind.FineFloorLayout) ||
+                    command?.Kind == DungeonDraftCommandKind.FineStarter || command?.Kind == DungeonDraftCommandKind.FineFloorLayout) ||
+                // A draft holds room changes only, or none.
+                journal.Commands.Select(command => command?.Kind == DungeonDraftCommandKind.FineRoomContent).Distinct().Count() > 1 ||
                 journal.Commands.Where((command, index) => command == null || !command.HasExactPayload ||
                     command.Sequence != index + 1L || !Permits(journal.FormatVersion, command)).Any())
                 throw new IOException();
@@ -346,7 +347,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             : format != FineSuccessorRegistry.DraftJournal;
 
         private byte[] EncodeCommand(DungeonDraftCommand command) => IsFine
-            ? Encode(FineDraftCommandRecord.From(command))
+            ? command.Kind == DungeonDraftCommandKind.FineRoomContent ? Encode(FineRoomChangesJournal.Entry(command))
+                : Encode(FineDraftCommandRecord.From(command))
             : Encode(DungeonDraftV10Command.From(command));
 
         private static byte[] EncodeFine(DungeonDraftCandidate candidate)
@@ -368,7 +370,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static bool Permits(int format, DungeonDraftCommand command) =>
             format == FineSuccessorRegistry.DraftJournal ? command.Kind == DungeonDraftCommandKind.FineReposition ||
-                (command.Kind == DungeonDraftCommandKind.FineStarter || command.Kind == DungeonDraftCommandKind.FineRoomContent ||
+                command.Kind == DungeonDraftCommandKind.FineRoomContent ||
+                (command.Kind == DungeonDraftCommandKind.FineStarter ||
                     command.Kind == DungeonDraftCommandKind.FineFloorLayout) && command.Sequence == 1 :
             command.FineReposition == null && command.FineStarter == null && command.FineRoomContent == null && command.FineFloorLayout == null &&
             (format >= TransactionalDungeonDraft.CorridorTrapFormatVersion || command.CorridorTrap == null) &&

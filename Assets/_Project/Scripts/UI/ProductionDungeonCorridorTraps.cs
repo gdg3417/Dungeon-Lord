@@ -45,7 +45,7 @@ namespace DungeonBuilder.M0
         {
             displayedCorridor = root.Save.corridorContent;
             displayedApparatus = root.Save.trapApparatus;
-            var committed = root.Save.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>();
+            var committed = (fineRoomEditor != null ? fineRoomEditor.Corridors : root.Save.corridorContent)?.Assignments ?? Array.Empty<CorridorContentAssignment>();
             if (IsEditing && (draft.HasCorridorTrapIntent || draft.HasRouteRenovation))
             {
                 corridorContents = root.SaveService.PreviewCorridorTrapDraft(root.Save, draft, null, out _, out string reason,
@@ -162,7 +162,7 @@ namespace DungeonBuilder.M0
             bool visible = edge != null && root.TrapRestoration != null;
             panel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (!visible) return;
-            if (root.SaveService.CanonicalSession?.NativeFineContinuation != null)
+            if (IsNative)
             {
                 var selectedContent = corridorContents.SingleOrDefault(item => item.FloorInstanceId == selectedFloor &&
                     item.EdgeId == edge.EdgeId && item.AssignmentId == selectedFineCorridorAssignment);

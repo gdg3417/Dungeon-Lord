@@ -13,7 +13,7 @@ namespace DungeonBuilder.M0
         private Rect? interactionFocus;
         private ScrollView landscapeContext;
         private bool editActivityExpanded;
-        private bool LandscapeEditing => IsEditing && Screen.width > Screen.height;
+        private bool LandscapeEditing => (IsEditing || fineRoomEditor != null) && Screen.width > Screen.height;
 
         private void ArrangeEditWorkspace(VisualElement ui)
         {
