@@ -333,3 +333,35 @@ None happened in the tests of steps 3b and 4.
 | A test unlock for `ac_100` and `ac_300`, only in preview and development builds and never in a release build. The real permit research stays in the Architecture milestone (DL-GAME-031) | Owner, 2026-12-23 |
 | Before the switch-over, a table of every test that depends on the old save system or the old screens: still valid, moved, or replaced by which test. No test is deleted or skipped silently. The table also says what happens to the old code | Owner, 2026-12-23 |
 | A balance comparison: the same dungeon and the same simulated time, old against new, for mana, Heat, visitors, deaths and loot. No tuning changes without owner approval | Owner, 2026-12-23 |
+
+**Added on 2026-12-23: Review 1** ([full text](PR_291_Review_1_Design_2026-12-23.md)). Result: approved with corrections. The reviewer could not confirm High effort: that session showed only a number without a scale. Every correction was checked in the code and is right.
+
+| Item | Required in |
+| --- | --- |
+| C1 to C9 as written in the [design, version 2](Renovation-And-Occupied-Building-Design-2026-12-23.md). **None may be left out** | Step 8. The upgrade rule C3 already in step 7 |
+| Tests of C10: exact health for every case of damage with two floor plans; a full visit with and without changes by the player; a trap that was moved to another tile, moved inside its tile, and stored; a very long stay; the reader refuses every form that C6, 5.4 and 5.5 forbid | Step 8 |
+| Tests of C10: closing and reopening a floor with a party inside, and with a party on its way down | Step 9 |
+| Test of C10: the upgrade of a dead monster on the next floor is refused | Step 7, again in step 8 |
+| C11: wrong numbers and statements in the design | Done in version 2 |
+| **C12, open:** one lock for the whole dungeon or one for each floor. Decided in the design for five floors, not in PR 2 | Five-floor design |
+| Point 8: no private copies of shared knowledge after an exchange. Point 9: no map after a retreat has started. Both with the three rules of section 4 of the review (design 5.4 and 5.5) | Step 8 |
+| Explored areas in the compact form (owner decision D2, option A) | Step 8 |
+| **Upgrading a monster on the empty floor 2 while a party is on floor 1** is refused with `combat.monsterology.captured_obligation`. I checked it: before step 8 the dungeon would not stop, but the party would meet a stronger monster than at its entry. That breaks D1, and the current game refuses it. So the rule of C3 moves to step 7 | Step 7 |
+
+**Added on 2026-12-23: losses in fights and visits.** Found by the owner in Preview 1b (L1) and by [comparing the code](Fight-And-Visit-Comparison-2026-12-23.md) (L2 to L11). The plan had marked this part as working. That was wrong.
+
+| Item | Required in |
+| --- | --- |
+| **L1. Monsters walk** to adventurers they noticed in their own room, strike, and walk back to their post. They never leave the room and never follow a retreating party (owner, 2026-12-23; Phase 7A0 Decision 52; DL-GAME-042). [Design](Monster-Movement-Design-2026-12-23.md) | Step 8 |
+| L2. A party can choose to skip a side branch | Step 9 |
+| L3. Loot on the way is not left behind | Step 11 shows how often, then the rule |
+| L4. A trap that nobody touched does not prevent success | Step 8, with C4 |
+| L5. Each death costs 20% of the loot and adds 0.75 Heat | Step 7 |
+| L6. The loot bonus also counts when the party carries the loot out | Step 7 |
+| L7. The report holds attraction, interest forecast, demand and feedback tags | Step 7 |
+| L8. Trap damage depends on what the party reached in the room | Step 11, owner decides |
+| L9. A used-up trap has no effect and stops nobody | Step 8 for traps that are gone, step 11 for used ones |
+| L10. Mages and rangers reach 4 tiles, not 15 feet | Step 11, owner decides |
+| L11. Allies do not block a ranger's shot | Step 11, owner decides |
+| A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
+| The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |

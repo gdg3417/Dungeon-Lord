@@ -22,8 +22,8 @@ Please answer with one of: approved, approved with corrections (list them), or n
 
 1. [Renovation-And-Occupied-Building-Design-2026-12-23.md](Renovation-And-Occupied-Building-Design-2026-12-23.md), the design. Start with sections 1, 3 and 4.
 2. [Requirement-Checklist.md](Requirement-Checklist.md), section 11.
-3. `docs/planning/decisions/phase-8-fine-native-registry.md`: the later root version that splits the save by floor.
-4. `Docs/planning/phase-7a0-graphical-dungeon-editor-design-lock.md`, Decisions 57, 62 and 63.
+3. `Docs/planning/decisions/phase-8-fine-native-registry.md`: the later root version that splits the save by floor.
+4. `docs/planning/phase-7a0-graphical-dungeon-editor-design-lock.md`, Decisions 57, 62 and 63.
 5. [List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md), section 6, and [Code-Review-Fixes-2026-12-22.md](Code-Review-Fixes-2026-12-22.md), section 3: how today's limits were derived.
 
 ## Code to compare with
