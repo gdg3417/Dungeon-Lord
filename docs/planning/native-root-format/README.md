@@ -31,6 +31,8 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 **Activation PR 2, fights and visits (2026-12-23):** [Fight-And-Visit-Comparison-2026-12-23.md](Fight-And-Visit-Comparison-2026-12-23.md) lists every difference between the current game and native play as approved or as a loss. [Monster-Movement-Design-2026-12-23.md](Monster-Movement-Design-2026-12-23.md) is the design for monsters that walk, not reviewed yet.
 
+**Review 2 (connection of the game, and the design of walking monsters)?** Start with [Review-2-Packet-2026-12-23.md](Review-2-Packet-2026-12-23.md).
+
 **Timed saves (approved 2026-12-22):** [Timed-Save-Design-2026-12-22.md](Timed-Save-Design-2026-12-22.md) replaces a save at every event with one complete save every few seconds, and includes the corrections of its [independent check](Timed-Save-Design-Check-2026-12-22.md). For timed saves it supersedes revision 3 sections 3 and 4, revision 2 sections 7.2, 7.4 and 7.5, and the retention threshold. [Timed-Save-Early-Measurement-2026-12-22.md](Timed-Save-Early-Measurement-2026-12-22.md) holds the first measurement with the real screen. [Removed-Per-Event-Saving-2026-12-22.md](Removed-Per-Event-Saving-2026-12-22.md) records what the timed saves replaced and maps every removed test to the one that proves it now. The prototype is published as text ([1](Timed-Save-Prototype.cs.txt), [2](Timed-Save-Prototype-Core.cs.txt)).
 
 Later owner-approved deviations found during implementation (D-1, D-2, D-3 and the native-only evidence probe) are recorded in the pull request description. D-3 is also in the checklist.

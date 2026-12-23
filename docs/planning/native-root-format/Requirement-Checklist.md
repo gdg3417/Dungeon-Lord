@@ -381,6 +381,8 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | Values written by main-thread code | The screens hold a copy. Heat, last state, pause times, tick count, offline summary, chosen room slot, mana and completed research written there never reach the save | `ValuesWrittenByTheMainThreadAreNeverSaved` |
 | "While you were away" | Shown once, after a pause and after a start, from 60 seconds. It waits behind another open question. A PC clock that shows an earlier time gives nothing, blocks nothing and has its own text | `TimeAwayIsReportedOnceAfterAPauseAndAfterAStart` |
 
+Tests: 200 affected tests pass on the step 5 code: 186 save and rule tests, 13 screen tests and the 15 minute play test. One more is skipped because it is only for other systems than Windows. While working, the guard test that counts the callers of native play had to be updated for the new message on the screen, several faults in the new tests were corrected, and one fault that this step had caused in the shared absence rule of the current game was found by a test and fixed. After the last small change (a wrong clock is reported once) only the tests that it can affect ran again. The full regular suite did not run. It belongs to step 14.
+
 How it stays exact: a save always holds the dungeon together with its wall time. The absence is settled in memory, and the next save carries both. Before that save a crash leaves the old wall time, so the whole absence is settled at the next start. After it, nothing is left to settle. No extra save and no change of the save format is needed.
 
 Three limits, on purpose:
