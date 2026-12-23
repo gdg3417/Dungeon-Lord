@@ -556,7 +556,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Receipt = SpatialContractSha256.Compute(receipt.Encode());
             }
 
-            internal bool IsCurrent => !ended && context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
+            internal bool IsCurrent => !ended && !Store.DungeonRunning && context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
                 ReferenceEquals(session.NativeFineContinuation, this) && session.GetCurrentBytes().AsSpan().SequenceEqual(bytes) &&
                 ExactCompleteSaveAtomicPersistence.HasExactFinePredecessor(path, files, bytes, Receipt,
                     limits.Canonical.Serialized.MaximumCollectionRecords);
@@ -594,7 +594,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private bool TryBegin(out FineAcceptedInputReceipt receipt, out DetachedCompleteSaveValidationResult validated)
             {
                 validated = null;
-                receipt = ended ? null : ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files);
+                receipt = ended || Store.DungeonRunning ? null : ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files);
                 if (receipt == null || SpatialContractSha256.Compute(receipt.Encode()) != Receipt) return false;
                 validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(bytes, context, proof);
                 return validated.IsValid;
@@ -801,6 +801,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
             // Root format revision 3, 3.4: nothing writes a native save without its store session lock.
             if (store?.Holds(path) != true) return new NativeCanonicalSaveResult(FineStoreReason.InUse, null, null, null);
+            if (store.DungeonRunning) return new NativeCanonicalSaveResult(FineStoreReason.DungeonRunning, null, null, null);
             try { context.BindFineStore(path, files); }
             catch (ArgumentException) { return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null); }
             // Creation refuses over an interrupted deletion and over a store that holds files (revision 2, 7.6),
@@ -856,6 +857,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (context?.IsFineNative != true) return Refused(RecoveryEpisode.ContextMismatch);
             // Root format revision 3, 3.4: a session opens a native save only under its store session lock.
             if (store?.Holds(path) != true) return Refused(FineStoreReason.InUse);
+            if (store.DungeonRunning) return Refused(FineStoreReason.DungeonRunning);
             try
             {
                 if (string.IsNullOrEmpty(path) || System.IO.Path.GetFullPath(path) != path ||
@@ -903,6 +905,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!(files is IFineStoreFileSystem fine)) return FineStoreReason.DurabilityUnavailable;
             if (store?.Holds(path) != true) return FineStoreReason.InUse;
+            if (store.DungeonRunning) return FineStoreReason.DungeonRunning;
             if (context?.IsFineNative != true || context.FineRootLimits == null || limits == null) return RecoveryEpisode.ContextMismatch;
             try
             {
@@ -929,6 +932,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!(files is IFineStoreFileSystem fine)) return FineStoreReason.DurabilityUnavailable;
             if (store?.Holds(path) != true) return FineStoreReason.InUse;
+            if (store.DungeonRunning) return FineStoreReason.DungeonRunning;
             if (storeLimits == null || limits == null) return RecoveryEpisode.ContextMismatch;
             try
             {

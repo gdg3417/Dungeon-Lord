@@ -103,6 +103,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly SimulationClock clock;
         private readonly ExactCompleteSaveAtomicPersistence.TimedSaveWriter writer;
         private readonly Thread dungeonThread, saverThread;
+        private readonly FineStoreSession store;
 
         // Shared. The lists and flags are used only under the gate; the rest is volatile or interlocked.
         private readonly object gate = new object();
@@ -138,6 +139,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
             this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
             running = dungeon ?? throw new InvalidOperationException(FineNativeBootstrap.RootUnsupported);
+            this.store = store;
             writer = new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(path, files, store, context.FineRootLimits.Store,
                 context.Limits.Serialized, receipt, binding, records);
             head = receipt;
@@ -151,8 +153,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             savedThrough = receipt.Closed;
             nextSave = now + Interval();
             Publish(now, true);
-            dungeonThread = new Thread(DungeonLoop) { IsBackground = true, Name = "Native dungeon" };
-            saverThread = new Thread(SaverLoop) { IsBackground = true, Name = "Native dungeon saver" };
+            dungeonThread = new Thread(() => Occupy(DungeonLoop)) { IsBackground = true, Name = "Native dungeon" };
+            saverThread = new Thread(() => Occupy(SaverLoop)) { IsBackground = true, Name = "Native dungeon saver" };
         }
 
         /// <summary>Starts play. Called once, after the lease that made this dungeon has ended.</summary>
@@ -166,8 +168,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             UnityEditor.EditorApplication.quitting += Dispose;
             UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += Dispose;
 #endif
-            saverThread.Start();
-            dungeonThread.Start();
+            store.Occupy(2);
+            StartThread(saverThread);
+            StartThread(dungeonThread);
+        }
+
+        private void StartThread(Thread thread)
+        {
+            try { thread.Start(); }
+            catch
+            {
+                // Neither this thread nor, for the first one, the second will run.
+                store.Vacate();
+                if (thread == saverThread) store.Vacate();
+                Dispose();
+                throw;
+            }
+        }
+
+        // Until its last line, the thread counts as using the save: nobody else opens it and its lock stays held.
+        private void Occupy(ThreadStart loop)
+        {
+            try { loop(); }
+            finally { store.Vacate(); }
         }
 
         // ---- Main thread ---------------------------------------------------------------------------------
@@ -325,7 +348,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         }
                         double now = Now();
                         CollectAutomaticSave();
-                        if (retry && Stopped != StopReason.None) { TryAgain(); last = Now(); continue; }
+                        if (retry && Stopped != StopReason.None)
+                        {
+                            // Whoever asked before play stopped gets an answer first. What they saw may change now.
+                            batch?.ForEach(Refuse);
+                            asked?.ForEach(request => request.Answer(null, FineLiveReason.Stopped));
+                            TryAgain();
+                            last = Now();
+                            continue;
+                        }
                         asked?.ForEach(Answer);
                         if (Stopped != StopReason.None)
                         {
@@ -339,7 +370,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (pause) { last = now; Rest(20); continue; }
                         if (Status == State.Paused)
                         {
-                            Volatile.Write(ref state, (int)State.Running);
+                            Interlocked.CompareExchange(ref state, (int)State.Running, (int)State.Paused);
                             last = now; owed = 0; nextSave = now + Interval();
                         }
 
@@ -488,7 +519,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             finally
             {
-                Volatile.Write(ref state, (int)State.Paused);
+                Interlocked.CompareExchange(ref state, (int)State.Paused, (int)State.Running); // A closed dungeon stays closed.
                 lock (gate) { flushed = saved; flushWanted = false; Monitor.PulseAll(gate); }
             }
         }

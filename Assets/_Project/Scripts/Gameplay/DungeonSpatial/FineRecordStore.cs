@@ -48,6 +48,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // A player-confirmed folder-set deletion was interrupted; only the explicit delete or reset workflow
         // may finish it (revision 3, 5.1 rule 4).
         internal const string DeletionPending = "fine.store.deletion_pending";
+        // The dungeon of this save is running, or a thread of it has not ended yet. The player can try again later.
+        internal const string DungeonRunning = "fine.store.dungeon_running";
     }
 
     /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 1.</summary>
@@ -342,15 +344,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     }
 
     /// <summary>The exclusive store session lock (revision 3, 3.4). Held for the whole session that opened
-    /// the save; the operating system releases it if the process ends.</summary>
+    /// the save; the operating system releases it if the process ends. It also knows whether a dungeon runs on the
+    /// save: while one of its threads is alive nobody may open, create or delete the save, and the lock stays held even
+    /// when the session has ended, because a thread that waits for a slow disk may still write.</summary>
     public sealed class FineStoreSession : IDisposable
     {
+        private readonly object gate = new object();
         private IDisposable handle;
+        private int threads;
+        private bool ended;
         private FineStoreSession(string savePath, IDisposable handle) { SavePath = savePath; this.handle = handle; }
         public string SavePath { get; }
-        public bool IsHeld => handle != null;
+        public bool IsHeld { get { lock (gate) return !ended; } }
+        internal bool DungeonRunning { get { lock (gate) return threads > 0; } }
         // Every native open, creation, publication and deletion of a save requires its session lock held.
-        internal bool Holds(string savePath) => handle != null && string.Equals(SavePath, savePath, StringComparison.Ordinal);
+        internal bool Holds(string savePath) => IsHeld && string.Equals(SavePath, savePath, StringComparison.Ordinal);
+
+        internal void Occupy(int count)
+        {
+            lock (gate)
+            {
+                if (ended || threads > 0) throw new FineStoreException(ended ? FineStoreReason.InUse : FineStoreReason.DungeonRunning);
+                threads = count;
+            }
+        }
+
+        internal void Vacate()
+        {
+            lock (gate) { threads--; ReleaseWhenUnused(); }
+        }
 
         internal static FineStoreSession Acquire(string savePath, ISpatialMigrationFileSystem files)
         {
@@ -375,8 +397,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { throw new FineStoreException(FineStoreReason.InUse); }
         }
 
+        /// <summary>Ends the session. Returns at once; the lock is released now, or when the last thread ends.</summary>
         public void Dispose()
         {
+            lock (gate) { ended = true; ReleaseWhenUnused(); }
+        }
+
+        private void ReleaseWhenUnused()
+        {
+            if (!ended || threads > 0) return;
             IDisposable current = handle;
             handle = null;
             current?.Dispose();

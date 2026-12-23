@@ -18,12 +18,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         const BindingFlags TimedAny = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 
         static TimedSaveSettings TimedSettings(int interval = 5, int step = 33, int lag = 2000, int retry = 1, int unsaved = 30,
-            int attempts = 3, int stall = 10)
+            int attempts = 3, int stall = 10, int quit = 60)
         {
             string json = "{\"Schema\":\"timed_save\",\"SchemaVersion\":1,\"SaveIntervals\":[{\"MinimumActiveFloors\":1,\"Seconds\":" + interval +
                 "}],\"StepMilliseconds\":" + step + ",\"PanelRefreshMilliseconds\":250,\"MaximumLagMilliseconds\":" + lag + ",\"SaveRetrySeconds\":" + retry +
                 ",\"MaximumUnsavedSeconds\":" + unsaved + ",\"ActionSaveAttempts\":" + attempts + ",\"ActionRetryMilliseconds\":20,\"ThreadStallSeconds\":" +
-                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":60,\"ThreadEndWaitMilliseconds\":1000}\n";
+                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000}\n";
             var loaded = TimedSaveSettingsLoader.Load(System.Text.Encoding.UTF8.GetBytes(json));
             Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
             return loaded.Settings;
@@ -442,9 +442,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var dungeon = Proof(opened).Run();
             Fill(Places(dungeon), maximum);
             var saved = BuildTimed(bench, dungeon, writer.Head);
-            Assert.That(saved.Records.Where(r => r.Reference.Kind == FineRecordKind.Expedition).Max(r => r.Bytes.Length), Is.GreaterThan(139264),
-                "This save did not fit the limit before 2026-12-22.");
+            int expedition = saved.Records.Where(r => r.Reference.Kind == FineRecordKind.Expedition).Max(r => r.Bytes.Length);
+            Assert.That(expedition, Is.GreaterThan(139264), "This save did not fit the limit before 2026-12-22.");
             Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
+            Assert.That(LargestExpedition(bench), Is.EqualTo(expedition), "What the long-play tests watch");
             opened = Reopen(bench);
             AssertSameDungeon(dungeon, Proof(opened).Run(), "the most places a save can hold");
 
@@ -865,6 +866,184 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int saves = live.AutomaticSaves;
             Until(live, () => live.AutomaticSaves > saves, "the automatic save that made way", 15);
             Assert.That(live.Close(), Is.True, live.Diagnostic);
+        }
+
+        // A second click and a preview wait while the disk hangs, and Retry is pressed before it answers. Everyone gets an answer.
+        [Test, Timeout(600000)]
+        public void H1FineRetryAfterAHangAnswersEveryoneWhoWaited()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, stall: 4), new LiveClock(4));
+            var items = StarterItems(FirstRoom(bench));
+            string layout = live.Latest.Layout;
+            FineLiveDungeon.PlayerAction Buy(int item) => live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent,
+                Journal(bench, layout, BuyItems(bench, bench.First, items[item]).Command(1)), null, Paid);
+            using (var release = new ManualResetEventSlim())
+            using (var hangs = new ManualResetEventSlim())
+            {
+                bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write" && !release.IsSet) { hangs.Set(); release.Wait(); } };
+                var first = Buy(0);
+                Assert.That(hangs.Wait(30000), Is.True, "The disk hangs.");
+                var second = Buy(1);
+                var preview = live.Preview(BuyItems(bench, bench.First, items[2]));
+                Until(live, () => live.Status == FineLiveDungeon.State.Stopped, "the hung thread");
+                Assert.That((first.State, second.State, preview.Done), Is.EqualTo((FineLiveDungeon.ActionState.Waiting, FineLiveDungeon.ActionState.Waiting, false)));
+                live.Retry();
+                release.Set();
+                Until(live, () => live.Status == FineLiveDungeon.State.Running, "retry");
+                Until(live, () => second.State != FineLiveDungeon.ActionState.Waiting && preview.Done, "an answer for everyone", 10);
+                Assert.That(first.State, Is.EqualTo(FineLiveDungeon.ActionState.Done), "Its save ended well.");
+                Assert.That((second.State, second.Reason), Is.EqualTo((FineLiveDungeon.ActionState.Refused, FineLiveReason.Stopped)));
+                Assert.That((preview.Effect, preview.Reason), Is.EqualTo(((FineNativeRoomContent.Effect)null, FineLiveReason.Stopped)));
+            }
+            bench.Files.Timed = null;
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
+        }
+
+        // Another program swaps the save file and puts the old one back. An action asked for in between was never saved, so
+        // Retry says so, although the last good save is on disk again.
+        [Test, Timeout(600000)]
+        public void H1FineASwappedAndRestoredSaveNeverMakesAnUnsavedActionDone()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
+            var items = StarterItems(FirstRoom(bench));
+            byte[] Buy(int item) => Journal(bench, live.Latest.Layout, BuyItems(bench, bench.First, items[item]).Command(1));
+            Assert.That(Do(live, FineNativeBootstrap.PlayerActionKind.RoomContent, Buy(0)).State, Is.EqualTo(FineLiveDungeon.ActionState.Done), live.Diagnostic);
+            string layout = live.Latest.Layout;
+            byte[] good = File.ReadAllBytes(bench.Path);
+
+            File.WriteAllBytes(bench.Path, new byte[] { 1, 2, 3 });
+            var action = Do(live, FineNativeBootstrap.PlayerActionKind.RoomContent, Buy(1));
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Unknown));
+            Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.SaveUnknown));
+            File.WriteAllBytes(bench.Path, good);
+            bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write") throw new IOException("Test: disk full"); };
+            live.Retry();
+            Until(live, () => action.State != FineLiveDungeon.ActionState.Unknown, "the true result");
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.NotSaved));
+            CollectionAssert.AreEqual(good, File.ReadAllBytes(bench.Path));
+            bench.Files.Timed = null;
+            live.Retry();
+            Until(live, () => live.Status == FineLiveDungeon.State.Running, "retry when saving works again");
+            Assert.That(live.Latest.Layout, Is.EqualTo(layout));
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
+        }
+
+        static void AssertPlayerText(string reason) => Assert.That(System.Text.RegularExpressions.Regex.IsMatch(
+            File.ReadAllText("Assets/_Project/Data/Bootstrap/string_table_en.json"), "\"key\"\\s*:\\s*\"" + System.Text.RegularExpressions.Regex.Escape(reason) +
+                "\"\\s*,\\s*\"text\"\\s*:\\s*\"[^\"]+\""), Is.True, reason);
+
+        // While the dungeon runs, its save cannot be opened again, made again or deleted, and a second opening from before the
+        // start cannot write either. The player gets a reason with text. When the dungeon has closed, all of it works again.
+        [Test, Timeout(600000)]
+        public void H1FineARunningDungeonsSaveCannotBeOpenedCreatedOrDeleted()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var opened = Reopen(bench);
+            var other = Reopen(bench).Session.NativeFineContinuation;
+            Assert.That(other.IsCurrent, Is.True);
+            var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            var before = DirectoryState(directory);
+            var store = Held(bench.Path, bench.Files);
+            Assert.That(store.IsHeld, Is.True);
+            Assert.That(OpenHeld(bench.Path, bench.Files, bench.Context, bench.Profile).Reason, Is.EqualTo(FineStoreReason.DungeonRunning));
+            Assert.That(DetachedCanonicalWriteAuthority.PublishFineBootstrapCreation(bench.Path, bench.Files, before[System.IO.Path.GetFileName(bench.Path)],
+                bench.Context, bench.Profile, store).Reason, Is.EqualTo(FineStoreReason.DungeonRunning));
+            Assert.That(DetachedCanonicalWriteAuthority.DeleteFineFolderSet(bench.Path, bench.Files, bench.Context, bench.Profile, store),
+                Is.EqualTo(FineStoreReason.DungeonRunning));
+            Assert.That(DetachedCanonicalWriteAuthority.ResumeFineFolderSetDeletion(bench.Path, bench.Files, FineRootTestLimits.Production.Store, bench.Profile, store),
+                Is.EqualTo(FineStoreReason.DungeonRunning));
+            Assert.That(other.IsCurrent, Is.False);
+            Assert.That(other.BeginLive(TimedSettings(), new LiveClock(1).Clock()), Is.Null, "A second running dungeon");
+            AssertSameState(before, DirectoryState(directory));
+            AssertPlayerText(FineStoreReason.DungeonRunning);
+
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(store.DungeonRunning, Is.False);
+            opened = Reopen(bench);
+            live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+        }
+
+        // The disk hangs, the player closes the dungeon, and the saver is still waiting. The save stays locked until that
+        // thread has ended: opening it answers at once with a reason, also for a new session, and works afterwards.
+        [Test, Timeout(600000)]
+        public void H1FineASaveStaysClosedUntilAHungSaverHasEnded()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, quit: 2), new LiveClock(1));
+            using var release = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write") release.Wait(); };
+            var watch = Stopwatch.StartNew();
+            Assert.That(live.Close(), Is.False, "The last save hangs.");
+            Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(10), "Closing gives up waiting.");
+            Assert.That(live.Status, Is.EqualTo(FineLiveDungeon.State.Closed));
+
+            void Refused(string reason, Func<string> open)
+            {
+                var asked = Stopwatch.StartNew();
+                Assert.That(open(), Is.EqualTo(reason));
+                Assert.That(asked.Elapsed.TotalSeconds, Is.LessThan(1), "The answer comes at once.");
+                AssertPlayerText(reason);
+            }
+            var store = Held(bench.Path, bench.Files);
+            Refused(FineStoreReason.DungeonRunning, () => OpenHeld(bench.Path, bench.Files, bench.Context, bench.Profile).Reason);
+            Release(bench.Path); // The session ends too, as when the player leaves the save.
+            Assert.That((store.IsHeld, store.DungeonRunning), Is.EqualTo((false, true)));
+            string Acquire()
+            {
+                try { using (FineStoreSession.Acquire(bench.Path, bench.Files)) return null; }
+                catch (FineStoreException error) { return error.Reason; }
+            }
+            Refused(FineStoreReason.InUse, Acquire);
+
+            release.Set();
+            for (var wait = Stopwatch.StartNew(); store.DungeonRunning; Thread.Sleep(5)) Assert.That(wait.Elapsed.TotalSeconds, Is.LessThan(30));
+            bench.Files.Timed = null;
+            Assert.That(Acquire(), Is.Null, "The lock is free when the last thread has ended.");
+            Reopen(bench);
+        }
+
+        // The record folder is full when a save is opened. Until its first own save works, cleaning it never deletes a record
+        // that the opened save needs, whether the dungeon runs or a single action is saved.
+        [Test, Timeout(600000)]
+        public void H1FineCleaningAFullFolderKeepsEveryRecordOfASaveJustOpened()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            string folder = bench.Path + FineStorePaths.DirectorySuffix;
+            int limit = FineRootTestLimits.Production.Store.StoreFiles;
+            var opened = Reopen(bench);
+            byte[] document = File.ReadAllBytes(bench.Path);
+            var needed = FineNativeBootstrap.RecordNames(document, bench.Context).ToDictionary(name => name, name => File.ReadAllBytes(System.IO.Path.Combine(folder, name)));
+            Assert.That(needed.Count, Is.GreaterThan(5));
+            void Fill() { for (int i = 0; i < limit + 20; i++) File.WriteAllBytes(System.IO.Path.Combine(folder, i.ToString("x64")), new byte[] { 1 }); }
+            int refusals = 0;
+            void AssertKept(string when)
+            {
+                Assert.That(refusals, Is.GreaterThan(0), when + ": the records were written, the receipt was not.");
+                Assert.That(Directory.GetFiles(folder).Length, Is.LessThan(limit), when + ": the folder was cleaned.");
+                foreach (var pair in needed) CollectionAssert.AreEqual(pair.Value, File.ReadAllBytes(System.IO.Path.Combine(folder, pair.Key)), when);
+                CollectionAssert.AreEqual(document, File.ReadAllBytes(bench.Path), when);
+                refusals = 0;
+            }
+            bench.Files.Timed = (kind, path, starting) =>
+            { if (starting && kind == "durable write" && path.EndsWith(".fine-input.prepare", StringComparison.Ordinal)) { refusals++; throw new IOException("Test: no receipt"); } };
+
+            Fill();
+            Assert.That(CommitDraft(bench.Path, bench.Files, opened, bench.Context, bench.Profile, FineNativeBootstrap.PlayerActionKind.RoomContent,
+                BuyItems(bench, bench.First, StarterItems(FirstRoom(bench))).Command(1), Paid).IsSuccess, Is.False);
+            AssertKept("one action");
+            Fill();
+            var live = GoLive(bench, opened, TimedSettings(interval: 1, unsaved: 120), new LiveClock(2));
+            Until(live, () => Volatile.Read(ref refusals) > 1, "two failed saves");
+            live.Dispose();
+            AssertKept("the running dungeon");
+            bench.Files.Timed = null;
+            CollectionAssert.AreEqual(document, Reopen(bench).Session.GetCurrentBytes());
         }
 
         // M6: a clock that moves back blocks nothing and earns nothing; time beyond the lag limit is gone. Pause and quit

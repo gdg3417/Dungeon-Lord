@@ -109,7 +109,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var saved = new Dictionary<string, int>();
             const int minimum = 800, maximum = 6000, times = 3;
             int seconds = 0, across = 0;
-            long largestDocument = 0, largestStore = 0;
+            long largestDocument = 0, largestStore = 0, largestExpedition = 0;
             var live = new HashSet<int>();
             var watch = Stopwatch.StartNew();
             while (seconds < minimum || required.Any(state => !saved.TryGetValue(state, out int n) || n < times))
@@ -125,6 +125,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 largestDocument = Math.Max(largestDocument, bench.Live.Session.GetCurrentBytes().Length);
                 long store = bench.Store().Bytes;
                 largestStore = Math.Max(largestStore, store);
+                largestExpedition = LargestExpedition(bench, largestExpedition);
                 // The sizes over time, so that the output shows whether they level off.
                 if (seconds % 40 == 0) TestContext.WriteLine($"SAVE seconds={seconds} document={bench.Live.Session.GetCurrentBytes().Length} records={store} " +
                     $"files={StoreFiles(bench)} finishedRuns={bench.Execution?.TerminalCount} live={now.Count}");
@@ -134,12 +135,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bench.AssertSameExecution(twin);
             CollectionAssert.AreEqual(bench.Live.Session.GetCurrentBytes(), bench.ColdOpen(out double coldMs).Session.GetCurrentBytes());
             TestContext.WriteLine($"LONGPLAY seconds={seconds} admissions={bench.Admissions} terminals={bench.Execution?.TerminalCount} carriedAcrossASave={across} " +
-                $"largestDocument={largestDocument} largestStore={largestStore} coldOpenMs={coldMs:F0} elapsedS={watch.Elapsed.TotalSeconds:F0}");
+                $"largestDocument={largestDocument} largestStore={largestStore} largestExpedition={largestExpedition} coldOpenMs={coldMs:F0} elapsedS={watch.Elapsed.TotalSeconds:F0}");
             TestContext.WriteLine("SAVEDWITHSTATE " + string.Join(" ", saved.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + "=" + p.Value)));
             Assert.That(across, Is.GreaterThan(0), "Expeditions were saved unfinished and finished later.");
             Assert.That(bench.Live.RuntimeProjection.runHistory.RecentOutcomes.Length, Is.LessThanOrEqualTo(bench.Inputs.Configuration.MaxRunHistoryEntries));
             Assert.That(largestDocument, Is.LessThan(bench.Limits.MaximumInputBytes));
             Assert.That(largestStore, Is.LessThan(FineRootTestLimits.Production.Store.ClosureBytes));
+            AssertExpeditionsStaySmall(largestExpedition);
         }
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -179,6 +181,30 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(during - after, Is.InRange((long)(megabytes * 0.75) << 20, (long)(megabytes * 1.25) << 20));
         }
 
+        // The size of the largest expedition record in the store. It may be read while the dungeon saves: a file that is
+        // being written or deleted is looked at the next time. Files that cannot be larger than `known` are not opened.
+        static long LargestExpedition(OccupiedRootBench bench, long known = 0)
+        {
+            var limits = FineRootTestLimits.Production.Store;
+            foreach (string path in Directory.GetFiles(bench.Path + FineStorePaths.DirectorySuffix).Where(p => FineStorePaths.IsDigestName(System.IO.Path.GetFileName(p))))
+                try
+                {
+                    if (new FileInfo(path).Length <= known) continue;
+                    byte[] bytes = File.ReadAllBytes(path);
+                    FineCodecFrame.ReadReferences(bytes, limits.LargestRecordBytes, limits.HistoryReferences + limits.FloorPageEntries * 2, out string kind, out _);
+                    if (kind == FineRecordKind.Expedition) known = Math.Max(known, bytes.Length);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            return known;
+        }
+
+        static void AssertExpeditionsStaySmall(long largest)
+        {
+            Assert.That(largest, Is.GreaterThan(0));
+            Assert.That(largest * 2, Is.LessThan(FineRootTestLimits.Production.Store.ExpeditionBytes), "The largest expedition record stays under half its limit.");
+        }
+
         static int StoreFiles(OccupiedRootBench bench) => Directory.GetFiles(bench.Path + FineStorePaths.DirectorySuffix).Length;
 
         // The running dungeon as the game would use it: its real threads, the production settings and real time, for fifteen
@@ -197,8 +223,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var script = BuildingScript(bench);
             long start = live.Latest.At.Milliseconds;
             int next = 0, done = 0, refused = 0, files = 0, lateFiles = 0, records = 0;
-            long largest = 0, lateLargest = 0;
-            double nextAction = 10, nextSample = 0, nextPreview = 45, worstAction = 0;
+            long largest = 0, lateLargest = 0, largestExpedition = 0;
+            double nextAction = 10, nextSample = 0, nextLook = 0, nextPreview = 45, worstAction = 0;
             bool paused = false;
             FineLiveDungeon.PlayerAction action = null;
             var memory = new List<long>();
@@ -233,6 +259,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 long size = new FileInfo(bench.Path).Length;
                 files = Math.Max(files, count); largest = Math.Max(largest, size);
                 if (now > minutes * 60 / 2) { lateFiles = Math.Max(lateFiles, count); lateLargest = Math.Max(lateLargest, size); }
+                if (now >= nextLook) { nextLook = now + 1; largestExpedition = LargestExpedition(bench, largestExpedition); }
                 if (now >= nextSample)
                 {
                     nextSample = now + 60;
@@ -252,13 +279,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             double played = (dungeon.PlayedThrough - start) / 1000.0;
             long before = memory.Take(3).OrderBy(m => m).ElementAt(1), after = memory.Skip(memory.Count - 3).OrderBy(m => m).ElementAt(1);
             TestContext.WriteLine($"LONGPLAY threads realS={real:F0} playedS={played:F0} saves={automatic} cancelled={live.CancelledSaves} actions={done} refused={refused} " +
-                $"worstActionMs={worstAction * 1000:F0} runs={runs} files={files}/{lateFiles} document={largest}/{lateLargest} managedMB={before / 1048576.0:F1}->{after / 1048576.0:F1}");
+                $"worstActionMs={worstAction * 1000:F0} runs={runs} files={files}/{lateFiles} document={largest}/{lateLargest} largestExpedition={largestExpedition} managedMB={before / 1048576.0:F1}->{after / 1048576.0:F1}");
             Assert.That(next, Is.EqualTo(script.Count), "Everything was built.");
             Assert.That(done, Is.GreaterThan(script.Count));
             Assert.That(runs, Is.GreaterThan(bench.Inputs.Configuration.MaxRunHistoryEntries), "The run history is full and rolls over.");
             Assert.That(played, Is.GreaterThan(0.95 * real), "Play keeps up with real time.");
             Assert.That(automatic, Is.GreaterThan(0.8 * real / loaded.Settings.SaveIntervalSeconds(1)));
             Assert.That(lateFiles, Is.LessThanOrEqualTo(FineRootTestLimits.Production.Store.StoreFiles / 4), "Files do not pile up.");
+            AssertExpeditionsStaySmall(largestExpedition);
             Assert.That(after - before, Is.LessThan(32L << 20), "Memory in use does not grow with the time played.");
         }
     }

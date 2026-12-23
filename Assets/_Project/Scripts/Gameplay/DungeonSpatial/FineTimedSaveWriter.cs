@@ -98,6 +98,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     files.ReplaceSameDirectoryAtomic(staged, paths.Active); // The commit point.
                     files.ReplaceSameDirectoryAtomic(paths.Pending, paths.Current);
                     head = attempt;
+                    attempt = default; // Settled. Finding this save on disk later proves nothing about a newer one.
                     unsettled = false;
                     DeleteUnused(head.Records);
                     return TimedSaveOutcome.Done;

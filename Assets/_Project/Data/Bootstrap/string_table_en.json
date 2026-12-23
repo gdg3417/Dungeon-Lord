@@ -258,6 +258,8 @@
     {"key":"fine.placement.outside_mask","text":"This footprint extends outside the eligible placement area."},
     {"key":"fine.placement.outside_bounds","text":"This footprint extends past the edge of the room or passage."},
     {"key":"fine.placement.invalid_room_content","text":"The placement, footprint or access is invalid at this position."},
+    {"key":"fine.store.dungeon_running","text":"This dungeon is still running or still being saved. Please wait a moment and try again."},
+    {"key":"fine.store.in_use","text":"This save is open in another game window, or is still being closed. Please wait a moment and try again."},
     {"key":"fine.foreground.construction_occupied","text":"This floor is occupied by an expedition."},
     {"key":"ui.dungeon.replay.ready","text":"Completed run available for replay in this session."},
     {"key":"ui.dungeon.replay.unavailable","text":"Replay unavailable: saved history has no retained transient replay evidence."},
