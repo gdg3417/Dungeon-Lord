@@ -11,7 +11,9 @@ and exceptional reservation release require later authorization.
 Permanently preserve canonical code, assets, specifications and implementation
 history, material owner decisions and acceptance, original qualification verdicts
 and concise supporting records, unique implementation, material regression and
-migration fixtures, owner saves and explicitly required recovery assets.
+migration fixtures, owner saves and explicitly required recovery assets. For a native save,
+"owner saves" and "migration fixtures" mean the whole folder set: the save, its
+receipts and its `.fine-records/` directory (owner decision 2026-12-18).
 
 | Category | Default retirement eligibility begins |
 | --- | --- |

@@ -46,14 +46,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (!FineAcceptedInputReceipt.IsHex(saveId, 32) || sequence < 1 || reference == null ||
                 wall == null || wall.Seconds <= 0 ||
-                (rootTransition != null
-                    ? reference.SegmentRoot == null || reference.SegmentRoot.Sequence != sequence ||
-                        reference.Inputs.Count != 0 || reference.AcceptedThrough != reference.SegmentRoot.Accepted ||
-                        !reference.ProcessedThrough.Equals(reference.SegmentRoot.Processed) || !wall.Equals(reference.SegmentRoot.Wall) ||
-                        rootTransition.PriorRoot == reference.RootIdentity
-                    : reference.SegmentRoot != null && reference.SegmentRoot.Sequence >= sequence) ||
-                reference.Inputs.Any(input => input.IsObservation &&
-                    input.WallEndpoint.CompareTo(wall) > 0))
+                (rootTransition == null) != (reference.SegmentRoot == null) || (rootTransition == null) != (sequence == 1) ||
+                rootTransition != null && (reference.SegmentRoot.Sequence != sequence || !wall.Equals(reference.SegmentRoot.Wall) ||
+                    rootTransition.PriorRoot == reference.RootIdentity))
                 throw new InvalidDataException(FineAcceptedInputReceipt.Invalid);
             SaveId = saveId;
             Sequence = sequence;
@@ -95,7 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             bool initial = sequence == 1;
             if (!IsHex(saveId, 32) || sequence < 1 ||
-                rootTransition != null && (initial || rootTransition.PriorRoot == root) ||
+                (rootTransition == null) != initial || rootTransition?.PriorRoot == root ||
                 (initial ? predecessor != "" || previousReceipt != "" :
                     !IsHex(predecessor, 64) || !IsHex(previousReceipt, 64) || predecessor == candidate) ||
                 !IsHex(candidate, 64) || !IsHex(root, 64) || !IsHex(transcript, 64) ||
@@ -138,12 +133,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Sequence == predecessor.Sequence + 1 && SaveId == predecessor.SaveId &&
             Predecessor == predecessor.Candidate && PreviousReceipt == SpatialContractSha256.Compute(predecessor.Encode()) &&
             RecoveryContext == predecessor.RecoveryContext &&
-            (RootTransition == null
-                ? ReferenceRoot == predecessor.ReferenceRoot && Accepted >= predecessor.Accepted &&
-                    Processed.CompareTo(predecessor.Processed) >= 0 && Wall.CompareTo(predecessor.Wall) >= 0
-                : RootTransition.PriorRoot == predecessor.ReferenceRoot && RootTransition.PriorTranscript == predecessor.Transcript &&
-                    Confirmed == predecessor.Confirmed && Accepted == predecessor.Accepted &&
-                    Processed.Equals(predecessor.Processed) && Closed == predecessor.Closed && Wall.Equals(predecessor.Wall));
+            // Every later save is a root: it binds its exact predecessor and may move the dungeon forward. Neither its
+            // horizons nor its wall boundary may move backwards.
+            RootTransition != null && RootTransition.PriorRoot == predecessor.ReferenceRoot && RootTransition.PriorTranscript == predecessor.Transcript &&
+            Accepted >= predecessor.Accepted && Processed.CompareTo(predecessor.Processed) >= 0 &&
+            Closed >= predecessor.Closed && Wall.CompareTo(predecessor.Wall) >= 0;
 
         internal bool Matches(byte[] active, FineSavePublicationBinding binding, SpatialSerializedInputLimits limits)
         {
@@ -233,12 +227,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        // Only after the owning validator has authenticated this candidate
-        // may H1 issue a receipt. Startup uses the same validator to regenerate
-        // candidate semantics, and separately verifies the retained evidence.
-        internal static string PersistFine(string activePath, ISpatialMigrationFileSystem files,
-            byte[] original, byte[] candidate, SpatialSerializedInputLimits limits,
-            Func<byte[], FineSavePublicationBinding> validate, string expectedPredecessorReceipt = null)
+        // Writes the first document of a new save. The owning validator authenticates the candidate before H1 issues its
+        // receipt. Every later save is written by the timed-save writer.
+        internal static string CreateFine(string activePath, ISpatialMigrationFileSystem files, byte[] candidate,
+            SpatialSerializedInputLimits limits, Func<byte[], FineSavePublicationBinding> validate)
         {
             if (files == null || candidate == null || validate == null || !limits.IsValid)
                 return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
@@ -247,50 +239,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var paths = new FinePaths(activePath, files);
                 var binding = validate((byte[])candidate.Clone());
                 if (binding == null) return DetachedCanonicalWriteAuthority.AtomicSaveFailedReason;
-                if (binding.RootTransition != null && expectedPredecessorReceipt == null)
+                if (files.Exists(paths.Active) || RecoverFine(paths, files, limits, validate, out _, out _) != FineOpenState.Missing)
                     return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                // A stale caller must not retire the actual current transaction's evidence.
-                if (original == null ? files.Exists(paths.Active) : !files.Exists(paths.Active) ||
-                    !Same(files.ReadAllBytes(paths.Active), original))
-                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                var status = RecoverFine(paths, files, limits, validate, out var active, out var previous);
-                if (original == null ? status != FineOpenState.Missing :
-                    status != FineOpenState.Confirmed || !Same(active, original))
-                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                if (expectedPredecessorReceipt != null && (previous == null ||
-                    expectedPredecessorReceipt != SpatialContractSha256.Compute(previous.Encode())))
-                    return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                if (original != null && Same(original, candidate))
-                    return previous.Matches(candidate, binding, limits) ? null :
-                        DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-                var next = FineAcceptedInputReceipt.Issue(binding, candidate, previous, limits);
+                var first = FineAcceptedInputReceipt.Issue(binding, candidate, null, limits);
 
                 // Stage initial bytes before publication evidence. A creation
                 // candidate without that evidence cannot authorize a reset.
-                if (original == null)
-                {
-                    string creation = paths.CreationCandidate(next.Candidate);
-                    paths.RequireContained(files, creation);
-                    files.WriteAllBytesDurable(creation, candidate);
-                    if (!Same(files.ReadAllBytes(creation), candidate)) throw new IOException();
-                }
+                string creation = paths.CreationCandidate(first.Candidate);
+                paths.RequireContained(files, creation);
+                files.WriteAllBytesDurable(creation, candidate);
+                if (!Same(files.ReadAllBytes(creation), candidate)) throw new IOException();
 
-                byte[] receipt = next.Encode();
+                byte[] receipt = first.Encode();
                 files.WriteAllBytesDurable(paths.Preparation, receipt);
                 if (!Same(files.ReadAllBytes(paths.Preparation), receipt)) throw new IOException();
                 files.MoveSameDirectoryAtomic(paths.Preparation, paths.Pending);
                 files.FlushDirectory(paths.Directory);
 
-                if (original != null)
-                {
-                    var result = Persist(activePath, files, original, candidate, limits.MaximumCollectionRecords,
-                        durable => next.Matches(durable, validate(durable), limits));
-                    if (result != null) return result;
-                }
-
-                return RecoverFine(paths, files, limits, validate, out var durableActive, out var durableReceipt) ==
-                    FineOpenState.Confirmed && Same(durableActive, candidate) && durableReceipt.Sequence == next.Sequence
-                        ? null : DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
+                return RecoverFine(paths, files, limits, validate, out var active, out _) == FineOpenState.Confirmed && Same(active, candidate)
+                    ? null : DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
             }
             catch { return DetachedCanonicalWriteAuthority.RecoveryRequiredReason; }
         }
@@ -312,6 +279,91 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             catch { active = null; retained = null; }
             return FineOpenState.RecoveryRequired;
+        }
+
+        // A pending or prepared receipt, or any owned H1 evidence, is an obligation H1 recovery resolves before the save
+        // may be deleted. Unreadable state counts as one.
+        internal static bool HasFineRecoveryObligation(string path, ISpatialMigrationFileSystem files, int maximumEvidence)
+        {
+            try
+            {
+                var paths = new FinePaths(path, files);
+                return files.Exists(paths.Pending) || files.Exists(paths.Preparation) ||
+                    DiscoverOwnedEvidence(paths.Active, files, maximumEvidence).Any();
+            }
+            catch { return true; }
+        }
+
+        // The folder-set deletion's file operations (root format revision 3, 5.1 rule 4). The caller has proved
+        // the folder set valid, the recovery obligation absent and the session lock held; a resumed deletion
+        // starts from its tombstone. Every step is idempotent, so a crash at any point resumes from the tombstone.
+        // An unknown file in the store, a pending or prepared receipt, or owned H1 evidence stops it with the
+        // tombstone kept: nothing that the deletion did not confirm is removed.
+        internal static void DeleteFineFolderSet(string activePath, IFineStoreFileSystem files, FineStoreSession lockHeld,
+            int maximumStoreFiles, int maximumEvidence, bool resume)
+        {
+            if (files == null || lockHeld?.Holds(activePath) != true || maximumStoreFiles <= 0) throw new IOException();
+            var paths = new FinePaths(activePath, files);
+            string tombstone = FineStorePaths.Tombstone(activePath);
+            string store = FineStorePaths.StoreDirectory(activePath);
+            paths.RequireContained(files, tombstone, store);
+            if (!resume)
+            {
+                if (files.Exists(tombstone)) throw new IOException();
+                files.MoveSameDirectoryAtomic(paths.Active, tombstone);
+                files.FlushDirectory(paths.Directory);
+            }
+            else if (!files.Exists(tombstone) || files.Exists(paths.Active)) throw new IOException();
+            if (files.Exists(paths.Pending) || files.Exists(paths.Preparation) ||
+                DiscoverOwnedEvidence(paths.Active, files, maximumEvidence).Any()) throw new IOException();
+            if (files.Exists(paths.Current)) files.DeleteFile(paths.Current);
+            DeleteFallback(activePath, paths, files, maximumStoreFiles);
+            files.FlushDirectory(paths.Directory);
+
+            string lockPath = FineStorePaths.Lock(store);
+            if (files.DirectoryExists(store))
+            {
+                if (!files.IsPathContainedWithoutRedirection(paths.Directory, store)) throw new IOException();
+                IReadOnlyList<string> listing = files.EnumerateFiles(store, "*", maximumStoreFiles + 1);
+                if (listing.Count > maximumStoreFiles) throw new IOException();
+                var doomed = new List<string>();
+                foreach (string path in listing)
+                {
+                    string name = Path.GetFileName(path);
+                    if (string.Equals(name, FineStorePaths.LockName, StringComparison.Ordinal)) continue;
+                    if (!(FineStorePaths.IsDigestName(name) || FineStorePaths.IsTemporaryName(name)) || !files.IsPathContainedWithoutRedirection(store, path))
+                        throw new IOException();
+                    doomed.Add(path);
+                }
+                foreach (string path in doomed) files.DeleteFile(path);
+                lockHeld.Dispose();
+                if (files.Exists(lockPath)) files.DeleteFile(lockPath);
+                files.DeleteEmptyDirectoryContained(paths.Directory, store);
+            }
+            else lockHeld.Dispose();
+            files.FlushDirectory(paths.Directory);
+            files.DeleteFile(tombstone);
+            files.FlushDirectory(paths.Directory);
+        }
+
+        // The reserved members of the previous-save fallback (timed-save design, 9.1) are deleted with the save. An
+        // unknown file in the backup folder stops the deletion, like one in the store.
+        private static void DeleteFallback(string activePath, FinePaths paths, IFineStoreFileSystem files, int maximumFiles)
+        {
+            string backup = FineStorePaths.OpenedBackup(activePath);
+            string[] members = { FineStorePaths.Previous(activePath), FineStorePaths.PreviousReceipt(activePath) };
+            paths.RequireContained(files, members.Append(backup).ToArray());
+            foreach (string member in members) if (files.Exists(member)) files.DeleteFile(member);
+            if (!files.DirectoryExists(backup)) return;
+            var listing = files.EnumerateFiles(backup, "*", maximumFiles + 2);
+            foreach (string path in listing)
+            {
+                string name = Path.GetFileName(path);
+                if (name != FineStorePaths.BackupDocument && name != FineStorePaths.BackupReceipt && !FineStorePaths.IsDigestName(name) ||
+                    !files.IsPathContainedWithoutRedirection(backup, path)) throw new IOException();
+            }
+            foreach (string path in listing) files.DeleteFile(path);
+            files.DeleteEmptyDirectoryContained(paths.Directory, backup);
         }
 
         internal static bool HasExactFinePredecessor(string path, ISpatialMigrationFileSystem files, byte[] bytes,
@@ -350,8 +402,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             if (!files.Exists(paths.Active))
             {
+                // A deletion tombstone or a record store holding files is unresolved evidence, never Missing
+                // (root format revision 2, 7.6; revision 3, 3.4 and 5.1).
                 if (current != null || preparing || SpatialMigrationRecoveryEvidenceProbe.HasRecoveryRelevantEvidence(
-                        paths.Active, files, limits.MaximumCollectionRecords))
+                        paths.Active, files, limits.MaximumCollectionRecords) ||
+                    files.Exists(FineStorePaths.Tombstone(paths.Active)) || FineStoreEvidence.Present(paths.Active, files))
                     return refused;
                 if (pending == null) return FineOpenState.Missing;
                 string creation = paths.CreationCandidate(pending.Candidate);
@@ -386,12 +441,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             if (!Same(files.ReadAllBytes(paths.Current), retained.Encode())) return refused;
 
-            // Retire only after one complete active/receipt pair has been proven.
-            if (selectsCurrent && pending != null) files.DeleteFile(paths.Pending);
-            if (preparing) files.DeleteFile(paths.Preparation);
-            // Creation can consume one of the evidence paths by moving it to Active.
+            // Retire only after one complete active/receipt pair has been proven. A staged document goes before the
+            // pending receipt that names it: the other order could leave a document that no receipt explains, which
+            // the next open refuses. Creation can consume one of the evidence paths by moving it to Active.
             foreach (string path in evidence)
                 if (files.Exists(path)) files.DeleteFile(path);
+            if (selectsCurrent && pending != null) files.DeleteFile(paths.Pending);
+            if (preparing) files.DeleteFile(paths.Preparation);
             files.FlushDirectory(paths.Directory);
             if (!Same(files.ReadAllBytes(paths.Active), bytes)) return refused;
             active = bytes;

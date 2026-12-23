@@ -555,7 +555,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // Inactive delivery (gameplay decision log, 2026-12-15 PR #285 entry): the schema-24 native successor
         // is reachable only through explicit qualification-only entries. Every production reference to an
-        // opener, lease or schema-24 token is pinned here by file and count; a new caller fails until reviewed.
+        // opener, lease, save writer or schema-24 token is pinned here by file and count; a new caller fails until reviewed.
+        // Counts change only with an owner decision. 2026-12-22: lowered for the removed saving at every event, and the
+        // running dungeon and its saves pinned. None of them has a caller outside the native files listed.
         [Test]
         public void InactiveNativeSuccessorHasNoNewProductionCaller()
         {
@@ -565,22 +567,29 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("OpenFineBootstrap", @"\bOpenFineBootstrap\s*\("),
                 ("PublishFineBootstrapCreation", @"\bPublishFineBootstrapCreation\s*\("),
                 ("FineNativeBootstrap.Initial", @"\bFineNativeBootstrap\.Initial\s*\("),
-                ("new FineColdOpen", @"\bnew\s+FineColdOpen\s*\("),
                 ("new NativeCutLease", @"\bnew\s+NativeCutLease\s*\("),
                 ("NativeFineContinuation assignment", @"\bNativeFineContinuation\s*=(?!=)"),
                 ("NativeFineContinuation", @"\bNativeFineContinuation\b"),
-                ("AcceptFineBootstrapObservation", @"\bAcceptFineBootstrapObservation\s*\("),
-                ("ProcessFineNativeCut", @"\bProcessFineNativeCut\s*\("),
-                ("TransitionEmptyFineRoot", @"\bTransitionEmptyFineRoot\s*\("),
+                // Every way to start the running dungeon, or to write a native save without it (owner decision 2026-12-22).
+                ("BeginLive", @"\bBeginLive\b"),
+                ("FineLiveDungeon", @"\bFineLiveDungeon\b"),
+                ("RunningDungeon", @"\bRunningDungeon\b"),
+                ("Run", @"\.Run\s*\(\s*\)"),
+                ("BuildSave", @"\bBuildSave\s*\("),
+                ("SavedDungeon", @"\bSavedDungeon\b"),
+                ("TimedSaveWriter", @"\bTimedSaveWriter\b"),
+                ("CommitFineAction", @"\bCommitFineAction\s*\("),
+                ("CreateFine", @"\bCreateFine\s*\("),
+                ("TimedSaveSettingsLoader", @"\bTimedSaveSettingsLoader\b"),
                 ("AdoptFineForeground", @"\bAdoptFineForeground\s*\("),
                 ("OpenFineRoomEditor", @"\bOpenFineRoomEditor\s*\("),
-                ("OpenFineCompletedReplay", @"\bOpenFineCompletedReplay\s*\("),
                 ("CommitFineRoomEditor", @"\bCommitFineRoomEditor\s*\("),
+                // Deleting a native save, or finishing an interrupted deletion (owner decision 2026-12-22, finding F16).
+                ("DeleteFineFolderSet", @"\bDeleteFineFolderSet\b"),
+                ("ResumeFineFolderSetDeletion", @"\bResumeFineFolderSetDeletion\b"),
                 ("FineGeometryIntroduction", @"\bFineGeometryIntroduction\b"),
                 ("RestoreRoot", @"\bRestoreRoot\b"),
                 ("CaptureConfirmedRoot", @"\bCaptureConfirmedRoot\b"),
-                ("TransitionOccupiedFineRoot", @"\bTransitionOccupiedFineRoot\s*\("),
-                ("OccupiedRootTransition", @"\bOccupiedRootTransition\b"),
                 ("CaptureOccupiedRoot", @"\bCaptureOccupiedRoot\b"),
                 ("RestoreOccupiedRoot", @"\bRestoreOccupiedRoot\b"),
                 // Native retention (2026-12-16) carried follow-up 1: the controlled foreground opener.
@@ -591,55 +600,64 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 1,
                 ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
-                ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
                 ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["FineNativeBootstrap.Initial|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
-                ["new FineColdOpen|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["new NativeCutLease|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation assignment|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs"] = 1,
-                // Native retention (2026-12-16): +1 for the inactive occupied-root lease entry, +1 for the
-                // read-only FineRetentionDue query (never gates admission or elapsed time).
-                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 19,
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 9,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonController.cs"] = 3,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonCorridorTraps.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonForeground.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonReplay.cs"] = 2,
-                ["AcceptFineBootstrapObservation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["ProcessFineNativeCut|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["TransitionEmptyFineRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["BeginLive|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
+                ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 7,
+                ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 7,
+                ["Run|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
+                ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
+                ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 1,
+                ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 1,
+                ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 4,
+                ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineTimedSaveWriter.cs"] = 3,
+                ["TimedSaveWriter|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["TimedSaveWriter|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
+                ["TimedSaveWriter|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineTimedSaveWriter.cs"] = 2,
+                ["CommitFineAction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["CreateFine|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["CreateFine|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineAcceptedInputReceipt.cs"] = 1,
+                ["TimedSaveSettingsLoader|Assets/_Project/Scripts/Gameplay/DungeonSpatial/TimedSaveSettings.cs"] = 1,
                 ["AdoptFineForeground|Assets/_Project/Scripts/Services/SaveService.cs"] = 1,
                 ["AdoptFineForeground|Assets/_Project/Scripts/Services/TimeService.Foreground.cs"] = 1,
                 ["OpenFineRoomEditor|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["OpenFineRoomEditor|Assets/_Project/Scripts/UI/ProductionDungeonRoomContent.cs"] = 1,
-                ["OpenFineCompletedReplay|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["OpenFineCompletedReplay|Assets/_Project/Scripts/UI/ProductionDungeonReplay.cs"] = 1,
                 ["CommitFineRoomEditor|Assets/_Project/Scripts/Services/SaveService.cs"] = 1,
                 ["CommitFineRoomEditor|Assets/_Project/Scripts/UI/ProductionDungeonRoomContent.cs"] = 1,
+                ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
+                ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineAcceptedInputReceipt.cs"] = 1,
+                ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 3,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 3,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/MvpDungeonPlacements/CanonicalMvpRouteProjection.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 3,
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineMotion.cs"] = 1,
+                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeRoomContent.cs"] = 1,
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineTrapContacts.cs"] = 1,
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 1,
                 ["RestoreRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 1,
+                ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineWithdrawal.cs"] = 2,
                 ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/RunSimulation/FineActualCombat.cs"] = 2,
-                // Native retention (2026-12-16): the inactive fine.root.occupied.v1 envelope and its
-                // independent validator. None is reachable from schema-23 production.
-                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 3,
-                ["RestoreRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
-                ["CaptureConfirmedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
-                ["TransitionOccupiedFineRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["OccupiedRootTransition|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
-                ["OccupiedRootTransition|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
                 ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 2,
-                ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 3,
+                ["CaptureOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
                 ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.OccupiedRoot.cs"] = 1,
                 ["RestoreOccupiedRoot|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 1,
                 ["OpenDetachedFineForeground|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
@@ -696,25 +714,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(productionUi, Does.Not.Contain("LoadProductionSpatialContent("));
                 Assert.That(productionUi, Does.Not.Contain("ConfigureCanonical("));
             }
-            // Replay may read the canonical session only to check and open a completed native replay.
+            // Replay may ask the canonical session only whether the save is native, which has no detailed playback.
             // Any other persistence member, write authority or save mutation still fails here.
             string replayUi = File.ReadAllText(replayUiPath);
             CollectionAssert.AreEqual(new[] {
-                    "var lease = root.SaveService.CanonicalSession?.NativeFineContinuation;",
-                    "var session = root.SaveService.CanonicalSession;" },
+                    "if (root.SaveService.CanonicalSession?.NativeFineContinuation != null)",
+                    "if (root.SaveService.CanonicalSession?.NativeFineContinuation != null) return false;" },
                 replayUi.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("SaveService")).ToArray(),
                 "Replay cannot invoke gameplay persistence");
-            CollectionAssert.AreEqual(new[] { "OpenFineCompletedReplay" },
-                Regex.Matches(replayUi, @"\bDetachedCanonicalWriteAuthority\s*\.\s*(\w+)").Cast<Match>().Select(match => match.Groups[1].Value).ToArray(),
-                "Replay may open only a completed native replay");
-            CollectionAssert.AreEqual(new[] { "lease", "lease != null", "lease.CanReplay(", "lease.ReplayRetired(" },
-                Regex.Matches(replayUi, @"\blease\b(?:\s*!=\s*null|\s*\.\s*\w+\s*\()?").Cast<Match>()
-                    .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
-                "The native lease is only checked for a completed replay");
-            CollectionAssert.AreEqual(new[] { "session", "session?.NativeFineContinuation != null", "(session," },
-                Regex.Matches(replayUi, @"\bsession\?\.NativeFineContinuation\s*!=\s*null|\(\s*session\s*,|\bsession\b").Cast<Match>()
-                    .Select(match => Regex.Replace(match.Value, @"\s+", " ")).ToArray(),
-                "The canonical session only reaches the completed replay opener");
+            Assert.That(replayUi, Does.Not.Contain("DetachedCanonicalWriteAuthority"), "Replay has no write authority");
             Assert.That(Regex.IsMatch(replayUi, @"\b(?:Commit|Write|Persist|Delete|TrySave|Save)\w*\s*\("), Is.False,
                 "Replay cannot call a write path");
             Assert.That(Regex.IsMatch(replayUi, @"\broot\.Save\.[\w.]+\s*(?:=(?!=)|\+=|-=|\+\+|--)"), Is.False,

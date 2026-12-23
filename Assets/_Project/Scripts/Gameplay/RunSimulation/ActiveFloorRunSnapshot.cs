@@ -393,7 +393,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits,
             LootConfig lootConfig, string lootTableId, SaveData executionInputs, string postureId,
             CorridorTrapPermission? trapPermission, MonsterContinuityState actualMonsterStarts = null,
-            SettlementKnowledge? predecessorKnowledge = null, bool nativeRuntimeSpatial = false)
+            SettlementKnowledge? predecessorKnowledge = null, bool nativeRuntimeSpatial = false,
+            MonsterRecoveryRules monsterRules = null)
         {
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
@@ -469,7 +470,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (actualMonsterStarts == null) snapshot.monsterStarts = owned.MonsterContinuity?.Copy();
             if (snapshot.CombatRules != null)
             {
-                var recovery = MonsterRecoveryRules.Capture(config);
+                // Rules a caller already captured need no asset load, which only the main thread may do.
+                var recovery = monsterRules ?? MonsterRecoveryRules.Capture(config);
                 snapshot.MonsterStartLevel = recovery.InitialLevel;
                 snapshot.MonsterReadinessNumerator = recovery.ReadinessNumerator;
                 snapshot.MonsterReadinessDenominator = recovery.ReadinessDenominator;

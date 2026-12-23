@@ -23,3 +23,5 @@ docs/planning/decisions/evidence/2026-12-02-adventurer-combat-workshop/Dungeon_L
 Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json text eol=lf
 ContentAuthoring/DungeonSpatialFineGeometry/fine_geometry.csv text eol=lf
 ContentAuthoring/DungeonSpatialFineGeometry/README.md text eol=lf
+# Keep the published root format design copies hash-verifiable on Windows checkouts.
+docs/planning/native-root-format/*.md text eol=lf

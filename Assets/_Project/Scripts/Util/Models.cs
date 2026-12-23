@@ -1566,6 +1566,15 @@ namespace DungeonBuilder.M0
         public OfflineSummary lastOfflineSummary;
 
         public string[] integrityFlags = Array.Empty<string>();
+
+        // A shallow view without the members that belong only to the host save.
+        internal SaveData WithoutHostState()
+        {
+            var view = (SaveData)MemberwiseClone();
+            view.livingDungeon = null; view.monsterContinuity = null;
+            view.trapApparatus = null; view.timeProvenance = null;
+            return view;
+        }
     }
 
     public static class TimeUtil

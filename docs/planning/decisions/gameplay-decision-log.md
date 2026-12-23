@@ -60,7 +60,62 @@ Owner decisions recorded 2026-12-16 09:16 AM CT on the independent disposition o
 3. **Transitional native replay limitation.** A root transition may make detailed playback of earlier expeditions unavailable. Completed-run reports, Analysis, Return Summary, progression, active execution state and applicable development evidence are preserved. Current schema-23 production replay is unchanged. Player-facing replay and manual initiation are removed after qualified live replacement and dependent workflow completion under W8/W10.
 4. **Two-PR split.** Complete sustainable native retention while production remains on schema 23. Native integration, responsiveness and the single activation follow in the next PR.
 
+Correction, 2026-12-18 (carried from PR #286): "roots qualified at 43-49 inputs" in decision 1 describes the eight-round growth workload. Under sustained play each root covers about 111 to 124 inputs and the worst cold open is about 23 s in the Editor (native retention diagnosis section 11, which supersedes section 10). The threshold value is unchanged. `fine.root.occupied.v1` accepts at most two floors. The admission identity of a manual admission after a root, and so `fineConfirmedExecution` and the confirmed identity, is a legitimate transcript-provenance difference between old-root and new-root continuations.
+
 The [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#verified-complete-state-persistence-root) records the authorization of a verified, lossless complete-state persistence root on the disposition's terms. This supersedes the December 15 deferral of occupied-root restoration components above only to the extent of that registry section. The December 15 non-compliance assessment, which was correct under the unamended registry, is preserved with its evidence and reconciled objection by objection in the retention PR evidence.
+
+## 2026-12-18 Native root format owner decisions
+
+The owner approved these decisions on the independent design review, its check of revision 2, and the partition survey. The [design record](../native-root-format/README.md) holds the decision files, and the [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#native-root-format-v2) holds the allocations.
+
+1. **Review accepted.** The design review stands as performed. The implementation still gets its own independent review before merge.
+2. **Split now, segment later.** The root becomes a manifest with separate records in the first activation PR. Splitting the save primary by floor follows later and blocks public release.
+3. **Record store beside the save.** Approved with the review's crash, deletion and durability findings fixed.
+4. **Findings first.** Every finding was resolved in the design before any code.
+5. **Limits.** The active document keeps 1,376,846 bytes. Each record kind, collection, the whole record set and the file count have their own approved limits. If a record kind measures above half its limit, work stops for revised numbers.
+6. **One save is one folder set.** "Owner saves" and "migration fixtures" mean the whole set. The storage tooling change is part of the first activation PR.
+7. **Deleting an unopenable save is not allowed for now.** Deletion requires a folder set that validates.
+8. **Partition.** Monster continuity and trap apparatus stay global until the later split, which needs one more root version before release. `fineRoomPlacements` is ordered by floor first, and every structural investment id must start with its floor's id. Both rules apply to schema 24 only.
+
+`fine.root.occupied.v1` is retired and refused without migration, because no player holds a native save. This supersedes its allocation in decision 1 of 2026-12-16. The retention threshold is unchanged.
+
+## 2026-12-21 Native limits sized for stored items
+
+The owner approved larger limits for the inactive native save format. Schema 23 is unchanged.
+
+1. **Cause.** Native play lets a player withdraw placed items into storage without a cap below the save's 165-record total, and offers no way to discard them. The limits approved on 2026-12-18 were derived from placed content only. The game would accept a full storage, but the save could then never be compacted again.
+2. **Limits.** Native lists hold at most 256 entries, set in `fine_store_limits.json` and separate from schema 23's shared limit of 128. The `primary` record rises from 24 to 96 KiB, `primary-floor` from 32 to 128 KiB and `continuity` from 64 to 128 KiB. On 2026-12-22 the owner raised `primary` again, to 192 KiB: it also holds the stored monsters' and traps' own records, and its worst case of 94,276 bytes passed half of 96 KiB. No stored-items cap was added, so the player sees no new rule. The save format is unchanged.
+3. **Rule for later changes.** The limits must admit every state the game accepts. `FineRootLimitDerivationTests` fails when the record cap, the content rules or the native commands change, until the limits are derived again.
+4. **Milestone 4.** Five full floors need up to 363 spatial records, so Milestone 4 must raise the 165-record cap and derive these limits again in the same change. The list limit of 256 must rise too, because stored items could then pass it.
+
+Counts, sizes and derivation: [List counts and stored items](../native-root-format/List-Counts-And-Stored-Items-2026-12-21.md) and [step 10 measurements](../native-root-format/Step-10-Measurements-2026-12-21.md).
+
+## 2026-12-22 Timed saves for native play
+
+The owner approved the [timed-save design](../native-root-format/Timed-Save-Design-2026-12-22.md) with the corrections of its [independent check](../native-root-format/Timed-Save-Design-Check-2026-12-22.md). This is a game first: losing a few seconds of automatic adventurer activity in a crash is acceptable; corrupting a save or losing a player's own action is not. The rules are in the [native registry](../../../Docs/planning/decisions/phase-8-fine-native-registry.md#timed-saves).
+
+1. **Interval.** One complete save every 5 seconds by default, set in configuration. Player actions, pause and quit save immediately.
+2. **Rollback.** Everything since the last save rolls back together, including finished runs and their rewards.
+3. **Results** are shown before they are saved.
+4. **No detailed replay** of finished native runs. Reports and Analysis stay.
+5. **Previous-save fallback** is required in activation PR 2, before activation. It includes one full backup copy made each time a save opens successfully.
+6. **H2.** Other notes that H2 stays paused apply to schema 23 only.
+7. **Public-release blocker, beside the split of the save by floor.** A game update or balance change must not stop existing saves from opening. Today it would, because a native save opens only with exactly the same rules hash.
+8. **The old saving at every event is removed in activation PR 1**, with its history replay, its root threshold and its tests. The owner approved lowering the inactive-path guard only for deleted code, and pinning every way to start the running dungeon. [The removal record](../native-root-format/Removed-Per-Event-Saving-2026-12-22.md) maps every removed test.
+9. **Expedition record limit.** 320 KiB instead of 136 KiB, because one party in a full dungeon could outgrow it and block every save. The next save format version stores explored cells compactly, sized for about 100 floors with about one party on each floor.
+10. **Open, to be decided with the five-floor design.** Lock each floor for a party when it reaches that floor, instead of the whole dungeon when it enters. Today each party saves the condition of every monster in the dungeon, which grows with floors times parties. This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) and needs rules for changing, closing or removing a floor ahead of a party, for its target floor, and for replay. The current behavior does not change. [Details](../native-root-format/Code-Review-Fixes-2026-12-22.md#5-for-the-next-save-format-version-and-the-five-floor-design).
+
+## 2026-12-22 Scope of the two native activation PRs
+
+This changes the split of 2026-12-17, under which activation PR 1 would also have connected the native system to the game.
+
+1. **PR 1 delivers the native save format, timed saves and the running dungeon, inactive.** It does not connect them to the game. Players stay on schema 23.
+2. **PR 2 connects the game (A4), measures it in a Windows build (A5) and then switches it on.** A4 gets its own independent review before the switch-over.
+3. **Players lose nothing they can do today.** Research, monster upgrades, renovation (moving, adding and removing rooms and corridors, with undo) and closing a floor must all work in the native system before it is switched on.
+4. **Leaving the game.** The game always closes the dungeon first and then its save, so that no player is locked out of their own save.
+5. **Two messages.** "Save in use" and "dungeon running" must tell the player to restart the game if the problem does not clear.
+
+Items 2 to 5 are required in PR 2, before activation. [The full list](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
 ## Active milestone dispositions (2026-11-27)
 

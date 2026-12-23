@@ -20,7 +20,7 @@ This policy requires a reviewed versioned time-provenance representation. Existi
 
 The owner explicitly approved the following policy decisions, which are recorded here without authorizing implementation:
 
-1. **Bounded provisional rollback:** recent unconfirmed movement, combat and carried loot may roll back after unexpected termination within separately approved bounds. Durably accepted work must recover exactly; confirmed construction, resources, research transactions, settlements and rewards never lose durability or duplicate.
+1. **Bounded provisional rollback:** recent unconfirmed movement, combat and carried loot may roll back after unexpected termination within separately approved bounds. Durably accepted work must recover exactly; confirmed construction, resources, research transactions, settlements and rewards never lose durability or duplicate. *Native path, owner decision 2026-12-22:* "confirmed" means contained in the last completed save. Finished automatic runs and their rewards may roll back with the rest of the unsaved interval. Player actions are always confirmed before they are acknowledged. See [timed saves](decisions/phase-8-fine-native-registry.md#timed-saves).
 2. **Unknown crash absence:** retain existing passive offline mana behavior before O1. Once exact offline adventurer catch-up (O1) is implemented and qualified, treat valid unaccounted post-crash time under the offline-party restrictions without claiming the app was definitely backgrounded. Do not create offline-party obligations during H1/H2, double-credit time or bypass the versioned W/`lastSavedUtcUnix` mapping gate.
 3. **Known foreground persistence failure:** freeze new authoritative progression prospectively at a safe complete boundary, retain previously accepted work, present a localized pending/recovery state and allow explicit retry after proven rollback or recovery after uncertain authority. Do not silently classify the known stall as offline or accumulate unbounded unsaved progress. No new offline mana is granted solely for that blocked foreground interval.
 
@@ -351,6 +351,8 @@ All future labels, notices, error states and accessibility descriptions come fro
 **The explicitly marked policy rows above are owner-approved direction (2026-10-24).** All unmarked rows remain recommendations requiring review. Draft PR creation or performance motivation is not approval of implementation, schema, numeric limits, provenance mapping, historical migration, UX treatment, or amendments to older authoritative specs. This proposal deliberately invents no values.
 
 ## 12. Required specification amendments, proposed wording
+
+**Native path, 2026-12-22:** the mandatory save point for every settlement or permanent effect proposed below is not adopted. [Timed saves](decisions/phase-8-fine-native-registry.md#timed-saves) apply.
 
 Make these amendments only in a subsequent owner-authorized change. Preserve historical locks/reports and name the superseded clauses precisely.
 

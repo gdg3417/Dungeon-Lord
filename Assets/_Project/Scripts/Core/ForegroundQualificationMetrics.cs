@@ -35,6 +35,8 @@ namespace DungeonBuilder.M0
             public long PrefixDepth, InclusiveTicks, SelfTicks;
         }
         internal static bool DetailedEnabled;
+        // These counters belong to one thread. A background thread suppresses its own scopes before any other work.
+        [ThreadStatic] internal static bool SuppressedOnThisThread;
         internal static int RecordCount, DroppedRecords, DroppedScopes;
         internal static Record[] Records => DetailData.Records;
         internal static long[] BoundaryCalls => DetailData.Calls;
@@ -92,7 +94,7 @@ namespace DungeonBuilder.M0
             {
                 this = default;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                if (!Enabled || !DetailedEnabled) return;
+                if (!Enabled || !DetailedEnabled || SuppressedOnThisThread) return;
                 if (nesting == MaximumNesting) { DroppedScopes++; return; }
                 // Initialize fixed names before starting the measured span.
                 var marker = Markers.Values[(int)boundary];
@@ -132,7 +134,7 @@ namespace DungeonBuilder.M0
             internal Scope(Area area)
             {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
-                enabled = Enabled;
+                enabled = Enabled && !SuppressedOnThisThread;
 #else
                 enabled = false;
 #endif

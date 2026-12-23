@@ -37,7 +37,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             runtime.researchPending = null; runtime.researchProgress = null;
             runtime.researchBlueprint = null; runtime.lastOfflineSummary = null;
             var spatial = JsonUtility.FromJson<DetachedCanonicalSpatialSaveState>(
-                JsonUtility.ToJson(new DetachedCanonicalSpatialSaveState { Authority = new CanonicalSpatialAuthorityMarker() }));
+                JsonUtility.ToJson(new DetachedCanonicalSpatialSaveState { Authority = new CanonicalSpatialAuthorityMarker {
+                    CreationKind = CanonicalSpatialCreationKind.NativeCanonical } }));
             runtime.validatedCanonicalSpatialState = spatial;
             runtime.canonicalSpatialAuthority = spatial.Authority;
             runtime.spatialFloors = spatial.Floors;
@@ -98,28 +99,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
-        public void MalformedExactTableAndUncarriedMembersFailClosed()
+        public void MalformedRuntimeRecordAndUncarriedMembersFailClosed()
         {
             var live = ExactRuntime(1.0520000000001327, 2.5);
             byte[] record = ExactRecord(live);
-            Assert.That(() => ExactRead(record.Take(record.Length - 4).ToArray()),
-                Throws.InstanceOf<EndOfStreamException>().Or.InstanceOf<InvalidDataException>(), "Truncated table");
-            Assert.That(() => ExactRead(record.Concat(BitConverter.GetBytes(0L)).ToArray()),
-                Throws.InstanceOf<EndOfStreamException>().Or.InstanceOf<InvalidDataException>(), "Trailing bytes after the table");
-            var table = FineExactRuntime.Collect(new[] { ((object)ExactRuntime(1, 2), (object)ExactRuntime(1, 2)) });
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
-                new FineExactRuntime.Table(new long[] { 1 }, table.Nulls)), "Fewer values than the decoded shape");
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
-                new FineExactRuntime.Table(new long[100000], table.Nulls)), "More values than the decoded shape");
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
-                new FineExactRuntime.Table(table.Floats, table.Nulls.Take(1).ToArray())), "Fewer null flags than the decoded shape");
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Apply(new object[] { ExactRuntime(1, 2) },
-                new FineExactRuntime.Table(table.Floats, table.Nulls.Concat(new[] { false }).ToArray())), "More null flags than the decoded shape");
-            // One table has one encoding: a set padding bit in the packed null flags is refused.
-            var stream = new MemoryStream();
-            using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
-            { writer.Write(0); writer.Write(1); writer.Write((byte)0x02); }
-            Assert.Throws<InvalidDataException>(() => FineExactRuntime.Read(new BinaryReader(new MemoryStream(stream.ToArray())), 1024));
+            Assert.That(() => ExactRead(record.Take(record.Length - 4).ToArray()), Throws.InstanceOf<FineCodecException>(), "Truncated record");
+            Assert.That(() => ExactRead(record.Concat(BitConverter.GetBytes(0L)).ToArray()), Throws.InstanceOf<FineCodecException>(), "Trailing bytes");
+            Assert.That(() => ExactRead(new byte[] { 0 }), Throws.InstanceOf<FineCodecException>(), "An absent runtime");
 
             live.livingDungeon = new LivingDungeonState();
             Assert.Throws<InvalidOperationException>(() => ExactRecord(live), "A coordinator runtime never holds the host living dungeon");
@@ -133,28 +119,28 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // JsonUtility reads every nested null string, array, list or class back as a non-null value. Sustained
-        // play reached such a state (runHistory.LatestOutcome.AdventurerAttractionSummary, run 41), which the
-        // codec-independent check refused at capture. The exact table now carries the nulls.
+        // play reached such a state (runHistory.LatestOutcome.AdventurerAttractionSummary, run 41). The root's
+        // codec and every fork carry the nulls.
         [Test]
         public void NestedNullsAreRestoredExactlyByTheRootAndByEveryFork()
         {
             var live = ExactRuntime(1.0520000000001327, 2.5);
             live.runHistory.LatestOutcome = new RunOutcomeRecord { RunId = "run.null-summary", AdventurerAttractionSummary = null };
-            live.runHistory.RecentOutcomes = new[] { live.runHistory.LatestOutcome, new RunOutcomeRecord { RunId = null } };
+            live.runHistory.RecentOutcomes = new[] { new RunOutcomeRecord { RunId = null }, live.runHistory.LatestOutcome };
             var text = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(live));
-            Assert.That(text.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Not.Null, "The codec alone cannot hold the null");
-            Assert.That(text.runHistory.RecentOutcomes[1].RunId, Is.EqualTo(string.Empty), "The codec alone cannot hold a null string");
+            Assert.That(text.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Not.Null, "The text alone cannot hold the null");
+            Assert.That(text.runHistory.RecentOutcomes[0].RunId, Is.EqualTo(string.Empty), "The text alone cannot hold a null string");
 
             var restored = ExactRead(ExactRecord(live));
             Assert.That(restored.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Null);
-            Assert.That(restored.runHistory.RecentOutcomes[1].RunId, Is.Null);
+            Assert.That(restored.runHistory.RecentOutcomes[0].RunId, Is.Null);
             Assert.That(FineExactRuntime.Difference(live, restored), Is.Null);
             CollectionAssert.AreEqual(ExactRecord(live), ExactRecord(restored), "Re-capture of a restoration is byte-identical");
 
             // The null is part of the root identity.
             var present = ExactRuntime(1.0520000000001327, 2.5);
             present.runHistory.LatestOutcome = new RunOutcomeRecord { RunId = "run.null-summary", AdventurerAttractionSummary = new RunAdventurerAttractionSummary() };
-            present.runHistory.RecentOutcomes = new[] { present.runHistory.LatestOutcome, new RunOutcomeRecord { RunId = null } };
+            present.runHistory.RecentOutcomes = new[] { new RunOutcomeRecord { RunId = null }, present.runHistory.LatestOutcome };
             CollectionAssert.AreNotEqual(ExactRecord(live), ExactRecord(present));
             Assert.That(FineExactRuntime.Difference(live, present), Does.StartWith("runtime.runHistory.LatestOutcome.AdventurerAttractionSummary"));
 
@@ -164,11 +150,36 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(ExactBits(fork.structureRuntime.ManaReserve), Is.EqualTo(ExactBits(1.0520000000001327)));
             Assert.That(fork.runHistory.LatestOutcome.AdventurerAttractionSummary, Is.Null);
             Assert.That(ReferenceEquals(fork.runHistory, live.runHistory), Is.False, "A fork shares no mutable state with its source");
+            Assert.That(ReferenceEquals(fork.runHistory.LatestOutcome, fork.runHistory.RecentOutcomes[1]), Is.True,
+                "A fork keeps the latest outcome connected to its history entry, as a restored root does");
+            Assert.That(ReferenceEquals(fork.spatialFloors, fork.validatedCanonicalSpatialState.Floors), Is.True);
             foreach (double lossy in ExactCodecLosses(4))
             {
                 var source = ExactRuntime(lossy, lossy);
                 Assert.That(FineExactRuntime.Difference(source, ExactInvoke<SaveData>("CopyRuntime", source)), Is.Null, lossy.ToString("R"));
             }
+        }
+
+        // A coordinator opens from a host runtime, which may hold host-only members and its own spatial aliases.
+        // The import drops them without changing the host; a coordinator fork refuses them.
+        [Test]
+        public void ImportDropsHostOnlyMembersAndACoordinatorForkRefusesThem()
+        {
+            var host = ExactRuntime(1.0520000000001327, 2.5);
+            var living = new LivingDungeonState(); var continuity = new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>());
+            host.livingDungeon = living; host.monsterContinuity = continuity;
+            host.spatialFloors = (SavedSpatialFloor[])host.spatialFloors?.Clone();
+            var floors = host.spatialFloors;
+            Assert.That(() => ExactInvoke<SaveData>("CopyRuntime", host), Throws.InstanceOf<FineCodecException>());
+
+            var imported = ExactInvoke<SaveData>("ImportRuntime", host);
+            Assert.That(imported.livingDungeon, Is.Null);
+            Assert.That(imported.monsterContinuity, Is.Null);
+            Assert.That(ReferenceEquals(imported.spatialFloors, imported.validatedCanonicalSpatialState.Floors), Is.True);
+            Assert.That(ReferenceEquals(imported.canonicalSpatialAuthority, imported.validatedCanonicalSpatialState.Authority), Is.True);
+            Assert.That(FineExactRuntime.Difference(ExactRuntime(1.0520000000001327, 2.5), imported), Is.Null);
+            Assert.That(ReferenceEquals(host.livingDungeon, living) && ReferenceEquals(host.monsterContinuity, continuity) &&
+                ReferenceEquals(host.spatialFloors, floors), Is.True, "The host runtime is unchanged");
         }
 
         // Every field reachable from SaveData is serialized by the codec, carried by its own root channel,

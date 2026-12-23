@@ -48,6 +48,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         [SerializeField] private FootprintPresence footprintPresence;
         [SerializeField] private bool hasAuthoredGeometry;
 
+        // Root format revision 3: the generated fine.codec.v1 runtime codec carries both callback fields
+        // exactly, so a restored edge equals the live one field by field.
+        internal FootprintPresence CodecFootprintPresence { get => footprintPresence; set => footprintPresence = value; }
+        internal bool CodecHasAuthoredGeometry { get => hasAuthoredGeometry; set => hasAuthoredGeometry = value; }
+
         public void OnBeforeSerialize()
         {
             footprintPresence = Footprint == null ? FootprintPresence.Absent : FootprintPresence.Present;

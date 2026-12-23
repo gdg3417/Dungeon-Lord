@@ -111,10 +111,54 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         string ProbeSupportedVolume(string directoryPath);
     }
 
-    public sealed class WindowsSpatialMigrationFileSystem : ISpatialMigrationFileSystem,
+    public sealed class WindowsSpatialMigrationFileSystem : IFineStoreFileSystem,
         IWindowsSpatialMigrationCapabilityProbe
     {
         public void DeleteFile(string path) => File.Delete(path);
+
+        public bool DirectoryExists(string path) => Directory.Exists(NormalizePath(path));
+
+        // Root format revision 2, 7.7: Windows has no directory flush; the store directory is created once and
+        // then probed like the save directory (contained, no reparse point, fixed NTFS volume).
+        public void CreateDirectoryContained(string containingDirectory, string path)
+        {
+            string parent = NormalizePath(containingDirectory), child = NormalizePath(path);
+            RequireDirectChild(parent, child);
+            string reason = ProbeSupportedVolume(parent);
+            if (reason != null) throw new IOException(reason);
+            if (!Directory.Exists(child))
+            {
+                if (File.Exists(child)) throw new IOException();
+                Directory.CreateDirectory(child);
+            }
+            if (!IsPathContainedWithoutRedirection(parent, child)) throw new IOException(SpatialMigrationCapabilityReason.PathRedirected);
+            reason = ProbeSupportedVolume(child);
+            if (reason != null) throw new IOException(reason);
+        }
+
+        // Root format revision 3, 5.2: refuses a non-empty directory or a reparse point.
+        public void DeleteEmptyDirectoryContained(string containingDirectory, string path)
+        {
+            string parent = NormalizePath(containingDirectory), child = NormalizePath(path);
+            RequireDirectChild(parent, child);
+            if (!Directory.Exists(child) || (File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0 ||
+                !IsPathContainedWithoutRedirection(parent, child)) throw new IOException();
+            using (IEnumerator<string> entries = Directory.EnumerateFileSystemEntries(child).GetEnumerator())
+                if (entries.MoveNext()) throw new IOException();
+            Directory.Delete(child, false);
+            if (Directory.Exists(child)) throw new IOException();
+        }
+
+        // Root format revision 3, 3.4: the store session lock. FileShare.None makes a second open fail with a
+        // sharing violation; the operating system releases the handle if the process ends.
+        public IDisposable OpenExclusive(string path) =>
+            new FileStream(NormalizePath(path), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
+        private static void RequireDirectChild(string parent, string child)
+        {
+            if (!string.Equals(Path.GetDirectoryName(child), parent.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                throw new IOException();
+        }
         private const uint GenericWrite = 0x40000000;
         private const uint DeleteAccess = 0x00010000;
         private const uint FileShareRead = 0x1;

@@ -43,6 +43,9 @@ can still have dirty source, ignored assets, a newer session or a binding lease.
 
 1. Disposition exact original verdicts, current gate evidence, owner saves,
    fixtures, application uses, and any material findings or restoration needs.
+   A native save or fixture is its whole folder set: the save, its receipts and
+   its `.fine-records/` directory. Preserve, copy and retire it only as a whole.
+   Identify it with `python -B Tools/Presentation/fine_folder_set.py identity <save>`.
    Use a single verified retained copy where equivalent bytes suffice. Keep an
    independently necessary exact build or container for live use.
 2. For a worktree, verify primary Git registration, app ownership, exact head,
@@ -93,6 +96,15 @@ any consuming or overlapping batch. Each entry has the following fields.
 | `owner`, `reason`, `ownership_release` | Responsible owner, artifact purpose or retirement rationale, and verified application, process and lease release |
 | `material_preservation`, `dependency_disposition`, `retained` | What was reviewed and why continuing use is safe, with exact hash-pinned references where applicable |
 | `repository`, `preserved_ref`, `preserved_commit`, `reviewed_ignored_scopes` | Extra worktree fields for the primary repository path, durable full ref and exact current tip, and allowed exact ignored files/subtrees within the linked worktree |
+
+Files whose name starts with `save_primary.json` are always protected. Any other
+native save retires only as its complete folder set. The tool refuses a target
+that is only the document, a receipt or the records of a native save, and any
+target that contains a native save that `fine_folder_set.py verify` refuses.
+That includes test saves of an older format, which need a separate reviewed
+disposition. To retain a native save, use a reference with its document `path`,
+its `folder_set_identity` (from `fine_folder_set.py identity`) and a `role`, in
+place of `sha256`.
 
 For a redundant archive include a retained `original-receipt` or reviewed
 `evidence-disposition` reference. For every target that contains a

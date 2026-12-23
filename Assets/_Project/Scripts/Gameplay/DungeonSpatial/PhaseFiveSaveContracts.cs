@@ -311,7 +311,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Token("]}");
         }
 
-        private static bool CanonicalCorridor(CorridorContentAuthority value)
+        internal static bool CanonicalCorridor(CorridorContentAuthority value)
         {
             CorridorContentAssignment[] canonical = Canonicalize(value).Assignments;
             return value?.Assignments != null && value.Assignments.Length == canonical.Length &&

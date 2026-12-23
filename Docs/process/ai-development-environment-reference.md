@@ -22,13 +22,13 @@ Review/planning use is established in the project, while exact picker and effort
 
 | Task | Claude Code candidate | Claude Chat candidate | Candidate fallback on selected surface |
 | --- | --- | --- | --- |
-| Routine | Haiku 5.5 Medium | Haiku 5.5 Medium | Sonnet 5.5 Low/Medium if offered |
-| Standard | Sonnet 5.5 High | Sonnet 5.5 High | Opus 5.5 Medium if needed |
-| Complex | Sonnet 5.5 High, with Opus 5.5 High if needed | Opus 5.5 Medium/High | Opus 5.5 High when adequate |
-| Ambiguous or High-Risk | Opus 5.5 High | Opus 5.5 High | Fable 5.2 High if offered and justified |
-| Exceptional | Fable 5.2 High or supported higher Opus 5.5 effort if adequate | Fable 5.2 High if supported and justified | Pause if no adequate configuration |
+| Routine | Haiku 5.5 Medium | Haiku 5.5 Medium | Sonnet 5.6 Low/Medium if offered |
+| Standard | Sonnet 5.6 High | Sonnet 5.6 High | Opus 5.6 Medium if needed |
+| Complex | Sonnet 5.6 High, with Opus 5.6 High if needed | Opus 5.6 Medium/High | Opus 5.6 High when adequate |
+| Ambiguous or High-Risk | Opus 5.6 High | Opus 5.6 High | Fable 5.2 High if offered and justified |
+| Exceptional | Fable 5.2 High or supported higher Opus 5.6 effort if adequate | Fable 5.2 High if supported and justified | Pause if no adequate configuration |
 
-Model families and effort controls are documentation-supported. These project roles, account/worker selection and execution are unverified. The availability of `/effort`, configured subagents or Chat thinking does not establish the same picker or effective control in another client. A bounded Haiku Medium worker is a candidate only when explicit effective assignment, permissions and isolation can be verified. Otherwise use single-agent or read-only within policy. Claude Code documents loading `CLAUDE.md`. No project adapter is introduced without an authorized client and verified necessity. If later required, the smallest adapter references the repository entry point. [Anthropic model guidance](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) · [Claude effort settings](https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings) · [Project instructions](https://code.claude.com/docs/en/memory) · [Claude Code subagents](https://code.claude.com/docs/en/sub-agents).
+On 2026-12-21 the owner replaced Opus 5.5 and Sonnet 5.5 with the 5.6 versions in this table. That update changed only the names and did not recheck the rest of this reference. Model families and effort controls are documentation-supported. These project roles, account/worker selection and execution are unverified. The availability of `/effort`, configured subagents or Chat thinking does not establish the same picker or effective control in another client. A bounded Haiku Medium worker is a candidate only when explicit effective assignment, permissions and isolation can be verified. Otherwise use single-agent or read-only within policy. Claude Code documents loading `CLAUDE.md`. No project adapter is introduced without an authorized client and verified necessity. If later required, the smallest adapter references the repository entry point. [Anthropic model guidance](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) · [Claude effort settings](https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings) · [Project instructions](https://code.claude.com/docs/en/memory) · [Claude Code subagents](https://code.claude.com/docs/en/sub-agents).
 
 ## DeepSeek coding API candidates
 

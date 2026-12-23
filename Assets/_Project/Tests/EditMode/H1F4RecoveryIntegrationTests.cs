@@ -3207,357 +3207,65 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
 
         [Test]
-        public void FineNativeReferenceNeedsIndependentAcceptedInputEvidenceAfterH1Cleanup()
-        {
-            var fixture = AuthoredFineTrapFixture(MvpDungeonPlacementIds.ChillingSigilOptionId, true);
-            var h = new Harness(traps: true, monsterology: true, preparedFixture: fixture);
-            h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
-            var canonical = h.Service.CanonicalSession;
-            var rootBytes = canonical.GetCurrentBytes();
-            var manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
-            var execution = h.Service.OpenDetachedFineForeground(manifest, Array.Empty<FineDetachedForeground.Address>(),
-                admitImmediately: false);
-            var processed = execution.ProcessedThrough;
-            long closed = execution.ClosedThrough.Value;
-            string root = SpatialContractSha256.Compute(rootBytes);
-            var limits = h.F.Profile.Canonical.Serialized;
-
-            // Two actual observations over one verified root, with no further
-            // gameplay cut processed. A cold reader cannot derive which was
-            // accepted merely from that root and the unchanged processed cut.
-            h.Wall.Seconds = 100;
-            h.Wall.Fraction = 10_001;
-            var shorter = h.Time.CaptureForegroundObservation(canonical);
-            h.Wall.Fraction = 20_001;
-            var longer = h.Time.CaptureForegroundObservation(canonical);
-            Assert.That(longer.CapturedThrough, Is.EqualTo(shorter.CapturedThrough + 1));
-
-            // These are diagnostic framing bytes, never native save candidates.
-            byte[] Frame(ForegroundObservation value)
-            {
-                var inputs = new[] { FineForegroundReference.RecordedInput.Observe(processed,
-                    value.PredecessorSha256, value.CapturedThrough, value.WallEndpoint) };
-                var projectionIdentity = SpatialContractSha256.Compute(RunCheckpointCodec.Bytes(writer =>
-                {
-                    writer.Write(root);
-                    writer.Write(value.CapturedThrough);
-                    writer.Write(processed.Milliseconds);
-                    writer.Write(processed.SubMillisecond);
-                }));
-                return FineForegroundReference.Create(root, h.Inputs.Identity.Digest, projectionIdentity,
-                    value.CapturedThrough, processed, closed, inputs, limits).Encode(limits);
-            }
-
-            byte[] intended = Frame(shorter), alternative = Frame(longer);
-            string path = Path.Combine(Path.GetDirectoryName(h.F.ActivePath), "fine-reference-authority-probe");
-            h.F.FileSystem.Seed(path, rootBytes);
-            string verdict = ExactCompleteSaveAtomicPersistence.Persist(path, h.F.FileSystem, rootBytes, intended,
-                limits.MaximumCollectionRecords, bytes => bytes.SequenceEqual(intended));
-            Assert.That(verdict, Is.Null);
-            Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(path, h.F.FileSystem,
-                limits.MaximumCollectionRecords), Is.Empty);
-            Assert.That(FineForegroundReference.TryDecode(h.F.FileSystem.ReadAllBytes(path), limits, out var committed), Is.True);
-            Assert.That(FineForegroundReference.TryDecode(alternative, limits, out var other), Is.True);
-            Assert.That(committed.RootIdentity, Is.EqualTo(other.RootIdentity));
-            Assert.That(committed.ProcessedThrough, Is.EqualTo(other.ProcessedThrough));
-            Assert.That(committed.ClosedThrough, Is.EqualTo(other.ClosedThrough));
-            Assert.That(committed.AcceptedThrough, Is.LessThan(other.AcceptedThrough));
-            Assert.That(committed.ConfirmedIdentity, Is.Not.EqualTo(other.ConfirmedIdentity));
-            CollectionAssert.AreEqual(rootBytes, canonical.GetCurrentBytes());
-            TestContext.WriteLine($"Root={root}, P={processed.Milliseconds}.{processed.SubMillisecond:D3}, C={closed}, " +
-                $"published A={committed.AcceptedThrough}, alternate A={other.AcceptedThrough}; H1 rollback evidence after success=0");
-        }
-
-
-
-        [Test]
-        public void H1FineNativeBootstrapPublishesAndColdReopensAcceptedInputWithoutCredit()
-        {
-            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
-            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
-            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
-            string path = Path.Combine(Path.GetDirectoryName(fixture.ActivePath), "native-fine-bootstrap.json");
-            var files = fixture.FileSystem;
-            var start = new UnixTimePoint(100, 0);
-            string unresolved = Path.Combine(Path.GetDirectoryName(path), "native-fine-bootstrap.gd66-interrupted.journal.json");
-            byte[] unresolvedBytes = Encoding.UTF8.GetBytes("interrupted migration journal");
-            files.Seed(unresolved, unresolvedBytes);
-            var refused = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
-                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
-            Assert.That(refused.IsSuccess, Is.False);
-            Assert.That(files.Exists(path), Is.False);
-            Assert.That(files.Exists(path + ".fine-input.receipt"), Is.False);
-            CollectionAssert.AreEqual(unresolvedBytes, files.ReadAllBytes(unresolved));
-            files.RemoveSeededEvidence(unresolved);
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
-                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, start, manifest);
-            Assert.That(created.IsSuccess, Is.True, created.Reason);
-            byte[] genesis = created.Session.GetCurrentBytes();
-            Assert.That(JsonUtility.FromJson<SaveRoot>(Encoding.UTF8.GetString(genesis)).schemaVersion, Is.EqualTo(24));
-
-            var wall = new Clock();
-            var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
-                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
-            var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
-                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
-                fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
-            context.BindRecoveryInputs(inputs);
-            context.BindFineNative(manifest, time);
-            var interruptions = new ReceiptCrashSnapshots(files);
-            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptions, context, fixture.Profile);
-            Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
-            CollectionAssert.AreEqual(genesis, reopened.Session.GetCurrentBytes());
-
-            time.AdoptFineForeground(reopened);
-            wall.Fraction = 10001;
-            var shorter = time.CaptureForegroundObservation(reopened.Session);
-            wall.Fraction = 20001;
-            var longer = time.CaptureForegroundObservation(reopened.Session);
-            Assert.That(shorter.CapturedThrough, Is.EqualTo(1));
-            Assert.That(longer.CapturedThrough, Is.EqualTo(2));
-
-            string receiptPath = path + ".fine-input.receipt";
-            byte[] staleReceipt = files.ReadAllBytes(receiptPath);
-            var alternative = FineNativeBootstrap.Accept(genesis, reopened.Validation.FinePublication,
-                longer, fixture.Profile.Canonical.Serialized);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(alternative, context).CurrentTargetValidated, Is.True);
-            var fabricated = ForegroundObservation.ForDeterministicServiceTest(genesis, 2, -1, -1,
-                longer.WallEndpoint, ForegroundObservationContext.EligibleForeground);
-            Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopened.Session,
-                context, fixture.Profile, fabricated).IsSuccess, Is.False);
-            CollectionAssert.AreEqual(genesis, files.ReadAllBytes(path));
-
-            var separate = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
-                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
-            separate.AttachSave(reopened.RuntimeProjection);
-            separate.BeginForeground(1000, 0);
-            wall.Fraction = 30001;
-            var foreign = separate.CaptureForegroundObservation(reopened.Session);
-            Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopened.Session,
-                context, fixture.Profile, foreign).IsSuccess, Is.False);
-            var published = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, interruptions, reopened.Session,
-                context, fixture.Profile, shorter);
-            Assert.That(published.IsSuccess, Is.True, published.Reason);
-            byte[] exact = published.Session.GetCurrentBytes(), receipt = files.ReadAllBytes(receiptPath);
-            for (var attempt = 0; attempt < 2; attempt++)
-            {
-                var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
-                Assert.That(cold.IsSuccess, Is.True, cold.Reason);
-                CollectionAssert.AreEqual(exact, cold.Session.GetCurrentBytes());
-                CollectionAssert.AreEqual(receipt, files.ReadAllBytes(receiptPath));
-                var proof = cold.Validation.FinePublication;
-                Assert.That(proof.Reference.AcceptedThrough, Is.EqualTo(1));
-                Assert.That(proof.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(0, 0)));
-                Assert.That(proof.AccountedWall, Is.EqualTo(shorter.WallEndpoint));
-                Assert.That(cold.RuntimeProjection.totalTicks, Is.EqualTo(reopened.RuntimeProjection.totalTicks));
-                Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve,
-                    Is.EqualTo(reopened.RuntimeProjection.structureRuntime.ManaReserve));
-            }
-
-            Assert.That(interruptions.Snapshots.Count, Is.GreaterThan(10));
-            foreach (var snapshot in interruptions.Snapshots)
-            {
-                var interruptedFiles = new Faults.DeterministicFileSystem();
-                foreach (var entry in snapshot.Files) interruptedFiles.Seed(entry.Key, entry.Value);
-                var recovered = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptedFiles, context, fixture.Profile);
-                Assert.That(recovered.IsSuccess, Is.True, snapshot.Cut + ": " + recovered.Reason);
-                CollectionAssert.AreEqual(snapshot.Files[path], recovered.Session.GetCurrentBytes(), snapshot.Cut);
-                Assert.That(recovered.RuntimeProjection.totalTicks, Is.EqualTo(reopened.RuntimeProjection.totalTicks));
-            }
-
-            Refuse(alternative, receipt);
-            Refuse(exact, staleReceipt);
-            Refuse(exact, null);
-            files.Seed(path, exact);
-            files.Seed(receiptPath, receipt);
-            var old = files.ReadAllBytes(fixture.ActivePath);
-            Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(fixture.ActivePath, files, context, fixture.Profile).Reason,
-                Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
-            CollectionAssert.AreEqual(old, files.ReadAllBytes(fixture.ActivePath));
-
-            var pausedOpen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile);
-            Assert.That(pausedOpen.Continue(1), Is.False);
-            Assert.That(pausedOpen.Result, Is.Null, "A work grant cannot publish reconstruction in progress.");
-            CollectionAssert.AreEqual(exact, files.ReadAllBytes(path));
-            CollectionAssert.AreEqual(receipt, files.ReadAllBytes(receiptPath));
-
-            var processedCuts = new ReceiptCrashSnapshots(files);
-            Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
-                published.Session, context, fixture.Profile).IsSuccess, Is.False,
-                "A retained cut is scoped to its verified file authority.");
-            var traced = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, processedCuts, context, fixture.Profile);
-            Assert.That(traced.IsSuccess, Is.True, traced.Reason);
-            var processed = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, processedCuts,
-                traced.Session, context, fixture.Profile);
-            Assert.That(processed.IsSuccess, Is.True, processed.Reason);
-            Assert.That(processed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(1));
-            while (!pausedOpen.Continue(1)) { }
-            Assert.That(pausedOpen.Result?.IsSuccess, Is.False, "The active publication changed while validation was paused.");
-            var resumed = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, context, fixture.Profile);
-            int grants = 0;
-            while (!resumed.Continue(1)) grants++;
-            Assert.That(grants, Is.GreaterThan(1));
-            Assert.That(resumed.Result.IsSuccess, Is.True, resumed.Result.Reason);
-            CollectionAssert.AreEqual(processed.Session.GetCurrentBytes(), resumed.Result.Session.GetCurrentBytes());
-            Assert.That(processedCuts.Snapshots.Count, Is.GreaterThan(10));
-            foreach (var snapshot in processedCuts.Snapshots)
-            {
-                var interruptedFiles = new Faults.DeterministicFileSystem();
-                foreach (var entry in snapshot.Files) interruptedFiles.Seed(entry.Key, entry.Value);
-                var recovered = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, interruptedFiles, context, fixture.Profile);
-                Assert.That(recovered.IsSuccess, Is.True, snapshot.Cut + ": " + recovered.Reason);
-                var observed = recovered.Validation.FinePublication;
-                bool committed = processed.Session.GetCurrentBytes().SequenceEqual(snapshot.Files[path]);
-                Assert.That(observed.Sequence, Is.EqualTo(committed ? 3 : 2));
-                Assert.That(observed.Reference.ClosedThrough, Is.EqualTo(committed ? 1 : 0));
-                Assert.That(observed.Reference.AcceptedThrough, Is.EqualTo(1));
-                CollectionAssert.AreEqual(snapshot.Files[path], recovered.Session.GetCurrentBytes(), snapshot.Cut);
-            }
-
-            // Two legal paths through an event-free interval reach the same
-            // primary. Only one was actually published at each predecessor.
-            time.AdoptFineForeground(resumed.Result);
-            wall.Fraction = 20001;
-            var second = time.CaptureForegroundObservation(resumed.Result.Session);
-            Assert.That(second.CapturedThrough, Is.EqualTo(2));
-            var secondPublished = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files,
-                resumed.Result.Session, context, fixture.Profile, second);
-            Assert.That(secondPublished.IsSuccess, Is.True, secondPublished.Reason);
-            var throughTwo = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files,
-                secondPublished.Session, context, fixture.Profile);
-            Assert.That(throughTwo.IsSuccess, Is.True, throughTwo.Reason);
-
-            var longerBinding = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(alternative, context).FinePublication;
-            Assert.That(longerBinding, Is.Not.Null);
-            var oneSpan = FineNativeBootstrap.Advance(alternative, longerBinding, context);
-            var oneSpanBinding = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(oneSpan, context).FinePublication;
-            var genuine = throughTwo.Validation.FinePublication;
-            Assert.That(oneSpanBinding, Is.Not.Null);
-            Assert.That(genuine.Reference.ProcessedThrough, Is.EqualTo(oneSpanBinding.Reference.ProcessedThrough));
-            Assert.That(genuine.Reference.AcceptedThrough, Is.EqualTo(oneSpanBinding.Reference.AcceptedThrough));
-            Assert.That(genuine.Reference.ClosedThrough, Is.EqualTo(oneSpanBinding.Reference.ClosedThrough));
-            Assert.That(genuine.Reference.ConfirmedIdentity, Is.EqualTo(oneSpanBinding.Reference.ConfirmedIdentity));
-            Assert.That(genuine.AccountedWall, Is.EqualTo(oneSpanBinding.AccountedWall));
-            Assert.That(genuine.Sequence, Is.EqualTo(5));
-            Assert.That(oneSpanBinding.Sequence, Is.EqualTo(3));
-            Assert.That(genuine.Reference.Inputs[1].Predecessor,
-                Is.EqualTo(SpatialContractSha256.Compute(processed.Session.GetCurrentBytes())));
-            Assert.That(oneSpanBinding.Reference.Inputs[0].Predecessor, Is.EqualTo(SpatialContractSha256.Compute(genesis)));
-
-            var limits = fixture.Profile.Canonical.Serialized;
-            var dropped = FineForegroundReference.Create(genuine.Reference.RootIdentity, genuine.Reference.RecoveryContext,
-                genuine.Reference.ConfirmedIdentity, 2, genuine.Reference.ProcessedThrough, genuine.Reference.ClosedThrough,
-                new[] { FineForegroundReference.RecordedInput.Observe(new FineOuterTime(0, 0),
-                    genuine.Reference.Inputs[1].Predecessor, 2, genuine.AccountedWall) }, limits);
-            byte[] current = throughTwo.Session.GetCurrentBytes(), currentReceipt = files.ReadAllBytes(receiptPath);
-            string wire = Encoding.UTF8.GetString(current).Replace(Convert.ToBase64String(genuine.Reference.Encode(limits)),
-                Convert.ToBase64String(dropped.Encode(limits)));
-            var missingPredecessor = new FineNativeBootstrap.ColdValidation(Encoding.UTF8.GetBytes(wire), context);
-            Assert.Throws<InvalidDataException>(() => missingPredecessor.Continue(1));
-            Refuse(oneSpan, currentReceipt);
-            files.Seed(path, current);
-            files.Seed(receiptPath, currentReceipt);
-            TestContext.WriteLine("Folding A=1 and A=2 yields the same A/P/C, wall and confirmed primary, but replaces publication 5 with 3 and changes the accepted predecessor.");
-
-            void Refuse(byte[] save, byte[] evidence)
-            {
-                files.Seed(path, save);
-                if (evidence == null) files.RemoveSeededEvidence(receiptPath);
-                else files.Seed(receiptPath, evidence);
-                Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile).IsSuccess, Is.False);
-                CollectionAssert.AreEqual(save, files.ReadAllBytes(path));
-                if (evidence != null) CollectionAssert.AreEqual(evidence, files.ReadAllBytes(receiptPath));
-            }
-        }
-
-
-        [Test]
         public void H1FineNativeBootstrapWindowsRetainsExactSaveAndReceipt()
         {
-            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
-            string directory = Path.Combine(Application.persistentDataPath, "fine-native-windows-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory);
-            string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
-            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
-            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-            var files = preflight.FileSystem;
-            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
-            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
-            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
-            var wall = new Clock();
-            var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
-                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
-            var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
-                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
-                fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
-            context.BindRecoveryInputs(inputs);
-            context.BindFineNative(manifest, time);
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(),
-                fixture.Production, fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
+            var save = WindowsNativeSave.Prepare();
+            var created = save.Create(Held(save.Path, save.Files));
             Assert.That(created.IsSuccess, Is.True, created.Reason);
-            byte[] genesis = files.ReadAllBytes(path), genesisReceipt = files.ReadAllBytes(path + ".fine-input.receipt");
-            var predecessor = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            byte[] genesis = File.ReadAllBytes(save.Path), genesisReceipt = File.ReadAllBytes(save.Receipt);
+            var context = save.NewContext();
+            var predecessor = OpenHeld(save.Path, save.Files, context, save.Fixture.Profile);
             Assert.That(predecessor.IsSuccess, Is.True, predecessor.Reason);
-            time.AdoptFineForeground(predecessor);
-            wall.Fraction = 10001;
-            var observation = time.CaptureForegroundObservation(predecessor.Session);
+            var writer = NativeWriter(save.Path, save.Files, predecessor, context);
+            var played = Play(save.Path, save.Files, predecessor, save.Fixture.Profile, 1).BuildSave(writer.Head, writer.Head.Wall, save.Fixture.Profile, () => { });
 
-            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
-                Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, predecessor.Session,
-                    context, fixture.Profile, observation).IsSuccess, Is.False);
-            CollectionAssert.AreEqual(genesis, files.ReadAllBytes(path));
-            CollectionAssert.AreEqual(genesisReceipt, files.ReadAllBytes(path + ".fine-input.receipt"));
+            // Another program holds the save open.
+            using (new FileStream(save.Path, FileMode.Open, FileAccess.Read, FileShare.None))
+                Assert.That(writer.Write(played), Is.EqualTo(TimedSaveOutcome.Failed));
+            CollectionAssert.AreEqual(genesis, File.ReadAllBytes(save.Path));
+            CollectionAssert.AreEqual(genesisReceipt, File.ReadAllBytes(save.Receipt));
 
-            var updated = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, predecessor.Session,
-                context, fixture.Profile, observation);
-            Assert.That(updated.IsSuccess, Is.True, updated.Reason);
-            var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            Assert.That(writer.Write(played), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
+            var reopened = OpenHeld(save.Path, save.Files, context, save.Fixture.Profile);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
-            CollectionAssert.AreEqual(updated.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
+            CollectionAssert.AreEqual(played.Document, reopened.Session.GetCurrentBytes());
             Assert.That(reopened.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
-            Assert.That(reopened.Validation.FinePublication.Reference.ClosedThrough, Is.Zero);
-            Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(path, files,
-                fixture.Profile.Canonical.Serialized.MaximumCollectionRecords), Is.Empty);
-            Assert.That(Directory.GetFiles(directory).Length, Is.EqualTo(2));
-            TestContext.WriteLine($"retained native fixture {path}; save={SpatialContractSha256.Compute(files.ReadAllBytes(path))}; " +
-                $"receipt={SpatialContractSha256.Compute(files.ReadAllBytes(path + ".fine-input.receipt"))}");
+            Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(save.Path, save.Files,
+                save.Fixture.Profile.Canonical.Serialized.MaximumCollectionRecords), Is.Empty);
+            Assert.That(DirectoryState(save.Directory).Keys, Is.EquivalentTo(new[] { "save.json", "save.json.fine-input.receipt" }),
+                "Without a room a save has no records.");
         }
 
 
-        [TestCase(true, false)]
-        [TestCase(false, false)]
-        [TestCase(true, true)]
-        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens(bool windows, bool populate)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens(bool populate)
         {
-            if (windows && Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
+            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
             var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
             string directory = Path.Combine(Application.persistentDataPath, "fine-starter-" + Guid.NewGuid().ToString("N"));
             string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
-            ISpatialMigrationFileSystem files = fixture.FileSystem;
-            if (windows)
-            {
-                Directory.CreateDirectory(directory);
-                var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
-                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-                files = preflight.FileSystem;
-            }
-            var start = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
+            Directory.CreateDirectory(directory);
+            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
+            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
+            var files = new RecordingFileSystem(preflight.FileSystem);
+            var start = CreateHeld(path, files, new SaveData(), fixture.Production,
                 fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
             Assert.That(start.IsSuccess, Is.True, start.Reason);
             var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs);
-            context.BindFineNative(manifest);
-            var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            context.BindFineNative(manifest, rootLimits: FineRootTestLimits.Production);
+            var baseline = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
             var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
             var original = baseline.Session.GetCurrentBytes();
             var journal = new DungeonDraftJournal {
                 FormatVersion = FineSuccessorRegistry.DraftJournal,
-                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(original),
+                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(original, context),
                 RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
             };
             byte[] empty = DungeonDraftFormat.Encode(journal);
@@ -3583,72 +3291,59 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(draft.Write(null, empty), Is.True);
             Assert.That(draft.Write(empty, valid), Is.True);
             CollectionAssert.AreEqual(original, files.ReadAllBytes(path), "Acknowledgment must not build or spend.");
-            var interrupted = windows ? null : new ReceiptCrashSnapshots(fixture.FileSystem);
-            var committed = Commit(valid, interrupted);
+            var stages = new List<(string Name, Dictionary<string, byte[]> Files)>();
+            if (!populate) files.AfterMutation = (operation, changed) => stages.Add((operation + " " + Path.GetFileName(changed), DirectoryState(directory)));
+            NativeCanonicalSaveResult committed;
+            try { committed = Commit(valid); }
+            finally { files.AfterMutation = null; }
             Assert.That(committed.IsSuccess, Is.True, committed.Reason);
             Assert.That(draft.Read(), Is.Null);
-            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var cold = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(cold.IsSuccess, Is.True, cold.Reason);
             CollectionAssert.AreEqual(committed.Session.GetCurrentBytes(), cold.Session.GetCurrentBytes());
-            Assert.That(cold.Validation.FinePublication.Reference.Inputs.Single().Kind,
-                Is.EqualTo(FineForegroundReference.InputKind.StarterDraft));
             var authored = cold.Validation.State.Floors.Single();
             Assert.That(authored.Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
             Assert.That(authored.Layout.Edges.Count(edge => edge.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor), Is.EqualTo(1));
             Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Positive);
             Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(baseline.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(Commit(valid).IsSuccess, Is.False, "The same draft cannot be spent twice.");
-            if (interrupted != null)
+            if (!populate)
             {
                 var final = committed.Session.GetCurrentBytes();
-                Assert.That(interrupted.Snapshots.Count, Is.GreaterThan(10));
-                foreach (var snapshot in interrupted.Snapshots)
+                var after = DirectoryState(directory);
+                int olds = 0, news = 0;
+                foreach (var stage in stages)
                 {
-                    var coldFiles = new Faults.DeterministicFileSystem();
-                    foreach (var entry in snapshot.Files) coldFiles.Seed(entry.Key, entry.Value);
-                    var restored = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, coldFiles, context, fixture.Profile);
-                    bool builtAtCut = snapshot.Files[path].AsSpan().SequenceEqual(final);
-                    Assert.That(restored.IsSuccess, Is.True, snapshot.Cut + ": " + restored.Reason);
-                    CollectionAssert.AreEqual(snapshot.Files[path], restored.Session.GetCurrentBytes(), snapshot.Cut);
-                    Assert.That(restored.Validation.State.Floors.Length, Is.EqualTo(builtAtCut ? 1 : 0), snapshot.Cut);
+                    RestoreDirectory(directory, stage.Files);
+                    var restored = OpenHeld(path, files, context, fixture.Profile);
+                    Assert.That(restored.IsSuccess, Is.True, stage.Name + ": " + restored.Reason);
+                    bool builtAtCut = restored.Session.GetCurrentBytes().AsSpan().SequenceEqual(final);
+                    Assert.That(builtAtCut || restored.Session.GetCurrentBytes().AsSpan().SequenceEqual(original), Is.True, stage.Name);
+                    Assert.That(restored.Validation.State.Floors.Length, Is.EqualTo(builtAtCut ? 1 : 0), stage.Name);
                     Assert.That(restored.RuntimeProjection.structureRuntime.ManaReserve,
-                        Is.EqualTo((builtAtCut ? committed : baseline).RuntimeProjection.structureRuntime.ManaReserve), snapshot.Cut);
+                        Is.EqualTo((builtAtCut ? committed : baseline).RuntimeProjection.structureRuntime.ManaReserve), stage.Name);
+                    if (builtAtCut) news++; else olds++;
                 }
-                TestContext.WriteLine($"authored starter durable cuts={interrupted.Snapshots.Count}");
+                Assert.That(olds, Is.GreaterThan(3)); Assert.That(news, Is.GreaterThan(0));
+                RestoreDirectory(directory, after);
             }
-            var wall = new Clock();
-            var clock = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
-                () => wall.Seconds - 100d + wall.Fraction / 10000000d);
             var liveContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                 inputs.Occupancy, monsterRecovery: inputs.Monsters);
             liveContext.BindRecoveryInputs(inputs);
-            liveContext.BindFineNative(manifest, clock, fixture.Acquisition, fixture.RemovalPolicy);
-            var built = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+            liveContext.BindFineNative(manifest, null, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
+            var built = OpenHeld(path, files, liveContext, fixture.Profile);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
-            clock.AdoptFineForeground(built);
-            int tick = inputs.Bootstrap.tickSeconds;
-            wall.Seconds = 100 + tick;
-            wall.Fraction = 1;
-            var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, built.Session,
-                liveContext, fixture.Profile, clock.CaptureForegroundObservation(built.Session));
-            Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
-            var advanced = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, accepted.Session, liveContext, fixture.Profile);
-            Assert.That(advanced.IsSuccess, Is.True, advanced.Reason);
+            var advanced = PlayAndSave(path, files, built, liveContext, fixture.Profile, inputs.Bootstrap.tickSeconds * 1000L + 1);
             Assert.That(advanced.RuntimeProjection.totalTicks, Is.EqualTo(built.RuntimeProjection.totalTicks + 1));
             Assert.That(advanced.RuntimeProjection.structureRuntime.ManaReserve, Is.GreaterThan(built.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(advanced.Validation.State.Floors.Single().Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
-            var afterTick = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
-            Assert.That(afterTick.IsSuccess, Is.True, afterTick.Reason);
-            CollectionAssert.AreEqual(advanced.Session.GetCurrentBytes(), afterTick.Session.GetCurrentBytes());
-            if (populate) VerifyRoomContent(afterTick);
+            if (populate) VerifyRoomContent(advanced);
             TestContext.WriteLine($"native starter sequence={cold.Validation.FinePublication.Sequence}, " +
-                $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, " +
-                $"tick publication={afterTick.Validation.FinePublication.Sequence}, path={path}");
+                $"cost={baseline.RuntimeProjection.structureRuntime.ManaReserve - cold.RuntimeProjection.structureRuntime.ManaReserve}, path={path}");
 
-            NativeCanonicalSaveResult Commit(byte[] bytes, ISpatialMigrationFileSystem publicationFiles = null) =>
-                DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path, publicationFiles ?? files,
-                    baseline.Session, context, fixture.Profile, bytes);
+            NativeCanonicalSaveResult Commit(byte[] bytes) => DetachedCanonicalWriteAuthority.CommitFineAction(path, files,
+                baseline.Session, context, fixture.Profile, FineNativeBootstrap.PlayerActionKind.Starter, bytes);
             StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {
                 Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor,
                 TargetId = floor + "." + id, Anchor = new TileCoordinate(x, y)
@@ -3662,17 +3357,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             void VerifyRoomContent(NativeCanonicalSaveResult current)
             {
-                clock.AdoptFineForeground(current);
                 // Earn both the purchase price and the protected defender reserve.
-                wall.Seconds += 1200;
-                current = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, current.Session,
-                    liveContext, fixture.Profile, clock.CaptureForegroundObservation(current.Session));
-                Assert.That(current.IsSuccess, Is.True, current.Reason);
-                while (current.Validation.FinePublication.Reference.ClosedThrough < current.Validation.FinePublication.Reference.AcceptedThrough)
-                {
-                    current = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, current.Session, liveContext, fixture.Profile);
-                    Assert.That(current.IsSuccess, Is.True, current.Reason);
-                }
+                current = PlayAndSave(path, files, current, liveContext, fixture.Profile, 1_200_000);
                 var paid = new GateEvaluationInput(RestrictedActionType.Purchase, true, false);
                 string room = authored.Layout.Rooms.Single().RoomInstanceId;
                 FineDraftLocation At(int x, int y, int orientation = 0) =>
@@ -3700,7 +3386,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(acquired.IsSuccess, Is.True, acquired.Reason);
                 Assert.That(acquired.RuntimeProjection.structureRuntime.ManaReserve,
                     Is.EqualTo(current.RuntimeProjection.structureRuntime.ManaReserve - 55));
-                var reopened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                var reopened = OpenHeld(path, files, liveContext, fixture.Profile);
                 Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
                 CollectionAssert.AreEqual(acquired.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());
                 var assigned = reopened.Validation.State.Floors.Single().RoomContents.Assignments;
@@ -3714,6 +3400,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(reopened.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 Assert.That(reopened.Validation.MonsterContinuity.Records.Single().Investment.BaseMana, Is.EqualTo(20));
                 RestorePlacementRoot(reopened);
+                VerifyFootprintBounds(reopened);
 
                 var move = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
@@ -3727,8 +3414,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That((int)movedPlacement.Orientation, Is.EqualTo(1));
                 Assert.That(movedPlacement.PaidMana, Is.EqualTo(15));
                 Assert.That(moved.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(reopened.RuntimeProjection.structureRuntime.ManaReserve));
-                var changed = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
-                Assert.That(changed.IsSuccess, Is.False, "Paid inputs require the independently bound price book on cold reopen.");
+                var changed = OpenHeld(path, files, context, fixture.Profile);
+                Assert.That(changed.IsSuccess, Is.True, "A purchase is saved as its result, so opening it needs no price book.");
+                CollectionAssert.AreEqual(moved.Session.GetCurrentBytes(), changed.Session.GetCurrentBytes());
                 CollectionAssert.AreEqual(moved.Session.GetCurrentBytes(), files.ReadAllBytes(path));
                 var release = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     RemovalIdentity = FineNativeRoomContent.RemovalIdentity(fixture.RemovalPolicy), Returns = new[] { trap.AssignmentId } };
@@ -3756,23 +3444,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     reinstalled.Validation.State, reinstalled.Validation.CorridorContent,
                     liveContext.RecoveryInputs.TrapPermission(reinstalled.Validation.CompletedResearch), liveContext, out _),
                     "A custody-era placement root cannot restore against the redeployed canonical owner.");
-                var loaded = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
+                var loaded = OpenHeld(path, files, liveContext, fixture.Profile);
                 Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
-                clock.AdoptFineForeground(loaded);
-                var admission = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, loaded.Session,
-                    liveContext, fixture.Profile);
+                var admission = Admit(loaded, liveContext);
                 Assert.That(admission.IsSuccess, Is.True, admission.Reason);
                 var admitted = admission.Validation.FinePublication;
                 var before = admitted.Execution.OccupiedFloors[floor];
                 Assert.That(before.Sequence, Is.EqualTo(loaded.RuntimeProjection.runHistory.NextRunSequence));
                 Assert.That(admission.RuntimeProjection.runHistory.NextRunSequence, Is.EqualTo(before.Sequence + 1));
                 Assert.That(before.Actors.Any(item => item.Transit.HasValue), Is.True, "Admission must publish the first pending motion.");
-                var command = admitted.Reference.Inputs.Last();
-                Assert.That(command.Kind, Is.EqualTo(FineForegroundReference.InputKind.ManualAdmission));
-                Assert.That(command.Predecessor, Is.EqualTo(SpatialContractSha256.Compute(loaded.Session.GetCurrentBytes())));
-                Assert.That(command.At, Is.EqualTo(before.ProcessedAt));
-                Assert.That(command.Sequence, Is.EqualTo(before.Sequence));
-
                 var whileOccupied = new FineRoomContentIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                     Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
                         Source = At(6, 5, 1), Destination = At(6, 6) } }
@@ -3783,89 +3463,49 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 CollectionAssert.AreEqual(admission.Session.GetCurrentBytes(), files.ReadAllBytes(path));
                 Assert.That(occupiedDraft.Delete(occupiedBytes), Is.True);
 
-                var restart = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
-                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
                 var freshContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                     inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 freshContext.BindRecoveryInputs(inputs);
-                freshContext.BindFineNative(manifest, restart, fixture.Acquisition, fixture.RemovalPolicy);
-                var opening = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, freshContext, fixture.Profile);
-                int grants = 1;
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                while (!opening.Continue(16))
-                {
-                    Assert.That(opening.Result, Is.Null);
-                    grants++;
-                }
-                watch.Stop();
-                Assert.That(grants, Is.GreaterThan(1));
-                var reopenedAdmission = opening.Result;
+                freshContext.BindFineNative(manifest, null, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
+                var reopenedAdmission = OpenHeld(path, files, freshContext, fixture.Profile);
                 Assert.That(reopenedAdmission.IsSuccess, Is.True, reopenedAdmission.Reason);
-                TestContext.WriteLine($"native occupied cold reconstruction: {grants} grants, {watch.Elapsed.TotalMilliseconds:F2} ms");
                 var recovered = reopenedAdmission.Validation.FinePublication.Execution;
                 Assert.That(recovered.Identity, Is.EqualTo(admitted.Execution.Identity));
                 var recoveredFloor = recovered.OccupiedFloors[floor];
                 CollectionAssert.AreEqual(before.Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)),
                     recoveredFloor.Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)));
-                restart.AdoptFineForeground(reopenedAdmission);
-                Assert.That(DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, reopenedAdmission.Session,
-                    freshContext, fixture.Profile).IsSuccess, Is.False, "The floor is already occupied.");
+                Assert.That(Admit(reopenedAdmission, freshContext).IsSuccess, Is.False, "The floor is already occupied.");
                 CollectionAssert.AreEqual(admission.Session.GetCurrentBytes(), files.ReadAllBytes(path));
                 string forged = System.Text.Encoding.UTF8.GetString(admission.Session.GetCurrentBytes())
                     .Replace(admitted.Execution.Identity, new string('0', 64));
                 Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(System.Text.Encoding.UTF8.GetBytes(forged),
                     freshContext).IsValid, Is.False);
 
-                wall.Seconds++;
-                var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, reopenedAdmission.Session,
-                    freshContext, fixture.Profile, restart.CaptureForegroundObservation(reopenedAdmission.Session));
-                Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
-                var movedParty = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, accepted.Session, freshContext, fixture.Profile);
-                Assert.That(movedParty.IsSuccess, Is.True, movedParty.Reason);
+                var movedParty = PlayAndSave(path, files, reopenedAdmission, freshContext, fixture.Profile, 1000);
                 var movedBinding = movedParty.Validation.FinePublication;
                 var after = movedBinding.Execution.OccupiedFloors[floor];
                 Assert.That(after.ProcessedAt.CompareTo(before.ProcessedAt), Is.GreaterThan(0));
                 Assert.That(after.Actors.Where(item => item.Body.Adventurer).Any(item =>
                     !item.Body.Anchor.Equals(before.Actors.Single(old => old.Body.Id == item.Body.Id).Body.Anchor)), Is.True);
-                var reopenedMotion = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                var reopenedMotion = OpenHeld(path, files, freshContext, fixture.Profile);
                 Assert.That(reopenedMotion.IsSuccess, Is.True, reopenedMotion.Reason);
                 Assert.That(reopenedMotion.Validation.FinePublication.Execution.Identity, Is.EqualTo(movedBinding.Execution.Identity));
                 CollectionAssert.AreEqual(movedParty.Session.GetCurrentBytes(), reopenedMotion.Session.GetCurrentBytes());
-                Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, accepted.Session,
-                    freshContext, fixture.Profile).IsSuccess, Is.False, "A stale predecessor cannot publish a cut twice.");
-                TestContext.WriteLine($"native occupied admission={admitted.Sequence}, motion={movedBinding.Sequence}, " +
-                    $"accepted={movedBinding.Reference.AcceptedThrough}, processed={after.ProcessedAt.Milliseconds}.{after.ProcessedAt.SubMillisecond:D3}, " +
-                    $"bytes={movedParty.Session.GetCurrentBytes().Length}, path={path}");
+                Assert.That(Admit(reopenedAdmission, freshContext).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason),
+                    "A session whose save was replaced cannot save again.");
                 var live = reopenedMotion;
-                restart.AdoptFineForeground(live);
+                var dungeon = Proof(live).Run();
                 bool reopenedPending = false;
                 int startingDefenderHealth = live.Validation.MonsterContinuity.Records.Single().Health;
-                var work = System.Diagnostics.Stopwatch.StartNew();
-                long allocationStart = ThreadAllocations();
-                int cuts = 0;
-                while (cuts < 48 && (live.Validation.TrapApparatus.IsReady(trap.AssignmentId) ||
-                    live.Validation.MonsterContinuity.Records.Single().Health == startingDefenderHealth))
+                for (int step = 0; dungeon.Core.Ready(trap.AssignmentId) || dungeon.Core.DefenderCondition(goblin.AssignmentId).Health == startingDefenderHealth; step++)
                 {
-                    var prior = live.Validation.FinePublication.Reference;
-                    if (prior.ProcessedThrough.Equals(new FineOuterTime(prior.AcceptedThrough, 0)))
+                    Assert.That(step, Is.LessThan(12000));
+                    dungeon.Advance(dungeon.PlayedThrough + 50, () => throw new InvalidOperationException());
+                    if (!reopenedPending && dungeon.Core.ObserveOccupiedFloors().TryGetValue(floor, out var view) && view.Actors.Any(x => x.Held))
                     {
-                        wall.Seconds += 15;
-                        live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, freshContext,
-                            fixture.Profile, restart.CaptureForegroundObservation(live.Session));
-                        Assert.That(live.IsSuccess, Is.True, live.Reason);
-                        restart.AdoptFineForeground(live);
-                    }
-                    live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, freshContext, fixture.Profile);
-                    Assert.That(live.IsSuccess, Is.True, live.Reason);
-                    restart.AdoptFineForeground(live);
-                    cuts++;
-                    var view = live.Validation.FinePublication.Execution.OccupiedFloors[floor];
-                    if (!reopenedPending && view.Actors.Any(x => x.Held))
-                    {
-                        live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
-                        Assert.That(live.IsSuccess, Is.True, live.Reason);
-                        restart.AdoptFineForeground(live);
+                        live = SaveAndReopen(path, files, live, freshContext, fixture.Profile, dungeon);
+                        dungeon = Proof(live).Run();
                         var coldContact = live.Validation.FinePublication.Execution.OccupiedFloors[floor];
                         CollectionAssert.AreEqual(view.Actors.Where(x => x.Held).Select(x => x.Body.Id),
                             coldContact.Actors.Where(x => x.Held).Select(x => x.Body.Id));
@@ -3873,29 +3513,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }
                 }
                 Assert.That(reopenedPending, Is.True, "The genuine reached contact must survive cold reopen.");
-                Assert.That(live.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.False);
-                var spent = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, freshContext, fixture.Profile);
+                var spent = SaveAndReopen(path, files, live, freshContext, fixture.Profile, dungeon);
                 Assert.That(spent.IsSuccess, Is.True, spent.Reason);
                 Assert.That(spent.Validation.TrapApparatus.IsReady(trap.AssignmentId), Is.False,
                     "A spent apparatus may not recover its construction readiness during cold replay.");
                 Assert.That(spent.Validation.TrapApparatus.RefundBasis(trap.AssignmentId), Is.EqualTo(20));
                 int injured = spent.Validation.MonsterContinuity.Records.Single().Health;
                 Assert.That(injured, Is.LessThan(startingDefenderHealth), "The actual combat injury must survive cold reconstruction.");
-                Assert.That(injured, Is.EqualTo(live.Validation.MonsterContinuity.Records.Single().Health));
-                var spentBinding = spent.Validation.FinePublication;
-                Assert.That(spentBinding.Execution.Identity, Is.EqualTo(live.Validation.FinePublication.Execution.Identity));
-                long allocationEnd = ThreadAllocations();
-                TestContext.WriteLine($"published pending contact, spent apparatus and defender HP {startingDefenderHealth}->{injured} through {spentBinding.Sequence}, " +
-                    $"{cuts} continuation cuts in {work.Elapsed.TotalMilliseconds:F2} ms, " +
-                    $"thread allocations={(allocationStart < 0 || allocationEnd < allocationStart ? "unavailable" : (allocationEnd - allocationStart).ToString())}");
-                RejectConstructionReadiness(spent, spentBinding);
+                RejectConstructionReadiness(spent, spent.Validation.FinePublication);
 
-                long ThreadAllocations()
-                {
-                    try { return GC.GetAllocatedBytesForCurrentThread(); }
-                    catch (PlatformNotSupportedException) { return -1; }
-                    catch (NotImplementedException) { return -1; }
-                }
+                NativeCanonicalSaveResult Admit(NativeCanonicalSaveResult opened, DetachedCurrentTargetValidationContext admissionContext) =>
+                    DetachedCanonicalWriteAuthority.CommitFineAction(path, files, opened.Session, admissionContext, fixture.Profile,
+                        FineNativeBootstrap.PlayerActionKind.ManualAdmission);
 
                 void RejectConstructionReadiness(NativeCanonicalSaveResult candidate, FineSavePublicationBinding binding)
                 {
@@ -3910,7 +3539,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var reference = binding.Reference;
                     var coherent = FineForegroundReference.Create(reference.RootIdentity, reference.RecoveryContext,
                         SpatialContractSha256.Compute(frame.Finish()), reference.AcceptedThrough, reference.ProcessedThrough,
-                        reference.ClosedThrough, reference.Inputs, limits);
+                        reference.ClosedThrough, limits, reference.SegmentRoot);
                     text = text.Replace(Convert.ToBase64String(reference.Encode(limits)), Convert.ToBase64String(coherent.Encode(limits)));
                     Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(System.Text.Encoding.UTF8.GetBytes(text),
                         freshContext).IsValid, Is.False, "Cold regeneration must refuse stale readiness even with a matching primary commitment.");
@@ -3980,6 +3609,40 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     }
                     foreach (var refusal in refusals)
                         Assert.Throws<InvalidDataException>(() => Restore(refusal.Value), refusal.Key);
+
+                    // Carried defect (PR #285 review): a stored footprint past its room edge or corner in any
+                    // orientation, or past its passage segment, refuses with the one stable bounds reason. The
+                    // canonical owner is shifted to the same display tile so only the footprint is wrong.
+                    var roomRecord = confirmedValidation.State.Floors.SelectMany(item => item.Layout.Rooms)
+                        .Single(item => item.RoomInstanceId == roomItem.RoomInstanceId);
+                    var roomFrame = fixture.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == roomRecord.RoomDefinitionId).GrossFootprint;
+                    var roomShape = Shape(roomItem.AssignmentId);
+                    for (int turns = 0; turns < 4; turns++)
+                    {
+                        bool swapped = turns % 2 == 1;
+                        int right = roomFrame.Width * FineProjection.Scale - (swapped ? roomShape.Height : roomShape.Width);
+                        int top = roomFrame.Height * FineProjection.Scale - (swapped ? roomShape.Width : roomShape.Height);
+                        foreach (var (x, y) in new[] { (right + 1, 0), (0, top + 1), (right + 1, top + 1) })
+                            RequireOutsideBounds($"room ({x}, {y}) turns {turns}", roomItem,
+                                Moved(roomItem, new FineCell(x, y), roomItem.RoomInstanceId, quarterTurns: turns));
+                    }
+                    foreach (var edgeItem in placed.Where(item => item.Segment.HasValue))
+                    {
+                        var edgeShape = Shape(edgeItem.AssignmentId);
+                        for (int turns = 0; turns < 4; turns++)
+                        {
+                            bool swapped = turns % 2 == 1;
+                            int x = FineProjection.Scale - (swapped ? edgeShape.Height : edgeShape.Width) + 1;
+                            int y = FineProjection.Scale - (swapped ? edgeShape.Width : edgeShape.Height) + 1;
+                            // A stored anchor stays inside its 5x5 segment; a 1x1 fixture cannot overrun it.
+                            if (x >= FineProjection.Scale || y >= FineProjection.Scale) continue;
+                            int quarterTurns = turns;
+                            RequireOutsideBounds($"edge ({x}, {y}) turns {turns}", edgeItem, Relocated(edgeItem, edgeLocation =>
+                            {
+                                edgeLocation.X = x; edgeLocation.Y = y; edgeLocation.QuarterTurns = quarterTurns;
+                            }));
+                        }
+                    }
                     Assert.That(JsonUtility.ToJson(confirmedValidation.State), Is.EqualTo(ownerJson), "Restoration must not edit the canonical owner.");
                     CollectionAssert.AreEqual(onDisk, saveFiles.ReadAllBytes(savePath));
                     return persisted;
@@ -3995,12 +3658,37 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     byte[] Mutate(FineNativeRoomContent.Placement targetItem, Func<FineNativeRoomContent.Placement, FineNativeRoomContent.Placement> alteration) =>
                         Encode(roundTrip.Select(item => ReferenceEquals(item, targetItem) ? alteration(item) : item));
                     FineNativeRoomContent.Placement Moved(FineNativeRoomContent.Placement item, FineCell destinationCell, string roomId,
-                        string floorId = null, bool? inCustody = null)
+                        string floorId = null, bool? inCustody = null, int? quarterTurns = null)
                     {
                         var shifted = new FineNativeRoomContent.Placement(item.AssignmentId, floorId ?? item.FloorInstanceId,
                             new FineDraftLocation { RoomInstanceId = roomId, Segment = -1, X = destinationCell.X, Y = destinationCell.Y,
-                                QuarterTurns = (int)item.Orientation }, item.PaidMana);
+                                QuarterTurns = quarterTurns ?? (int)item.Orientation }, item.PaidMana);
                         return inCustody ?? item.InCustody ? shifted.ReturnToCustody() : shifted;
+                    }
+                    (int Width, int Height) Shape(string assignmentId)
+                    {
+                        var (option, category) = confirmedValidation.State.Floors.SelectMany(item => item.RoomContents.Assignments)
+                            .Where(item => item.AssignmentId == assignmentId).Select(item => (item.OptionId, item.CategoryId))
+                            .Concat(confirmedValidation.CorridorContent.Assignments.Where(item => item.AssignmentId == assignmentId)
+                                .Select(item => (item.OptionId, item.CategoryId))).Single();
+                        // An option id also names its actor and trigger rows; the placement shape is the row of its category.
+                        string kind = category == MvpDungeonPlacementIds.MonsterCategoryId ? "Monster"
+                            : category == MvpDungeonPlacementIds.TrapCategoryId ? "Trap" : "Loot";
+                        var values = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(manifest)).Rows
+                            .Single(row => row.Id == option && row.Kind == kind).Values;
+                        return (values[1], values[2]);
+                    }
+                    void RequireOutsideBounds(string label, FineNativeRoomContent.Placement targetItem, FineNativeRoomContent.Placement moved)
+                    {
+                        Assert.That(CanonicalSpatialSaveContracts.TryCanonicalize(confirmedValidation.State,
+                            validationContext.Limits.Spatial, out var shifted), Is.True, label);
+                        if (!moved.Segment.HasValue)
+                            shifted.Floors.Single(item => item.FloorInstanceId == moved.FloorInstanceId).RoomContents.Assignments
+                                .Single(item => item.AssignmentId == moved.AssignmentId).RoomLocalPosition = FineProjection.StructuralTile(moved.Local);
+                        byte[] candidateBytes = Mutate(targetItem, _ => moved);
+                        var error = Assert.Throws<InvalidDataException>(() => FineNativeRoomContent.RestoreRoot(candidateBytes, serialized,
+                            shifted, confirmedValidation.CorridorContent, trapPermission, validationContext, out _), label);
+                        Assert.That(error.Message, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
                     }
                     byte[] Encode(IEnumerable<FineNativeRoomContent.Placement> items)
                     {
@@ -4018,24 +3706,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 // Fork the custody-era save so the corridor redeployment cannot change the main expedition below.
                 void VerifyCorridorPlacementRoot(NativeCanonicalSaveResult baselineSave)
                 {
-                    Assert.That(windows, Is.True, "The populated fixture forks real Windows files.");
                     string forkDirectory = Path.Combine(Application.persistentDataPath, "fine-starter-edge-" + Guid.NewGuid().ToString("N"));
                     Directory.CreateDirectory(forkDirectory);
                     string forkPath = Path.GetFullPath(Path.Combine(forkDirectory, "save.json"));
-                    File.WriteAllBytes(forkPath, files.ReadAllBytes(path));
-                    File.WriteAllBytes(forkPath + ".fine-input.receipt", files.ReadAllBytes(path + ".fine-input.receipt"));
+                    RestoreDirectory(forkDirectory, DirectoryState(directory));
                     var forkPreflight = SpatialMigrationFileSystemSelector.Evaluate(forkPath);
                     Assert.That(forkPreflight.IsSupported, Is.True, forkPreflight.Reason);
                     var forkFiles = forkPreflight.FileSystem;
-                    var forkWall = new Clock { Seconds = wall.Seconds, Fraction = wall.Fraction };
-                    var forkTime = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, forkWall,
-                        () => forkWall.Seconds - 100d + forkWall.Fraction / 10000000d);
                     var forkContext = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
                         LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                         inputs.Occupancy, monsterRecovery: inputs.Monsters);
                     forkContext.BindRecoveryInputs(inputs);
-                    forkContext.BindFineNative(manifest, forkTime, fixture.Acquisition, fixture.RemovalPolicy);
-                    var forked = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
+                    forkContext.BindFineNative(manifest, null, fixture.Acquisition, fixture.RemovalPolicy, rootLimits: FineRootTestLimits.Production);
+                    var forked = OpenHeld(forkPath, forkFiles, forkContext, fixture.Profile);
                     Assert.That(forked.IsSuccess, Is.True, forked.Reason);
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), forked.Session.GetCurrentBytes());
 
@@ -4047,20 +3730,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var forkOnEdge = new FineRoomCustodyIntent { FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
                         Redeployments = new[] { new FineRoomRedeployment { AssignmentId = trap.AssignmentId, Location = new FineDraftLocation {
                             EdgeId = forkCorridor.EdgeId, EdgeLineage = forkSite.Lineage, Segment = 0, X = 2, Y = 1, QuarterTurns = 1 } } } };
-                    var forkStore = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(forkPath, forkFiles, forked.Session, forkContext, fixture.Profile);
-                    var forkJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = SpatialContractSha256.Compute(forked.Session.GetCurrentBytes()),
-                        RuleIdentity = forkContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
-                    byte[] forkJournalStart = DungeonDraftFormat.Encode(forkJournal);
-                    Assert.That(forkStore.Write(null, forkJournalStart), Is.True);
-                    forkJournal.PrefixSequence = 1;
-                    forkJournal.Commands = new[] { forkOnEdge.Command(1) };
-                    byte[] forkJournalEdit = DungeonDraftFormat.Encode(forkJournal);
-                    Assert.That(forkStore.Write(forkJournalStart, forkJournalEdit), Is.True);
-                    var forkDeployed = DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(forkPath, forkFiles, forked.Session,
-                        forkContext, fixture.Profile, forkJournalEdit, null);
+                    var forkDeployed = CommitDraft(forkPath, forkFiles, forked, forkContext, fixture.Profile,
+                        FineNativeBootstrap.PlayerActionKind.RoomContent, forkOnEdge.Command(1), null);
                     Assert.That(forkDeployed.IsSuccess, Is.True, forkDeployed.Reason);
-                    var reopenedFork = DetachedCanonicalWriteAuthority.OpenFineBootstrap(forkPath, forkFiles, forkContext, fixture.Profile);
+                    var reopenedFork = OpenHeld(forkPath, forkFiles, forkContext, fixture.Profile);
                     Assert.That(reopenedFork.IsSuccess, Is.True, reopenedFork.Reason);
                     CollectionAssert.AreEqual(forkDeployed.Session.GetCurrentBytes(), reopenedFork.Session.GetCurrentBytes());
                     Assert.That(reopenedFork.Validation.CorridorContent.Assignments.Single().AssignmentId, Is.EqualTo(trap.AssignmentId));
@@ -4080,46 +3753,73 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), files.ReadAllBytes(path), "The fork must not touch the main save.");
                 }
 
-                (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent)
+                // Carried defect (PR #285 review): moving the placed loot so its footprint leaves the room
+                // in any orientation. Preview returns the stable reason without throwing; commit refuses with
+                // the same reason and leaves the save and the acknowledged draft byte-identical; a footprint
+                // flush against an edge or corner is never refused for bounds.
+                void VerifyFootprintBounds(NativeCanonicalSaveResult baselineSave)
                 {
-                    var store = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(path, files,
-                        baselineSave.Session, liveContext, fixture.Profile);
-                    var next = new DungeonDraftJournal {
-                        FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = SpatialContractSha256.Compute(baselineSave.Session.GetCurrentBytes()),
-                        RuleIdentity = liveContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
+                    var values = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(manifest)).Rows
+                        .Single(row => row.Kind == "Loot" && row.Id == MvpDungeonPlacementIds.BasicLootNodeOptionId).Values;
+                    var roomInstance = baselineSave.Validation.State.Floors.Single().Layout.Rooms.Single(item => item.RoomInstanceId == room);
+                    var gross = fixture.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == roomInstance.RoomDefinitionId).GrossFootprint;
+                    int frameWidth = gross.Width * FineProjection.Scale, frameHeight = gross.Height * FineProjection.Scale;
+                    var editor = DetachedCanonicalWriteAuthority.OpenFineRoomEditor(baselineSave.Session);
+                    Assert.That(editor, Is.Not.Null);
+                    byte[] saveBefore = files.ReadAllBytes(path);
+                    CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), saveBefore);
+                    for (int turns = 0; turns < 4; turns++)
+                    {
+                        bool swapped = turns % 2 == 1;
+                        int right = frameWidth - (swapped ? values[2] : values[1]);
+                        int top = frameHeight - (swapped ? values[1] : values[2]);
+                        foreach (var (x, y) in new[] { (right + 1, 0), (right + 1, top / 2), (0, top + 1), (right / 2, top + 1),
+                                     (right + 1, top + 1), (frameWidth, frameHeight) })
+                        {
+                            string label = $"outside ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
+                            FineNativeRoomContent.Effect refused = null;
+                            Assert.DoesNotThrow(() => refused = editor.Preview(MoveLoot(x, y, turns)), label);
+                            Assert.That(refused, Is.Null, label);
+                            Assert.That(editor.Reason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                        }
+                        foreach (var (x, y) in new[] { (right, 0), (right, top / 2), (0, top), (right / 2, top), (right, top) })
+                        {
+                            string label = $"exact ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
+                            Assert.DoesNotThrow(() => editor.Preview(MoveLoot(x, y, turns)), label);
+                            Assert.That(editor.Reason, Is.Not.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                        }
+                        var (store, draftBytes) = Acknowledge(baselineSave, MoveLoot(right + 1, top + 1, turns));
+                        var committed = CommitContent(baselineSave, draftBytes, null);
+                        Assert.That(committed.IsSuccess, Is.False, $"commit turns {turns}");
+                        Assert.That(committed.Reason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), $"commit turns {turns}");
+                        CollectionAssert.AreEqual(saveBefore, files.ReadAllBytes(path), "A refused commit leaves the save byte-identical.");
+                        CollectionAssert.AreEqual(saveBefore, baselineSave.Session.GetCurrentBytes());
+                        CollectionAssert.AreEqual(draftBytes, store.Read(), "A refused commit leaves the acknowledged draft byte-identical.");
+                        Assert.That(store.Delete(draftBytes), Is.True);
+                    }
+
+                    FineRoomContentIntent MoveLoot(int x, int y, int turns) => new FineRoomContentIntent {
+                        FloorInstanceId = floor, PriceIdentity = fixture.Acquisition.Identity,
+                        Moves = new[] { new FineDraftReposition { FloorInstanceId = floor, AssignmentId = loot.AssignmentId,
+                            Source = At(6, 6), Destination = At(x, y, turns) } }
                     };
-                    byte[] startBytes = DungeonDraftFormat.Encode(next);
-                    Assert.That(store.Write(null, startBytes), Is.True);
-                    next.PrefixSequence = 1;
-                    next.Commands = new[] { roomIntent.Command(1) };
-                    byte[] editBytes = DungeonDraftFormat.Encode(next);
-                    Assert.That(store.Write(startBytes, editBytes), Is.True);
-                    return (store, editBytes);
                 }
 
+                (FileDungeonDraftStore Store, byte[] Bytes) Acknowledge(NativeCanonicalSaveResult baselineSave, FineRoomContentIntent roomIntent) =>
+                    AcknowledgeDraft(path, files, baselineSave, liveContext, fixture.Profile, FineNativeBootstrap.PlayerActionKind.RoomContent, roomIntent.Command(1));
+
                 NativeCanonicalSaveResult CommitContent(NativeCanonicalSaveResult baselineSave, byte[] contentBytes, GateEvaluationInput? permission) =>
-                    DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(path, files, baselineSave.Session, liveContext,
-                        fixture.Profile, contentBytes, permission);
+                    DetachedCanonicalWriteAuthority.CommitFineAction(path, files, baselineSave.Session, liveContext,
+                        fixture.Profile, FineNativeBootstrap.PlayerActionKind.RoomContent, contentBytes, permission);
             }
         }
 
-        [TestCase(false, false, 0)]
-        [TestCase(true, false, 0)]
-        [TestCase(true, true, 0, TestName = "H1FineNativeConcurrentColdReopenAndWaitingLanding")]
-        [TestCase(true, true, 1, TestName = "H1FineNativeReplayAuthenticationDirectIdleObservation")]
-        [TestCase(true, true, 2, TestName = "H1FineNativeReplayAuthenticationSplitIdleObservation")]
-        [TestCase(true, true, 3, TestName = "H1FineNativeReplayV2DirectIdleObservation")]
-        [TestCase(true, true, 4, TestName = "H1FineNativeReplayV2SplitIdleObservation")]
-        [TestCase(true, true, 5, TestName = "H1FineOccupiedRootPreservesConcurrentExecutionAndContinuation")]
-        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled, bool concurrent, int idleProbe)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void H1FineNativeFloorShellRequiresEntitlementAndPaysCanonicalBasis(bool entitled)
         {
             if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
-            // The occupied root carries complete coordinator state; it is sized against the
-            // production serialization profile rather than the small shared test profile.
-            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true,
-                workloadProfile: idleProbe == 5 ? SaveSpatialMigrationLimitsLoader.Load(
-                    File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile : null);
+            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             const string research = "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/";
             var floors = new FineFloorConstructionRules(
@@ -4142,25 +3842,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
             Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
             var files = new ObservedFileSystem(preflight.FileSystem);
-            var started = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, initial, fixture.Production,
+            var started = CreateHeld(path, files, initial, fixture.Production,
                 fixture.Profile, acquisition, inputs, new UnixTimePoint(100, 0), manifest, floors);
             Assert.That(started.IsSuccess, Is.True, started.Reason);
             var context = Context(floors);
-            var baseline = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
+            var baseline = OpenHeld(path, files, context, fixture.Profile);
             Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
-            if (idleProbe >= 3)
-            {
-                baseline = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, baseline.Session, context, fixture.Profile);
-                Assert.That(baseline.IsSuccess, Is.True, baseline.Reason);
-                CollectionAssert.AreEqual(baseline.Session.GetCurrentBytes(),
-                    DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile).Session.GetCurrentBytes());
-            }
-            var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, baseline.Session, context, fixture.Profile);
-            var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(baseline.Session.GetCurrentBytes()),
-                RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
-            var empty = DungeonDraftFormat.Encode(journal);
-            Assert.That(draft.Write(null, empty), Is.True);
             const string floor = "compat.floor.00";
             var intent = new FineStarterIntent { Route = new[] {
                 new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = floor },
@@ -4168,11 +3855,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Link("entrance", "legacy-room.00", "route", "south", new TileCoordinate(5, 5)),
                 Link("legacy-room.00", "completion", "north", "route")
             } };
-            journal.PrefixSequence = 1;
-            journal.Commands = new[] { FineStarterDraftJournal.Command(intent, 1) };
-            var acknowledged = DungeonDraftFormat.Encode(journal);
-            Assert.That(draft.Write(empty, acknowledged), Is.True);
-            var built = DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path, files, baseline.Session, context, fixture.Profile, acknowledged);
+            var built = CommitDraft(path, files, baseline, context, fixture.Profile, FineNativeBootstrap.PlayerActionKind.Starter,
+                FineStarterDraftJournal.Command(intent, 1), null);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
             var original = files.ReadAllBytes(path);
             var originalReceipt = files.ReadAllBytes(path + ".fine-input.receipt");
@@ -4196,32 +3880,24 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 .ConstructionMana, Is.EqualTo(450));
             Assert.That(purchased.RuntimeProjection.structureRuntime.ManaReserve,
                 Is.EqualTo(built.RuntimeProjection.structureRuntime.ManaReserve - 450));
-            Assert.That(purchased.Validation.FinePublication.Reference.Inputs.Last().Kind,
-                Is.EqualTo(FineForegroundReference.InputKind.FloorShell));
             Assert.That(Purchase(built.Session, true).IsSuccess, Is.False);
             Assert.That(Purchase(purchased.Session, true).Reason, Is.EqualTo(FloorConstructionService.AlreadyConstructedReason));
             var durable = files.ReadAllBytes(path);
             var receipt = files.ReadAllBytes(path + ".fine-input.receipt");
-            Assert.That(DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(null), fixture.Profile).IsSuccess, Is.False);
+            Assert.That(OpenHeld(path, files, Context(null), fixture.Profile).IsSuccess, Is.False);
             CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
             CollectionAssert.AreEqual(receipt, files.ReadAllBytes(path + ".fine-input.receipt"));
-            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+            var cold = OpenHeld(path, files, Context(floors), fixture.Profile);
             Assert.That(cold.IsSuccess, Is.True, cold.Reason);
             CollectionAssert.AreEqual(durable, cold.Session.GetCurrentBytes());
             TestContext.WriteLine($"paid native floor shell={shell.FloorInstanceId}, basis=450, publication={cold.Validation.FinePublication.Sequence}, path={path}");
 
             var reopenedContext = Context(floors);
-            var layoutBase = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, reopenedContext, fixture.Profile);
+            var layoutBase = OpenHeld(path, files, reopenedContext, fixture.Profile);
             Assert.That(layoutBase.IsSuccess, Is.True, layoutBase.Reason);
-            Assert.That(DetachedCanonicalWriteAuthority.ActivateFineFloorTwo(path, files, layoutBase.Session, reopenedContext, fixture.Profile).IsSuccess,
+            Assert.That(Activate(layoutBase).IsSuccess,
                 Is.False, "A paid shell still needs eligible authored geometry.");
             CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
-            var layoutJournal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(durable),
-                RuleIdentity = reopenedContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
-            var layoutStore = DetachedCanonicalWriteAuthority.OpenFineFloorLayoutDraft(path, files, layoutBase.Session, reopenedContext, fixture.Profile);
-            var prefix = DungeonDraftFormat.Encode(layoutJournal);
-            Assert.That(layoutStore.Write(null, prefix), Is.True);
             string second = shell.FloorInstanceId, newRoom = second + ".room.player.0000";
             var layout = new FineFloorLayoutIntent {
                 Room = new IndependentRoomPlacementRequest { FloorInstanceId = second, RoomDefinitionId = "spatial.room.basic",
@@ -4236,14 +3912,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     SecondLink(newRoom + ".node", second + ".node.completion", "north", "route")
                 }
             };
-            layoutJournal.PrefixSequence = 1;
-            layoutJournal.Commands = new[] { layout.Command(1) };
-            Assert.That(layoutJournal.Commands.Single().HasExactPayload, Is.True);
-            var ready = DungeonDraftFormat.Encode(layoutJournal);
-            Assert.That(layoutStore.Write(prefix, ready), Is.True);
+            Assert.That(layout.Command(1).HasExactPayload, Is.True);
+            var (layoutStore, ready) = AcknowledgeDraft(path, files, layoutBase, reopenedContext, fixture.Profile,
+                FineNativeBootstrap.PlayerActionKind.FloorLayout, layout.Command(1));
             CollectionAssert.AreEqual(durable, files.ReadAllBytes(path));
-            var placed = DetachedCanonicalWriteAuthority.CommitFineFloorLayoutDraft(path, files, layoutBase.Session, reopenedContext,
-                fixture.Profile, ready, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
+            var placed = DetachedCanonicalWriteAuthority.CommitFineAction(path, files, layoutBase.Session, reopenedContext,
+                fixture.Profile, FineNativeBootstrap.PlayerActionKind.FloorLayout, ready, Paid);
+            Assert.That(layoutStore.HasRetainedEvidence, Is.False);
             Assert.That(placed.IsSuccess, Is.True, placed.Reason);
             var route = placed.Validation.State.Floors.Single(item => item.FloorIndex == 1);
             Assert.That(route.ActivationState, Is.EqualTo(FloorActivationState.Inactive));
@@ -4251,618 +3926,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(route.Layout.Edges.Length, Is.EqualTo(2));
             Assert.That(route.Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
             Assert.That(placed.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(purchased.RuntimeProjection.structureRuntime.ManaReserve));
-            var active = DetachedCanonicalWriteAuthority.ActivateFineFloorTwo(path, files, placed.Session, reopenedContext, fixture.Profile);
+            var active = Activate(placed);
             Assert.That(active.IsSuccess, Is.True, active.Reason);
             Assert.That(active.Validation.State.Floors.All(item => item.ActivationState == FloorActivationState.Active), Is.True);
             Assert.That(active.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(placed.RuntimeProjection.structureRuntime.ManaReserve));
-            var freshlyOpened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
+            var freshlyOpened = OpenHeld(path, files, Context(floors), fixture.Profile);
             Assert.That(freshlyOpened.IsSuccess, Is.True, freshlyOpened.Reason);
             CollectionAssert.AreEqual(active.Session.GetCurrentBytes(), freshlyOpened.Session.GetCurrentBytes());
-            Assert.That(freshlyOpened.Validation.FinePublication.Reference.Inputs.Last().Kind,
-                Is.EqualTo(FineForegroundReference.InputKind.FloorActivation));
             TestContext.WriteLine($"native authored Floor 2 active, publication={freshlyOpened.Validation.FinePublication.Sequence}, path={path}");
-            if (concurrent) QualifyConcurrent(freshlyOpened);
 
-            void QualifyConcurrent(NativeCanonicalSaveResult opened)
-            {
-                var wall = new Clock();
-                var time = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds,
-                    inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall,
-                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
-                var liveContext = Context(floors, time);
-                var live = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, liveContext, fixture.Profile);
-                Assert.That(live.IsSuccess, Is.True, live.Reason);
-                CollectionAssert.AreEqual(opened.Session.GetCurrentBytes(), live.Session.GetCurrentBytes());
-                var roomContent = new FineRoomContentIntent { FloorInstanceId = second, PriceIdentity = acquisition.Identity,
-                    Purchases = new[] {
-                        Buy(MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 0, 0),
-                        Buy(MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId, 2, 0),
-                        Buy(MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId, 6, 6)
-                    }};
-                var contentStore = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(path, files, live.Session, liveContext, fixture.Profile);
-                var contents = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal,
-                    DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = SpatialContractSha256.Compute(live.Session.GetCurrentBytes()),
-                    RuleIdentity = liveContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>() };
-                var initialJournal = DungeonDraftFormat.Encode(contents);
-                Assert.That(contentStore.Write(null, initialJournal), Is.True);
-                contents.PrefixSequence = 1;
-                contents.Commands = new[] { roomContent.Command(1) };
-                var committedJournal = DungeonDraftFormat.Encode(contents);
-                Assert.That(contentStore.Write(initialJournal, committedJournal), Is.True);
-                live = DetachedCanonicalWriteAuthority.CommitFineRoomContentDraft(path, files, live.Session, liveContext,
-                    fixture.Profile, committedJournal, new GateEvaluationInput(RestrictedActionType.Purchase, true, false));
-                Assert.That(live.IsSuccess, Is.True, live.Reason);
-                time.AdoptFineForeground(live);
-
-                FineDetachedForeground.NativeExecution Execution() => live.Validation.FinePublication.Execution;
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                double observationMs = 0, prepareMs = 0, workMs = 0, commitMs = 0, longestGrantMs = 0;
-                int cuts = 0, bounds = 0, workGrants = 0, longestCutGrants = 0;
-                long prepareAllocated = 0, workAllocated = 0, commitAllocated = 0;
-                long editorHeapStart = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
-                long editorHeapHigh = editorHeapStart;
-                bool verifiedPrivatePause = false, recoveredReceiptPublication = false, tracksAllocations = true;
-                int incumbent = 0, incoming = 0, terminalsAtOverlap = 0;
-                bool overlapSeen = false, waited = false, secondLanded = false, destinationRecovered = false, crossedTrap = false;
-                bool waitingReopened = false, crossingReopened = false;
-                string secondTrap = live.Validation.State.Floors.Single(item => item.FloorIndex == 1).RoomContents.Assignments
-                    .Single(item => item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId).AssignmentId;
-                Admit();
-                long idleStart = live.Validation.FinePublication.Reference.AcceptedThrough;
-                int replayRun = Execution().OccupiedFloors[floor].Sequence;
-                var startBodies = BodyPositions(Execution().OccupiedFloors[floor]);
-                if (idleProbe == 2 || idleProbe == 4) AcceptIdle(10001, idleStart + 1);
-                if (idleProbe != 0) AcceptIdle(20001, idleStart + 2);
-                for (int i = 0; i < 100 && (!secondLanded || Execution().TerminalCount < terminalsAtOverlap + 2); i++)
-                {
-                    var owners = Execution().OccupiedFloors;
-                    if (!owners.ContainsKey(floor) && !overlapSeen)
-                    {
-                        if (owners.TryGetValue(second, out var explorer))
-                        {
-                            incumbent = explorer.Sequence;
-                            incoming = live.RuntimeProjection.runHistory.NextRunSequence;
-                            terminalsAtOverlap = Execution().TerminalCount;
-                            Admit();
-                            var together = Execution().OccupiedFloors;
-                            Assert.That(together[second].Sequence, Is.EqualTo(incumbent));
-                            Assert.That(together[floor].Sequence, Is.EqualTo(incoming));
-                            Assert.That(together[floor].AdmittedAt.CompareTo(together[second].AdmittedAt), Is.Positive);
-                            int expectedNext = live.RuntimeProjection.runHistory.NextRunSequence;
-                            var prevented = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files,
-                                live.Session, liveContext, fixture.Profile);
-                            Assert.That(prevented.IsSuccess, Is.False);
-                            Assert.That(live.RuntimeProjection.runHistory.NextRunSequence, Is.EqualTo(expectedNext));
-                            time.AdoptFineForeground(live);
-                            overlapSeen = true;
-                        }
-                        else Admit();
-                    }
-
-                    wall.Seconds++;
-                    var observe = time.CaptureForegroundObservation(live.Session);
-                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                    live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
-                        fixture.Profile, observe);
-                    observationMs += elapsed.Elapsed.TotalMilliseconds;
-                    Assert.That(live.IsSuccess, Is.True, live.Reason);
-                    time.AdoptFineForeground(live);
-                    if (overlapSeen && bounds == 0)
-                    {
-                        var liveBytes = live.Session.GetCurrentBytes();
-                        var coldContext = Context(floors, time);
-                        var check = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
-                        elapsed.Restart();
-                        int grants = 1;
-                        while (!check.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
-                        Assert.That(check.Result.IsSuccess, Is.True, check.Result.Reason);
-                        Assert.That(check.Result.Validation.FinePublication.Execution.Identity, Is.EqualTo(Execution().Identity));
-                        Assert.That(check.Result.Validation.FinePublication.Execution.OccupiedFloors.Count, Is.EqualTo(2));
-                        Assert.That(check.Result.Validation.FinePublication.Reference.AcceptedThrough,
-                            Is.GreaterThan(check.Result.Validation.FinePublication.Reference.ClosedThrough));
-                        CollectionAssert.AreEqual(liveBytes, check.Result.Session.GetCurrentBytes());
-                        TestContext.WriteLine($"native concurrent cold reopen: {elapsed.Elapsed.TotalMilliseconds:F2} ms, {grants} grants, {liveBytes.Length} serialized bytes");
-                        liveContext = coldContext;
-                        live = check.Result;
-                        time.AdoptFineForeground(live);
-                        bounds++;
-                    }
-                    while (live.Validation.FinePublication.Reference.ClosedThrough < live.Validation.FinePublication.Reference.AcceptedThrough)
-                    {
-                        var published = live;
-                        long allocated = ThreadAllocated();
-                        elapsed.Restart();
-                        var work = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files,
-                            published.Session, liveContext, fixture.Profile);
-                        prepareMs += elapsed.Elapsed.TotalMilliseconds;
-                        prepareAllocated += ThreadAllocated() - allocated;
-                        Assert.That(work, Is.Not.Null);
-                        int grants = 0;
-                        bool ready;
-                        do
-                        {
-                            allocated = ThreadAllocated();
-                            elapsed.Restart();
-                            ready = work.Continue(1);
-                            double grantMs = elapsed.Elapsed.TotalMilliseconds;
-                            workMs += grantMs;
-                            workAllocated += ThreadAllocated() - allocated;
-                            longestGrantMs = Math.Max(longestGrantMs, grantMs);
-                            Assert.That(++grants, Is.LessThan(2000));
-                            if (!ready && !verifiedPrivatePause && Execution().OccupiedFloors.Count == 2)
-                            {
-                                var bytes = published.Session.GetCurrentBytes();
-                                CollectionAssert.AreEqual(bytes, files.ReadAllBytes(path));
-                                var receipt = FineAcceptedInputReceipt.Read(files.ReadAllBytes(path + ".fine-input.receipt"));
-                                Assert.That(receipt.Matches(bytes, published.Validation.FinePublication, fixture.Profile.Canonical.Serialized), Is.True);
-                                Assert.That(Execution().OccupiedFloors.Count, Is.EqualTo(2));
-                                verifiedPrivatePause = true;
-                            }
-                        } while (!ready);
-                        workGrants += grants;
-                        longestCutGrants = Math.Max(longestCutGrants, grants);
-
-                        allocated = ThreadAllocated();
-                        elapsed.Restart();
-                        if (verifiedPrivatePause && !recoveredReceiptPublication)
-                            live = RecoverInterruptedReceipt(work, published);
-                        else
-                        {
-                            live = work.Publish();
-                            commitMs += elapsed.Elapsed.TotalMilliseconds;
-                            commitAllocated += ThreadAllocated() - allocated;
-                        }
-                        editorHeapHigh = Math.Max(editorHeapHigh, UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong());
-                        Assert.That(live.IsSuccess, Is.True, live.Reason);
-                        Assert.That(++cuts, Is.LessThan(1300));
-                        time.AdoptFineForeground(live);
-                        var currentOwners = Execution().OccupiedFloors;
-                        if (overlapSeen && currentOwners.TryGetValue(floor, out var queued) && queued.Sequence == incoming)
-                        {
-                            waited |= queued.WaitingForDestination;
-                            if (queued.WaitingForDestination && !waitingReopened)
-                            {
-                                ReopenCut("waiting for vacancy");
-                                var confirmedWait = Execution().OccupiedFloors[floor];
-                                Assert.That(confirmedWait.WaitingForDestination, Is.True);
-                                Assert.That(ProductionDungeonController.FineActivityKey(confirmedWait), Is.EqualTo("ui.living.waiting"));
-                                waitingReopened = true;
-                            }
-                            if (queued.TransferDue.IsInitialized && !queued.WaitingForDestination && !crossingReopened)
-                            {
-                                ReopenCut("released during crossing");
-                                var confirmedCrossing = Execution().OccupiedFloors[floor];
-                                Assert.That(confirmedCrossing.TransferDue, Is.EqualTo(queued.TransferDue));
-                                Assert.That(ProductionDungeonController.FineActivityKey(confirmedCrossing),
-                                    Is.EqualTo("ui.living.pending.FloorTransferReleased"));
-                                Assert.That(Execution().OccupiedFloors.ContainsKey(second), Is.False);
-                                crossingReopened = true;
-                            }
-                        }
-                        if (!live.Validation.TrapApparatus.IsReady(secondTrap)) crossedTrap = true;
-                        if (overlapSeen && currentOwners.TryGetValue(second, out var occupant) && occupant.Sequence == incoming)
-                        {
-                            secondLanded = true;
-                            destinationRecovered |= live.Validation.TrapApparatus.IsReady(secondTrap);
-                        }
-                    }
-                    if (idleProbe == 5 && overlapSeen && bounds == 1 && Execution().OccupiedFloors.Count == 2)
-                    {
-                        QualifyOccupiedRoot();
-                        return;
-                    }
-                }
-                Assert.That(overlapSeen, Is.True, "No two-floor overlap was reached in the authored workload.");
-                Assert.That(bounds, Is.EqualTo(1));
-                Assert.That(waited && waitingReopened, Is.True, "The incoming party must wait while the incumbent holds Floor 2.");
-                Assert.That(crossingReopened, Is.True, "A release must leave a distinct in-flight transfer with source occupation.");
-                Assert.That(secondLanded, Is.True, "The incoming party never landed.");
-                Assert.That(crossedTrap && destinationRecovered, Is.True, "The spent destination trap must be restored before the incoming landing.");
-                Assert.That(Execution().TerminalCount, Is.EqualTo(terminalsAtOverlap + 2));
-                Assert.That(Execution().OccupiedFloors, Is.Empty);
-                var finished = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
-                Assert.That(finished.IsSuccess, Is.True, finished.Reason);
-                CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finished.Session.GetCurrentBytes());
-                if (idleProbe != 0)
-                {
-                    var player = DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finished.Session, replayRun);
-                    Assert.That(player, Is.Not.Null);
-                    Assert.That(player.Version, Is.EqualTo(idleProbe >= 3 ? 2 : 1));
-                    var frames = new List<FineOuterTime>();
-                    var presentation = new List<string>();
-                    FineDetachedForeground.NativeReplayFrame terminal = null;
-                    for (int i = 0; i < 5000 && !player.Complete; i++)
-                    {
-                        var frame = player.Continue(32);
-                        if (frame == null) continue;
-                        frames.Add(frame.At);
-                        if (frame.At.Equals(new FineOuterTime(idleStart + 1, 0)) ||
-                            frame.At.Equals(new FineOuterTime(idleStart + 2, 0)))
-                            CollectionAssert.AreEqual(startBodies, BodyPositions(frame.Occupied));
-                        if (frame.Terminal) terminal = frame;
-                        presentation.Add($"{frame.At.Milliseconds}:{frame.At.SubMillisecond}/{frame.FloorId}/" +
-                            (frame.Terminal ? $"{frame.Outcome}/{frame.ExtractedLoot}" :
-                                string.Join(";", BodyPositions(frame.Occupied)) + "/" +
-                                string.Join(";", frame.Occupied.CorpseCells.Select(cell => $"{cell.X},{cell.Y}")) +
-                                $"/{frame.Occupied.CarriedLoot}/{frame.Occupied.TransferDue}/{frame.Occupied.ProtectedRetreat}"));
-                    }
-                    Assert.That(terminal, Is.Not.Null);
-                    Assert.That(frames.Contains(new FineOuterTime(idleStart + 1, 0)), Is.EqualTo(idleProbe == 2));
-                    Assert.That(frames.Contains(new FineOuterTime(idleStart + 2, 0)), Is.EqualTo(idleProbe < 3));
-                    Assert.That(frames.First(), Is.EqualTo(new FineOuterTime(idleStart, 0)));
-                    string trace = SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(string.Join("\n", presentation)));
-                    TestContext.WriteLine($"idle replay partition={idleProbe}, confirmed idle start={idleStart}, trace={trace}, " +
-                        $"extra idle step={frames.Contains(new FineOuterTime(idleStart + 1, 0))}, " +
-                        $"frames={frames.Count}, terminal={terminal.Outcome}/{terminal.ExtractedLoot} at {terminal.At.Milliseconds}.{terminal.At.SubMillisecond:D3}");
-                }
-
-                string[] BodyPositions(FineDetachedForeground.FloorObservation view) =>
-                    view.Actors.Select(actor => $"{actor.Body.Id}:{actor.Body.Anchor.X},{actor.Body.Anchor.Y}/" +
-                        $"{actor.Body.Health}/{actor.Body.Orientation}/{actor.Held}/" + (actor.Transit is FineMotion.ObservedTransit move
-                            ? $"{move.Destination.X},{move.Destination.Y}/{move.DestinationOrientation}/" +
-                                $"{move.StartedAt.Milliseconds}.{move.StartedAt.SubMillisecond:D3}/" +
-                                $"{move.DueAt.Milliseconds}.{move.DueAt.SubMillisecond:D3}"
-                            : "none")).ToArray();
-
-                // Native retention (fine.root.occupied.v1): retire the transcript at a confirmed
-                // boundary while two expeditions occupy both floors, then run the old-root and
-                // new-root saves side by side through identical wall time.
-                void QualifyOccupiedRoot()
-                {
-                    var limits = fixture.Profile.Canonical.Serialized;
-                    var head = live;
-                    var headBytes = head.Session.GetCurrentBytes();
-                    var headReference = head.Validation.FinePublication.Reference;
-                    Assert.That(headReference.ClosedThrough, Is.EqualTo(headReference.AcceptedThrough));
-                    Assert.That(Execution().OccupiedFloors.Count, Is.EqualTo(2));
-                    var transition = new FineNativeBootstrap.OccupiedRootTransition(headBytes, liveContext);
-                    int grants = 1;
-                    while (!transition.Continue(16)) Assert.That(++grants, Is.LessThan(50000));
-                    Assert.That(transition.Proves(headBytes), Is.True);
-
-                    // Validation lag: a later observation and its cuts commit before publication.
-                    wall.Seconds++;
-                    live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
-                        fixture.Profile, time.CaptureForegroundObservation(live.Session));
-                    Assert.That(live.IsSuccess, Is.True, live.Reason);
-                    time.AdoptFineForeground(live);
-                    live = Drain(live, liveContext, time);
-                    var later = live;
-                    var laterBytes = later.Session.GetCurrentBytes();
-                    var laterReference = later.Validation.FinePublication.Reference;
-                    Assert.That(laterReference.Inputs.Count, Is.EqualTo(headReference.Inputs.Count + 1));
-                    Assert.That(transition.Proves(laterBytes), Is.False);
-                    Assert.That(DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, later.Session, liveContext,
-                        fixture.Profile, transition).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason),
-                        "A root proven against an earlier head is never retargeted.");
-                    Assert.That(DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, head.Session, liveContext,
-                        fixture.Profile, transition).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
-                    CollectionAssert.AreEqual(laterBytes, files.ReadAllBytes(path));
-                    Assert.That(transition.Extend(laterBytes), Is.True);
-                    Assert.That(transition.Extensions, Is.EqualTo(1));
-                    while (!transition.Continue(16)) Assert.That(++grants, Is.LessThan(50000));
-                    Assert.That(transition.Proves(laterBytes), Is.True);
-                    var candidate = transition.Candidate;
-
-                    // The independent causal validator of the committed predecessor.
-                    var causal = new FineNativeBootstrap.ColdValidation(laterBytes, liveContext);
-                    while (!causal.Continue(64)) { }
-                    Assert.That(causal.IsExactHead, Is.True);
-                    Assert.That(causal.ProvesOccupiedTransition(Restored(candidate)), Is.True);
-                    Assert.That(causal.ProvesOccupiedTransition(Restored(Forge(candidate, liveContext,
-                        text => Regex.Replace(text, "\"PriorTranscript\":\"[0-9a-f]{64}\"", "\"PriorTranscript\":\"" + new string('f', 64) + "\"")))),
-                        Is.False, "A self-consistent root bound to another transcript is refused.");
-                    Assert.That(Refused(Forge(candidate, liveContext, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
-                        "fine.root.occupied.v2"))), Is.True, "Unknown root kinds fail closed.");
-                    Assert.That(Refused(Forge(candidate, liveContext, text => Regex.Replace(text, "\"Funding\":(\\d+)",
-                        match => "\"Funding\":" + (long.Parse(match.Groups[1].Value) + 1)))), Is.True);
-                    Assert.That(Refused(Forge(candidate, liveContext, text => Regex.Replace(text, "\"ReplayableFrom\":(\\d+)",
-                        match => "\"ReplayableFrom\":" + (int.Parse(match.Groups[1].Value) + 1)))), Is.True);
-                    Assert.That(Refused(Envelope(candidate, bytes => bytes.Concat(new byte[] { 0 }).ToArray())), Is.True, "Trailing bytes");
-                    Assert.That(Refused(Envelope(candidate, bytes => bytes.Take(bytes.Length - 1).ToArray())), Is.True, "Truncation");
-                    var envelopeLength = Envelope(candidate, null).Length;
-                    foreach (int offset in new[] { 40, envelopeLength / 3, envelopeLength / 2, envelopeLength * 2 / 3, envelopeLength - 2 })
-                        Assert.That(Refused(Envelope(candidate, bytes => { var copy = (byte[])bytes.Clone(); copy[offset] ^= 0x5a; return copy; })),
-                            Is.True, $"Envelope byte {offset} of {envelopeLength}");
-
-                    // The old-root branch: an exact copy of the committed predecessor and its receipt.
-                    string oldDirectory = Path.GetDirectoryName(path) + "-old-root";
-                    Directory.CreateDirectory(oldDirectory);
-                    foreach (string file in Directory.GetFiles(Path.GetDirectoryName(path)))
-                        File.Copy(file, Path.Combine(oldDirectory, Path.GetFileName(file)));
-                    string oldPath = Path.Combine(oldDirectory, Path.GetFileName(path));
-                    var oldPreflight = SpatialMigrationFileSystemSelector.Evaluate(oldPath);
-                    Assert.That(oldPreflight.IsSupported, Is.True, oldPreflight.Reason);
-                    var oldFiles = new ObservedFileSystem(oldPreflight.FileSystem);
-                    var oldTime = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds,
-                        inputs.Bootstrap.timeRules.detectClockSkewSeconds, wall, () => wall.Seconds - 100d + wall.Fraction / 10000000d);
-                    var oldContext = Context(floors, oldTime);
-                    var old = DetachedCanonicalWriteAuthority.OpenFineBootstrap(oldPath, oldFiles, oldContext, fixture.Profile);
-                    Assert.That(old.IsSuccess, Is.True, old.Reason);
-                    CollectionAssert.AreEqual(laterBytes, old.Session.GetCurrentBytes());
-                    oldTime.AdoptFineForeground(old);
-
-                    // An interrupted receipt promotion recovers exactly the committed root.
-                    string receiptPath = path + ".fine-input.receipt";
-                    byte[] priorReceipt = files.ReadAllBytes(receiptPath);
-                    files.BeforeReplace = destination =>
-                    {
-                        if (string.Equals(destination, receiptPath, StringComparison.OrdinalIgnoreCase))
-                            throw new IOException("Qualification interrupted the occupied-root receipt promotion.");
-                    };
-                    try
-                    {
-                        var interrupted = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, later.Session,
-                            liveContext, fixture.Profile, transition);
-                        Assert.That(interrupted.IsSuccess, Is.False);
-                        Assert.That(interrupted.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
-                    }
-                    finally { files.BeforeReplace = null; }
-                    CollectionAssert.AreEqual(priorReceipt, files.ReadAllBytes(receiptPath));
-                    CollectionAssert.AreEqual(candidate, files.ReadAllBytes(path));
-                    liveContext = Context(floors, time);
-                    var reopened = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, liveContext, fixture.Profile);
-                    grants = 1;
-                    while (!reopened.Continue(11)) Assert.That(++grants, Is.LessThan(50000));
-                    Assert.That(reopened.Result.IsSuccess, Is.True, reopened.Result.Reason);
-                    live = reopened.Result;
-                    time.AdoptFineForeground(live);
-                    CollectionAssert.AreEqual(candidate, live.Session.GetCurrentBytes());
-                    var receipt = FineAcceptedInputReceipt.Read(files.ReadAllBytes(receiptPath));
-                    Assert.That(receipt.RootTransition.PriorRoot, Is.EqualTo(laterReference.RootIdentity));
-                    Assert.That(receipt.RootTransition.PriorTranscript, Is.EqualTo(SpatialContractSha256.Compute(laterReference.Encode(limits))),
-                        "The retired transcript is bound as committed, never recomputed.");
-                    var rooted = live.Validation.FinePublication;
-                    Assert.That(rooted.Reference.Inputs, Is.Empty, "No later input is transplanted into the root.");
-                    Assert.That(rooted.Reference.SegmentRoot.Sequence, Is.EqualTo(rooted.Sequence));
-                    Assert.That(transition.Extend(candidate), Is.False, "A head of another root is not an extension.");
-                    Assert.That(DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, later.Session, liveContext,
-                        fixture.Profile, transition).IsSuccess, Is.False, "The consumed predecessor cannot publish twice.");
-                    CollectionAssert.AreEqual(candidate, files.ReadAllBytes(path));
-                    Equivalent(old, live, 1);
-                    Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(live.Session, incumbent), Is.Null,
-                        "Transitional limitation: runs admitted before the root keep reports, not playback.");
-                    Assert.That(live.Session.NativeFineContinuation.CanReplay(incumbent), Is.False);
-                    Assert.That(live.Session.NativeFineContinuation.ReplayRetired(incumbent), Is.True,
-                        "The player is told playback was condensed, not that evidence is missing.");
-                    Assert.That(old.Session.NativeFineContinuation.ReplayRetired(incumbent), Is.False, "No root, nothing retired.");
-
-                    // Continuation: identical wall time gives identical gameplay on both branches.
-                    int roots = 1, terminals = Execution().TerminalCount;
-                    for (int step = 0; step < 200 && (Execution().OccupiedFloors.Count > 0 || roots < 2); step++)
-                    {
-                        wall.Seconds++;
-                        old = Drain(Observe(old, oldPath, oldFiles, oldContext, oldTime), oldContext, oldTime, oldPath, oldFiles);
-                        live = Drain(Observe(live, path, files, liveContext, time), liveContext, time);
-                        Equivalent(old, live, roots);
-                        if (step == 3)
-                        {
-                            var repeated = new FineNativeBootstrap.OccupiedRootTransition(live.Session.GetCurrentBytes(), liveContext);
-                            while (!repeated.Continue(16)) Assert.That(++grants, Is.LessThan(100000));
-                            Assert.That(causal.ProvesOccupiedTransition(Restored(repeated.Candidate)), Is.False,
-                                "A root of another head does not prove this transition.");
-                            var second = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(path, files, live.Session,
-                                liveContext, fixture.Profile, repeated);
-                            Assert.That(second.IsSuccess, Is.True, second.Reason);
-                            live = second;
-                            time.AdoptFineForeground(live);
-                            roots++;
-                            var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors, time), fixture.Profile);
-                            Assert.That(cold.IsSuccess, Is.True, cold.Reason);
-                            CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), cold.Session.GetCurrentBytes());
-                            Equivalent(old, live, roots);
-                        }
-                    }
-                    Assert.That(roots, Is.EqualTo(2));
-                    Assert.That(Execution().OccupiedFloors, Is.Empty, "Both expeditions must finish.");
-                    Assert.That(Execution().TerminalCount, Is.EqualTo(terminals + 2));
-                    var finalNew = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, Context(floors), fixture.Profile);
-                    var finalOld = DetachedCanonicalWriteAuthority.OpenFineBootstrap(oldPath, oldFiles, Context(floors), fixture.Profile);
-                    Assert.That(finalNew.IsSuccess && finalOld.IsSuccess, Is.True);
-                    CollectionAssert.AreEqual(live.Session.GetCurrentBytes(), finalNew.Session.GetCurrentBytes());
-                    CollectionAssert.AreEqual(old.Session.GetCurrentBytes(), finalOld.Session.GetCurrentBytes());
-                    Equivalent(finalOld, finalNew, roots);
-                    Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalOld.Session, incoming), Is.Not.Null);
-                    Assert.That(DetachedCanonicalWriteAuthority.OpenFineCompletedReplay(finalNew.Session, incoming), Is.Null);
-                    Assert.That(finalNew.Session.NativeFineContinuation.ReplayRetired(incoming), Is.True);
-                    Assert.That(finalOld.Session.NativeFineContinuation.ReplayRetired(incoming), Is.False);
-                    TestContext.WriteLine($"occupied root: runs={incumbent},{incoming}, envelope={envelopeLength} bytes, " +
-                        $"root save={candidate.Length} bytes vs predecessor={laterBytes.Length} bytes, " +
-                        $"final old={old.Session.GetCurrentBytes().Length} bytes/{old.Validation.FinePublication.Reference.Inputs.Count} inputs, " +
-                        $"final new={live.Session.GetCurrentBytes().Length} bytes/{live.Validation.FinePublication.Reference.Inputs.Count} inputs, " +
-                        $"grants={grants}, old dir={oldDirectory}");
-
-                    FineNativeBootstrap.ColdValidation Restored(byte[] bytes)
-                    {
-                        var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext);
-                        while (!restored.Continue(64)) { }
-                        return restored;
-                    }
-
-                    bool Refused(byte[] bytes)
-                    {
-                        try
-                        {
-                            var restored = new FineNativeBootstrap.ColdValidation(bytes, liveContext);
-                            for (int i = 0; i < 100000; i++) if (restored.Continue(64)) return !restored.IsExactHead;
-                            return false;
-                        }
-                        catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
-                            error is InvalidOperationException || error is OverflowException || error is FormatException ||
-                            error is KeyNotFoundException || error is IndexOutOfRangeException) { return true; }
-                    }
-
-                    byte[] Envelope(byte[] bytes, Func<byte[], byte[]> change)
-                    {
-                        const string member = "\"Coordinator\":\"([A-Za-z0-9+/=]+)\"";
-                        if (change == null)
-                            return Convert.FromBase64String(Regex.Match(Encoding.UTF8.GetString(bytes), member).Groups[1].Value);
-                        return Forge(bytes, liveContext, text => Regex.Replace(text, member, match => "\"Coordinator\":\"" +
-                            Convert.ToBase64String(change(Convert.FromBase64String(match.Groups[1].Value))) + "\""));
-                    }
-                }
-
-                NativeCanonicalSaveResult Observe(NativeCanonicalSaveResult current, string target, ObservedFileSystem store,
-                    DetachedCurrentTargetValidationContext context, TimeService clock)
-                {
-                    var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(target, store, current.Session, context,
-                        fixture.Profile, clock.CaptureForegroundObservation(current.Session));
-                    Assert.That(accepted.IsSuccess, Is.True, accepted.Reason);
-                    clock.AdoptFineForeground(accepted);
-                    return accepted;
-                }
-
-                NativeCanonicalSaveResult Drain(NativeCanonicalSaveResult current, DetachedCurrentTargetValidationContext context,
-                    TimeService clock, string target = null, ObservedFileSystem store = null)
-                {
-                    for (int i = 0; current.Validation.FinePublication.Reference.ClosedThrough <
-                        current.Validation.FinePublication.Reference.AcceptedThrough; i++)
-                    {
-                        Assert.That(i, Is.LessThan(2000));
-                        current = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(target ?? path, store ?? files, current.Session,
-                            context, fixture.Profile);
-                        Assert.That(current.IsSuccess, Is.True, current.Reason);
-                        clock.AdoptFineForeground(current);
-                    }
-                    return current;
-                }
-
-                // Legitimate differences: publication sequence (one per root), root identity and the
-                // retained transcript. Everything else, the complete canonical gameplay state, matches.
-                void Equivalent(NativeCanonicalSaveResult before, NativeCanonicalSaveResult after, int roots)
-                {
-                    var o = before.Validation.FinePublication;
-                    var n = after.Validation.FinePublication;
-                    Assert.That(n.Reference.ConfirmedIdentity, Is.EqualTo(o.Reference.ConfirmedIdentity), "Complete canonical gameplay state");
-                    Assert.That(n.Execution?.Identity, Is.EqualTo(o.Execution?.Identity), "Confirmed execution commitment");
-                    Assert.That(n.Execution?.TerminalCount, Is.EqualTo(o.Execution?.TerminalCount));
-                    Assert.That(n.Reference.AcceptedThrough, Is.EqualTo(o.Reference.AcceptedThrough));
-                    Assert.That(n.Reference.ProcessedThrough, Is.EqualTo(o.Reference.ProcessedThrough));
-                    Assert.That(n.Reference.ClosedThrough, Is.EqualTo(o.Reference.ClosedThrough));
-                    Assert.That(n.AccountedWall, Is.EqualTo(o.AccountedWall));
-                    Assert.That(JsonUtility.ToJson(after.RuntimeProjection), Is.EqualTo(JsonUtility.ToJson(before.RuntimeProjection)));
-                    Assert.That(n.Sequence, Is.EqualTo(o.Sequence + roots), "Publication sequence: one per root");
-                    Assert.That(n.Reference.RootIdentity, Is.Not.EqualTo(o.Reference.RootIdentity), "Root identity");
-                    Assert.That(n.Reference.Inputs.Count, Is.LessThan(o.Reference.Inputs.Count), "Transcript provenance");
-                }
-
-                void AcceptIdle(int wallFraction, long through)
-                {
-                    Assert.That(wall.Fraction, Is.LessThan(wallFraction));
-                    wall.Fraction = wallFraction;
-                    live = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session, liveContext,
-                        fixture.Profile, time.CaptureForegroundObservation(live.Session));
-                    Assert.That(live.IsSuccess, Is.True, live.Reason);
-                    time.AdoptFineForeground(live);
-                    Assert.That(live.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(through));
-                    live = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, live.Session, liveContext, fixture.Profile);
-                    Assert.That(live.IsSuccess, Is.True, live.Reason);
-                    time.AdoptFineForeground(live);
-                    Assert.That(live.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(through, 0)));
-                    CollectionAssert.AreEqual(startBodies, BodyPositions(Execution().OccupiedFloors[floor]));
-                }
-                Assert.That(verifiedPrivatePause, Is.True, "At least one concurrent private cut must preserve the committed bytes across a work pause.");
-                Assert.That(recoveredReceiptPublication, Is.True, "The concurrent native fixture must recover an interrupted receipt publication.");
-                TestContext.WriteLine($"native concurrent runs={incumbent},{incoming}, cuts={cuts}, waiting={waited}, trap crossed={crossedTrap}, " +
-                    $"ready at landing={destinationRecovered}, accept ms={observationMs:F2}, prepare ms={prepareMs:F2}, " +
-                    $"execute and validate ms={workMs:F2}, H1 publication/readback ms={commitMs:F2}, total ms={watch.Elapsed.TotalMilliseconds:F2}");
-                TestContext.WriteLine($"native work grants={workGrants}, longest cut={longestCutGrants} grants, longest grant={longestGrantMs:F2} ms");
-                if (tracksAllocations && prepareAllocated + workAllocated + commitAllocated > 0)
-                    TestContext.WriteLine($"calling-thread allocation bytes prepare={prepareAllocated}, execute and validate={workAllocated}, " +
-                        $"H1 publication/readback={commitAllocated}");
-                else TestContext.WriteLine("Calling-thread allocation counter unavailable or unresponsive.");
-                TestContext.WriteLine($"Editor managed heap used start={editorHeapStart}, post-publication sample max={editorHeapHigh}");
-
-                NativeCanonicalSaveResult RecoverInterruptedReceipt(DetachedCanonicalWriteAuthority.PendingNativeFineCut work,
-                    NativeCanonicalSaveResult published)
-                {
-                    string current = path + ".fine-input.receipt", pending = path + ".fine-input.pending";
-                    byte[] priorBytes = published.Session.GetCurrentBytes(), priorReceipt = files.ReadAllBytes(current);
-                    int cutsInterrupted = 0;
-                    files.BeforeReplace = destination =>
-                    {
-                        if (!string.Equals(destination, current, StringComparison.OrdinalIgnoreCase)) return;
-                        cutsInterrupted++;
-                        throw new IOException("Qualification stopped before native receipt publication.");
-                    };
-                    try
-                    {
-                        var refused = work.Publish();
-                        Assert.That(refused.IsSuccess, Is.False);
-                        Assert.That(refused.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
-                    }
-                    finally { files.BeforeReplace = null; }
-
-                    Assert.That(cutsInterrupted, Is.EqualTo(1));
-                    CollectionAssert.AreEqual(priorReceipt, files.ReadAllBytes(current));
-                    CollectionAssert.AreEqual(priorBytes, published.Session.GetCurrentBytes());
-                    byte[] actual = files.ReadAllBytes(path), pendingBytes = files.ReadAllBytes(pending);
-                    Assert.That(SpatialContractSha256.Compute(actual), Is.Not.EqualTo(SpatialContractSha256.Compute(priorBytes)));
-                    var receipt = FineAcceptedInputReceipt.Read(pendingBytes);
-                    Assert.That(receipt.Sequence, Is.EqualTo(published.Validation.FinePublication.Sequence + 1));
-                    Assert.That(receipt.Candidate, Is.EqualTo(SpatialContractSha256.Compute(actual)));
-
-                    var coldContext = Context(floors, time);
-                    var cold = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
-                    var recovery = System.Diagnostics.Stopwatch.StartNew();
-                    int grants = 1;
-                    while (!cold.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
-                    var verified = cold.Result;
-                    Assert.That(verified.IsSuccess, Is.True, verified.Reason);
-                    CollectionAssert.AreEqual(actual, verified.Session.GetCurrentBytes());
-                    CollectionAssert.AreEqual(pendingBytes, files.ReadAllBytes(current));
-                    Assert.That(files.Exists(pending), Is.False);
-                    Assert.That(verified.Validation.FinePublication.Reference.AcceptedThrough,
-                        Is.EqualTo(published.Validation.FinePublication.Reference.AcceptedThrough));
-                    CollectionAssert.AreEquivalent(published.Validation.FinePublication.Execution.OccupiedFloors.Values.Select(v => v.Sequence),
-                        verified.Validation.FinePublication.Execution.OccupiedFloors.Values.Select(v => v.Sequence));
-                    var repeated = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, coldContext, fixture.Profile);
-                    Assert.That(repeated.IsSuccess, Is.True, repeated.Reason);
-                    CollectionAssert.AreEqual(actual, repeated.Session.GetCurrentBytes());
-                    CollectionAssert.AreEqual(pendingBytes, files.ReadAllBytes(current));
-                    liveContext = coldContext;
-                    recoveredReceiptPublication = true;
-                    TestContext.WriteLine($"native concurrent interrupted publication: sequence {receipt.Sequence}, {grants} recovery grants, " +
-                        $"{recovery.Elapsed.TotalMilliseconds:F2} ms including repeated reopen");
-                    return repeated;
-                }
-
-                long ThreadAllocated()
-                {
-                    if (!tracksAllocations) return 0;
-                    try { return GC.GetAllocatedBytesForCurrentThread(); }
-                    catch (PlatformNotSupportedException) { tracksAllocations = false; return 0; }
-                    catch (NotImplementedException) { tracksAllocations = false; return 0; }
-                }
-
-                void ReopenCut(string name)
-                {
-                    string identity = Execution().Identity;
-                    byte[] previous = live.Session.GetCurrentBytes();
-                    var coldContext = Context(floors, time);
-                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                    var reopen = new DetachedCanonicalWriteAuthority.FineColdOpen(path, files, coldContext, fixture.Profile);
-                    int grants = 1;
-                    while (!reopen.Continue(11)) Assert.That(++grants, Is.LessThan(5000));
-                    Assert.That(reopen.Result.IsSuccess, Is.True, reopen.Result.Reason);
-                    CollectionAssert.AreEqual(previous, reopen.Result.Session.GetCurrentBytes());
-                    Assert.That(reopen.Result.Validation.FinePublication.Execution.Identity, Is.EqualTo(identity));
-                    liveContext = coldContext;
-                    live = reopen.Result;
-                    time.AdoptFineForeground(live);
-                    TestContext.WriteLine($"native reopen {name}: {elapsed.Elapsed.TotalMilliseconds:F2} ms, {grants} grants");
-                }
-
-                void Admit()
-                {
-                    live = DetachedCanonicalWriteAuthority.AdmitFineNativeManual(path, files, live.Session, liveContext, fixture.Profile);
-                    Assert.That(live.IsSuccess, Is.True, live.Reason);
-                    time.AdoptFineForeground(live);
-                }
-                FineRoomPurchase Buy(string category, string option, int x, int y) => new FineRoomPurchase {
-                    CategoryId = category, OptionId = option, Location = new FineDraftLocation { RoomInstanceId = newRoom, Segment = -1, X = x, Y = y }
-                };
-            }
+            NativeCanonicalSaveResult Activate(NativeCanonicalSaveResult opened) => DetachedCanonicalWriteAuthority.CommitFineAction(path, files,
+                opened.Session, reopenedContext, fixture.Profile, FineNativeBootstrap.PlayerActionKind.FloorActivation);
 
             StructuralRouteRenovation SecondLink(string source, string destination, string from, string to, params TileCoordinate[] passage) =>
                 new StructuralRouteRenovation {
@@ -4872,15 +3946,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 };
 
             NativeCanonicalSaveResult Purchase(DetachedCanonicalSaveSession session, bool online) =>
-                DetachedCanonicalWriteAuthority.ConstructFineFloorShell(path, files, session, context, fixture.Profile,
+                DetachedCanonicalWriteAuthority.CommitFineAction(path, files, session, context, fixture.Profile,
+                    FineNativeBootstrap.PlayerActionKind.FloorShell, null,
                     new GateEvaluationInput(RestrictedActionType.Purchase, online, false));
-            DetachedCurrentTargetValidationContext Context(FineFloorConstructionRules floorRules, TimeService time = null)
+            DetachedCurrentTargetValidationContext Context(FineFloorConstructionRules floorRules)
             {
                 var target = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), fixture.Profile.Canonical,
                     inputs.Occupancy, monsterRecovery: inputs.Monsters);
                 target.BindRecoveryInputs(inputs);
-                target.BindFineNative(manifest, time, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules);
+                target.BindFineNative(manifest, contentPricing: acquisition, removalPolicy: fixture.RemovalPolicy, floors: floorRules, rootLimits: FineRootTestLimits.Production);
                 return target;
             }
             StructuralRouteRenovation Move(string id, int x, int y) => new StructuralRouteRenovation {
@@ -4893,264 +3968,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     SourceNodeId = floor + ".node." + source, DestinationNodeId = floor + ".node." + destination,
                     Connections = new[] { new AuthoredRouteGeometry { SourcePointId = from, DestinationPointId = to, Passage = passage } }
                 };
-        }
-
-        [TestCase(false, TestName = "H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce")]
-        [TestCase(true, TestName = "H1FineEmptyRootColdTransitionPreservesOwedTickAndPrefix")]
-        public void H1FineNativeProcessedCutColdReopensAndCreditsPassiveTickOnce(bool transitionRoot)
-        {
-            if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
-            string directory = Path.Combine(Application.persistentDataPath, "fine-native-cuts-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory);
-            string path = Path.GetFullPath(Path.Combine(directory, "save.json"));
-            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
-            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-            var files = new ObservedFileSystem(preflight.FileSystem);
-            var fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true);
-            var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
-            byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
-            var wall = new Clock();
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, new SaveData(), fixture.Production,
-                fixture.Profile, fixture.Acquisition, inputs, wall.UtcNow(), manifest);
-            Assert.That(created.IsSuccess, Is.True, created.Reason);
-            long initialTicks = created.RuntimeProjection.totalTicks;
-            double initialMana = created.RuntimeProjection.structureRuntime.ManaReserve;
-            var (before, firstClock, firstContext) = ColdOpen();
-            wall.Fraction = 10001;
-            var firstObservation = firstClock.CaptureForegroundObservation(before.Session);
-            var accepted = Accept(before, firstObservation, firstContext);
-            Assert.That(accepted.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
-            Assert.That(accepted.Validation.FinePublication.Reference.Inputs.Single().Kind, Is.EqualTo(FineForegroundReference.InputKind.Observe));
-            Assert.That(accepted.Validation.FinePublication.Execution, Is.Null, "The empty native dungeon cannot seed an opportunity.");
-            Assert.That(accepted.Validation.FinePublication.Reference.ClosedThrough, Is.Zero);
-            Assert.That(accepted.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
-            byte[] atAcceptance = files.ReadAllBytes(path);
-            string receiptPath = path + ".fine-input.receipt";
-            byte[] exactReceipt = files.ReadAllBytes(receiptPath);
-            var interrupted = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
-            Assert.That(interrupted, Is.Not.Null);
-            Assert.That(interrupted.Continue(1), Is.False);
-            Assert.That(interrupted.Publish().IsSuccess, Is.False);
-            CollectionAssert.AreEqual(atAcceptance, files.ReadAllBytes(path));
-
-            var stale = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
-            var winner = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
-            Assert.That(stale, Is.Not.Null);
-            Assert.That(winner, Is.Not.Null);
-            while (!stale.Continue(1)) { }
-            while (!winner.Continue(2)) { }
-            byte[] contradictory = (byte[])exactReceipt.Clone();
-            contradictory[contradictory.Length - 1] ^= 1;
-            // External corruption in this isolated Windows fixture, outside the H1 writer.
-            File.WriteAllBytes(receiptPath, contradictory);
-            Assert.That(stale.Publish().IsSuccess, Is.False, "Identical predecessor bytes with different receipt evidence cannot publish.");
-            CollectionAssert.AreEqual(atAcceptance, files.ReadAllBytes(path));
-            CollectionAssert.AreEqual(contradictory, files.ReadAllBytes(receiptPath));
-            File.WriteAllBytes(receiptPath, exactReceipt);
-
-            var displaced = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(path, files, accepted.Session, firstContext, fixture.Profile);
-            Assert.That(displaced, Is.Not.Null);
-            while (!displaced.Continue(1)) { }
-            var closed = winner.Publish();
-            Assert.That(closed.IsSuccess, Is.True, closed.Reason);
-            Assert.That(displaced.Publish().IsSuccess, Is.False, "A competing publication consumes the exact predecessor.");
-            CollectionAssert.AreEqual(closed.Session.GetCurrentBytes(), files.ReadAllBytes(path));
-            Assert.That(closed.Validation.FinePublication.Sequence, Is.EqualTo(3));
-            Assert.That(closed.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(1, 0)));
-
-            var (restored, secondClock, secondContext) = ColdOpen();
-            CollectionAssert.AreEqual(closed.Session.GetCurrentBytes(), restored.Session.GetCurrentBytes());
-            int tick = checked(inputs.Bootstrap.tickSeconds * 1000);
-            wall.Seconds = 100 + tick / 1000;
-            wall.Fraction = 20001;
-            var secondObservation = secondClock.CaptureForegroundObservation(restored.Session);
-            var next = Accept(restored, secondObservation, secondContext);
-            Assert.That(next.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(tick + 2));
-            Assert.That(next.Validation.FinePublication.Reference.Inputs.Count, Is.EqualTo(2));
-            Assert.That(next.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
-            if (transitionRoot)
-            {
-                var predecessor = next;
-                var prior = next.Validation.FinePublication;
-                var draft = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, next.Session, secondContext, fixture.Profile);
-                var acknowledged = DungeonDraftFormat.Encode(new DungeonDraftJournal {
-                    FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                    BaselineFingerprint = SpatialContractSha256.Compute(next.Session.GetCurrentBytes()),
-                    RuleIdentity = secondContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
-                });
-                Assert.That(draft.Write(null, acknowledged), Is.True);
-                Assert.That(DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, next.Session,
-                    secondContext, fixture.Profile).Reason, Is.EqualTo(TransactionalDungeonDraft.PendingReason));
-                CollectionAssert.AreEqual(acknowledged, draft.Read());
-                Assert.That(draft.Delete(acknowledged), Is.True);
-
-                next = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files, next.Session, secondContext, fixture.Profile);
-                Assert.That(next.IsSuccess, Is.True, next.Reason);
-                var rebased = next.Validation.FinePublication;
-                Assert.That(rebased.Sequence, Is.EqualTo(prior.Sequence + 1));
-                Assert.That(rebased.Reference.RootIdentity, Is.Not.EqualTo(prior.Reference.RootIdentity));
-                Assert.That(rebased.Reference.Inputs, Is.Empty);
-                Assert.That(rebased.Reference.ProcessedThrough, Is.EqualTo(prior.Reference.ProcessedThrough));
-                Assert.That(rebased.Reference.AcceptedThrough, Is.EqualTo(prior.Reference.AcceptedThrough));
-                Assert.That(rebased.Reference.ConfirmedIdentity, Is.EqualTo(prior.Reference.ConfirmedIdentity));
-                Assert.That(rebased.AccountedWall, Is.EqualTo(prior.AccountedWall));
-                Assert.That(next.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks));
-                Assert.That(DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files,
-                    predecessor.Session, secondContext, fixture.Profile).IsSuccess, Is.False);
-                var (coldTransition, _, coldContext) = ColdOpen();
-                CollectionAssert.AreEqual(next.Session.GetCurrentBytes(), coldTransition.Session.GetCurrentBytes());
-                next = coldTransition;
-                secondContext = coldContext;
-            }
-            var atTick = Process(next, secondContext);
-            Assert.That(atTick.Validation.FinePublication.Reference.ProcessedThrough, Is.EqualTo(new FineOuterTime(tick, 0)));
-            Assert.That(atTick.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
-            Assert.That(atTick.RuntimeProjection.structureRuntime.ManaReserve, Is.GreaterThan(initialMana));
-
-            var (owed, _, thirdContext) = ColdOpen();
-            Assert.That(owed.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(tick));
-            Assert.That(owed.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(tick + 2));
-            var drained = Process(owed, thirdContext);
-            Assert.That(drained.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(tick + 2));
-            Assert.That(drained.RuntimeProjection.totalTicks, Is.EqualTo(atTick.RuntimeProjection.totalTicks));
-            Assert.That(drained.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(atTick.RuntimeProjection.structureRuntime.ManaReserve));
-            byte[] saved = files.ReadAllBytes(path);
-            var restoredAgain = ColdOpen().Opened;
-            CollectionAssert.AreEqual(saved, restoredAgain.Session.GetCurrentBytes());
-            Assert.That(DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, next.Session,
-                secondContext, fixture.Profile).IsSuccess, Is.False, "Stale closed-cut publication");
-            Assert.That(DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, before.Session,
-                firstContext, fixture.Profile, firstObservation).IsSuccess, Is.False, "Already consumed observation");
-            CollectionAssert.AreEqual(saved, files.ReadAllBytes(path));
-            TestContext.WriteLine($"native cuts through sequence {drained.Validation.FinePublication.Sequence}; " +
-                $"native bytes={saved.Length}, transcript bytes={drained.Validation.FinePublication.Reference.Encode(fixture.Profile.Canonical.Serialized).Length}, path={path}");
-            int initialTranscriptBytes = drained.Validation.FinePublication.Reference.Encode(fixture.Profile.Canonical.Serialized).Length;
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            NativeCanonicalSaveResult sustained = drained;
-            for (int i = 0; i < 12; i++)
-            {
-                var (opened, clock, context) = ColdOpen();
-                long previous = opened.Validation.FinePublication.Reference.AcceptedThrough;
-                wall.Fraction += 10000;
-                var observation = clock.CaptureForegroundObservation(opened.Session);
-                sustained = Process(Accept(opened, observation, context), context);
-                Assert.That(sustained.Validation.FinePublication.Reference.ClosedThrough, Is.EqualTo(previous + 1));
-                Assert.That(sustained.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
-                Assert.That(sustained.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(atTick.RuntimeProjection.structureRuntime.ManaReserve));
-            }
-            var retained = sustained.Validation.FinePublication.Reference;
-            int finalTranscriptBytes = retained.Encode(fixture.Profile.Canonical.Serialized).Length;
-            Assert.That(retained.Inputs.Count, Is.EqualTo(transitionRoot ? 12 : 14));
-            Assert.That(finalTranscriptBytes, Is.GreaterThan(initialTranscriptBytes));
-            TestContext.WriteLine($"native repeated cold publication through sequence {sustained.Validation.FinePublication.Sequence}; " +
-                $"native bytes={files.ReadAllBytes(path).Length}, transcript bytes={initialTranscriptBytes}->{finalTranscriptBytes}, " +
-                $"elapsed {watch.Elapsed.TotalMilliseconds:F2} ms, path={path}");
-            if (transitionRoot)
-            {
-                var (closedSuffix, _, finalContext) = ColdOpen();
-                byte[] oldReceipt = files.ReadAllBytes(receiptPath);
-                bool interruptedReceipt = false;
-                files.BeforeReplace = destination =>
-                {
-                    if (!string.Equals(destination, receiptPath, StringComparison.OrdinalIgnoreCase)) return;
-                    interruptedReceipt = true;
-                    throw new IOException("Qualification interrupted the root-transition receipt promotion.");
-                };
-                try
-                {
-                    var interruptedRoot = DetachedCanonicalWriteAuthority.TransitionEmptyFineRoot(path, files,
-                        closedSuffix.Session, finalContext, fixture.Profile);
-                    Assert.That(interruptedRoot.IsSuccess, Is.False);
-                    Assert.That(interruptedRoot.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
-                }
-                finally { files.BeforeReplace = null; }
-
-                Assert.That(interruptedReceipt, Is.True);
-                CollectionAssert.AreEqual(oldReceipt, files.ReadAllBytes(receiptPath));
-                byte[] committedRoot = files.ReadAllBytes(path);
-                string pendingPath = path + ".fine-input.pending";
-                byte[] preparedReceipt = files.ReadAllBytes(pendingPath);
-                var (secondRoot, _, recoveredContext) = ColdOpen();
-                CollectionAssert.AreEqual(committedRoot, secondRoot.Session.GetCurrentBytes());
-                CollectionAssert.AreEqual(preparedReceipt, files.ReadAllBytes(receiptPath));
-                Assert.That(files.Exists(pendingPath), Is.False);
-                finalContext = recoveredContext;
-                Assert.That(secondRoot.Validation.FinePublication.Reference.Inputs, Is.Empty);
-                Assert.That(secondRoot.Validation.FinePublication.Reference.RootIdentity, Is.Not.EqualTo(retained.RootIdentity));
-                Assert.That(secondRoot.RuntimeProjection.totalTicks, Is.EqualTo(initialTicks + 1));
-                CollectionAssert.AreEqual(secondRoot.Session.GetCurrentBytes(), ColdOpen().Opened.Session.GetCurrentBytes());
-                const string floor = "compat.floor.00";
-                const string room = "legacy-room.00";
-                var store = DetachedCanonicalWriteAuthority.OpenFineStarterDraft(path, files, secondRoot.Session, finalContext, fixture.Profile);
-                var journal = new DungeonDraftJournal {
-                    FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                    BaselineFingerprint = SpatialContractSha256.Compute(secondRoot.Session.GetCurrentBytes()),
-                    RuleIdentity = finalContext.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
-                };
-                var seed = DungeonDraftFormat.Encode(journal);
-                Assert.That(store.Write(null, seed), Is.True);
-                journal.PrefixSequence = 1;
-                journal.Commands = new[] { FineStarterDraftJournal.Command(new FineStarterIntent { Route = new[] {
-                    new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset, FloorInstanceId = floor },
-                    Move("fixed.entrance", 4, 3), Move(room, 4, 6), Move("fixed.completion", 5, 10),
-                    Link("entrance", room, "route", "south", new TileCoordinate(5, 5)),
-                    Link(room, "completion", "north", "route")
-                } }, 1) };
-                var draftBytes = DungeonDraftFormat.Encode(journal);
-                Assert.That(store.Write(seed, draftBytes), Is.True);
-                var constructed = DetachedCanonicalWriteAuthority.CommitFineStarterDraft(path, files, secondRoot.Session,
-                    finalContext, fixture.Profile, draftBytes);
-                Assert.That(constructed.IsSuccess, Is.True, constructed.Reason);
-                Assert.That(constructed.Validation.FinePublication.Reference.Inputs.Single().Kind,
-                    Is.EqualTo(FineForegroundReference.InputKind.StarterDraft));
-                var builtReopen = ColdOpen().Opened;
-                CollectionAssert.AreEqual(constructed.Session.GetCurrentBytes(), builtReopen.Session.GetCurrentBytes());
-                Assert.That(builtReopen.Validation.State.Floors.Single().Layout.Rooms.Single().RoomInstanceId, Is.EqualTo(floor + "." + room));
-
-                StructuralRouteRenovation Move(string structure, int x, int y) => new StructuralRouteRenovation {
-                    Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor, TargetId = floor + "." + structure,
-                    Anchor = new TileCoordinate(x, y)
-                };
-                StructuralRouteRenovation Link(string source, string destination, string sourcePoint, string targetPoint,
-                    params TileCoordinate[] corridor) => new StructuralRouteRenovation {
-                    Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = floor,
-                    SourceNodeId = floor + ".node." + source, DestinationNodeId = floor + ".node." + destination,
-                    Connections = new[] { new AuthoredRouteGeometry { SourcePointId = sourcePoint, DestinationPointId = targetPoint, Passage = corridor } }
-                };
-            }
-
-            NativeCanonicalSaveResult Accept(NativeCanonicalSaveResult predecessor, ForegroundObservation observation,
-                DetachedCurrentTargetValidationContext context)
-            {
-                var result = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files,
-                    predecessor.Session, context, fixture.Profile, observation);
-                Assert.That(result.IsSuccess, Is.True, result.Reason);
-                return result;
-            }
-
-            NativeCanonicalSaveResult Process(NativeCanonicalSaveResult predecessor, DetachedCurrentTargetValidationContext context)
-            {
-                var result = DetachedCanonicalWriteAuthority.ProcessFineNativeCut(path, files, predecessor.Session, context, fixture.Profile);
-                Assert.That(result.IsSuccess, Is.True, result.Reason);
-                return result;
-            }
-
-            (NativeCanonicalSaveResult Opened, TimeService Clock, DetachedCurrentTargetValidationContext Context) ColdOpen()
-            {
-                var clock = new TimeService(new SimpleLogger(false), inputs.Bootstrap.tickSeconds, 300, wall,
-                    () => wall.Seconds - 100d + wall.Fraction / 10000000d);
-                var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, fixture.Production,
-                    LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration),
-                    fixture.Profile.Canonical, inputs.Occupancy, monsterRecovery: inputs.Monsters);
-                context.BindRecoveryInputs(inputs);
-                context.BindFineNative(manifest, clock);
-                var watch = System.Diagnostics.Stopwatch.StartNew();
-                var result = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, fixture.Profile);
-                Assert.That(result.IsSuccess, Is.True, result.Reason);
-                TestContext.WriteLine($"cold opener sequence {result.Validation.FinePublication.Sequence}: {watch.Elapsed.TotalMilliseconds:F2} ms");
-                clock.AdoptFineForeground(result);
-                return (result, clock, context);
-            }
         }
 
         // Test-only forger: a self-consistent publication whose occupied root record differs
@@ -5176,67 +3993,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var forged = (ContractJsonNode)Call("Parse", Encoding.UTF8.GetBytes(changed), limits);
             var next = FineForegroundReference.Create((string)Call("Identity", forged, limits), reference.RecoveryContext,
                 reference.ConfirmedIdentity, reference.AcceptedThrough, reference.ProcessedThrough, reference.ClosedThrough,
-                reference.Inputs, limits, reference.SegmentRoot);
+                limits, reference.SegmentRoot);
             return (byte[])Call("Encode", primary, forged, id, sequence, next, limits);
-        }
-
-        [Test]
-        public void H1FineInputReceiptDistinguishesAlternativeAcceptedHorizon()
-        {
-            var test = new FineReceiptFixture();
-            Assert.That(test.PublishFirst(), Is.Null);
-            byte[] selected = test.Frame(1, 2), alternative = test.Frame(2, 2);
-            Assert.That(test.Publish(test.Initial, selected), Is.Null);
-            Assert.That(test.Recover(out var cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
-            CollectionAssert.AreEqual(selected, cold);
-            Assert.That(test.Files.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }));
-
-            var receipt = test.Files.ReadAllBytes(test.ReceiptPath);
-            test.Files.Seed(test.Path, alternative);
-            Assert.That(test.Validate(alternative), Is.Not.Null, "Separate wire-valid candidate.");
-            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
-            CollectionAssert.AreEqual(alternative, test.Files.ReadAllBytes(test.Path));
-            CollectionAssert.AreEqual(receipt, test.Files.ReadAllBytes(test.ReceiptPath));
-
-            test.Files.Seed(test.Path, selected);
-            test.Files.RemoveSeededEvidence(test.ReceiptPath);
-            Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
-            CollectionAssert.AreEqual(selected, test.Files.ReadAllBytes(test.Path));
-
-            test.Files.Seed(test.ReceiptPath, receipt);
-            Assert.That(test.Publish(test.Initial, alternative), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
-            Assert.That(test.Publish(selected, selected), Is.Null, "An exact retry spends no publication sequence.");
-            CollectionAssert.AreEqual(receipt, test.Files.ReadAllBytes(test.ReceiptPath));
-        }
-
-        [Test]
-        public void H1FineInputReceiptColdRecoveryAtEachDurableUpdateBoundary()
-        {
-            var test = new FineReceiptFixture();
-            Assert.That(test.PublishFirst(), Is.Null);
-            byte[] selected = test.Frame(1, 2);
-            var observed = new ReceiptCrashSnapshots(test.Files);
-            Assert.That(test.Publish(test.Initial, selected, observed), Is.Null);
-
-            Assert.That(observed.Snapshots.Count, Is.GreaterThan(10));
-            bool sawPrior = false, sawSuccessor = false;
-            foreach (var snapshot in observed.Snapshots)
-            {
-                var cold = new Faults.DeterministicFileSystem();
-                foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
-                Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
-                    snapshot.Cut);
-                // Active-save replacement, rather than receipt promotion,
-                // determines whether the shorter observation is accepted.
-                CollectionAssert.AreEqual(snapshot.Files[test.Path], active, snapshot.Cut);
-                sawPrior |= active.SequenceEqual(test.Initial);
-                sawSuccessor |= active.SequenceEqual(selected);
-                Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
-                Assert.That(test.Recover(out var again, cold),
-                    Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed), snapshot.Cut);
-                CollectionAssert.AreEqual(active, again, snapshot.Cut);
-            }
-            Assert.That(sawPrior && sawSuccessor, Is.True);
         }
 
         [Test]
@@ -5274,9 +4032,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(test.PublishFirst(), Is.Null);
             string prep = test.Path + ".fine-input.prepare";
             string pending = test.Path + ".fine-input.pending";
-            test.Files.EnablePartialWriteFailure(6, path => path == prep);
-            Assert.That(test.Publish(test.Initial, test.Frame(1, 2)), Is.EqualTo(DetachedCanonicalWriteAuthority.RecoveryRequiredReason));
-            Assert.That(test.Files.Exists(prep), Is.True);
+            test.Files.Seed(prep, test.Files.ReadAllBytes(test.ReceiptPath).Take(6).ToArray()); // The crash tore the next receipt.
             Assert.That(test.Recover(out var active), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
             CollectionAssert.AreEqual(test.Initial, active);
             Assert.That(test.Files.Exists(prep), Is.False);
@@ -5303,100 +4059,53 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (var file in before) CollectionAssert.AreEqual(file.Value, test.Files.ReadAllBytes(file.Key));
         }
 
+        // A receipt follows only its exact predecessor, and neither the played time nor the wall time moves back. A save is
+        // opened only with its own receipt.
         [Test]
-        public void H1FineRootTransitionSelectsExactCommittedPairAtEachDurableBoundary()
+        public void H1FineReceiptFollowsOnlyItsExactPredecessorAndNeverMovesBack()
         {
             var test = new FineReceiptFixture();
             Assert.That(test.PublishFirst(), Is.Null);
-            var prior = test.Frame(2, 2);
-            Assert.That(test.Publish(test.Initial, prior), Is.Null);
+            var first = FineAcceptedInputReceipt.Read(test.Files.ReadAllBytes(test.ReceiptPath));
+            string rootA = new string('d', 64), rootB = new string('e', 64);
+            FineAcceptedInputReceipt Issue(byte[] save, FineAcceptedInputReceipt previous) =>
+                FineAcceptedInputReceipt.Issue(test.Validate(save), save, previous, FineReceiptFixture.Limits);
+            byte[] second = test.Next(first, rootA, accepted: 2);
+            var secondReceipt = Issue(second, first);
+            Assert.That(secondReceipt.Follows(first), Is.True);
+            Assert.That(secondReceipt.RootTransition.PriorRoot, Is.EqualTo(first.ReferenceRoot));
+            Assert.That(secondReceipt.RootTransition.PriorTranscript, Is.EqualTo(first.Transcript));
+            CollectionAssert.AreEqual(secondReceipt.Encode(), FineAcceptedInputReceipt.Read(secondReceipt.Encode()).Encode());
+            Assert.That(Issue(test.Next(secondReceipt, rootB), secondReceipt).Follows(secondReceipt), Is.True, "No time passed.");
 
-            for (int index = 0; index < 2; index++)
-            {
-                var oldReceiptBytes = test.Files.ReadAllBytes(test.ReceiptPath);
-                var oldReceipt = FineAcceptedInputReceipt.Read(oldReceiptBytes);
-                var next = test.Transition(oldReceipt, new string(index == 0 ? 'd' : 'e', 64));
-                var observed = new ReceiptCrashSnapshots(test.Files);
-                Assert.That(test.Publish(prior, next, observed, SpatialContractSha256.Compute(oldReceiptBytes)), Is.Null);
-                var currentBytes = test.Files.ReadAllBytes(test.ReceiptPath);
-                var current = FineAcceptedInputReceipt.Read(currentBytes);
-                Assert.That(current.Follows(oldReceipt), Is.True);
-                Assert.That(current.RootTransition.PriorRoot, Is.EqualTo(oldReceipt.ReferenceRoot));
-                Assert.That(current.RootTransition.PriorTranscript, Is.EqualTo(oldReceipt.Transcript));
-                Assert.That(current.Accepted, Is.EqualTo(2), "Accepted but unprocessed time is preserved.");
-                Assert.That(current.Processed, Is.EqualTo(new FineOuterTime(0, 0)));
-                CollectionAssert.AreEqual(currentBytes, current.Encode());
+            foreach (var (save, previous, why) in new (byte[], FineAcceptedInputReceipt, string)[] {
+                (test.Next(secondReceipt, rootB, priorTranscript: new string('f', 64)), secondReceipt, "another reference"),
+                (test.Next(secondReceipt, rootB, priorRoot: new string('f', 64)), secondReceipt, "another root"),
+                (test.Next(secondReceipt, rootB, accepted: 1), secondReceipt, "time moves back"),
+                (test.Next(secondReceipt, rootB, wall: 99), secondReceipt, "wall time moves back"),
+                (test.Next(secondReceipt, rootB), first, "a save was skipped"),
+                (test.Next(first, rootB, accepted: 2), secondReceipt, "a competing save") })
+                Assert.Throws<InvalidDataException>(() => Issue(save, previous), why);
 
-                bool sawBefore = false, sawAfter = false;
-                foreach (var snapshot in observed.Snapshots)
-                {
-                    var cold = new Faults.DeterministicFileSystem();
-                    foreach (var file in snapshot.Files) cold.Seed(file.Key, file.Value);
-                    Assert.That(test.Recover(out var active, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
-                        snapshot.Cut);
-                    CollectionAssert.AreEqual(snapshot.Files[test.Path], active, snapshot.Cut);
-                    bool committed = active.SequenceEqual(next);
-                    sawBefore |= !committed;
-                    sawAfter |= committed;
-                    CollectionAssert.AreEqual(committed ? currentBytes : oldReceiptBytes, cold.ReadAllBytes(test.ReceiptPath), snapshot.Cut);
-                    Assert.That(cold.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }), snapshot.Cut);
-                    Assert.That(test.Recover(out var repeated, cold), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed),
-                        snapshot.Cut);
-                    CollectionAssert.AreEqual(active, repeated, snapshot.Cut);
-                }
-                Assert.That(sawBefore && sawAfter, Is.True);
-                prior = next;
-            }
-        }
-
-        [Test]
-        public void H1FineRootTransitionRejectsStalePredecessorAndChangedState()
-        {
-            var test = new FineReceiptFixture();
-            Assert.That(test.PublishFirst(), Is.Null);
-            var prior = test.Frame(2, 2);
-            Assert.That(test.Publish(test.Initial, prior), Is.Null);
-            var evidence = test.Files.ReadAllBytes(test.ReceiptPath);
-            var previous = FineAcceptedInputReceipt.Read(evidence);
-            var root = new string('d', 64);
-            var next = test.Transition(previous, root);
-            string predecessor = SpatialContractSha256.Compute(evidence);
-            string required = DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
-
-            Assert.That(test.Publish(prior, next), Is.EqualTo(required));
-            Assert.That(test.Publish(prior, next, expectedReceipt: new string('f', 64)), Is.EqualTo(required));
-            Assert.That(test.Publish(prior, test.Transition(previous, root, priorTranscript: new string('f', 64)),
-                expectedReceipt: predecessor), Is.EqualTo(required));
-            Assert.That(test.Publish(prior, test.Transition(previous, root, confirmed: new string('f', 64)),
-                expectedReceipt: predecessor), Is.EqualTo(required));
-            Assert.That(test.Publish(prior, test.Transition(previous, root, accepted: 3),
-                expectedReceipt: predecessor), Is.EqualTo(required));
-
-            CollectionAssert.AreEqual(prior, test.Files.ReadAllBytes(test.Path));
-            CollectionAssert.AreEqual(evidence, test.Files.ReadAllBytes(test.ReceiptPath));
-            Assert.That(test.Files.Paths, Is.EquivalentTo(new[] { test.Path, test.ReceiptPath }));
-            Assert.That(test.Publish(prior, next, expectedReceipt: predecessor), Is.Null);
-            var current = test.Files.ReadAllBytes(test.ReceiptPath);
-            test.Files.Seed(test.ReceiptPath, evidence);
+            byte[] stale = test.Files.ReadAllBytes(test.ReceiptPath);
+            test.Files.Seed(test.Path, second);
             Assert.That(test.Recover(out _), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.RecoveryRequired));
-            CollectionAssert.AreEqual(next, test.Files.ReadAllBytes(test.Path));
-            CollectionAssert.AreEqual(evidence, test.Files.ReadAllBytes(test.ReceiptPath));
-            test.Files.Seed(test.ReceiptPath, current);
+            CollectionAssert.AreEqual(second, test.Files.ReadAllBytes(test.Path));
+            CollectionAssert.AreEqual(stale, test.Files.ReadAllBytes(test.ReceiptPath));
+            test.Files.Seed(test.ReceiptPath, secondReceipt.Encode());
             Assert.That(test.Recover(out var reopened), Is.EqualTo(ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed));
-            CollectionAssert.AreEqual(next, reopened);
+            CollectionAssert.AreEqual(second, reopened);
         }
 
         [Test]
-        public void H1FineRootTransitionReferenceRetainsFractionalBoundaryAndValidatesSuffix()
+        public void H1FineRootReferenceKeepsAFractionalBoundaryAndNothingMayFollowIt()
         {
             var limits = new SpatialSerializedInputLimits(4096, 512, 16, 1024, 4);
             string root = new string('a', 64), context = new string('b', 64), confirmed = new string('c', 64);
             var wall = new UnixTimePoint(100, 20000);
             var at = new FineOuterTime(1, 250);
             var origin = new FineForegroundReference.RootBoundary(24, 2, at, wall);
-            var empty = FineForegroundReference.Create(root, context, confirmed, 2, at, 1,
-                Array.Empty<FineForegroundReference.RecordedInput>(), limits, origin);
-            var bytes = empty.Encode(limits);
+            var bytes = FineForegroundReference.Create(root, context, confirmed, 2, at, 1, limits, origin).Encode(limits);
             Assert.That(FineForegroundReference.TryDecode(bytes, limits, out var decoded), Is.True);
             Assert.That(decoded.SegmentRoot.Sequence, Is.EqualTo(24));
             Assert.That(decoded.SegmentRoot.Processed, Is.EqualTo(at));
@@ -5404,22 +4113,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(decoded.SegmentRoot.Wall, Is.EqualTo(wall));
             CollectionAssert.AreEqual(bytes, decoded.Encode(limits));
 
-            var suffix = new[] { FineForegroundReference.RecordedInput.Observe(new FineOuterTime(2, 0), root, 3,
-                new UnixTimePoint(100, 30000)) };
-            var continued = FineForegroundReference.Create(root, context, confirmed, 3, new FineOuterTime(2, 0),
-                2, suffix, limits, origin);
-            Assert.That(FineForegroundReference.TryDecode(continued.Encode(limits), limits, out var reopened), Is.True);
-            Assert.That(reopened.Inputs.Count, Is.EqualTo(1));
-            Assert.That(reopened.SegmentRoot.Processed, Is.EqualTo(at));
-
-            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, at, 1,
-                suffix, limits, origin), "Owed time must be processed before accepting a new observation.");
-            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, at, 1,
-                Array.Empty<FineForegroundReference.RecordedInput>(), limits, origin), "The empty segment cannot award new time.");
-            var staleWall = new[] { FineForegroundReference.RecordedInput.Observe(new FineOuterTime(2, 0), root, 3,
-                new UnixTimePoint(100, 19000)) };
-            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, new FineOuterTime(2, 0),
-                2, staleWall, limits, origin));
+            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 3, at, 1, limits, origin), "Later time");
+            Assert.Throws<InvalidDataException>(() => FineForegroundReference.Create(root, context, confirmed, 2, new FineOuterTime(2, 0), 2, limits, origin), "Later play");
+            // The format ends with the count of inputs recorded after the root. Every save has none, and no reader accepts any.
+            CollectionAssert.AreEqual(new byte[4], bytes.Skip(bytes.Length - 4).ToArray());
+            var recorded = (byte[])bytes.Clone();
+            recorded[recorded.Length - 4] = 1;
+            Assert.That(FineForegroundReference.TryDecode(recorded, limits, out _), Is.False);
+            Assert.That(FineForegroundReference.TryDecode(recorded.Concat(new byte[96]).ToArray(), limits, out _), Is.False);
         }
 
         private sealed class ReceiptCrashSnapshots : ISpatialMigrationFileSystem
@@ -5457,41 +4158,29 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal readonly string Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(), "fine-input-receipt-probe", "save.json"));
             internal string ReceiptPath => Path + ".fine-input.receipt";
-            private static readonly SpatialSerializedInputLimits Limits = new(4096, 512, 16, 1024, 4);
+            internal static readonly SpatialSerializedInputLimits Limits = new(4096, 512, 16, 1024, 4);
             private static readonly FineOuterTime Start = new(0, 0);
-            internal byte[] Initial => Frame(0, 1);
 
             // Focused publication fixtures pass reference bytes through the wire
-            // validator. They do not open a native save or prove cold replay.
-            internal byte[] Frame(long horizon, int sequence)
+            // validator. They do not open a native save.
+            internal byte[] Initial => RunCheckpointCodec.Bytes(writer =>
             {
-                var wall = new UnixTimePoint(100, (int)horizon * 10000);
-                var inputs = horizon == 0 ? Array.Empty<FineForegroundReference.RecordedInput>() : new[] {
-                    FineForegroundReference.RecordedInput.Observe(Start, Root, horizon, wall)
-                };
-                string state = SpatialContractSha256.Compute(RunCheckpointCodec.Bytes(w => { w.Write(horizon); w.Write(sequence); }));
-                return RunCheckpointCodec.Bytes(w =>
-                {
-                    w.Write(sequence);
-                    w.Write(FineForegroundReference.Create(Root, Context, state, horizon, Start, 0, inputs, Limits).Encode(Limits));
-                });
-            }
+                writer.Write(1);
+                writer.Write(FineForegroundReference.Create(Root, Context, Root, 0, Start, 0, Limits).Encode(Limits));
+            });
 
-            internal byte[] Transition(FineAcceptedInputReceipt previous, string root, string priorTranscript = null,
-                string confirmed = null, long? accepted = null)
+            internal byte[] Next(FineAcceptedInputReceipt previous, string root, string priorTranscript = null, string priorRoot = null,
+                long? accepted = null, long wall = 100)
             {
                 return RunCheckpointCodec.Bytes(writer =>
                 {
-                    // Negative sequences distinguish the synthetic transition fixture only.
-                    writer.Write(-checked((int)previous.Sequence + 1));
-                    writer.Write(previous.ReferenceRoot);
+                    long sequence = checked(previous.Sequence + 1), horizon = accepted ?? previous.Accepted;
+                    writer.Write(checked((int)sequence));
+                    writer.Write(priorRoot ?? previous.ReferenceRoot);
                     writer.Write(priorTranscript ?? previous.Transcript);
-                    long horizon = accepted ?? previous.Accepted;
-                    var boundary = new FineForegroundReference.RootBoundary(checked(previous.Sequence + 1), horizon,
-                        previous.Processed, new UnixTimePoint(100, (int)horizon * 10000));
-                    writer.Write(FineForegroundReference.Create(root, Context, confirmed ?? previous.Confirmed,
-                        horizon, previous.Processed, previous.Closed,
-                        Array.Empty<FineForegroundReference.RecordedInput>(), Limits, boundary).Encode(Limits));
+                    var at = new FineOuterTime(horizon, 0);
+                    writer.Write(FineForegroundReference.Create(root, Context, previous.Confirmed, horizon, at, horizon, Limits,
+                        new FineForegroundReference.RootBoundary(sequence, horizon, at, new UnixTimePoint(wall, 0))).Encode(Limits));
                 });
             }
 
@@ -5500,16 +4189,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 if (data.Length < 4) return null;
                 using var reader = new BinaryReader(new MemoryStream(data, writable: false));
                 long sequence = reader.ReadInt32();
-                var transition = sequence < 0 ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null;
+                var transition = sequence > 1 ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null;
                 if (!FineForegroundReference.TryDecode(reader.ReadBytes((int)(reader.BaseStream.Length - reader.BaseStream.Position)),
                     Limits, out var reference)) return null;
-                return new FineSavePublicationBinding(SaveId, Math.Abs(sequence), reference,
-                    new UnixTimePoint(100, (int)reference.AcceptedThrough * 10000), rootTransition: transition);
+                return new FineSavePublicationBinding(SaveId, sequence, reference, reference.SegmentRoot?.Wall ?? new UnixTimePoint(100, 0),
+                    rootTransition: transition);
             }
 
-            internal string PublishFirst(ISpatialMigrationFileSystem files = null) => Publish(null, Initial, files);
-            internal string Publish(byte[] prior, byte[] next, ISpatialMigrationFileSystem files = null, string expectedReceipt = null) =>
-                ExactCompleteSaveAtomicPersistence.PersistFine(Path, files ?? Files, prior, next, Limits, Validate, expectedReceipt);
+            internal string PublishFirst(ISpatialMigrationFileSystem files = null) =>
+                ExactCompleteSaveAtomicPersistence.CreateFine(Path, files ?? Files, Initial, Limits, Validate);
             internal ExactCompleteSaveAtomicPersistence.FineOpenState Recover(out byte[] active, ISpatialMigrationFileSystem files = null) =>
                 ExactCompleteSaveAtomicPersistence.RecoverFine(Path, files ?? Files, Limits, Validate, out active);
         }
@@ -7112,7 +5800,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(text, Does.Contain("Capacity limited")); Assert.That(text, Does.Contain("Healing cost 5"));
         }
 
-        sealed class ObservedFileSystem : ISpatialMigrationFileSystem
+        sealed class ObservedFileSystem : IFineStoreFileSystem
         {
             readonly ISpatialMigrationFileSystem inner;
             internal Action AfterFlush;
@@ -7120,6 +5808,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal bool InterruptReplacement;
             int replacements;
             internal ObservedFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
+
+            // The record store's directory operations, delegated to the real file system (test wrapper only).
+            IFineStoreFileSystem Store => inner as IFineStoreFileSystem ?? throw new IOException("The wrapped file system has no record store support.");
+            public bool DirectoryExists(string path) => Store.DirectoryExists(path);
+            public void CreateDirectoryContained(string containingDirectory, string path) => Store.CreateDirectoryContained(containingDirectory, path);
+            public void DeleteEmptyDirectoryContained(string containingDirectory, string path) => Store.DeleteEmptyDirectoryContained(containingDirectory, path);
+            public IDisposable OpenExclusive(string path) => Store.OpenExclusive(path);
             public bool Exists(string path) => inner.Exists(path);
             public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
             public void WriteAllBytesDurable(string path, byte[] bytes) => inner.WriteAllBytesDurable(path, bytes);
@@ -7220,7 +5915,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var inputs = WithActiveMana(fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
             byte[] manifest = File.ReadAllBytes("Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json");
             fixture.FileSystem.DeleteFile(fixture.ActivePath);
-            var created = NativeCanonicalSaveCreator.CreateFinePrecise(fixture.ActivePath, fixture.FileSystem, new SaveData(),
+            var created = CreateHeld(fixture.ActivePath, fixture.FileSystem, new SaveData(),
                 fixture.Production, fixture.Profile, fixture.Acquisition, inputs, new UnixTimePoint(100, 0), manifest);
             Assert.That(created.IsSuccess, Is.True, created.Reason);
             Assert.That(created.Session.NativeFineContinuation, Is.Not.Null, "Only the qualification-only entry opens a lease.");
@@ -7242,91 +5937,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 foreach (var entry in before)
                     CollectionAssert.AreEqual(entry.Value, fixture.FileSystem.ReadAllBytes(entry.Key), entry.Key);
             }
-        }
-        // Transcript-limit refusal at the real production serialized limit (gameplay decision log, 2026-12-15
-        // PR #285 entry). Genuine authenticated observations fill the accepted-input transcript to its record
-        // limit. The next observation is refused without any file, canonical, time or effect change, and the
-        // retained publication cold reopens exactly. Since native retention the refusal carries the player-facing
-        // capacity reason; recovery from the cap by a root is covered in H1F4RecoveryIntegrationTests.RetentionCap.cs.
-        [Test, Category(TestTiers.Soak), Timeout(10800000)]
-        public void InactiveNativeTranscriptLimitRefusesAtTheRealCapWithoutEffectAndColdReopens()
-        {
-            TestTiers.RequireEditModeRunner();
-            // Soak cost lever L7 (2026-12-17, owner decision): the fill to the real transcript limit is the one the
-            // bench cap case builds (H1F4RecoveryIntegrationTests.CapFill.cs), on the built two-floor bench state, not
-            // the minimal native save this case used when it was accepted in #285. Every assertion below is unchanged
-            // except that the in-memory file listing becomes the bench directory's files, and the cold reopens are
-            // compared with the state that was built live at the cap.
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            var state = BenchAtTheCap();
-            var bench = state.Bench;
-            var serialized = bench.Limits;
-            int cap = serialized.MaximumCollectionRecords;
-            Assert.That(cap, Is.EqualTo(5392), "Qualify the actual production record limit.");
-            string path = bench.Path, directory = System.IO.Path.GetDirectoryName(path), receiptPath = path + ".fine-input.receipt";
-            var files = bench.Files;
-            var time = bench.Time;
-            var live = bench.Live;
-            var full = live.Validation.FinePublication;
-            byte[] save = File.ReadAllBytes(path), receipt = File.ReadAllBytes(receiptPath), session = live.Session.GetCurrentBytes();
-            CollectionAssert.AreEqual(save, session);
-            Assert.That(full.Reference.Inputs.Count, Is.EqualTo(cap), "The transcript is filled to exactly the real limit.");
-            Assert.That(save.Length, Is.LessThan(serialized.MaximumInputBytes), "The record limit binds before the byte limit.");
-            var before = DirectoryState(directory);
-            void DirectoryUnchanged()
-            {
-                var after = DirectoryState(directory);
-                CollectionAssert.AreEquivalent(before.Keys.ToArray(), after.Keys.ToArray());
-                foreach (var entry in before) CollectionAssert.AreEqual(entry.Value, after[entry.Key], entry.Key);
-            }
-            long foreground = time.ForegroundThrough;
-            Assert.That(foreground, Is.EqualTo(full.Reference.AcceptedThrough));
-            TestContext.WriteLine($"cap={cap} transcript={full.Reference.Inputs.Count} accepted={full.Reference.AcceptedThrough} " +
-                $"sequence={full.Sequence} saveBytes={save.Length} receiptBytes={receipt.Length} " +
-                $"limitBytes={serialized.MaximumInputBytes} fillRestored={state.Restored} fillS={state.FillSeconds:F0}");
-
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                bench.Wall.Seconds += 1;
-                var over = time.CaptureForegroundObservation(live.Session);
-                Assert.That(over.CapturedThrough, Is.GreaterThan(full.Reference.AcceptedThrough));
-                Assert.Throws<InvalidDataException>(() => FineNativeBootstrap.Accept(session, full, over, serialized),
-                    "Appending one record beyond the real limit is refused by the reference encoder.");
-                var refused = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(path, files, live.Session,
-                    bench.Context, bench.Profile, over);
-                Assert.That(refused.IsSuccess, Is.False);
-                // Native retention: the transcript cap is a capacity refusal with a player-facing reason,
-                // not an invalid recovery state.
-                Assert.That(refused.Reason, Is.EqualTo(DetachedCanonicalWriteAuthority.RetentionCapacityReason));
-                Assert.That(refused.Session, Is.Null);
-                CollectionAssert.AreEqual(session, live.Session.GetCurrentBytes());
-                // The clock only observed the new wall horizon. Accepted time stays at the retained publication.
-                Assert.That(time.ForegroundThrough, Is.EqualTo(over.CapturedThrough));
-                Assert.That(time.FineClockFor(live.Session), Is.SameAs(full.Reference), "A refusal grants no accepted time.");
-                Assert.That(time.FineClockFor(live.Session).AcceptedThrough, Is.EqualTo(foreground));
-                DirectoryUnchanged();
-            }
-
-            var built = state.Live.Validation.FinePublication;
-            for (int attempt = 0; attempt < 2; attempt++)
-            {
-                var coldTime = new TimeService(new SimpleLogger(false), bench.Inputs.Bootstrap.tickSeconds,
-                    bench.Inputs.Bootstrap.timeRules.detectClockSkewSeconds, bench.Wall,
-                    () => bench.Wall.Seconds - 100d + bench.Wall.Fraction / 10000000d);
-                var cold = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, bench.NewContext(coldTime), bench.Profile);
-                Assert.That(cold.IsSuccess, Is.True, cold.Reason);
-                CollectionAssert.AreEqual(save, cold.Session.GetCurrentBytes());
-                var reopened = cold.Validation.FinePublication;
-                Assert.That(reopened.Sequence, Is.EqualTo(built.Sequence));
-                Assert.That(reopened.Reference.Inputs.Count, Is.EqualTo(cap));
-                Assert.That(reopened.Reference.AcceptedThrough, Is.EqualTo(built.Reference.AcceptedThrough));
-                Assert.That(reopened.Reference.ClosedThrough, Is.EqualTo(built.Reference.ClosedThrough));
-                Assert.That(reopened.AccountedWall, Is.EqualTo(built.AccountedWall));
-                Assert.That(cold.RuntimeProjection.totalTicks, Is.EqualTo(state.Live.RuntimeProjection.totalTicks));
-                Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(state.Live.RuntimeProjection.structureRuntime.ManaReserve));
-                DirectoryUnchanged();
-            }
-            TestContext.WriteLine($"refusal and cold reopen verified totalMs={watch.ElapsedMilliseconds}");
         }
         [TestCase(false)] [TestCase(true)]
         public void WriterRejectsConfigurationOrLootOutsideItsValidatedConsumedBundle(bool wrongLoot)

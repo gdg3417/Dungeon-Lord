@@ -1,0 +1,344 @@
+#if UNITY_EDITOR || FINE_SPEED_PLAYER
+// THROWAWAY PROTOTYPE, timed-save design, 2026-12-22. Lives only in a disposable checkout. Never commit to the game.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+
+namespace DungeonBuilder.M0.Tests.EditMode
+{
+    public partial class H1F4RecoveryIntegrationTests
+    {
+        internal sealed class Timed
+        {
+            readonly string folder;
+            readonly Stopwatch overall = Stopwatch.StartNew();
+            readonly HashSet<string> only;
+            internal Timed(string folder, string scenarios) { this.folder = folder; Directory.CreateDirectory(folder); only = new HashSet<string>(scenarios.Split('+')); }
+            void Log(string text) { string line = $"{overall.Elapsed.TotalSeconds:F0}s {text}"; File.AppendAllText(System.IO.Path.Combine(folder, "log.txt"), line + "\n"); Debug.Log("TIMED " + line); }
+            static double Ms(long from) => (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+
+            // ---- access to private production members ----
+            static readonly Type Cold = typeof(FineNativeBootstrap.ColdValidation);
+            static readonly Type Boot = typeof(FineNativeBootstrap);
+            static object Get(object o, string n) => o.GetType().GetField(n, SpeedAny)?.GetValue(o) ?? o.GetType().GetProperty(n, SpeedAny)?.GetValue(o);
+            static object Call(object o, string n, params object[] a)
+            {
+                try { return o.GetType().GetMethod(n, SpeedAny).Invoke(o, a); }
+                catch (TargetInvocationException e) { throw new InvalidOperationException(n, e.InnerException); }
+            }
+            static object Static(string n, int count, params object[] a)
+            {
+                try { return Boot.GetMethods(SpeedAny).Single(m => m.Name == n && m.GetParameters().Length == count).Invoke(null, a); }
+                catch (TargetInvocationException e) { throw new InvalidOperationException(n, e.InnerException); }
+            }
+            static FineDetachedForeground Core(object cursor) => (FineDetachedForeground)Get(cursor, "Coordinator");
+            static object Fork(object cursor) => Call(cursor, "ForkForCut");
+
+            sealed class Save
+            {
+                internal FineNativeBootstrap.ColdValidation Reloaded;
+                internal double Snapshot, Document, Capture, Reload, Compare, Check, Write, Total;
+                internal int DocumentBytes, RecordBytes, Records, NewRecords, NewBytes;
+            }
+
+            // One complete save of `snapshot`: write it to bytes, reload those bytes, require the reloaded game to equal
+            // the running one, then put the files on disk.
+            static Save Build(object snapshot, FineNativeBootstrap.ColdValidation prior, OccupiedRootBench b, long wallSeconds, Disk disk)
+            {
+                var save = new Save(); long all = Stopwatch.GetTimestamp(), at = all;
+                var limits = b.Limits; var core = Core(snapshot);
+                var before = (FineForegroundReference)Get(prior, "reference");
+                Call(snapshot, "AcceptObservation", core.AcceptedThrough.Milliseconds, new UnixTimePoint(wallSeconds, 0), false);
+                object primary = Call(snapshot, "Primary");
+                string identity = (string)Static("Identity", 2, primary, limits);
+                var inputs = before.Inputs.Append(FineForegroundReference.RecordedInput.Observe(before.ProcessedThrough,
+                    SpatialContractSha256.Compute(new byte[] { 1 }), core.AcceptedThrough.Milliseconds, new UnixTimePoint(wallSeconds, 0)));
+                var reference = (FineForegroundReference)Static("Reference", 7, core, before.RootIdentity, before.RecoveryContext, identity, inputs, limits, before.SegmentRoot);
+                long sequence = (long)Get(prior, "sequence");
+                var bytes = (byte[])Static("Encode", 6, primary, Get(prior, "origin"), Get(prior, "id"), sequence + 1, reference, limits);
+                var proof = (FineNativeBootstrap.ColdValidation)Cold.GetConstructors(SpeedAny).Single(c => c.GetParameters().Length == 4 &&
+                    c.GetParameters()[1].ParameterType == Cold).Invoke(new[] { bytes, prior, reference, snapshot });
+                save.Document = Ms(at); at = Stopwatch.GetTimestamp();
+                var candidate = proof.CreateOccupiedTransition(out var records);
+                save.Capture = Ms(at); at = Stopwatch.GetTimestamp();
+                var reloaded = new FineNativeBootstrap.ColdValidation(candidate, b.Context, records);
+                while (!reloaded.Continue(64)) { }
+                save.Reload = Ms(at); at = Stopwatch.GetTimestamp();
+                string difference = core.PrototypeDifference(Core(Get(reloaded, "replay")));
+                if (difference != null || !reloaded.IsExactHead) throw new InvalidOperationException("reload differs: " + difference);
+                save.Compare = Ms(at); at = Stopwatch.GetTimestamp();
+                // The same full check that opening the save runs, so that a good save is never replaced by one the game would refuse.
+                FineNativeBootstrap.PrototypeRecordsInMemory = true;
+                if (!DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, b.Context, reloaded).IsValid) throw new InvalidOperationException("the save would not open");
+                save.Check = Ms(at); at = Stopwatch.GetTimestamp();
+                var map = (Dictionary<string, byte[]>)Get(records, "records");
+                save.DocumentBytes = candidate.Length; save.Records = map.Count; save.RecordBytes = map.Values.Sum(v => v.Length);
+                disk?.Write(candidate, map, save);
+                save.Write = Ms(at); save.Total = Ms(all); save.Reloaded = reloaded;
+                return save;
+            }
+
+            // The smallest crash-safe file order: new records, then a staged document that is read back, then one atomic
+            // replace, then the receipt; files that neither this save nor the previous one uses are deleted last.
+            sealed class Disk
+            {
+                readonly string directory, records; readonly ISpatialMigrationFileSystem files;
+                HashSet<string> have = new HashSet<string>(), previous = new HashSet<string>(); int n;
+                internal Disk(string root)
+                {
+                    directory = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, "timed-" + Guid.NewGuid().ToString("N"))); records = System.IO.Path.Combine(directory, "records");
+                    Directory.CreateDirectory(records);
+                    var probe = SpatialMigrationFileSystemSelector.Evaluate(System.IO.Path.Combine(directory, "save.json"));
+                    if (!probe.IsSupported) throw new InvalidOperationException(probe.Reason);
+                    files = probe.FileSystem;
+                }
+                internal void Write(byte[] document, Dictionary<string, byte[]> map, Save save)
+                {
+                    n++;
+                    foreach (var pair in map)
+                    {
+                        if (!have.Add(pair.Key)) continue;
+                        string temporary = System.IO.Path.Combine(records, "t" + n + "-" + save.NewRecords);
+                        files.WriteAllBytesDurable(temporary, pair.Value);
+                        files.MoveSameDirectoryAtomic(temporary, System.IO.Path.Combine(records, pair.Key));
+                        save.NewRecords++; save.NewBytes += pair.Value.Length;
+                    }
+                    // One pass over every record this save uses; a damaged file would be rewritten from memory.
+                    foreach (var pair in map)
+                    {
+                        string path = System.IO.Path.Combine(records, pair.Key);
+                        if (!files.IsPathContainedWithoutRedirection(records, path) || !files.ReadAllBytes(path).AsSpan().SequenceEqual(pair.Value)) throw new IOException("record");
+                    }
+                    string active = System.IO.Path.Combine(directory, "save.json"), staged = active + ".staged", receipt = active + ".receipt", pending = active + ".pending";
+                    files.WriteAllBytesDurable(staged, document);
+                    if (!files.ReadAllBytes(staged).AsSpan().SequenceEqual(document)) throw new IOException("staged");
+                    files.WriteAllBytesDurable(pending, new byte[1024]);
+                    if (n == 1) { files.MoveSameDirectoryAtomic(staged, active); files.MoveSameDirectoryAtomic(pending, receipt); }
+                    else { files.ReplaceSameDirectoryAtomic(staged, active); files.ReplaceSameDirectoryAtomic(pending, receipt); }
+                    var now = new HashSet<string>(map.Keys);
+                    foreach (string old in have.Where(h => !now.Contains(h) && !previous.Contains(h)).ToArray())
+                    { files.DeleteFile(System.IO.Path.Combine(records, old)); have.Remove(old); }
+                    previous = now;
+                }
+            }
+
+            static FineRoomPurchase Item(SpeedFill fill, string floor, string category, string option, int x, int y) => new FineRoomPurchase {
+                CategoryId = category, OptionId = option, Location = new FineDraftLocation { RoomInstanceId = fill.Room(floor), Segment = -1, X = x, Y = y } };
+            static FineRoomPurchase[] Light(SpeedFill fill, string floor) => new[] {
+                Item(fill, floor, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 0, 0),
+                Item(fill, floor, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId, 2, 0),
+                Item(fill, floor, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId, 6, 6) };
+            static void Must(NativeCanonicalSaveResult r, string what) { if (!r.IsSuccess) throw new InvalidOperationException(what + ": " + r.Reason); }
+
+            OccupiedRootBench Start(string scenario)
+            {
+                OccupiedRootBench b; SpeedFill fill;
+                if (scenario == "early")
+                {
+                    b = OccupiedRootBench.Build(shape: "single"); fill = new SpeedFill(b);
+                    Must(fill.Commit(fill.Replace(b.First, Light(fill, b.First))), "content");
+                }
+                else if (scenario == "typical")
+                {
+                    b = OccupiedRootBench.Build(shape: "typical"); fill = new SpeedFill(b); var m = MvpDungeonPlacementIds.MonsterCategoryId;
+                    Must(fill.Commit(fill.Replace(b.First, Light(fill, b.First).Append(Item(fill, b.First, m, MvpDungeonPlacementIds.GoblinOptionId, 18, 18)).ToArray())), "first");
+                    Must(fill.Commit(fill.Replace(b.Second, new[] { Item(fill, b.Second, m, MvpDungeonPlacementIds.GoblinOptionId, 18, 18) })), "second");
+                    for (int i = 0; i < 2; i++) Must(fill.Commit(fill.Replace(b.First, Light(fill, b.First).Skip(1).ToArray())), "storage");
+                }
+                else { b = OccupiedRootBench.Build(shape: "adverse"); fill = new SpeedFill(b); fill.Fill(int.MaxValue); }
+                int seconds = 0, wanted = scenario == "early" ? 1 : b.Inputs.TwoFloor.Capacity;
+                while (b.Coordinator().PrototypeRuns == 0 || b.Coordinator().PrototypeParties < wanted)
+                {
+                    if (++seconds > 400) throw new InvalidOperationException("never ready");
+                    b.Admit(); b.Observe(1);
+                    if (DetachedCanonicalWriteAuthority.FineRetentionDue(b.Live.Session, b.Context, b.Profile)) b.Transition();
+                }
+                b.Transition();
+                Log($"READY {scenario} after {seconds}s runs={b.Coordinator().PrototypeRuns} parties={b.Coordinator().PrototypeParties}");
+                return b;
+            }
+
+            static FineNativeBootstrap.ColdValidation Head(OccupiedRootBench b) =>
+                (FineNativeBootstrap.ColdValidation)Get(b.Live.Session.NativeFineContinuation, "proof");
+            static readonly string Digest = SpatialContractSha256.Compute(new byte[] { 7 });
+
+            // The same play, five ways: today's published path, then the new loop with no save, and with a save and a
+            // reload every 2, 5 and 10 seconds. Everything must match at the end.
+            void Equal(string scenario, int seconds)
+            {
+                var b = Start(scenario); var head = Head(b); long a0 = b.Reference.AcceptedThrough, wall0 = b.Wall.Seconds;
+                long at = Stopwatch.GetTimestamp(); var reopened = OpenHeld(b.Path, b.Files, b.NewContext(null), b.Profile); double open0 = Ms(at); Must(reopened, "reopen");
+                var results = new Dictionary<string, FineDetachedForeground>();
+                foreach (string kind in new[] { "twice", "copy", "inplace", "save2", "save5", "save10" })
+                {
+                    object work = Fork(Get(head, "replay")); var prior = head; var core = Core(work); double cpu = 0, saves = 0; int count = 0, events = 0;
+                    int every = kind.StartsWith("save") ? int.Parse(kind.Substring(4)) : 0;
+                    int steps = kind == "twice" || kind == "copy" ? seconds : seconds * 30;
+                    for (int i = 1; i <= steps; i++)
+                    {
+                        long t = a0 + (long)Math.Round(i * (seconds * 1000.0 / steps));
+                        at = Stopwatch.GetTimestamp();
+                        if (kind == "twice" || kind == "copy")
+                        {
+                            core.ReplayNativeHorizon(t);
+                            while (!core.ProcessedThrough.Equals(core.AcceptedThrough))
+                            {
+                                object token = core.Begin(); while (!core.Advance(token, 1)) { }
+                                if (kind == "twice") core.Promote(token); else core.PrototypeAdopt(token);
+                                if (core.LastPromotedEventCount > 0) events += core.LastPromotedEventCount;
+                            }
+                        }
+                        else { core.PrototypeHorizon(t); while (!core.PrototypeDrain(1e9)) { } }
+                        cpu += Ms(at);
+                        if (every > 0 && (t - a0) % (every * 1000) == 0)
+                        {
+                            var save = Build(work, prior, b, wall0 + (t - a0) / 1000, null); saves += save.Total; count++;
+                            events += core.PrototypeEvents; prior = save.Reloaded; work = Fork(Get(prior, "replay")); core = Core(work); core.PrototypeEvents = 0;
+                        }
+                    }
+                    results[kind] = core;
+                    Log($"PLAY {scenario} {kind} seconds={seconds} simulateMsPerSecond={cpu / seconds:F1} events={events + (kind == "inplace" || every > 0 ? core.PrototypeEvents : 0)} saves={count} saveMs={(count == 0 ? 0 : saves / count):F0} runs={core.PrototypeRuns} parties={core.PrototypeParties}");
+                }
+                int published = 0; at = Stopwatch.GetTimestamp();
+                for (int s = 0; s < seconds; s++) published += b.Observe(1);
+                Log($"PLAY {scenario} published seconds={seconds} msPerSecond={Ms(at) / seconds:F0} cuts={published}");
+                foreach (var pair in results) Log($"EQUAL {scenario} published vs {pair.Key}: {b.Coordinator().PrototypeDifference(pair.Value) ?? "IDENTICAL"}");
+                at = Stopwatch.GetTimestamp(); Must(OpenHeld(b.Path, b.Files, b.NewContext(null), b.Profile), "reopen");
+                Log($"REOPEN {scenario} rightAfterRootMs={open0:F0} after{seconds}sOfPlayMs={Ms(at):F0}");
+            }
+
+            // Real time: 33.3 ms frames, simulation in the frame within a budget, saving on another thread.
+            void Frames(string scenario, OccupiedRootBench b, int interval, int seconds, double budget, bool background)
+            {
+                object work = Fork(Get(Head(b), "replay")); var core = Core(work); var prior = Head(b); var disk = new Disk(Application.persistentDataPath);
+                long a0 = core.AcceptedThrough.Milliseconds, wall0 = b.Wall.Seconds;
+                const double frameMs = 1000.0 / 30; var frames = new List<double>(); var saving = new List<double>(); var saves = new List<Save>();
+                Task<Save> running = null; bool idle = true; double simulate = 0, view = 0, snapshotMax = 0, lag = 0; int late = 0, skipped = 0, admitted = 0, gc = GC.CollectionCount(0);
+                double nextSave = interval * 1000; var clock = Stopwatch.StartNew();
+                for (long frame = 0; clock.Elapsed.TotalMilliseconds < seconds * 1000;)
+                {
+                    while (clock.Elapsed.TotalMilliseconds < frame * frameMs) { if (frame * frameMs - clock.Elapsed.TotalMilliseconds > 2) Thread.Sleep(1); else Thread.SpinWait(50); }
+                    long start = Stopwatch.GetTimestamp(); bool saved = false;
+                    if (idle) { long t = a0 + (long)clock.Elapsed.TotalMilliseconds; if (t > core.AcceptedThrough.Milliseconds) core.PrototypeHorizon(t); }
+                    long at = Stopwatch.GetTimestamp(); int events = core.PrototypeEvents;
+                    idle = core.PrototypeDrain(budget); simulate += Ms(at);
+                    lag = Math.Max(lag, a0 + clock.Elapsed.TotalMilliseconds - core.ProcessedThrough.Milliseconds);
+                    if (idle)
+                    {
+                        if (core.PrototypeEvents != events) { at = Stopwatch.GetTimestamp(); core.PrototypeView(); view += Ms(at); }
+                        if (core.PrototypeFirstFloorFree && core.PrototypeParties < (scenario == "early" ? 1 : b.Inputs.TwoFloor.Capacity))
+                        { at = Stopwatch.GetTimestamp(); core.AdmitManual(Digest); simulate += Ms(at); admitted++; }
+                        if (clock.Elapsed.TotalMilliseconds >= nextSave)
+                        {
+                            if (running != null && !running.IsCompleted) skipped++;
+                            else
+                            {
+                                if (running != null) { var r = running.Result; saves.Add(r); prior = r.Reloaded; }
+                                saved = true; at = Stopwatch.GetTimestamp(); object snapshot = Fork(work); double ms = Ms(at); snapshotMax = Math.Max(snapshotMax, ms);
+                                long wall = wall0 + (core.AcceptedThrough.Milliseconds - a0) / 1000; var before = prior;
+                                running = background ? Task.Run(() => { var s = Build(snapshot, before, b, wall, disk); s.Snapshot = ms; return s; })
+                                    : Task.FromResult(Build(snapshot, before, b, wall, disk));
+                            }
+                            nextSave += interval * 1000;
+                        }
+                    }
+                    double spent = Ms(start); frames.Add(spent); if (saved) saving.Add(spent);
+                    if (spent > frameMs) late++;
+                    frame = Math.Max(frame + 1, (long)Math.Floor(clock.Elapsed.TotalMilliseconds / frameMs));
+                }
+                if (running != null) saves.Add(running.Result);
+                frames.Sort(); double Q(double p) => frames[Math.Min(frames.Count - 1, (int)(p * frames.Count))];
+                double M(Func<Save, double> f) => saves.Count == 0 ? 0 : saves.Select(f).OrderBy(x => x).ElementAt(saves.Count / 2);
+                double cpuSave = saves.Sum(s => s.Total + s.Snapshot) / (seconds * 1000.0) * 100, cpuPlay = (simulate + view) / (seconds * 1000.0) * 100;
+                Log($"FRAMES {scenario} interval={interval} background={background} budget={budget} frames={frames.Count} p50={Q(.5):F1} p95={Q(.95):F1} p99={Q(.99):F1} max={frames.Last():F1} over33={late} saveFrameMax={(saving.Count == 0 ? 0 : saving.Max()):F1} " +
+                    $"simulatePercent={simulate / (seconds * 10.0):F1} viewPercent={view / (seconds * 10.0):F1} savePercent={cpuSave:F1} totalPercent={cpuPlay + cpuSave:F1} maxLagMs={lag:F0} maxEventMs={core.PrototypeMaxEventMs:F1}:{core.PrototypeMaxPhase} events={core.PrototypeEvents} runs={core.PrototypeRuns} admitted={admitted} gcs={GC.CollectionCount(0) - gc}");
+                Log($"SAVES {scenario} interval={interval} background={background} count={saves.Count} skipped={skipped} medianMs total={M(s => s.Total):F0} snapshot={M(s => s.Snapshot):F1} document={M(s => s.Document):F0} capture={M(s => s.Capture):F0} reload={M(s => s.Reload):F0} compare={M(s => s.Compare):F0} check={M(s => s.Check):F0} write={M(s => s.Write):F0} maxTotal={(saves.Count == 0 ? 0 : saves.Max(s => s.Total)):F0} " +
+                    $"documentBytes={M(s => s.DocumentBytes):F0} records={M(s => s.Records):F0} recordBytes={M(s => s.RecordBytes):F0} newRecords={M(s => s.NewRecords):F0} newBytes={M(s => s.NewBytes):F0} snapshotMax={snapshotMax:F1}");
+            }
+
+            // Simulation on one worker thread, each save on a second one from a copied snapshot. The main thread only
+            // reads the last finished picture. A player action is applied, saved, and only then acknowledged.
+            void Worker(string scenario, OccupiedRootBench b, int interval, int seconds)
+            {
+                object work = Fork(Get(Head(b), "replay")); var core = Core(work); var prior = Head(b); var disk = new Disk(Application.persistentDataPath);
+                long a0 = core.AcceptedThrough.Milliseconds, wall0 = b.Wall.Seconds; const double frameMs = 1000.0 / 30;
+                var clock = Stopwatch.StartNew(); double simulate = 0, view = 0, lag = 0, step = 0, snapshotMax = 0; var saves = new List<Save>(); var actions = new List<double>();
+                Exception failed = null; int shown = 0; bool stop = false;
+                var worker = new Thread(() => {
+                    try
+                    {
+                        Task<Save> running = null; double nextSave = interval * 1000, nextAction = 7000;
+                        Task<Save> Begin()
+                        {
+                            if (running != null) { var r = running.Result; saves.Add(r); prior = r.Reloaded; }
+                            long s = Stopwatch.GetTimestamp(); object snapshot = Fork(work); double ms = Ms(s); snapshotMax = Math.Max(snapshotMax, ms);
+                            long wall = wall0 + (core.AcceptedThrough.Milliseconds - a0) / 1000; var before = prior;
+                            return Task.Run(() => { var x = Build(snapshot, before, b, wall, disk); x.Snapshot = ms; return x; });
+                        }
+                        while (!Volatile.Read(ref stop))
+                        {
+                            long start = Stopwatch.GetTimestamp();
+                            long t = a0 + (long)clock.Elapsed.TotalMilliseconds; if (t > core.AcceptedThrough.Milliseconds) core.PrototypeHorizon(t);
+                            int events = core.PrototypeEvents; long at = Stopwatch.GetTimestamp();
+                            while (!core.PrototypeDrain(1e9, true)) { }
+                            simulate += Ms(at); lag = Math.Max(lag, a0 + clock.Elapsed.TotalMilliseconds - core.ProcessedThrough.Milliseconds);
+                            if (events != core.PrototypeEvents) { at = Stopwatch.GetTimestamp(); Volatile.Write(ref shown, core.PrototypeView()); view += Ms(at); }
+                            step = Math.Max(step, Ms(start));
+                            if (core.PrototypeFirstFloorFree && core.PrototypeParties < (scenario == "early" ? 1 : b.Inputs.TwoFloor.Capacity)) { at = Stopwatch.GetTimestamp(); core.AdmitManual(Digest); simulate += Ms(at); }
+                            // Stand-in for a player action every 7 seconds: request, wait for any save under way, save, acknowledge.
+                            if (clock.Elapsed.TotalMilliseconds >= nextAction)
+                            { at = Stopwatch.GetTimestamp(); running = Begin(); running.Wait(); actions.Add(Ms(at)); nextAction += 7000; nextSave = clock.Elapsed.TotalMilliseconds + interval * 1000; }
+                            else if (clock.Elapsed.TotalMilliseconds >= nextSave && (running == null || running.IsCompleted)) { running = Begin(); nextSave += interval * 1000; }
+                            double rest = frameMs - Ms(start); if (rest > 1) Thread.Sleep((int)rest);
+                        }
+                        if (running != null) saves.Add(running.Result);
+                    }
+                    catch (Exception e) { failed = e; }
+                });
+                worker.IsBackground = true; worker.Start();
+                var frames = new List<double>(); int seen = 0;
+                for (long frame = 1; clock.Elapsed.TotalMilliseconds < seconds * 1000; frame = Math.Max(frame + 1, (long)Math.Floor(clock.Elapsed.TotalMilliseconds / frameMs)))
+                {
+                    while (clock.Elapsed.TotalMilliseconds < frame * frameMs) { if (frame * frameMs - clock.Elapsed.TotalMilliseconds > 3) Thread.Sleep(1); else Thread.SpinWait(50); }
+                    seen += Volatile.Read(ref shown); var garbage = new byte[4096]; seen += garbage[0];
+                    frames.Add(clock.Elapsed.TotalMilliseconds - frame * frameMs);
+                }
+                Volatile.Write(ref stop, true); worker.Join(); if (failed != null) throw failed;
+                frames.Sort(); double Q(double p) => frames[Math.Min(frames.Count - 1, (int)(p * frames.Count))];
+                double save = saves.Sum(s => s.Total + s.Snapshot) / (seconds * 10.0), play = (simulate + view) / (seconds * 10.0);
+                Log($"WORKER {scenario} interval={interval} frames={frames.Count} mainThreadDelayMs p95={Q(.95):F1} p99={Q(.99):F1} max={frames.Last():F1} over8={frames.Count(f => f > 8)} simulateViewPercent={play:F1} savePercent={save:F1} totalPercent={play + save:F1} maxStepMs={step:F0} maxLagMs={lag:F0} snapshotMax={snapshotMax:F1} " +
+                    $"saves={saves.Count} saveMedianMs={saves.Select(s => s.Total).OrderBy(x => x).ElementAt(saves.Count / 2):F0} document={saves.Select(s => s.Document).OrderBy(x => x).ElementAt(saves.Count / 2):F0} capture={saves.Select(s => s.Capture).OrderBy(x => x).ElementAt(saves.Count / 2):F0} reload={saves.Select(s => s.Reload).OrderBy(x => x).ElementAt(saves.Count / 2):F0} compare={saves.Select(s => s.Compare).OrderBy(x => x).ElementAt(saves.Count / 2):F0} check={saves.Select(s => s.Check).OrderBy(x => x).ElementAt(saves.Count / 2):F0} write={saves.Select(s => s.Write).OrderBy(x => x).ElementAt(saves.Count / 2):F0} documentBytes={saves.Last().DocumentBytes} recordBytes={saves.Last().RecordBytes} newBytes={saves.Select(s => s.NewBytes).OrderBy(x => x).ElementAt(saves.Count / 2)} saveMaxMs={saves.Max(s => s.Total):F0} actionMs median={actions.OrderBy(x => x).ElementAt(actions.Count / 2):F0} max={actions.Max():F0} events={core.PrototypeEvents} runs={core.PrototypeRuns}");
+            }
+
+            void Guard(string name, Action run)
+            { if (!only.Contains(name)) return; try { Log("START " + name); run(); } catch (Exception e) { Log("FAILED " + name + " " + e); } }
+
+            internal void Run()
+            {
+                Log($"platform={Application.platform} debug={Debug.isDebugBuild} incrementalGc={UnityEngine.Scripting.GarbageCollector.isIncremental}");
+                foreach (string s in new[] { "early", "typical", "full" })
+                {
+                    Guard("equal-" + s, () => Equal(s, s == "full" ? 30 : 60));
+                    Guard("frames-" + s, () => {
+                        var b = Start(s);
+                        foreach (int interval in new[] { 5, 2, 10 }) Frames(s, b, interval, 60, 8, true);
+                        Frames(s, b, 5, 30, 8, false);
+                        Frames(s, b, 1000, 30, 8, true);
+                    });
+                    Guard("worker-" + s, () => { var b = Start(s); foreach (int interval in new[] { 5, 2, 10 }) Worker(s, b, interval, 60); });
+                }
+                Log("FINISHED");
+            }
+        }
+    }
+}
+#endif

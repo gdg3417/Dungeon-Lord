@@ -1,0 +1,432 @@
+#if UNITY_EDITOR || FINE_SPEED_PLAYER
+// Speed investigation, 2026-12-22. Measurement harness for throwaway checkouts only. It is not part of the game, the
+// test inventory or any qualification. It drives the production native path and times it; it changes no production code.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using NUnit.Framework;
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+
+namespace DungeonBuilder.M0.Tests.EditMode
+{
+    // Times every file operation of the real file system, by what it is for.
+#if FINE_SPEED_MAIN
+    sealed class SpeedFiles : ISpatialMigrationFileSystem
+#else
+    sealed class SpeedFiles : IFineStoreFileSystem
+#endif
+    {
+        internal enum Op { ReadDocument, ReadReceipt, ReadRecord, WriteDocument, WriteReceipt, WriteRecord, Move, Delete, FolderCheck, PathCheck, Count }
+        internal static readonly double[] Ms = new double[(int)Op.Count];
+        internal static readonly int[] Calls = new int[(int)Op.Count];
+        internal static readonly long[] Bytes = new long[(int)Op.Count];
+        internal static void Reset() { Array.Clear(Ms, 0, Ms.Length); Array.Clear(Calls, 0, Calls.Length); Array.Clear(Bytes, 0, Bytes.Length); }
+        readonly ISpatialMigrationFileSystem inner;
+        internal SpeedFiles(ISpatialMigrationFileSystem value) { inner = value; }
+        static bool Record(string p) => p.IndexOf(".fine-records", StringComparison.Ordinal) >= 0;
+        static bool Receipt(string p) => p.IndexOf(".fine-input.", StringComparison.Ordinal) >= 0;
+        static Op Read(string p) => Record(p) ? Op.ReadRecord : Receipt(p) ? Op.ReadReceipt : Op.ReadDocument;
+        static Op Written(string p) => Record(p) ? Op.WriteRecord : Receipt(p) ? Op.WriteReceipt : Op.WriteDocument;
+        static T Time<T>(Op op, Func<T> run)
+        {
+            long at = Stopwatch.GetTimestamp();
+            try { return run(); }
+            finally { Ms[(int)op] += (Stopwatch.GetTimestamp() - at) * 1000.0 / Stopwatch.Frequency; Calls[(int)op]++; }
+        }
+        static void Time(Op op, Action run) => Time(op, () => { run(); return 0; });
+        public bool Exists(string path) => Time(Op.PathCheck, () => inner.Exists(path));
+        public byte[] ReadAllBytes(string path) { var b = Time(Read(path), () => inner.ReadAllBytes(path)); Bytes[(int)Read(path)] += b.Length; return b; }
+        public void WriteAllBytesDurable(string path, byte[] bytes) { Time(Written(path), () => inner.WriteAllBytesDurable(path, bytes)); Bytes[(int)Written(path)] += bytes.Length; }
+        public void ReplaceSameDirectoryAtomic(string a, string b) => Time(Op.Move, () => inner.ReplaceSameDirectoryAtomic(a, b));
+        public void MoveSameDirectoryAtomic(string a, string b) => Time(Op.Move, () => inner.MoveSameDirectoryAtomic(a, b));
+        public void DeleteFile(string path) => Time(Op.Delete, () => inner.DeleteFile(path));
+        public void FlushDirectory(string path) => Time(Op.FolderCheck, () => inner.FlushDirectory(path));
+        public IReadOnlyList<string> EnumerateFiles(string d, string p, int m) => Time(Op.PathCheck, () => inner.EnumerateFiles(d, p, m));
+        public bool IsPathContainedWithoutRedirection(string d, string p) => Time(Op.PathCheck, () => inner.IsPathContainedWithoutRedirection(d, p));
+#if !FINE_SPEED_MAIN
+        IFineStoreFileSystem Store => (IFineStoreFileSystem)inner;
+        public bool DirectoryExists(string path) => Time(Op.PathCheck, () => Store.DirectoryExists(path));
+        public void CreateDirectoryContained(string c, string p) => Time(Op.PathCheck, () => Store.CreateDirectoryContained(c, p));
+        public void DeleteEmptyDirectoryContained(string c, string p) => Time(Op.PathCheck, () => Store.DeleteEmptyDirectoryContained(c, p));
+        public IDisposable OpenExclusive(string path) => Store.OpenExclusive(path);
+#endif
+    }
+
+    public partial class H1F4RecoveryIntegrationTests
+    {
+        const BindingFlags SpeedAny = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
+
+        internal sealed class Speed
+        {
+            readonly StreamWriter rows, parts;
+            readonly Stopwatch overall = Stopwatch.StartNew();
+            readonly HashSet<string> only;
+            readonly string log;
+
+            internal Speed(string folder, string scenarios)
+            {
+                Directory.CreateDirectory(folder);
+                log = System.IO.Path.Combine(folder, "log.txt");
+                rows = new StreamWriter(System.IO.Path.Combine(folder, "publications.csv")) { AutoFlush = true };
+                parts = new StreamWriter(System.IO.Path.Combine(folder, "parts.csv")) { AutoFlush = true };
+                rows.WriteLine("scenario,second,kind,live,inputs,document,records,history,stored,placed,prepareMs,simulateMs,sealMs,publishMs,totalMs,validationMs,validations,gc," +
+                    string.Join(",", Enumerable.Range(0, (int)SpeedFiles.Op.Count).Select(i => ((SpeedFiles.Op)i) + "Ms," + ((SpeedFiles.Op)i) + "Calls," + ((SpeedFiles.Op)i) + "Bytes")));
+                parts.WriteLine("scenario,second,inputs,document,records,history,stored,placed,live,part,medianMs");
+                only = string.IsNullOrEmpty(scenarios) ? null : new HashSet<string>(scenarios.Split('+'));
+                string backend = "mono", optimization = "";
+#if ENABLE_IL2CPP
+                backend = "il2cpp";
+#endif
+#if UNITY_EDITOR
+                optimization = " optimization=" + UnityEditor.Compilation.CompilationPipeline.codeOptimization;
+#endif
+                Log($"unity={Application.unityVersion} platform={Application.platform} debugBuild={Debug.isDebugBuild} backend={backend}{optimization} " +
+                    $"processor={SystemInfo.processorType} cores={SystemInfo.processorCount} memoryMb={SystemInfo.systemMemorySize}");
+            }
+
+            void Log(string text) { string line = $"{overall.Elapsed.TotalSeconds:F0}s {text}"; File.AppendAllText(log, line + "\n"); Debug.Log("SPEED " + line); }
+            bool Wanted(string name) => only == null || only.Contains(name);
+            static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+            static double Ms(long from) => (Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency;
+
+            static FineNativeRoomContent.Placement[] Placed(OccupiedRootBench b) =>
+                b.Live.Validation.FinePublication.RoomPlacements?.ToArray() ?? Array.Empty<FineNativeRoomContent.Placement>();
+            static int Live(OccupiedRootBench b) => OccupiedRootBench.ConfirmedExpeditions(b.Coordinator()).Values.Cast<object>().Count(p => !TimeInitialized(p, "RetiredAt"));
+            static int Records(OccupiedRootBench b)
+            {
+                string store = b.Path + ".fine-records";
+                return Directory.Exists(store) ? Directory.GetFiles(store).Length - 1 : 0;
+            }
+
+            static string State(OccupiedRootBench b)
+            {
+                var placements = Placed(b);
+                return $"{b.Reference.Inputs.Count},{b.Live.Session.GetCurrentBytes().Length},{Records(b)},{b.Live.RuntimeProjection.runHistory.RecentOutcomes.Length}," +
+                    $"{placements.Count(p => p.InCustody)},{placements.Count(p => !p.InCustody)}";
+            }
+
+            static void Begin()
+            {
+                SpeedFiles.Reset();
+                ForegroundQualificationMetrics.Enabled = ForegroundQualificationMetrics.DetailedEnabled = true;
+                ForegroundQualificationMetrics.ResetDetailed();
+            }
+
+            void Row(string scenario, int second, string kind, int live, string state, double prepare, double simulate, double seal, double publish, double total, int gc)
+            {
+                int v = (int)ForegroundQualificationMetrics.Boundary.CompleteValidation;
+                double validation = ForegroundQualificationMetrics.InclusiveTicks[v] * 1000.0 / Stopwatch.Frequency;
+                long validations = ForegroundQualificationMetrics.BoundaryCalls[v];
+                var text = new StringBuilder($"{scenario},{second},{kind},{live},{state},{F(prepare)},{F(simulate)},{F(seal)},{F(publish)},{F(total)},{F(validation)},{validations},{GC.CollectionCount(0) - gc}");
+                for (int i = 0; i < (int)SpeedFiles.Op.Count; i++) text.Append($",{F(SpeedFiles.Ms[i])},{SpeedFiles.Calls[i]},{SpeedFiles.Bytes[i]}");
+                rows.WriteLine(text.ToString());
+            }
+
+            // One second of wall time: an optional admission, one observation and every owed cut, each timed as
+            // production calls it.
+            double Second(string scenario, int second, OccupiedRootBench b, bool admit)
+            {
+                double sum = 0;
+                int live = Live(b), gc;
+                string state = State(b);
+                long at;
+                if (admit && b.Execution?.OccupiedFloors.ContainsKey(b.First) != true)
+                {
+                    gc = GC.CollectionCount(0); Begin(); at = Stopwatch.GetTimestamp();
+                    bool admitted = b.Admit();
+                    double ms = Ms(at);
+                    if (admitted) { sum += ms; Row(scenario, second, "admission", live, state, 0, 0, 0, 0, ms, gc); }
+                }
+                state = State(b); live = Live(b);
+                gc = GC.CollectionCount(0); Begin();
+                b.Wall.Seconds += 1;
+                at = Stopwatch.GetTimestamp();
+                var observation = b.Time.CaptureForegroundObservation(b.Live.Session);
+                var accepted = DetachedCanonicalWriteAuthority.AcceptFineBootstrapObservation(b.Path, b.Files, b.Live.Session, b.Context, b.Profile, observation);
+                if (!accepted.IsSuccess) throw new InvalidOperationException(scenario + " observation refused: " + accepted.Reason);
+                b.Live = accepted; b.Time.AdoptFineForeground(accepted);
+                double total = Ms(at); sum += total;
+                Row(scenario, second, "observation", live, state, 0, 0, 0, 0, total, gc);
+                int cuts = 0;
+                while (b.Reference.ClosedThrough < b.Reference.AcceptedThrough)
+                {
+                    if (++cuts > 5000) throw new InvalidOperationException("cuts");
+                    state = State(b); live = Live(b);
+                    gc = GC.CollectionCount(0); Begin();
+                    long start = at = Stopwatch.GetTimestamp();
+                    var cut = DetachedCanonicalWriteAuthority.PrepareFineNativeCut(b.Path, b.Files, b.Live.Session, b.Context, b.Profile);
+                    double prepare = Ms(at), simulate = 0, last = 0;
+                    if (cut == null) throw new InvalidOperationException("prepare");
+                    for (bool done = false; !done;)
+                    {
+                        at = Stopwatch.GetTimestamp(); done = cut.Continue(1); double ms = Ms(at);
+                        if (done) last = ms; else simulate += ms;
+                    }
+                    at = Stopwatch.GetTimestamp();
+                    var next = cut.Publish();
+                    double publish = Ms(at);
+                    if (!next.IsSuccess) throw new InvalidOperationException(scenario + " cut refused: " + next.Reason);
+                    b.Live = next; b.Time.AdoptFineForeground(next);
+                    total = Ms(start); sum += total;
+                    Row(scenario, second, "cut", live, state, prepare, simulate, last, publish, total, gc);
+                }
+                return sum;
+            }
+
+            void Root(string scenario, int second, OccupiedRootBench b)
+            {
+                string state = State(b); int live = Live(b), gc = GC.CollectionCount(0);
+                Begin();
+                long at = Stopwatch.GetTimestamp();
+                var transition = new FineNativeBootstrap.OccupiedRootTransition(b.Live.Session.GetCurrentBytes(), b.Context);
+                while (!transition.Continue(16)) { }
+                double verify = Ms(at);
+                Begin(); at = Stopwatch.GetTimestamp();
+                var published = DetachedCanonicalWriteAuthority.TransitionOccupiedFineRoot(b.Path, b.Files, b.Live.Session, b.Context, b.Profile, transition);
+                double publish = Ms(at);
+                if (!published.IsSuccess) throw new InvalidOperationException(scenario + " root refused: " + published.Reason);
+                b.Live = published; b.Time.AdoptFineForeground(published); b.Roots++;
+                Row(scenario, second, "root", live, state, 0, verify, 0, publish, verify + publish, gc);
+            }
+
+            // Play until `seconds`, taking a root whenever the production policy says one is due.
+            void Play(string scenario, OccupiedRootBench b, int seconds, bool admit, bool roots = true, int partsEvery = 0)
+            {
+                Log($"PLAY {scenario} seconds={seconds} admit={admit} state={State(b)} live={Live(b)}");
+                var busy = new List<double>();
+                for (int s = 0; s < seconds; s++)
+                {
+                    if (partsEvery > 0 && s % partsEvery == 0) Parts(scenario, s, b);
+                    busy.Add(Second(scenario, s, b, admit));
+                    if (roots && DetachedCanonicalWriteAuthority.FineRetentionDue(b.Live.Session, b.Context, b.Profile)) Root(scenario, s, b);
+                }
+                busy.Sort();
+                Log($"DONE {scenario} msPerPlayedSecond mean={busy.Average():F0} median={busy[busy.Count / 2]:F0} p95={busy[(int)(busy.Count * 0.95)]:F0} max={busy.Last():F0} state={State(b)} live={Live(b)}");
+            }
+
+            // The production pieces of a publication, each called on its own on the current state. Median of nine.
+            void Parts(string scenario, int second, OccupiedRootBench b)
+            {
+                object lease = b.Live.Session.NativeFineContinuation;
+                object proof = lease.GetType().GetField("proof", SpeedAny).GetValue(lease);
+                object replay = proof.GetType().GetField("replay", SpeedAny).GetValue(proof);
+                if (replay == null) return;
+                object Field(object o, string n) => o.GetType().GetField(n, SpeedAny)?.GetValue(o) ?? o.GetType().GetProperty(n, SpeedAny)?.GetValue(o);
+                var bootstrap = typeof(FineNativeBootstrap);
+                byte[] bytes = b.Live.Session.GetCurrentBytes();
+                var coordinator = b.Coordinator();
+                object confirmed = typeof(FineDetachedForeground).GetField("confirmed", SpeedAny).GetValue(coordinator);
+                var runtime = OccupiedRootBench.RuntimeOf(coordinator);
+                string prefix = $"{scenario},{second},{State(b)},{Live(b)},";
+                void Part(string name, Action run)
+                {
+                    var times = new List<double>();
+                    for (int i = 0; i < 11; i++) { long at = Stopwatch.GetTimestamp(); run(); if (i > 1) times.Add(Ms(at)); }
+                    times.Sort(); parts.WriteLine(prefix + name + "," + F(times[times.Count / 2]));
+                }
+                object limits = b.Limits;
+                var fork = replay.GetType().GetMethod("ForkForCut", SpeedAny);
+                Part("fork_cursor", () => fork.Invoke(replay, null));
+                var stateFork = confirmed.GetType().GetMethod("Fork", SpeedAny);
+                Part("state_fork", () => stateFork.Invoke(confirmed, null));
+                var copy = typeof(FineDetachedForeground).GetMethod("CopyRuntime", SpeedAny);
+                Part("copy_runtime", () => copy.Invoke(null, new object[] { runtime }));
+                var primary = replay.GetType().GetMethod("Primary", SpeedAny);
+                object node = primary.Invoke(replay, null);
+                Part("regenerate_primary", () => primary.Invoke(replay, null));
+                var identity = bootstrap.GetMethod("Identity", SpeedAny);
+                Part("identity_primary", () => identity.Invoke(null, new[] { node, limits }));
+                var encode = bootstrap.GetMethods(SpeedAny).Single(m => m.Name == "Encode" && m.GetParameters().Length == 6);
+                object origin = Field(proof, "origin"), sequence = Field(proof, "sequence");
+                string id = (string)Field(proof, "id");
+                Part("encode_document", () => encode.Invoke(null, new[] { node, origin, id, sequence, b.Reference, limits }));
+                var read = bootstrap.GetMethod("ReadRoot", SpeedAny);
+                Part("parse_document", () => read.Invoke(null, new object[] { bytes, limits, true }));
+                Part("encode_transcript", () => b.Reference.Encode(b.Limits));
+                Part("validate_document", () => {
+                    if (!DetachedCompleteSaveContract.ParseValidateNativeReadback(bytes, b.Context, (FineNativeBootstrap.ColdValidation)proof).IsValid)
+                        throw new InvalidOperationException("validate");
+                });
+                var execution = typeof(FineDetachedForeground).GetMethod("CaptureNativeExecution", SpeedAny);
+                Part("execution_identity", () => execution.Invoke(coordinator, execution.GetParameters().Select(p => p.HasDefaultValue ? p.DefaultValue : null).ToArray()));
+                Part("publish_projection", () => {
+                    if (!CanonicalMvpRouteProjection.TryPublishValidated(b.Live.Validation, b.Context.Production, out _, out _)) throw new InvalidOperationException("projection");
+                });
+                Part("open_session", () => {
+                    if (!DetachedCanonicalSaveSession.OpenVerifiedFineReadback(bytes, b.Live.Validation, b.Context, b.Profile).IsSuccess) throw new InvalidOperationException("session");
+                });
+                Part("sha256_document", () => SpatialContractSha256.Compute(bytes));
+                var current = lease.GetType().GetProperty("IsCurrent", SpeedAny);
+                Part("lease_is_current", () => { if (!(bool)current.GetValue(lease)) throw new InvalidOperationException("current"); });
+#if !FINE_SPEED_MAIN
+                Part("disk_closure", () => { if (!FineNativeBootstrap.DiskClosure(bytes, b.Context)) throw new InvalidOperationException("closure"); });
+                SpeedFiles.Reset();
+                if (!FineNativeBootstrap.DiskClosure(bytes, b.Context)) throw new InvalidOperationException("closure");
+                parts.WriteLine(prefix + "disk_closure_record_reads," + SpeedFiles.Calls[(int)SpeedFiles.Op.ReadRecord]);
+                parts.WriteLine(prefix + "disk_closure_record_read_ms," + F(SpeedFiles.Ms[(int)SpeedFiles.Op.ReadRecord]));
+#endif
+            }
+
+            static FineRoomPurchase Item(SpeedFill fill, string floor, string category, string option, int x, int y) => new FineRoomPurchase {
+                CategoryId = category, OptionId = option, Location = new FineDraftLocation { RoomInstanceId = fill.Room(floor), Segment = -1, X = x, Y = y } };
+
+            static FineRoomPurchase[] Light(SpeedFill fill, string floor) => new[] {
+                Item(fill, floor, MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 0, 0),
+                Item(fill, floor, MvpDungeonPlacementIds.TrapCategoryId, MvpDungeonPlacementIds.SpikeTrapOptionId, 2, 0),
+                Item(fill, floor, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId, 6, 6) };
+
+            static void Must(NativeCanonicalSaveResult result, string what) { if (!result.IsSuccess) throw new InvalidOperationException(what + ": " + result.Reason); }
+
+            void Guard(string name, Action run)
+            {
+                if (!Wanted(name)) return;
+                try { Log("START " + name); run(); }
+                catch (Exception error) { Log("FAILED " + name + " " + (error.InnerException ?? error)); }
+            }
+
+            internal void Run()
+            {
+                // One floor, one basic room, one monster, one trap, one loot item, one party at a time.
+                Guard("early", () => {
+                    var b = OccupiedRootBench.Build(shape: "single"); var fill = new SpeedFill(b);
+                    Must(fill.Commit(fill.Replace(b.First, Light(fill, b.First))), "early content");
+                    Play("early", b, 5, true, partsEvery: 5);
+                    Root("early", 5, b);
+                    Play("early", b, 90, true, partsEvery: 30);
+                });
+                // Two floors with a basic room each, eight placed items, four stored, a party on each floor when it can be.
+                Guard("typical", () => {
+                    var b = OccupiedRootBench.Build(shape: "typical"); var fill = new SpeedFill(b);
+                    var extra = MvpDungeonPlacementIds.MonsterCategoryId;
+                    Must(fill.Commit(fill.Replace(b.First, Light(fill, b.First).Append(Item(fill, b.First, extra, MvpDungeonPlacementIds.GoblinOptionId, 18, 18)).ToArray())), "typical first floor");
+                    Must(fill.Commit(fill.Replace(b.Second, new[] { Item(fill, b.Second, extra, MvpDungeonPlacementIds.GoblinOptionId, 18, 18) })), "typical second floor");
+                    for (int i = 0; i < 2; i++) Must(fill.Commit(fill.Replace(b.First, Light(fill, b.First).Skip(1).ToArray())), "typical storage");
+                    Play("typical", b, 5, true, partsEvery: 5);
+                    Root("typical", 5, b);
+                    Play("typical", b, 120, true, partsEvery: 30);
+                });
+                // Transcript length alone: an idle dungeon, one observation a second, no roots.
+                Guard("transcript", () => {
+                    var b = OccupiedRootBench.Build(shape: "typical");
+                    Play("transcript", b, 181, false, roots: false, partsEvery: 45);
+                });
+                // Content alone: nothing stored.
+                Guard("content", () => {
+                    var b = OccupiedRootBench.Build(shape: "adverse"); var fill = new SpeedFill(b);
+                    Second("content_empty", 0, b, false);
+                    Root("content_empty", 0, b);
+                    Play("content_empty", b, 6, false, partsEvery: 3);
+                    b = OccupiedRootBench.Build(shape: "adverse"); fill = new SpeedFill(b);
+                    foreach (string floor in new[] { b.First, b.Second }) Must(fill.Commit(fill.Replace(floor, fill.Sites(floor))), "content");
+                    Second("content_full", 0, b, false);
+                    Root("content_full", 0, b);
+                    Play("content_full", b, 6, false, partsEvery: 3);
+                    Play("content_full_parties", b, 40, true, partsEvery: 20);
+                });
+                // Stored items alone: the full layout, then storage filled in steps to the record cap.
+                Guard("stored", () => {
+                    foreach (int target in new[] { 0, 30, 60, 90, int.MaxValue })
+                    {
+                        var b = OccupiedRootBench.Build(shape: "adverse"); var fill = new SpeedFill(b);
+                        fill.Fill(target);
+                        string name = "stored_" + (target == int.MaxValue ? "cap" : target.ToString(CultureInfo.InvariantCulture));
+                        Second(name, 0, b, false);
+                        Root(name, 0, b);
+                        Play(name, b, 6, false, partsEvery: 3);
+                    }
+                });
+                // The full layout with storage at the cap, one finished run and two parties inside.
+                Guard("full", () => {
+                    var b = OccupiedRootBench.Build(shape: "adverse"); var fill = new SpeedFill(b);
+                    fill.Fill(int.MaxValue);
+                    int observed = 0;
+                    while ((b.Execution?.TerminalCount ?? 0) == 0 || Live(b) < b.Inputs.TwoFloor.Capacity)
+                    {
+                        if (++observed > 400) throw new InvalidOperationException("never ready");
+                        Second("full_warmup", observed, b, true);
+                        if (DetachedCanonicalWriteAuthority.FineRetentionDue(b.Live.Session, b.Context, b.Profile)) Root("full_warmup", observed, b);
+                    }
+                    Log($"READY full after {observed} seconds");
+                    Root("full", 0, b);
+                    Play("full", b, 60, true, partsEvery: 15);
+                });
+                Log("FINISHED");
+            }
+        }
+
+        // The storage fill of the step 10 test, without its assertions on limits, so that it also builds on main.
+        sealed class SpeedFill
+        {
+            readonly OccupiedRootBench b;
+            internal SpeedFill(OccupiedRootBench bench) { b = bench; }
+            DetachedCanonicalSpatialSaveState Spatial => b.Live.Validation.State;
+            FineNativeRoomContent.Placement[] Placements => b.Live.Validation.FinePublication.RoomPlacements?.ToArray() ?? Array.Empty<FineNativeRoomContent.Placement>();
+            internal string Room(string floorId) => Spatial.Floors.Single(f => f.FloorInstanceId == floorId).Layout.Rooms.Single().RoomInstanceId;
+//SITES
+//COMMIT
+            int Records()
+            {
+                var v = b.Live.Validation;
+                return v.CorridorContent.Assignments.Length + v.BranchKnowledge.Records.Length + Spatial.LifecycleAndOwnership.Floors.Length +
+                    Spatial.LifecycleAndOwnership.ReturnedContents.Length + Spatial.Floors.Sum(f => 1 + f.Layout.Rooms.Length + f.Layout.Nodes.Length +
+                        f.Layout.Edges.Length + f.FixedStructures.Length + f.RoomContents.Assignments.Length + f.RoomContents.RoomSemantics.Length);
+            }
+
+            // Buy every site on both floors, then swap them into storage until `stored` items are there or the record cap is reached.
+            internal void Fill(int stored)
+            {
+                foreach (string floor in new[] { b.First, b.Second })
+                {
+                    var bought = Commit(Replace(floor, Sites(floor)));
+                    if (!bought.IsSuccess) throw new InvalidOperationException("fill: " + bought.Reason);
+                }
+                for (int round = 0; ; round++)
+                {
+                    int room = Math.Min(b.Profile.Canonical.Spatial.MaximumRecords - Records(), stored - Spatial.LifecycleAndOwnership.ReturnedContents.Length);
+                    if (room <= 0) return;
+                    string floor = round % 2 == 0 ? b.Second : b.First;
+                    var swap = Sites(floor);
+                    var result = Commit(Replace(floor, swap.Take(Math.Min(room, swap.Length)).ToArray()));
+                    if (!result.IsSuccess) throw new InvalidOperationException("fill: " + result.Reason);
+                    if (DetachedCanonicalWriteAuthority.FineRetentionDue(b.Live.Session, b.Context, b.Profile)) b.Transition();
+                }
+            }
+        }
+    }
+
+    public static class FineSpeed
+    {
+        static string Argument(string key)
+        { var a = Environment.GetCommandLineArgs(); int i = Array.IndexOf(a, key); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
+
+        static int Measure()
+        {
+            string project = Argument("-speedProject");
+            if (project != null) Directory.SetCurrentDirectory(project);
+            if (!Application.productName.StartsWith("DL Speed ", StringComparison.Ordinal)) { Debug.LogError("SPEED isolation required"); return 2; }
+            try { new H1F4RecoveryIntegrationTests.Speed(Argument("-speedOut"), Argument("-speedOnly")).Run(); return 0; }
+            catch (Exception error) { Debug.LogError("SPEED " + error); return 1; }
+        }
+
+#if UNITY_EDITOR
+        public static void RunInEditor() => UnityEditor.EditorApplication.Exit(Measure());
+#else
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void RunInPlayer()
+        {
+            if (Argument("-speedOut") == null) return;
+            Measure();
+            System.Diagnostics.Process.GetCurrentProcess().Kill();
+        }
+#endif
+    }
+}
+#endif

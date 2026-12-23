@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 
+import fine_folder_set as folder_set
 import qualification_inputs as inputs
 import storage_budget as budget
 import storage_windows as windows
@@ -21,6 +22,10 @@ SAFE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}')
 SHA256 = re.compile(r'[a-f0-9]{64}')
 RESULT_ROOTS = {'TestResults', 'Builds', 'Logs', 'Temp'}
 RESERVATIONS = ('TestResults/qualification-supervisor-reservation', 'Temp/qualification-supervisor')
+OWNER_SAVE = 'save_primary.json'
+# The files beside a native save's document that make it one folder set. The rollback and candidate files of an
+# interrupted publication (.canonical-write-*) belong to the set too, but older saves also use that name.
+NATIVE_MEMBER = re.compile(r'(.+)\.(?:fine-records|fine-input\.(?:receipt|pending|prepare)|deleting|previous(?:\.receipt)?|opened-backup)', re.I)
 CAMPAIGN_RECORD_ROLES = {
     'campaign.json': {'original-campaign', 'original-verdict'},
     'historical-abandonment.json': {'abandonment-receipt'},
@@ -256,6 +261,43 @@ def project_boundary(path, names=None):
         or ({'assets', 'packages'} <= names and (path / 'Packages/manifest.json').exists()))
 
 
+def owner_save(name):
+    name = name.casefold()
+    return name == OWNER_SAVE or name.startswith(OWNER_SAVE + '.')
+
+
+def native_documents(directory, names):
+    """The documents of the native saves whose receipts, records or tombstone are among these names."""
+    return {directory / match.group(1) for match in map(NATIVE_MEMBER.fullmatch, names) if match}
+
+
+def native_target(target):
+    """Refuse a target that is one part of a native save. The save, its receipts and its records retire together."""
+    require(not any(owner_save(part) for part in target.parts), 'protected-material-path', target)
+    require(not any(NATIVE_MEMBER.fullmatch(part) for part in target.parts), 'part-of-a-native-save', target)
+    if target.parent.is_dir():
+        siblings = {document.name.casefold() for document in native_documents(target.parent, os.listdir(target.parent))}
+        require(target.name.casefold() not in siblings, 'part-of-a-native-save', target)
+
+
+def native_sets(target, inventory):
+    """Every native save inside a target must be complete: its document present and every file verified."""
+    directories = {}
+    for name in inventory:
+        path = target / name
+        directories.setdefault(path.parent, []).append(path.name)
+    for directory, names in directories.items():
+        for document in sorted(native_documents(directory, names)):
+            native_identity(document)
+
+
+def native_identity(document):
+    try:
+        return folder_set.FolderSet(document).verify()['identity']
+    except folder_set.Refused as error:
+        raise ValueError(f'incomplete-or-unverified-native-save: {document}: {error}') from error
+
+
 def snapshot(target, git_worktree=False, locked_files=None):
     items = {}
     locked_files = locked_files or {}
@@ -268,7 +310,7 @@ def snapshot(target, git_worktree=False, locked_files=None):
         require((git_worktree and name == '.git' and path.is_file())
                 or '.git' not in (part.casefold() for part in path.relative_to(target).parts),
                 'nested-git-metadata', path)
-        require(path.name.casefold() != 'save_primary.json' and
+        require(not owner_save(path.name) and
                 (git_worktree or 'qualification-supervisor-reservation' not in path.parts),
                 'protected-material-path', path)
         item = items[name] = inspect(path, locked_stream=locked_files.get(path))
@@ -286,8 +328,18 @@ def references(rows, targets=()):
         path = path_at(row['path'])
         require(path.is_file() and not any(overlap(path, target) for target in targets),
                 'missing-or-retiring-dependency', path)
-        require(SHA256.fullmatch(row['sha256']) and digest(path) == row['sha256'],
-                'dependency-drift', path)
+        is_native = path in native_documents(path.parent, os.listdir(path.parent))
+        if 'folder_set_identity' in row:
+            # A native save is retained as its whole folder set, not as one file.
+            require('sha256' not in row, 'ambiguous-dependency-identity', path)
+            require(not any(target.parent == path.parent and target.name.casefold().startswith(path.name.casefold() + '.')
+                            for target in targets), 'missing-or-retiring-dependency', path)
+            require(SHA256.fullmatch(row['folder_set_identity']) and native_identity(path) == row['folder_set_identity'],
+                    'dependency-drift', path)
+        else:
+            require(not is_native, 'native-save-needs-folder-set-identity', path)
+            require(SHA256.fullmatch(row['sha256']) and digest(path) == row['sha256'],
+                    'dependency-drift', path)
         require(row.get('role'), 'dependency-role-required', path)
 
 
@@ -342,6 +394,7 @@ def check_entries(manifest, now):
         require(not any(part.casefold() == '.git' for part in target.parts)
                 and not Path(__file__).is_relative_to(target)
                 and not Path.cwd().is_relative_to(target), 'protected-execution-path', target)
+        native_target(target)
         require(entry.get('owner', '').strip()
                 and entry['owner'].strip().casefold() not in {'unknown', 'uncertain', 'unverified'}
                 and all(entry.get(key, '').strip() for key in (
@@ -408,6 +461,7 @@ def seal(manifest, now):
             source_check(entry, project, target)
             entry['snapshot'] = snapshot(target, entry['kind'] == 'worktree', locked_files)
             campaign_records(entry, target, entry['snapshot'])
+            native_sets(target, entry['snapshot'])
             entry['logical_bytes'] = sum(item.get('size', 0) for item in entry['snapshot'].values())
     manifest['status'] = 'sealed'
     manifest['sealed_utc'] = now.isoformat()
@@ -472,6 +526,7 @@ def retire(entry, project, target, manifest, sha, authorization, journal, target
             require(not quarantine.exists(), 'quarantine-already-exists', quarantine)
             source_check(entry, project, target)
             require(snapshot(target, is_worktree, locked_files) == entry['snapshot'], 'target-drift', target)
+            native_sets(target, entry['snapshot'])
             state = dict(sha256=sha, path=str(target), id=entry['id'], kind=entry['kind'],
                          quarantine=str(quarantine), reason=entry['reason'], retained=entry['retained'],
                          dependency_disposition=entry['dependency_disposition'],

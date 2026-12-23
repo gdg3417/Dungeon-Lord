@@ -19,6 +19,15 @@ If readiness relies on a [combined regression assessment](qualification-supervis
 
 Prefer existing qualification tools, approved fixtures and established launch flows such as PR #249's scenario launcher. Use representative starting states. Where the approved preparation authority can safely lease or otherwise isolate multiple scenarios on one product, reuse the sealed exact-source build or its hash-matched copy. Verify the artifact file-set, product identity and each scenario's starting save identity and reopen path. Use a distinct product or Editor setup if the required isolation cannot otherwise be established. Keep runtime overrides within approved contracts.
 
+### Native saves are folder sets
+
+A native save (schema 24) is several files that belong together: the save, its receipts and its `.fine-records/` directory. The [native registry](../planning/decisions/phase-8-fine-native-registry.md#native-root-format-v2) defines the set. These rules apply to every native scenario, fixture and backup.
+
+- **Copy the whole set, with the game closed.** Never copy or restore the save file alone. A save paired with records from another moment is refused.
+- **Starting save identity** is the identity of the folder set, not only the hash of the save file. Record it before the scenario starts with `python -B Tools/Presentation/fine_folder_set.py identity <save>`.
+- **After a reopen,** verify the folder set offline with `python -B Tools/Presentation/fine_folder_set.py verify <save>` and also open the save in the game. The offline check proves that every file is present and unaltered. Only the game proves that the save is fully valid.
+- **Owner backups.** Close the game, then copy the whole folder that contains the save. To restore, close the game and put the whole folder back.
+
 Codex handles technical preparation, diagnosis and routine process management. The owner receives ready-to-launch scenarios and does not need to edit JSON, move saves, change configuration, run terminal commands or create routine test conditions. Report a specific preparation gap for review when the existing authorities cannot safely establish the case. Use existing launchers within their documented scopes.
 
 When UAT finds a defect and the intended behavior is established, Codex corrects and requalifies it through the [autonomous workflow](qualification-supervisor.md#autonomous-execution-and-review-checkpoints). Ask the owner for a decision when the behavior is materially ambiguous. Retain prior verdicts and send the corrected scenario through the applicable review before renewed acceptance. Record why an unrelated technical correction leaves existing acceptance applicable.
@@ -46,7 +55,7 @@ Maintain a per-PR artifact inventory in the evidence packet or preparation manif
 
 | Field | Record |
 | --- | --- |
-| Path or identity | Exact absolute path or product/save/process identity |
+| Path or identity | Exact absolute path or product/save/process identity. A native save is one entry for its whole folder set |
 | Owner | Codex, the qualification supervisor, an existing approved launcher, or owner-held |
 | Purpose | Scenario, qualified build, active session, raw evidence, sanitized evidence, soak fixture directory, or other use |
 | Source | Qualified source/build identity and fixture origin where applicable |

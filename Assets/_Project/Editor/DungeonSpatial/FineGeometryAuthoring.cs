@@ -62,9 +62,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             if (retreat.Length != 1)
                 throw new InvalidDataException("fine.authoring.invalid_retreat_policy_count");
             ReadPolicy(retreat[0]);
-            var retention = content.Where(row => row.Kind == FineRetentionPolicy.RowKind).ToArray();
-            if (retention.Length != 1 || retention[0].Id != FineRetentionPolicy.RowId)
-                throw new InvalidDataException("fine.authoring.invalid_retention_policy_count");
             return ProductionSpatialGeneratedSetParser.SerializeCanonical(new Export
             {
                 SourceSha256 = SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(csv)),
@@ -84,7 +81,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 case "Actor": count = 5; break;
                 case "Trigger": count = 2; break;
                 case "RetreatPolicy": count = 1; break;
-                case "RetentionPolicy": count = 2; break;
                 case "Monster":
                 case "Trap":
                 case "Loot": count = 6; break;
@@ -129,13 +125,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
 
         internal static FineRetreatPolicy ReadVerifiedRetreatPolicy(byte[] source, byte[] exported) =>
             ReadPolicy(ReadVerifiedRows(source, exported).Single(row => row.Kind == "RetreatPolicy"));
-
-        // The version-bound retention threshold, read from the verified export under the production limits.
-        internal static FineRetentionPolicy ReadVerifiedRetentionPolicy(byte[] source, byte[] exported, SpatialSerializedInputLimits limits)
-        {
-            ReadVerifiedRows(source, exported);
-            return FineRetentionPolicy.Read(exported, limits);
-        }
 
         private static FineRetreatPolicy ReadPolicy(Row row)
         {

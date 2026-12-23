@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -10,14 +9,12 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    // Native retention (2026-12-16). JsonUtility text is not an exact codec: it can move a double by one
-    // unit in the last place, and it never writes a non-serialized member. Re-encoding with the same codec
-    // cannot see either loss. The occupied root therefore carries the exact bits of every serialized
-    // floating-point value beside the text, and it compares live and restored runtimes with a walk over
-    // every instance field that does not depend on any codec.
+    // The classification of every runtime field and the codec-independent comparison (root format revision 2,
+    // 4.5). Re-encoding with the same codec cannot see a loss that codec makes, so capture, admission and the
+    // independent proof also compare live and restored runtimes with this walk over every instance field.
+    // fine.codec.v1 writes the exact values; the generator reads its field roles from here.
     internal static class FineExactRuntime
     {
-        internal const string Invalid = "fine.root.occupied_invalid";
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private const int MaximumDepth = 64;
 
@@ -29,17 +26,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             new Dictionary<(Type, string), string>
             {
                 [(typeof(SaveData), nameof(SaveData.validatedCanonicalSpatialState))] =
-                    "Own text section of the runtime record; restored and re-bound with its aliases.",
+                    "Written by the codec at its own position; its two aliases are re-bound on decode.",
                 [(typeof(SaveData), nameof(SaveData.canonicalSpatialAuthority))] =
-                    "Alias of validatedCanonicalSpatialState.Authority; RecordRuntime refuses a runtime where it is not.",
+                    "Alias of validatedCanonicalSpatialState.Authority; capture refuses a runtime where it is not.",
                 [(typeof(SaveData), nameof(SaveData.spatialFloors))] =
-                    "Alias of validatedCanonicalSpatialState.Floors; RecordRuntime refuses a runtime where it is not.",
-                [(typeof(SaveData), nameof(SaveData.corridorContent))] = "Own text section, canonicalized on restore.",
-                [(typeof(SaveData), nameof(SaveData.sharedBranchKnowledge))] = "Own text section of the runtime record.",
-                [(typeof(SaveData), nameof(SaveData.sharedFloorKnowledge))] = "Own text section of the runtime record.",
+                    "Alias of validatedCanonicalSpatialState.Floors; capture refuses a runtime where it is not.",
+                [(typeof(SaveData), nameof(SaveData.corridorContent))] = "Written by the codec; capture refuses noncanonical content.",
+                [(typeof(SaveData), nameof(SaveData.sharedBranchKnowledge))] = "Written by the codec at its own position.",
+                [(typeof(SaveData), nameof(SaveData.sharedFloorKnowledge))] = "Written by the codec at its own position.",
             };
 
-        // Non-serialized runtime members a coordinator runtime never holds. RecordRuntime refuses a runtime
+        // Non-serialized runtime members a coordinator runtime never holds. Capture refuses a runtime
         // where any is present, and the comparison requires both sides absent.
         internal static readonly IReadOnlyDictionary<(Type Owner, string Field), string> Absent =
             new Dictionary<(Type, string), string>
@@ -47,9 +44,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 [(typeof(SaveData), nameof(SaveData.livingDungeon))] =
                     "The living dungeon belongs to the host save.",
                 [(typeof(SaveData), nameof(SaveData.monsterContinuity))] =
-                    "The coordinator's condition is the envelope's continuity section.",
+                    "The coordinator's condition is the root's own continuity record.",
                 [(typeof(SaveData), nameof(SaveData.trapApparatus))] =
-                    "The coordinator's apparatus is the envelope's apparatus section.",
+                    "The coordinator's apparatus is the root's own apparatus record.",
                 [(typeof(SaveData), nameof(SaveData.timeProvenance))] =
                     "Time provenance belongs to the host save, never to a coordinator.",
             };
@@ -81,7 +78,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             };
 
         private static readonly Dictionary<Type, FieldInfo[]> AllFields = new Dictionary<Type, FieldInfo[]>();
-        private static readonly Dictionary<Type, FieldInfo[]> SerializedFields = new Dictionary<Type, FieldInfo[]>();
 
         // Every instance field, base type first, then declaration order (metadata token).
         internal static FieldInfo[] Fields(Type type)
@@ -116,164 +112,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static bool IsElement(Type element) =>
             !element.IsArray && !(element.IsGenericType && element.GetGenericTypeDefinition() == typeof(List<>)) && IsSerializedType(element);
-
-        private static FieldInfo[] Serialized(Type type)
-        {
-            lock (SerializedFields)
-            {
-                if (SerializedFields.TryGetValue(type, out var known)) return known;
-                var fields = Fields(type).Where(IsSerialized).ToArray();
-                SerializedFields.Add(type, fields);
-                return fields;
-            }
-        }
-
-        // ---- Exact values: floating-point bits and nulls ----------------------------------------
-
-        // JsonUtility text loses two things a live runtime holds: the last bit of some doubles, and every
-        // null string, array, list or class member below the top level (it writes "" or an empty value and
-        // reads back a non-null one). The exact table carries the bits of every serialized floating-point
-        // value and one flag for every serialized reference position that is null in the live runtime.
-        internal sealed class Table
-        {
-            internal readonly long[] Floats;
-            internal readonly bool[] Nulls;
-            internal Table(long[] floats, bool[] nulls)
-            {
-                Floats = floats ?? throw new InvalidDataException(Invalid);
-                Nulls = nulls ?? throw new InvalidDataException(Invalid);
-            }
-        }
-
-        // The exact table of `decoded` (a fresh decode of the text), taken from `live` along the decoded shape,
-        // which the same text always reproduces, so collection and application align exactly.
-        internal static Table Collect(IEnumerable<(object Decoded, object Live)> roots)
-        {
-            var cursor = new Cursor(null);
-            foreach (var root in roots) if (root.Decoded != null) cursor.Visit(root.Decoded, root.Live, root.Live != null, root.Decoded.GetType(), 0);
-            return new Table(cursor.Floats.ToArray(), cursor.Nulls.ToArray());
-        }
-
-        internal static void Apply(IEnumerable<object> roots, Table table)
-        {
-            var cursor = new Cursor(table ?? throw new InvalidDataException(Invalid));
-            foreach (var root in roots) if (root != null) cursor.Visit(root, null, false, root.GetType(), 0);
-            if (cursor.NextFloat != table.Floats.Length || cursor.NextNull != table.Nulls.Length) throw new InvalidDataException(Invalid);
-        }
-
-        // Makes a codec copy exact: `decoded` becomes field-for-field equal to `live` (bits and nulls).
-        internal static void Exact(IEnumerable<(object Decoded, object Live)> roots)
-        {
-            var pairs = roots.ToArray();
-            Apply(pairs.Select(pair => pair.Decoded), Collect(pairs));
-        }
-
-        internal static void Write(BinaryWriter writer, Table table)
-        {
-            writer.Write(table.Floats.Length);
-            foreach (long value in table.Floats) writer.Write(value);
-            writer.Write(table.Nulls.Length);
-            var packed = new byte[(table.Nulls.Length + 7) / 8];
-            for (int i = 0; i < table.Nulls.Length; i++) if (table.Nulls[i]) packed[i >> 3] |= (byte)(1 << (i & 7));
-            writer.Write(packed);
-        }
-
-        internal static Table Read(BinaryReader reader, int maximumBytes)
-        {
-            int count = reader.ReadInt32();
-            if (count < 0 || count > maximumBytes / sizeof(long)) throw new InvalidDataException(Invalid);
-            var floats = new long[count];
-            for (int i = 0; i < count; i++) floats[i] = reader.ReadInt64();
-            int flags = reader.ReadInt32();
-            if (flags < 0 || flags > maximumBytes * 8L) throw new InvalidDataException(Invalid);
-            byte[] packed = reader.ReadBytes((flags + 7) / 8);
-            if (packed.Length != (flags + 7) / 8) throw new EndOfStreamException();
-            // Padding bits must be clear, so one table has one encoding.
-            if (flags % 8 != 0 && (packed[packed.Length - 1] >> (flags % 8)) != 0) throw new InvalidDataException(Invalid);
-            var nulls = new bool[flags];
-            for (int i = 0; i < flags; i++) nulls[i] = (packed[i >> 3] & (1 << (i & 7))) != 0;
-            return new Table(floats, nulls);
-        }
-
-        private static bool IsReference(Type type) =>
-            type == typeof(string) || type.IsArray || !type.IsValueType && !typeof(UnityEngine.Object).IsAssignableFrom(type);
-
-        private sealed class Cursor
-        {
-            private readonly Table apply;
-            internal readonly List<long> Floats = new List<long>();
-            internal readonly List<bool> Nulls = new List<bool>();
-            internal int NextFloat, NextNull;
-
-            internal Cursor(Table apply) { this.apply = apply; }
-
-            private long TakeFloat()
-            {
-                if (NextFloat >= apply.Floats.Length) throw new InvalidDataException(Invalid);
-                return apply.Floats[NextFloat++];
-            }
-
-            private bool TakeNull()
-            {
-                if (NextNull >= apply.Nulls.Length) throw new InvalidDataException(Invalid);
-                return apply.Nulls[NextNull++];
-            }
-
-            // Returns the value to store back: value types are copied, and a reference position the live
-            // runtime holds as null is restored to null.
-            internal object Visit(object decoded, object live, bool liveKnown, Type type, int depth)
-            {
-                if (depth > MaximumDepth) throw new InvalidDataException(Invalid);
-                if (type == typeof(double))
-                {
-                    if (apply != null) return BitConverter.Int64BitsToDouble(TakeFloat());
-                    Floats.Add(BitConverter.DoubleToInt64Bits(live is double exact ? exact : (double)decoded));
-                    return decoded;
-                }
-                if (type == typeof(float))
-                {
-                    if (apply != null) return BitConverter.Int32BitsToSingle(unchecked((int)TakeFloat()));
-                    Floats.Add(BitConverter.SingleToInt32Bits(live is float exact ? exact : (float)decoded));
-                    return decoded;
-                }
-                if (decoded == null || type.IsPrimitive || type.IsEnum || typeof(UnityEngine.Object).IsAssignableFrom(type)) return decoded;
-                // Below the top level, every serialized reference position carries a null flag. The roots
-                // themselves are present or absent through their own record sections.
-                if (depth > 0 && IsReference(type))
-                {
-                    // Collection never changes the decoded shape; application then walks the same shape.
-                    if (apply == null)
-                    {
-                        bool liveNull = liveKnown && live == null;
-                        Nulls.Add(liveNull);
-                        if (liveNull) return decoded;
-                    }
-                    else if (TakeNull()) return null;
-                }
-                if (type == typeof(string)) return decoded;
-                if (decoded is IList list && (type.IsArray || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)))
-                {
-                    var element = type.IsArray ? type.GetElementType() : type.GetGenericArguments()[0];
-                    var other = live as IList;
-                    bool aligned = other != null && other.Count == list.Count;
-                    for (int i = 0; i < list.Count; i++)
-                    {
-                        var value = Visit(list[i], aligned ? other[i] : null, aligned, element, depth + 1);
-                        if (!ReferenceEquals(value, list[i]) || element.IsValueType) list[i] = value;
-                    }
-                    return decoded;
-                }
-                if (depth > 0 && !IsSerializedType(type)) return decoded;
-                bool same = live != null && live.GetType() == decoded.GetType();
-                foreach (var field in Serialized(type))
-                {
-                    var current = field.GetValue(decoded);
-                    var value = Visit(current, same ? field.GetValue(live) : null, same, field.FieldType, depth + 1);
-                    if (field.FieldType.IsValueType || !ReferenceEquals(value, current)) field.SetValue(decoded, value);
-                }
-                return decoded;
-            }
-        }
 
         // ---- Codec-independent comparison -------------------------------------------------------
 

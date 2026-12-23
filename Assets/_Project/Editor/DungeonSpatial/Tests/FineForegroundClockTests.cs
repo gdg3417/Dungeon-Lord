@@ -10,19 +10,13 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     public sealed class FineForegroundClockTests
     {
         [Test]
-        public void NativeReferenceWireRoundTripsOwedWorkAndOrderedSameTimeCommands()
+        public void NativeReferenceWireRoundTripsOwedWorkExactly()
         {
             string root = new string('a', 64), context = new string('b', 64), confirmed = new string('c', 64);
             var limits = new SpatialSerializedInputLimits(4096, 512, 8, 1024, 4);
-            var start = new FineOuterTime(1000, 0);
-            var observedWall = new UnixTimePoint(100, 46321);
-            var inputs = new[] {
-                FineForegroundReference.RecordedInput.Admit(start, root, 1),
-                FineForegroundReference.RecordedInput.Admit(start, confirmed, 2),
-                FineForegroundReference.RecordedInput.Observe(start, context, 1283, observedWall)
-            };
             var processed = new FineOuterTime(1282, 843);
-            var value = FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1282, inputs, limits);
+            var boundary = new FineForegroundReference.RootBoundary(7, 1283, processed, new UnixTimePoint(100, 46321));
+            var value = FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1282, limits, boundary);
             byte[] bytes = value.Encode(limits);
             Assert.That(FineForegroundReference.TryDecode(bytes, limits, out var decoded), Is.True);
             Assert.That(decoded.RootIdentity, Is.EqualTo(root));
@@ -31,19 +25,13 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(decoded.ProcessedThrough, Is.EqualTo(processed));
             Assert.That(decoded.AcceptedThrough, Is.EqualTo(1283));
             Assert.That(decoded.ClosedThrough, Is.EqualTo(1282));
-            Assert.That(decoded.Inputs.Select(input => input.Sequence), Is.EqualTo(new[] { 1, 2, 0 }));
-            Assert.That(decoded.Inputs[2].WallEndpoint, Is.EqualTo(observedWall));
             CollectionAssert.AreEqual(bytes, decoded.Encode(limits));
             Assert.That(FineForegroundReference.TryDecode(bytes.Append((byte)0).ToArray(), limits, out _), Is.False);
             Assert.That(FineForegroundReference.TryDecode(bytes.Take(bytes.Length - 1).ToArray(), limits, out _), Is.False);
             Assert.That(FineForegroundReference.TryDecode(bytes,
                 new SpatialSerializedInputLimits(bytes.Length - 1, 512, 8, 1024, 4), out _), Is.False);
-            Assert.That(FineForegroundReference.TryDecode(bytes,
-                new SpatialSerializedInputLimits(4096, 512, 2, 1024, 4), out _), Is.False);
             Assert.Throws<System.IO.InvalidDataException>(() =>
-                FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1283, inputs, limits));
-            Assert.Throws<System.IO.InvalidDataException>(() =>
-                FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1282, inputs.Reverse(), limits));
+                FineForegroundReference.Create(root, context, confirmed, 1283, processed, 1283, limits, boundary));
         }
 
         [Test]

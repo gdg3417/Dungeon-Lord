@@ -361,11 +361,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 if (!StructuralEditService.TryFingerprint(owned.State, limits.Canonical, out var presentationFingerprint))
                     return Failure(invalid);
-                candidate.runHistory.LatestOutcome.PresentationLayoutFingerprint = presentationFingerprint;
+                RecordLayoutFingerprint(candidate, presentationFingerprint);
                 if (!DungeonBuilder.M0.Gameplay.RunSimulation.RunTransientEvidence.TryCorridorFingerprint(
                     candidate.runHistory.LatestOutcome, owned.CorridorContent, limits.Canonical, out var corridorFingerprint))
                     return Failure(invalid);
-                candidate.runHistory.LatestOutcome.PresentationCorridorFingerprint = corridorFingerprint;
+                RecordCorridorFingerprint(candidate, corridorFingerprint);
             }
             catch (Exception error)
             {
@@ -502,76 +502,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 session.PrepareLiveReplacement(snapshot, owned.State, owned.Investment), false, recover: true);
         }
 
-        // Native retention (2026-12-16), carried follow-up 3: reaching the transcript or per-cut work
-        // capacity is a stable, localized refusal that changes nothing, not a generic invalid result.
-        internal const string RetentionCapacityReason = "ui.living.retention_capacity";
-
-        private static string NativeReason(Exception error, string fallback) =>
-            error is InvalidOperationException && error.Message == "fine.foreground.work_exhausted" ||
-            error is System.IO.InvalidDataException && error.Message == FineForegroundReference.CapacityReason
-                ? RetentionCapacityReason : fallback;
-
-        private static NativeCanonicalSaveResult NativeRefusal(Exception error, string fallback) =>
-            new NativeCanonicalSaveResult(NativeReason(error, fallback), null, null, null);
-
-        internal static NativeCanonicalSaveResult AcceptFineBootstrapObservation(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            ForegroundObservation observation)
+        // Buying needs the player's permission check, whichever way the action is saved. Null: allowed.
+        internal static string FineActionRefusal(FineNativeBootstrap.PlayerActionKind kind, byte[] journal, GateEvaluationInput? permission)
         {
-            var lease = session?.NativeFineContinuation;
-            if (context?.IsFineNative != true || observation?.IsIssuedBy(context.FineObservationOwner) != true ||
-                observation.Context != ForegroundObservationContext.EligibleForeground ||
-                lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent ||
-                !observation.MatchesFine(session, lease.Binding.Reference))
-                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            try { return lease.AcceptObservation(observation); }
-            catch (Exception error) { return NativeRefusal(error, RecoveryEpisode.Invalid); }
+            bool buys = kind == FineNativeBootstrap.PlayerActionKind.FloorShell || kind == FineNativeBootstrap.PlayerActionKind.FloorLayout;
+            if (kind == FineNativeBootstrap.PlayerActionKind.RoomContent)
+            {
+                try { buys = DungeonDraftFormat.Parse(journal).Commands.SingleOrDefault()?.FineRoomContent?.Purchases.Length > 0; }
+                catch (Exception error) when (error is ArgumentException || error is IOException || error is InvalidOperationException ||
+                    error is System.IO.InvalidDataException || error is NullReferenceException) { return TransactionalDungeonDraft.InvalidReason; }
+            }
+            if (!buys) return null;
+            if (permission?.ActionType != RestrictedActionType.Purchase) return "gate.error.offline_required";
+            var gate = new RestrictedActionGateService().Evaluate(permission.Value);
+            return gate.Allowed ? null : gate.MessageKey;
         }
 
-        internal static NativeCanonicalSaveResult AdmitFineNativeManual(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
-        {
-            var clock = context?.FineObservationOwner;
-            if (context?.IsFineNative != true || clock?.ForegroundPresentationActive != true ||
-                clock.FineClockFor(session) == null)
-                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            var lease = session?.NativeFineContinuation;
-            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
-                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            try { return lease.AdmitManual(); }
-            catch (Exception error) when (error is System.IO.InvalidDataException || error is InvalidOperationException ||
-                error is ArgumentException || error is OverflowException)
-            { return NativeRefusal(error, RecoveryEpisode.Invalid); }
-        }
-
-        internal static NativeCanonicalSaveResult ConstructFineFloorShell(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            GateEvaluationInput permission)
-        {
-            if (permission.ActionType != RestrictedActionType.Purchase)
-                return new NativeCanonicalSaveResult("gate.error.offline_required", null, null, null);
-            var gate = new RestrictedActionGateService().Evaluate(permission);
-            if (!gate.Allowed) return new NativeCanonicalSaveResult(gate.MessageKey, null, null, null);
-            var lease = session?.NativeFineContinuation;
-            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-            try { return lease.ConstructFloorShell(); }
-            catch (System.IO.InvalidDataException error) { return NativeRefusal(error, error.Message); }
-            catch (InvalidOperationException error) { return NativeRefusal(error, error.Message); }
-            catch (OverflowException) { return new NativeCanonicalSaveResult(FloorConstructionService.InvalidContextReason, null, null, null); }
-        }
-
-        internal static NativeCanonicalSaveResult ActivateFineFloorTwo(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
-        {
-            var lease = session?.NativeFineContinuation;
-            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-            try { return lease.ActivateFloorTwo(); }
-            catch (System.IO.InvalidDataException error) { return NativeRefusal(error, error.Message); }
-            catch (InvalidOperationException error) { return NativeRefusal(error, error.Message); }
-        }
-
+        // The right to continue one opened save. It is current while the document on disk is exactly the one it opened.
         internal sealed class NativeCutLease
         {
             private readonly string path;
@@ -581,16 +528,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             private readonly SaveSpatialMigrationLimitsProfile limits;
             private readonly FineNativeBootstrap.ColdValidation proof;
             private readonly byte[] bytes;
+            // A running dungeon took this save over. The lease still says that the open save is native, but never writes again.
+            private bool ended;
             internal FineSavePublicationBinding Binding { get; }
             internal string Receipt { get; }
+            // The store session lock this session was opened under (root format revision 3, 3.4). Every
+            // publication through the lease requires it still held.
+            internal FineStoreSession Store { get; }
 
             internal NativeCutLease(string path, ISpatialMigrationFileSystem files, DetachedCanonicalSaveSession session,
                 DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] bytes,
-                FineSavePublicationBinding binding, FineAcceptedInputReceipt receipt, FineNativeBootstrap.ColdValidation proof)
+                FineSavePublicationBinding binding, FineAcceptedInputReceipt receipt, FineNativeBootstrap.ColdValidation proof,
+                FineStoreSession store)
             {
-                if (proof?.MatchesCutSource(bytes, context, binding) != true ||
-                    receipt?.Matches(bytes, binding, limits.Canonical.Serialized) != true)
+                if (proof?.Matches(bytes, context, binding) != true ||
+                    receipt?.Matches(bytes, binding, limits.Canonical.Serialized) != true || store?.Holds(path) != true)
                     throw new InvalidOperationException(FineAcceptedInputReceipt.Invalid);
+                Store = store;
                 this.path = path;
                 this.files = files;
                 this.session = session;
@@ -602,18 +556,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Receipt = SpatialContractSha256.Compute(receipt.Encode());
             }
 
-            internal bool IsCurrent => context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
+            internal bool IsCurrent => !ended && !Store.DungeonRunning && context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) &&
                 ReferenceEquals(session.NativeFineContinuation, this) && session.GetCurrentBytes().AsSpan().SequenceEqual(bytes) &&
                 ExactCompleteSaveAtomicPersistence.HasExactFinePredecessor(path, files, bytes, Receipt,
                     limits.Canonical.Serialized.MaximumCollectionRecords);
-
-            internal bool CanReplay(int run) => proof.CanReplay(run);
-
-            // The run was completed before the latest occupied root: its report is kept, its playback is not.
-            internal bool ReplayRetired(int run) => proof.ReplayRetired(run);
-
-            internal FineNativeBootstrap.ColdValidation.CompletedReplay OpenReplay(DetachedCanonicalSaveSession actualSession, int run) =>
-                ReferenceEquals(actualSession, session) && IsCurrent ? proof.OpenCompletedReplay(run) : null;
 
             internal bool MatchesWriter(string actualPath, ISpatialMigrationFileSystem actualFiles,
                 DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
@@ -624,105 +570,46 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal NativeFineRoomDraft OpenRoomDraft() => IsCurrent
                 ? new NativeFineRoomDraft(path, files, session, context, limits) : null;
 
-            internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) =>
-                IsCurrent ? proof.PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
+            internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) => IsCurrent
+                ? proof.Run().PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
 
-            internal NativeCanonicalSaveResult TransitionEmptyRoot()
+            // One player action while the dungeon is not running. It is applied to a copy, saved and written exactly as
+            // the running dungeon does it. A refusal throws a stable reason with nothing written.
+            internal NativeCanonicalSaveResult Commit(FineNativeBootstrap.PlayerActionKind kind, byte[] journal)
             {
-                if (OpenFineStarterDraft(path, files, session, context, limits).HasRetainedEvidence ||
-                    OpenFineRoomContentDraft(path, files, session, context, limits).HasRetainedEvidence ||
-                    OpenFineFloorLayoutDraft(path, files, session, context, limits).HasRetainedEvidence)
-                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
-                var next = proof.CreateEmptyTransition();
-                return PublishFineBootstrap(path, files, bytes, next, context, limits, this);
+                if (!Store.Holds(path)) return new NativeCanonicalSaveResult(FineStoreReason.InUse, null, null, null);
+                if (!(files is IFineStoreFileSystem store)) return new NativeCanonicalSaveResult(FineStoreReason.DurabilityUnavailable, null, null, null);
+                if (!TryBegin(out var receipt, out var validated)) return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
+                var dungeon = proof.Run();
+                dungeon.Apply(kind, journal, () => validated);
+                var saved = dungeon.BuildSave(receipt, Binding.AccountedWall, limits, () => { });
+                var writer = new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(path, store, Store, context.FineRootLimits.Store,
+                    context.Limits.Serialized, receipt, Binding, FineNativeBootstrap.RecordNames(bytes, context));
+                var outcome = writer.Write(saved);
+                return outcome == TimedSaveOutcome.Done
+                    ? OpenVerifiedFinePublication(path, files, context, limits, saved.Document, saved.Validated, saved.Reloaded, Store)
+                    : new NativeCanonicalSaveResult(outcome == TimedSaveOutcome.Failed ? AtomicSaveFailedReason : RecoveryRequiredReason, null, null, null);
             }
 
-            // Publish a verified occupied root by compare-and-swap on this exact head.
-            // A transition proven against an earlier head is stale and is refused.
-            internal NativeCanonicalSaveResult TransitionOccupiedRoot(FineNativeBootstrap.OccupiedRootTransition transition)
+            private bool TryBegin(out FineAcceptedInputReceipt receipt, out DetachedCompleteSaveValidationResult validated)
             {
-                if (transition?.Proves(bytes) != true || !IsCurrent)
-                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-                if (OpenFineStarterDraft(path, files, session, context, limits).HasRetainedEvidence ||
-                    OpenFineRoomContentDraft(path, files, session, context, limits).HasRetainedEvidence ||
-                    OpenFineFloorLayoutDraft(path, files, session, context, limits).HasRetainedEvidence)
-                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
-                return PublishFineBootstrap(path, files, bytes, transition.Candidate, context, limits, this, transition.Evidence);
+                validated = null;
+                receipt = ended || Store.DungeonRunning ? null : ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(path, files);
+                if (receipt == null || SpatialContractSha256.Compute(receipt.Encode()) != Receipt) return false;
+                validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(bytes, context, proof);
+                return validated.IsValid;
             }
 
-            internal NativeCanonicalSaveResult AcceptObservation(ForegroundObservation observation)
+            // The running dungeon of this exact head (timed saves, 2026-12-22). It is the only writer of the open save from
+            // here on: this lease ends before its threads start, and does not come back. Opening the save again gives a new one.
+            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock)
             {
-                var continuation = proof.AcceptObservation(observation, Binding.AccountedWall, out var next);
-                return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
-                    PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
-            }
-
-            internal NativeCanonicalSaveResult AdmitManual()
-            {
-                var continuation = proof.AdmitManual(out var next);
-                return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
-                    PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
-            }
-
-            internal NativeCanonicalSaveResult ConstructFloorShell()
-            {
-                var continuation = proof.ConstructFloorShell(out var next);
-                return PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
-            }
-
-            internal NativeCanonicalSaveResult ActivateFloorTwo()
-            {
-                var continuation = proof.ActivateFloorTwo(out var next);
-                return PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
-            }
-
-            internal NativeCanonicalSaveResult CommitContentOrLayout(byte[] acknowledged, bool layout)
-            {
-                if (!IsCurrent) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-                byte[] next;
-                var continuation = layout ? proof.PublishFloorLayout(acknowledged, out next) : proof.CommitRoomDraft(acknowledged, out next);
-                return next == null ? new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null) :
-                    PublishFineBootstrap(path, files, bytes, next, context, limits, this, continuation);
-            }
-
-            internal PendingNativeFineCut Prepare(string actualPath, ISpatialMigrationFileSystem actualFiles,
-                DetachedCanonicalSaveSession actualSession, DetachedCurrentTargetValidationContext actualContext,
-                SaveSpatialMigrationLimitsProfile actualLimits)
-            {
-                if (!MatchesWriter(actualPath, actualFiles, actualSession, actualContext, actualLimits) || !IsCurrent)
-                    return null;
-                var work = proof.PrepareCut();
-                return work == null ? null : new PendingNativeFineCut(this, work);
-            }
-
-            internal NativeCanonicalSaveResult Publish(FineNativeBootstrap.ColdValidation.RetainedCut cut)
-            {
-                if (cut.Evidence == null || !cut.BelongsTo(proof) || !IsCurrent)
-                    return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
-                return PublishFineBootstrap(path, files, bytes, cut.Candidate, context, limits, this, cut.Evidence);
-            }
-        }
-
-        internal sealed class PendingNativeFineCut
-        {
-            private readonly NativeCutLease lease;
-            private readonly FineNativeBootstrap.ColdValidation.RetainedCut work;
-            private bool consumed;
-
-            internal PendingNativeFineCut(NativeCutLease lease, FineNativeBootstrap.ColdValidation.RetainedCut work)
-            {
-                this.lease = lease;
-                this.work = work;
-            }
-
-            internal bool Continue(int grant) => !consumed && work.Continue(grant);
-
-            internal NativeCanonicalSaveResult Publish()
-            {
-                if (consumed) return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
-                if (work.Evidence == null) return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-                consumed = true;
-                return lease.Publish(work);
+                if (!IsCurrent || !(files is IFineStoreFileSystem store) || !TryBegin(out var receipt, out var validated)) return null;
+                var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding,
+                    FineNativeBootstrap.RecordNames(bytes, context), validated);
+                ended = true;
+                live.Start();
+                return live;
             }
         }
 
@@ -736,96 +623,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 ? view : null;
         }
 
-        internal static FineNativeBootstrap.ColdValidation.CompletedReplay OpenFineCompletedReplay(
-            DetachedCanonicalSaveSession session, int run) => session?.NativeFineContinuation?.OpenReplay(session, run);
+        // The completed run's presentation fingerprints, written through the latest outcome. After AppendOutcome
+        // that is the last history entry itself, and the occupied root's conditional alias keeps it one object.
+        internal static void RecordLayoutFingerprint(SaveData candidate, string fingerprint) =>
+            candidate.runHistory.LatestOutcome.PresentationLayoutFingerprint = fingerprint;
 
-        internal static NativeCanonicalSaveResult TransitionEmptyFineRoot(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
-        {
-            var lease = session?.NativeFineContinuation;
-            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-            try { return lease.TransitionEmptyRoot(); }
-            catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
-                error is InvalidOperationException || error is OverflowException)
-            { return NativeRefusal(error, RecoveryEpisode.Invalid); }
-        }
-
-        // Inactive in production: the native successor has no production caller.
-        internal static NativeCanonicalSaveResult TransitionOccupiedFineRoot(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            FineNativeBootstrap.OccupiedRootTransition transition)
-        {
-            var lease = session?.NativeFineContinuation;
-            if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-            try { return lease.TransitionOccupiedRoot(transition); }
-            catch (Exception error) when (error is System.IO.IOException || error is System.IO.InvalidDataException || error is ArgumentException ||
-                error is InvalidOperationException || error is OverflowException)
-            { return NativeRefusal(error, RecoveryEpisode.Invalid); }
-        }
-
-        // Native retention (2026-12-16). Read-only: whether the committed head is due a verified occupied
-        // root under the version-bound retention policy. It changes nothing and never gates admission or
-        // elapsed time; a due root is still published only after independent verification.
-        internal static bool FineRetentionDue(DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context,
-            SaveSpatialMigrationLimitsProfile limits)
-        {
-            var reference = session?.NativeFineContinuation?.Binding?.Reference;
-            if (reference == null || context?.IsFineNative != true) return false;
-            var serialized = limits.Canonical.Serialized;
-            return FineRetentionPolicy.Read(context.GetFineManifest(), serialized)
-                .IsDue(reference.Inputs.Count, reference.Encode(serialized).Length);
-        }
-
-        internal static PendingNativeFineCut PrepareFineNativeCut(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
-            session?.NativeFineContinuation?.Prepare(path, files, session, context, limits);
-
-        internal static NativeCanonicalSaveResult ProcessFineNativeCut(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
-        {
-            if (session?.NativeFineContinuation != null)
-            {
-                try
-                {
-                    var cut = PrepareFineNativeCut(path, files, session, context, limits);
-                    if (cut == null) return new NativeCanonicalSaveResult(RecoveryRequiredReason, null, null, null);
-                    while (!cut.Continue(64)) { }
-                    return cut.Publish();
-                }
-                catch (Exception error) { return NativeRefusal(error, RecoveryEpisode.Invalid); }
-            }
-            if (context?.IsFineNative != true || session == null)
-                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            var validated = session.ValidateForegroundPredecessor(context, out var owned);
-            if (owned == null || validated.FinePublication == null)
-                return new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null);
-            try
-            {
-                var prior = session.GetCurrentBytes();
-                var next = FineNativeBootstrap.Advance(prior, validated.FinePublication, context);
-                return next == null ? new NativeCanonicalSaveResult(RecoveryEpisode.Invalid, null, null, null) :
-                    PublishFineBootstrap(path, files, prior, next, context, limits);
-            }
-            catch (Exception error) { return NativeRefusal(error, RecoveryEpisode.Invalid); }
-        }
+        internal static void RecordCorridorFingerprint(SaveData candidate, string fingerprint) =>
+            candidate.runHistory.LatestOutcome.PresentationCorridorFingerprint = fingerprint;
 
         internal static FileDungeonDraftStore OpenFineStarterDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-starter-draft", files, limits,
-                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
-
-        internal static NativeCanonicalSaveResult CommitFineStarterDraft(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            byte[] expectedJournal) => CommitFineDraft(path, files, session, context, limits, expectedJournal,
-                DungeonDraftCommandKind.FineStarter, null);
+                FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
         internal static NativeFineRoomDraft OpenFineRoomEditor(DetachedCanonicalSaveSession session) =>
             session?.NativeFineContinuation?.OpenRoomDraft();
 
-        // The editor stages one canonical content batch. Its acknowledgment is
-        // durable draft evidence and never advances or publishes the live save.
+        // The editor of an open save whose dungeon is not running. It stages one canonical content batch. Its
+        // acknowledgment is durable draft evidence and never advances or publishes the save.
         internal sealed class NativeFineRoomDraft
         {
             private readonly string path;
@@ -875,7 +690,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     journal = new DungeonDraftJournal {
                         FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = SpatialContractSha256.Compute(session.GetCurrentBytes()),
+                        BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context),
                         RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
                     };
                     previous = DungeonDraftFormat.Encode(journal);
@@ -902,7 +717,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var journal = Read(out var acknowledged);
                 if (journal?.Commands.Length != 1)
                     return new NativeCanonicalSaveResult(Reason ?? TransactionalDungeonDraft.PendingReason, null, null, null);
-                var result = CommitFineRoomContentDraft(path, files, session, context, limits, acknowledged, permission);
+                var result = CommitFineAction(path, files, session, context, limits, FineNativeBootstrap.PlayerActionKind.RoomContent,
+                    acknowledged, permission);
                 Reason = result.Reason;
                 return result;
             }
@@ -941,124 +757,83 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static FileDungeonDraftStore OpenFineRoomContentDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-room-content-draft", files, limits,
-                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
-
-        internal static NativeCanonicalSaveResult CommitFineRoomContentDraft(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            byte[] expectedJournal, GateEvaluationInput? purchaseInput) => CommitFineDraft(path, files, session, context, limits,
-                expectedJournal, DungeonDraftCommandKind.FineRoomContent, purchaseInput);
+                FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
         internal static FileDungeonDraftStore OpenFineFloorLayoutDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-floor-layout-draft", files, limits,
-                SpatialContractSha256.Compute(session.GetCurrentBytes()), context.FineRecoveryDigest);
+                FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
-        internal static NativeCanonicalSaveResult CommitFineFloorLayoutDraft(string path, ISpatialMigrationFileSystem files,
+        // One player action on an open save whose dungeon is not running: the room editor, and every other action before
+        // the dungeon is started. An action that carries a draft needs exactly the draft the player acknowledged on disk.
+        internal static NativeCanonicalSaveResult CommitFineAction(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            byte[] expectedJournal, GateEvaluationInput permission) => CommitFineDraft(path, files, session, context, limits,
-                expectedJournal, DungeonDraftCommandKind.FineFloorLayout, permission);
-
-        private static NativeCanonicalSaveResult CommitFineDraft(string path, ISpatialMigrationFileSystem files,
-            DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            byte[] expectedJournal, DungeonDraftCommandKind kind, GateEvaluationInput? purchaseInput)
+            FineNativeBootstrap.PlayerActionKind kind, byte[] expectedJournal = null, GateEvaluationInput? permission = null)
         {
-            if (context?.IsFineNative != true || session == null || expectedJournal == null)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
+            NativeCanonicalSaveResult Refused(string reason) => new NativeCanonicalSaveResult(reason, null, null, null);
+            var lease = session?.NativeFineContinuation;
+            if (context?.IsFineNative != true || lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
+                return Refused(TransactionalDungeonDraft.StaleReason);
             try
             {
-                bool starter = kind == DungeonDraftCommandKind.FineStarter;
-                var lease = session.NativeFineContinuation;
-                DetachedCompleteSaveValidationResult validatedStarter = null;
-                if (starter)
-                {
-                    validatedStarter = session.ValidateForegroundPredecessor(context, out var predecessor);
-                    if (predecessor == null || validatedStarter.FinePublication == null || validatedStarter.State.Floors.Length != 0)
-                        return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-                }
-                else if (lease?.MatchesWriter(path, files, session, context, limits) != true || !lease.IsCurrent)
-                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-                bool layout = kind == DungeonDraftCommandKind.FineFloorLayout;
-                var draft = starter ? OpenFineStarterDraft(path, files, session, context, limits) :
-                    layout ? OpenFineFloorLayoutDraft(path, files, session, context, limits) :
-                    OpenFineRoomContentDraft(path, files, session, context, limits);
-                var acknowledged = draft.Read();
-                if (acknowledged == null || !acknowledged.AsSpan().SequenceEqual(expectedJournal))
-                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.PendingReason, null, null, null);
-                var command = DungeonDraftFormat.Parse(acknowledged).Commands.SingleOrDefault();
-                if (command?.Kind != kind || !command.HasExactPayload)
-                    return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
-                if (layout || command.FineRoomContent?.Purchases.Length > 0)
-                {
-                    if (!purchaseInput.HasValue || purchaseInput.Value.ActionType != RestrictedActionType.Purchase)
-                        return new NativeCanonicalSaveResult("gate.error.offline_required", null, null, null);
-                    var permission = new RestrictedActionGateService().Evaluate(purchaseInput.Value);
-                    if (!permission.Allowed) return new NativeCanonicalSaveResult(permission.MessageKey, null, null, null);
-                }
-                NativeCanonicalSaveResult outcome;
-                if (starter)
-                {
-                    var prior = session.GetCurrentBytes();
-                    var next = FineNativeBootstrap.CommitStarterDraft(prior, validatedStarter.FinePublication, acknowledged, context);
-                    if (next == null) return new NativeCanonicalSaveResult(TransactionalDungeonDraft.InvalidReason, null, null, null);
-                    outcome = PublishFineBootstrap(path, files, prior, next, context, limits);
-                }
-                else outcome = lease.CommitContentOrLayout(acknowledged, layout);
-                if (outcome.IsSuccess) draft.Delete(acknowledged);
-                return outcome;
+                var draft = kind == FineNativeBootstrap.PlayerActionKind.Starter ? OpenFineStarterDraft(path, files, session, context, limits) :
+                    kind == FineNativeBootstrap.PlayerActionKind.FloorLayout ? OpenFineFloorLayoutDraft(path, files, session, context, limits) :
+                    kind == FineNativeBootstrap.PlayerActionKind.RoomContent ? OpenFineRoomContentDraft(path, files, session, context, limits) : null;
+                var acknowledged = draft?.Read();
+                if (draft != null && (acknowledged == null || expectedJournal == null || !acknowledged.AsSpan().SequenceEqual(expectedJournal)))
+                    return Refused(TransactionalDungeonDraft.PendingReason);
+                string refusal = FineActionRefusal(kind, acknowledged, permission);
+                if (refusal != null) return Refused(refusal);
+                var result = lease.Commit(kind, acknowledged);
+                if (result.IsSuccess) draft?.Delete(acknowledged);
+                return result;
             }
-            catch (System.IO.InvalidDataException error)
-            {
-                return NativeRefusal(error, error.Message);
-            }
-            catch (Exception error) { return NativeRefusal(error, TransactionalDungeonDraft.InvalidReason); }
+            catch (Exception error) when (error is System.IO.InvalidDataException || error is InvalidOperationException) { return Refused(error.Message); }
+            catch (Exception) { return Refused(TransactionalDungeonDraft.InvalidReason); }
         }
 
+        // The first document of a new save.
         internal static NativeCanonicalSaveResult PublishFineBootstrapCreation(string path, ISpatialMigrationFileSystem files,
-            byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
-            PublishFineBootstrap(path, files, null, candidate, context, limits);
-
-        private static NativeCanonicalSaveResult PublishFineBootstrap(string path, ISpatialMigrationFileSystem files,
-            byte[] original, byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
-            NativeCutLease prior = null, FineNativeBootstrap.ColdValidation successorProof = null)
+            byte[] candidate, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
+            FineStoreSession store)
         {
             if (context?.IsFineNative != true)
                 return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null);
-            DetachedCompleteSaveValidationResult predecessor = null, successor = null;
-            string reason = ExactCompleteSaveAtomicPersistence.PersistFine(path, files, original, candidate,
-                limits.Canonical.Serialized, Validate, prior?.Receipt);
-            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, successor, successorProof) :
-                new NativeCanonicalSaveResult(reason, null, null, null);
-
-            FineSavePublicationBinding Validate(byte[] bytes)
+            // Root format revision 3, 3.4: nothing writes a native save without its store session lock.
+            if (store?.Holds(path) != true) return new NativeCanonicalSaveResult(FineStoreReason.InUse, null, null, null);
+            if (store.DungeonRunning) return new NativeCanonicalSaveResult(FineStoreReason.DungeonRunning, null, null, null);
+            try { context.BindFineStore(path, files); }
+            catch (ArgumentException) { return new NativeCanonicalSaveResult(RecoveryEpisode.ContextMismatch, null, null, null); }
+            // Creation refuses over an interrupted deletion and over a store that holds files (revision 2, 7.6),
+            // preserving every file.
+            if (files.Exists(FineStorePaths.Tombstone(path)))
+                return new NativeCanonicalSaveResult(FineStoreReason.DeletionPending, null, null, null);
+            if (FineStoreEvidence.Present(path, files))
+                return new NativeCanonicalSaveResult(FineStoreReason.UnresolvedEvidence, null, null, null);
+            FineNativeBootstrap.ColdValidation proof = null;
+            DetachedCompleteSaveValidationResult validated = null;
+            string reason = ExactCompleteSaveAtomicPersistence.CreateFine(path, files, candidate, limits.Canonical.Serialized, bytes =>
             {
-                if (!context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy)) return null;
-                // H1 checks the same exact bytes at several durable boundaries.
-                // Retain at most the two validations owned by this publication.
-                if (bytes.AsSpan().SequenceEqual(candidate))
-                {
-                    if (successor == null)
-                    {
-                        successorProof ??= new FineNativeBootstrap.ColdValidation(candidate, context);
-                        while (!successorProof.Continue(64)) { }
-                        successor = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, successorProof);
-                    }
-                    return successor.FinePublication;
-                }
-                if (original != null && bytes.AsSpan().SequenceEqual(original))
-                    return prior?.Binding ?? (predecessor ??= DetachedCompleteSaveContract.ParseValidateAndRoundTrip(original, context)).FinePublication;
-                return DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context).FinePublication;
-            }
+                if (!context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy) || !bytes.AsSpan().SequenceEqual(candidate)) return null;
+                // H1 checks the same exact bytes at several durable boundaries. One validation serves them all.
+                proof ??= new FineNativeBootstrap.ColdValidation(candidate, context);
+                validated ??= DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, proof);
+                return validated.FinePublication;
+            });
+            return reason == null ? OpenVerifiedFinePublication(path, files, context, limits, candidate, validated, proof, store) :
+                new NativeCanonicalSaveResult(reason, null, null, null);
         }
 
         private static NativeCanonicalSaveResult OpenVerifiedFinePublication(string path, ISpatialMigrationFileSystem files,
             DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, byte[] candidate,
-            DetachedCompleteSaveValidationResult validated, FineNativeBootstrap.ColdValidation proof)
+            DetachedCompleteSaveValidationResult validated, FineNativeBootstrap.ColdValidation proof, FineStoreSession store)
         {
-            if (validated?.FinePublication != null && proof != null &&
+            if (validated?.FinePublication != null && proof != null && store?.Holds(path) == true &&
                 context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy))
             {
                 var durable = ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                    bytes => bytes.AsSpan().SequenceEqual(candidate) ? validated.FinePublication : null, out var active, out var receipt);
+                    bytes => bytes.AsSpan().SequenceEqual(candidate) && FineNativeBootstrap.DiskClosure(bytes, context)
+                        ? validated.FinePublication : null, out var active, out var receipt);
                 if (durable == ExactCompleteSaveAtomicPersistence.FineOpenState.Confirmed)
                 {
                     var reopened = DetachedCanonicalSaveSession.OpenVerifiedFineReadback(active, validated, context, limits);
@@ -1067,7 +842,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     {
                         var session = reopened.Session;
                         session.NativeFineContinuation = new NativeCutLease(path, files, session, context, limits, active,
-                            validated.FinePublication, receipt, proof);
+                            validated.FinePublication, receipt, proof, store);
                         return new NativeCanonicalSaveResult(null, session, validated, runtime);
                     }
                 }
@@ -1076,90 +851,97 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal static NativeCanonicalSaveResult OpenFineBootstrap(string path, ISpatialMigrationFileSystem files,
-            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
         {
-            var opener = new FineColdOpen(path, files, context, limits);
-            while (!opener.Continue(64)) { }
-            return opener.Result;
+            NativeCanonicalSaveResult Refused(string reason) => new NativeCanonicalSaveResult(reason, null, null, null);
+            if (context?.IsFineNative != true) return Refused(RecoveryEpisode.ContextMismatch);
+            // Root format revision 3, 3.4: a session opens a native save only under its store session lock.
+            if (store?.Holds(path) != true) return Refused(FineStoreReason.InUse);
+            if (store.DungeonRunning) return Refused(FineStoreReason.DungeonRunning);
+            try
+            {
+                if (string.IsNullOrEmpty(path) || System.IO.Path.GetFullPath(path) != path ||
+                    !files.IsPathContainedWithoutRedirection(System.IO.Path.GetDirectoryName(path), path)) return Refused(RecoveryRequiredReason);
+                if (files.Exists(path) && IsObsoleteFine(files.ReadAllBytes(path), limits)) return Refused(RecoveryEpisode.ObsoleteDevelopmentSave);
+                // An interrupted deletion is resumable only by the explicit delete or reset workflow, and a
+                // store holding files without its document is unresolved evidence (revision 2, 7.6).
+                if (files.Exists(FineStorePaths.Tombstone(path))) return Refused(FineStoreReason.DeletionPending);
+                if (!files.Exists(path) && FineStoreEvidence.Present(path, files)) return Refused(FineStoreReason.UnresolvedEvidence);
+
+                context.BindFineStore(path, files);
+                // Acquire only the exact receipt-selected bytes. Returning
+                // no validation proof makes the H1 probe read-only.
+                byte[] candidate = null;
+                ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
+                    bytes => { candidate = bytes; return null; }, out _);
+                if (candidate == null) return Refused(RecoveryRequiredReason);
+                var proof = new FineNativeBootstrap.ColdValidation(candidate, context);
+                var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, proof);
+                return OpenVerifiedFinePublication(path, files, context, limits, candidate, validated, proof, store);
+            }
+            catch { return Refused(RecoveryRequiredReason); }
         }
 
-        internal sealed class FineColdOpen
+        private static bool IsObsoleteFine(byte[] bytes, SaveSpatialMigrationLimitsProfile limits)
         {
-            private readonly string path;
-            private readonly ISpatialMigrationFileSystem files;
-            private readonly DetachedCurrentTargetValidationContext context;
-            private readonly SaveSpatialMigrationLimitsProfile limits;
-            private readonly byte[] candidate;
-            private readonly FineNativeBootstrap.ColdValidation reconstruction;
-            internal NativeCanonicalSaveResult Result { get; private set; }
+            var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
+            return ContractJson.TryParse(bytes, limits.Canonical.Serialized, issues, out var root) &&
+                root.Kind == ContractJsonKind.Object && root.Fields.Count >= 3 &&
+                root.Fields[0].Key == "schema" && root.Fields[0].Value.Text == "save_root" &&
+                root.Fields[1].Key == "schemaVersion" && root.Fields[2].Key == "primary" &&
+                root.Fields[2].Value.Kind == ContractJsonKind.Object &&
+                ContractJson.Int(root.Fields[1].Value, out int schema) && schema >= 1 &&
+                schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction;
+        }
 
-            internal FineColdOpen(string path, ISpatialMigrationFileSystem files,
-                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
+        // Folder-set deletion (root format revision 3, section 5). Inactive in PR 1: it has no production caller;
+        // PR 2 wires it to the in-game delete and new-game paths. Owner decision 3: the whole folder set validates
+        // first (the document and its receipts through H1, every referenced record through the disk closure
+        // check), so an invalid or unopenable save is never deleted here and keeps every byte. The caller holds
+        // the store session lock; the deletion releases it before removing the store directory. Returns null on
+        // success, otherwise a stable reason with nothing deleted, or with the tombstone kept for resumption.
+        internal static string DeleteFineFolderSet(string path, ISpatialMigrationFileSystem files,
+            DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
+        {
+            if (!(files is IFineStoreFileSystem fine)) return FineStoreReason.DurabilityUnavailable;
+            if (store?.Holds(path) != true) return FineStoreReason.InUse;
+            if (store.DungeonRunning) return FineStoreReason.DungeonRunning;
+            if (context?.IsFineNative != true || context.FineRootLimits == null || limits == null) return RecoveryEpisode.ContextMismatch;
+            try
             {
-                this.path = path;
-                this.files = files;
-                this.context = context;
-                this.limits = limits;
-                if (context?.IsFineNative != true)
-                {
-                    Fail(RecoveryEpisode.ContextMismatch);
-                    return;
-                }
-                try
-                {
-                    if (string.IsNullOrEmpty(path) || System.IO.Path.GetFullPath(path) != path ||
-                        !files.IsPathContainedWithoutRedirection(System.IO.Path.GetDirectoryName(path), path))
-                    {
-                        Fail(RecoveryRequiredReason);
-                        return;
-                    }
-                    if (files.Exists(path) && IsObsolete(files.ReadAllBytes(path)))
-                    {
-                        Fail(RecoveryEpisode.ObsoleteDevelopmentSave);
-                        return;
-                    }
-
-                    // Acquire only the exact receipt-selected bytes. Returning
-                    // no validation proof makes the H1 probe read-only.
-                    byte[] selected = null;
-                    ExactCompleteSaveAtomicPersistence.RecoverFine(path, files, limits.Canonical.Serialized,
-                        bytes => { selected = bytes; return null; }, out _);
-                    candidate = selected;
-                    if (candidate == null) Fail(RecoveryRequiredReason);
-                    else reconstruction = new FineNativeBootstrap.ColdValidation(candidate, context);
-                }
-                catch { Fail(RecoveryRequiredReason); }
+                if (files.Exists(FineStorePaths.Tombstone(path))) return FineStoreReason.DeletionPending;
+                int evidence = limits.Canonical.Serialized.MaximumCollectionRecords;
+                // Registry line 15: no deletion while an H1 recovery obligation exists.
+                if (ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files, evidence)) return RecoveryRequiredReason;
+                var opened = OpenFineBootstrap(path, files, context, limits, store);
+                if (!opened.IsSuccess) return opened.Reason ?? RecoveryRequiredReason;
+                if (ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files, evidence) ||
+                    !opened.Session.GetCurrentBytes().AsSpan().SequenceEqual(files.ReadAllBytes(path)))
+                    return RecoveryRequiredReason;
+                ExactCompleteSaveAtomicPersistence.DeleteFineFolderSet(path, fine, store, context.FineRootLimits.Store.StoreFiles,
+                    evidence, false);
+                return null;
             }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { return RecoveryRequiredReason; }
+        }
 
-            internal bool Continue(int work)
+        // Finishes a deletion that a crash interrupted. The tombstone records a deletion that was valid when it was
+        // confirmed, so no new validity check runs (revision 3, 5.1 rule 4).
+        internal static string ResumeFineFolderSetDeletion(string path, ISpatialMigrationFileSystem files,
+            FineStoreLimits storeLimits, SaveSpatialMigrationLimitsProfile limits, FineStoreSession store)
+        {
+            if (!(files is IFineStoreFileSystem fine)) return FineStoreReason.DurabilityUnavailable;
+            if (store?.Holds(path) != true) return FineStoreReason.InUse;
+            if (store.DungeonRunning) return FineStoreReason.DungeonRunning;
+            if (storeLimits == null || limits == null) return RecoveryEpisode.ContextMismatch;
+            try
             {
-                if (work <= 0) throw new ArgumentOutOfRangeException(nameof(work));
-                if (Result != null) return true;
-                try
-                {
-                    if (!reconstruction.Continue(work)) return false;
-                    var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(candidate, context, reconstruction);
-                    Result = OpenVerifiedFinePublication(path, files, context, limits, candidate, validated, reconstruction);
-                    return true;
-                }
-                catch { }
-                Fail(RecoveryRequiredReason);
-                return true;
+                if (!files.Exists(FineStorePaths.Tombstone(path))) return RecoveryRequiredReason;
+                ExactCompleteSaveAtomicPersistence.DeleteFineFolderSet(path, fine, store, storeLimits.StoreFiles,
+                    limits.Canonical.Serialized.MaximumCollectionRecords, true);
+                return null;
             }
-
-            private void Fail(string reason) => Result = new NativeCanonicalSaveResult(reason, null, null, null);
-
-            private bool IsObsolete(byte[] bytes)
-            {
-                var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
-                return ContractJson.TryParse(bytes, limits.Canonical.Serialized, issues, out var root) &&
-                    root.Kind == ContractJsonKind.Object && root.Fields.Count >= 3 &&
-                    root.Fields[0].Key == "schema" && root.Fields[0].Value.Text == "save_root" &&
-                    root.Fields[1].Key == "schemaVersion" && root.Fields[2].Key == "primary" &&
-                    root.Fields[2].Value.Kind == ContractJsonKind.Object &&
-                    ContractJson.Int(root.Fields[1].Value, out int schema) && schema >= 1 &&
-                    schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction;
-            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { return RecoveryRequiredReason; }
         }
 
         private DetachedCanonicalWriteResult PrepareAndPersist(string activePath,

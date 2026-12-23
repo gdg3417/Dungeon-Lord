@@ -1,0 +1,63 @@
+// THROWAWAY PROTOTYPE, timed-save design, 2026-12-22. Lives only in a disposable checkout. Never commit to the game.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+
+namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
+{
+    internal sealed partial class FineDetachedForeground
+    {
+        internal int PrototypeEvents;
+        internal double PrototypeMaxEventMs;
+        internal FineForegroundPhase PrototypeMaxPhase;
+
+        // Accept a horizon without copying the state.
+        internal void PrototypeHorizon(long through) { RequireIdle(); confirmed.Clock.Accept(through); }
+
+        // Run owed events in place: no copy per event and no second execution. Returns true once everything up to
+        // the horizon has happened; false when the frame budget ran out part-way.
+        internal bool PrototypeDrain(double budgetMs, bool copy = false)
+        {
+            long start = Stopwatch.GetTimestamp();
+            var state = confirmed; var clock = state.Clock;
+            while (true)
+            {
+                var next = Frontier(state);
+                if (!clock.InProgress.IsInitialized)
+                {
+                    if (!next.HasValue) { clock.TryClose(null, false); return true; }
+                    // With copy: one event-time works on a copy, so a failing event leaves the last good state in place.
+                    if (copy) { state = confirmed.Fork(); clock = state.Clock; }
+                    clock.Begin(next.Value);
+                }
+                if (clock.TryClose(next, false)) { confirmed = state; continue; }
+                long at = Stopwatch.GetTimestamp();
+                if (Apply(state, next.Value)) PrototypeEvents++;
+                long now = Stopwatch.GetTimestamp();
+                double ms = (now - at) * 1000.0 / Stopwatch.Frequency;
+                if (ms > PrototypeMaxEventMs) { PrototypeMaxEventMs = ms; PrototypeMaxPhase = next.Value.Phase; }
+                if ((now - start) * 1000.0 / Stopwatch.Frequency > budgetMs) return false;
+            }
+        }
+
+        // One event-time with one copy and no second execution.
+        internal void PrototypeAdopt(object token)
+        { var tx = Require(token); confirmed = tx.Working; LastPromotedEventCount = tx.Applied; current = null; }
+
+        internal int PrototypeParties => confirmed.Expeditions.Values.Count(p => !p.RetiredAt.IsInitialized);
+        internal int PrototypeRuns => confirmed.TerminalCount;
+        internal bool PrototypeFirstFloorFree => !OccupiedAt(confirmed, 0);
+        internal int PrototypeView()
+        {
+            int seen = 0;
+            foreach (var party in confirmed.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
+                if (ObserveConfirmedFloor(visits[party.FloorOrdinal].Floor) != null) seen++;
+            return seen;
+        }
+        internal string PrototypeDifference(FineDetachedForeground other) => SameOccupiedState(other) ? null :
+            "matches=" + Matches(confirmed, other.confirmed) + " identity=" + (NativeExecutionIdentity(confirmed) == other.NativeExecutionIdentity(other.confirmed)) +
+            " runtime=" + (FineExactRuntime.Difference(confirmed.Runtime, other.confirmed.Runtime) ?? "same") +
+            " predecessor=" + (opportunityPredecessor == other.opportunityPredecessor) + " sequence=" + (sequence == other.sequence);
+    }
+}
