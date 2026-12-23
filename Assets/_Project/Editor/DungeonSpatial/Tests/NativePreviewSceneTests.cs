@@ -31,9 +31,11 @@ namespace DungeonBuilder.M0.Tests
             private readonly Stopwatch watch = Stopwatch.StartNew();
             private readonly double speed;
             internal volatile bool Fails;
+            // What the clock of the PC shows beyond the time that passed.
+            internal long WallAdded;
             internal PlayClock(double speed) => this.speed = speed;
             public UnixTimePoint UtcNow() => new UnixTimePoint(UtcNowUnixSeconds(), 0);
-            public long UtcNowUnixSeconds() => 2000 + (long)Seconds;
+            public long UtcNowUnixSeconds() => 2000 + Interlocked.Read(ref WallAdded) + (long)Seconds;
             private double Seconds { get { lock (watch) return watch.Elapsed.TotalSeconds * speed; } }
             internal double Monotonic()
             {
@@ -96,11 +98,11 @@ namespace DungeonBuilder.M0.Tests
             Root.RequestNativePlayForTests();
         }
 
-        private IEnumerator Boot(double speed = 4)
+        private IEnumerator Boot(double speed = 4, long wallAdded = 0)
         {
             if (Root != null) { UnityEngine.Object.Destroy(Root.gameObject); yield return null; }
             Assert.That(Root == null, Is.True);
-            clock = new PlayClock(speed);
+            clock = new PlayClock(speed) { WallAdded = wallAdded };
             SceneManager.sceneLoaded -= Isolate; SceneManager.sceneLoaded += Isolate;
             yield return SceneManager.LoadSceneAsync("Assets/_Project/Scenes/Bootstrap.unity");
             // A root that was destroyed still answers through ?. in C#, so ask Unity whether it is there.
@@ -166,8 +168,9 @@ namespace DungeonBuilder.M0.Tests
             yield return Until(() => !Editor.Calculating, "the draft");
         }
 
+        // The screens round down, so that they never show more than there is.
         private static string Mana(double value) =>
-            PlayerManaPresentationFormatter.FormatDiscreteAmount(value, System.Globalization.CultureInfo.CurrentCulture);
+            PlayerManaPresentationFormatter.FormatDiscreteAmount(Math.Floor(value * 10) / 10, System.Globalization.CultureInfo.CurrentCulture);
         private string Message(string key, params object[] values) => string.Format(Root.Content.GetString(key, "missing " + key), values);
         private string Name(string option) =>
             (string)typeof(ProductionDungeonController).GetMethod("ContentName", Any).Invoke(controller, new object[] { option });
@@ -471,6 +474,153 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
             yield return Edit();
             Assert.That(Shown("save"), Is.True);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TimeAwayIsReportedOnceAfterAPauseAndAfterAStart()
+        {
+            string Text() => Ui.Q<Label>("modalText").text;
+            bool Reported() => Ui.Q("modal").style.display == DisplayStyle.Flex;
+            IEnumerator Leave(long seconds)
+            {
+                Focus(false);
+                yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the pause");
+                Interlocked.Add(ref clock.WallAdded, seconds);
+                Focus(true);
+                yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon to go on");
+                for (int i = 0; i < 5; i++) yield return null;
+            }
+
+            yield return Boot(1);
+            Assert.That(Reported(), Is.False, "A new dungeon was never left.");
+            yield return BuildFirstRoom();
+            yield return Leave(20);
+            Assert.That(Reported(), Is.False, "A short look at another window needs no message.");
+
+            double before = Root.Save.structureRuntime.ManaReserve;
+            yield return Leave(2 * 3600);
+            yield return Until(Reported, "the report");
+            var away = Root.NativePicture.Away;
+            Assert.That(away.Seconds, Is.InRange(7200, 7205));
+            Assert.That(away.Changes.ManaEarned, Is.GreaterThan(0));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.GreaterThan(before));
+            Assert.That(Text(), Does.StartWith(Message("ui.native.away.title")).And.Contains(Message("ui.native.away.hours", 2, 0))
+                .And.Contains(Message("ui.native.away.earned", Mana(away.Changes.ManaEarned)))
+                .And.Contains(Message("ui.native.away.wallet", Mana(away.Changes.ManaAfter), Mana(away.Changes.ManaCapacity))));
+            Assert.That(Text(), Does.Not.Contain("ui.").And.Not.Contain("missing").And.Not.Contain("{0}"));
+            Assert.That(Shown("cancel"), Is.False, "There is nothing to cancel.");
+            Click("confirm");
+            for (int i = 0; i < 10; i++) yield return null;
+            Assert.That(Reported(), Is.False, "It is shown once.");
+
+            // Another question on the screen is answered first.
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            Click("save");
+            yield return Until(Reported, "the review");
+            string review = Text();
+            yield return Leave(3 * 24 * 3600 + 4 * 3600);
+            Assert.That(Text(), Is.EqualTo(review));
+            Click("cancel");
+            yield return Until(() => Reported() && Text().StartsWith(Message("ui.native.away.title"), StringComparison.Ordinal), "the report behind it");
+            Assert.That(Text(), Does.Contain(Message("ui.native.away.days", 3, 4)));
+            Click("confirm");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "The draft is as it was.");
+            yield return SaveDraft();
+            Assert.That(Shown("cancel") || !Reported(), Is.True);
+
+            // After a new start, and with a clock that shows an earlier time.
+            long wall = clock.WallAdded;
+            yield return Boot(1, wall + 600);
+            yield return Until(Reported, "the report after a start");
+            Assert.That(Root.NativePicture.Away.Seconds, Is.InRange(570, 640));
+            Click("confirm");
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            yield return Boot(1, wall - 24 * 3600);
+            yield return Until(Reported, "the clock message");
+            Assert.That(Text(), Does.Contain(Message("ui.native.away.clock")));
+            Click("confirm");
+            Assert.That(Live.Status, Is.EqualTo(FineLiveDungeon.State.Running), "A wrong clock blocks nothing.");
+        }
+
+        // Everything that screens read is a copy. Whatever the older code on the main thread writes into it never reaches the save.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ValuesWrittenByTheMainThreadAreNeverSaved()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            void Write()
+            {
+                var save = Root.Save;
+                save.lastKnownAppState = "Test"; save.lastSavedUtcUnix = 77; save.totalTicks = 7777; save.mvpSelectedRoomSlotIndex = 7;
+                save.lastPausedUtcUnix = 77; save.lastResumedUtcUnix = 77; save.structureRuntime.Heat = 77; save.structureRuntime.ManaReserve = 777;
+                save.lastOfflineSummary = new OfflineSummary();
+                save.completedResearch = new CompletedResearchState { ProjectIds = new[] { "test.project" } };
+            }
+            var native = Live.Latest.Runtime;
+            Write();
+            Root.CaptureOfflineSummaryDiagnostics();
+            Assert.That(Root.SaveService.Save(Root.Save, SaveReason.ManualDev), Is.False, "The old way to save is closed.");
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the pause");
+            Write();
+            yield return Boot(1);
+            var opened = Root.Save;
+            Assert.That(opened.lastKnownAppState, Is.Not.EqualTo("Test")); Assert.That(opened.lastSavedUtcUnix, Is.Not.EqualTo(77));
+            Assert.That(opened.totalTicks, Is.LessThan(7777)); Assert.That(opened.mvpSelectedRoomSlotIndex, Is.Not.EqualTo(7));
+            Assert.That(opened.lastPausedUtcUnix, Is.Not.EqualTo(77)); Assert.That(opened.lastResumedUtcUnix, Is.Not.EqualTo(77));
+            Assert.That(opened.structureRuntime.Heat, Is.LessThan(77)); Assert.That(opened.structureRuntime.ManaReserve, Is.LessThan(777));
+            Assert.That(opened.completedResearch?.ProjectIds ?? Array.Empty<string>(), Does.Not.Contain("test.project"));
+        }
+
+        // Every code in the native sources that can reach the player is shown as a sentence, never as "Unavailable".
+        [UnityTest, Timeout(600000)]
+        public IEnumerator EveryNativeRefusalCodeHasAText()
+        {
+            yield return Boot(1);
+            string folder = Path.Combine(Application.dataPath, "_Project/Scripts/Gameplay/DungeonSpatial");
+            var codes = Directory.GetFiles(folder, "*.cs").SelectMany(file => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file),
+                    "\"((?:fine|gd66|native\\.play|save\\.timed|save\\.fine|time\\.recovery|research\\.timing|combat\\.c2|mana)[a-z0-9_]*(?:\\.[a-z0-9_]+)+)\"")
+                .Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value)).Distinct().OrderBy(code => code, StringComparer.Ordinal).ToArray();
+            Assert.That(codes.Length, Is.GreaterThan(100));
+            var refusal = typeof(ProductionDungeonController).GetMethod("NativeRefusal", Any);
+            var known = typeof(ProductionDungeonController).GetMethod("ConstructionReason", Any);
+            string unavailable = Message("ui.dungeon.unavailable");
+            foreach (string code in codes)
+            {
+                string start = Root.NativeMessage(code);
+                Assert.That(start, Is.Not.Empty.And.Not.EqualTo(unavailable).And.Not.Contain(code), "At the start: " + code);
+                string shown = (string)refusal.Invoke(controller, new object[] { code }) ??
+                    Root.Content.GetString((string)known.Invoke(controller, new object[] { code }), null);
+                Assert.That(shown, Is.Not.Null.And.Not.Empty.And.Not.EqualTo(unavailable), "While playing: " + code);
+            }
+            Assert.That(Root.NativeMessage("not.a.known.code"), Is.EqualTo(Message(NativePlay.NotOpenedMessageKey)));
+            Assert.That(Root.NativeMessage(FineStoreReason.AccessDenied), Does.Contain("Windows"));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator SaveThatWindowsHoldsHasItsOwnMessage()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            UnityEngine.Object.Destroy(Root.gameObject); yield return null;
+            byte[] saved = File.ReadAllBytes(SavePath);
+            LogAssert.ignoreFailingMessages = true;
+            expectSave = false;
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                yield return Boot(1);
+                yield return Until(() => !string.IsNullOrEmpty(Root.BannerMessage), "a message");
+                Assert.That(Root.BannerMessage, Does.Contain(Message(FineStoreReason.AccessDenied)));
+                Assert.That(Root.Native, Is.Null);
+            }
+            CollectionAssert.AreEqual(saved, File.ReadAllBytes(SavePath));
+            expectSave = true;
+            yield return Boot(1);
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1));
         }
 
         // The speed check plays and reports by itself. Playing on from its closed save always gives the same bytes, and with

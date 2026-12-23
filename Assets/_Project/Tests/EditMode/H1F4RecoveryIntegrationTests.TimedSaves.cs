@@ -23,7 +23,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string json = "{\"Schema\":\"timed_save\",\"SchemaVersion\":1,\"SaveIntervals\":[{\"MinimumActiveFloors\":1,\"Seconds\":" + interval +
                 "}],\"StepMilliseconds\":" + step + ",\"PanelRefreshMilliseconds\":250,\"MaximumLagMilliseconds\":" + lag + ",\"SaveRetrySeconds\":" + retry +
                 ",\"MaximumUnsavedSeconds\":" + unsaved + ",\"ActionSaveAttempts\":" + attempts + ",\"ActionRetryMilliseconds\":20,\"ThreadStallSeconds\":" +
-                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000}\n";
+                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000,\"AwayMessageSeconds\":60,\"AccessAttempts\":10,\"AccessRetryMilliseconds\":50}\n";
             var loaded = TimedSaveSettingsLoader.Load(System.Text.Encoding.UTF8.GetBytes(json));
             Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
             return loaded.Settings;

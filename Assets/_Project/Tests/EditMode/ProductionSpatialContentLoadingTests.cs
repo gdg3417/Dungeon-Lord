@@ -623,7 +623,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 4,
-                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 9,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 12,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs"] = 6,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 7,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 7,

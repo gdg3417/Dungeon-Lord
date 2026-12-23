@@ -428,9 +428,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var budget = limits.Serialized;
             if (!RecoveryEpisode.TryInteger(origin.Fields.Single(field => field.Key == "totalTicks").Value, out long initial))
                 throw new InvalidDataException(Invalid);
-            if (runtime.totalTicks == initial && starter == null) return origin;
             var captured = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(runtime, runtime.structureRuntime.ManaReserve, limits);
             if (!captured.IsSuccess) throw new InvalidDataException(captured.Reason);
+            // Time away changes mana and research without a tick.
+            bool Unchanged(string name)
+            {
+                var member = origin.Fields.Where(field => field.Key == name).Select(field => field.Value).SingleOrDefault();
+                return member == null || member.Kind == ContractJsonKind.Null || captured.Snapshot.TryGet(name, out var updated) &&
+                    Canonical(member, budget).AsSpan().SequenceEqual(Canonical(Parse(updated, budget), budget));
+            }
+            if (runtime.totalTicks == initial && starter == null && Unchanged("structureRuntime") && Unchanged("researchProgress") &&
+                Unchanged(DetachedRecognizedSaveStateSnapshot.BlueprintMember)) return origin;
             var writer = new ContractJsonWriter(budget);
             writer.Node(); writer.Token("{");
             bool first = true;

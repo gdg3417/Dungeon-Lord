@@ -147,8 +147,10 @@ namespace DungeonBuilder.M0
             return true;
         }
 
-        private string NativeMessage(string reason) =>
-            Content.GetString(reason, Content.GetString(NativePlay.NotOpenedMessageKey, NativePlay.NotOpenedMessageKey));
+        // Every reason has a text for the player: its own, that of the save checks, or the general one.
+        internal string NativeMessage(string reason) =>
+            Content.GetString(reason, null) ?? Content.GetString(Gd66MigrationReasonRegistry.PlayerLocalizationPrefix + reason, null) ??
+            Content.GetString(NativePlay.NotOpenedMessageKey, NativePlay.NotOpenedMessageKey);
 
         private void UpdateNativePlay()
         {

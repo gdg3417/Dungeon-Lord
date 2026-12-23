@@ -300,7 +300,9 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` | Not recorded by the test | 2026-12-23, PlayMode run of step 3 | Passed twice |
 | `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle` | `source.tmp` to `destination.tmp`, `WindowsSpatialMigrationFileSystem.Move` | 2026-12-23 16:02:48 UTC, full EditMode run | Its class passed five times out of five |
 
-None happened in the tests of steps 3b and 4.
+None happened in the tests of steps 3b, 4 and 5. The new test `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` causes this refusal on purpose, with a file that it holds itself. Those are not failures and are not listed.
+
+One related refusal of another kind, a sharing violation (Windows error 32), happened on 2026-12-23 at 21:28:50 UTC in the first version of that same test. The file was `active.json` in the test's own folder, just written. Another program had it open when the test itself wanted to hold it. The game code was not involved. The test now waits for the file.
 
 **Added on 2026-12-23: items from the final review**
 
@@ -365,3 +367,24 @@ None happened in the tests of steps 3b and 4.
 | L11. Allies do not block a ranger's shot | Step 11, owner decides |
 | A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
 | The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |
+
+**Progress: step 5 (2026-12-23)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| F7, time away | Mana, research, and recovery of monsters and traps are settled before the dungeon starts and when it resumes. The rules are those of the current game. The dungeon's own time stands still, so no visitor comes | `H1FineTimeAwayIsCreditedExactlyOnce`, `H1FineACrashAtAnyStepOfTheNextSaveCreditsTheAbsenceOnce`, `H1FineManyQuickPausesCreditTheSameAsOneAbsence`, `H1FineAnAbsenceHealsRepairsAndContinuesResearch`, `H1FineResearchDuringAnAbsenceFollowsTheCurrentRule` |
+| F9, closing after a stop | A waiting save is finished, and saving is tried once more, for at most `QuitWaitSeconds`. If that fails, the old save stays and the log says so | `H1FineClosingAfterAStopFinishesTheSaveOrSaysThatItCouldNot` |
+| F11, player text | Every code in the native sources is shown as a sentence, at the start and while playing. A code without its own text gets the general message | `EveryNativeRefusalCodeHasAText`, `H1FineEveryRefusalReasonOfTheSaveHasATextForThePlayer` |
+| Windows denies access | Own message, `fine.store.access_denied`. The log names the file, the Windows code and the time | `H1FineAHeldSaveOpensAfterAMomentOrSaysThatWindowsRefused`, `SaveThatWindowsHoldsHasItsOwnMessage` |
+| Short retry when Windows refuses a file | While a save is opened: reading, writing, moving, replacing and deleting are tried again, only when the refused try has changed nothing. The normal game does not use it. Backup and reset use it in step 6 | `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` |
+| Restart advice | `fine.store.in_use` and `fine.store.dungeon_running` say to restart the game if the message stays | Language file |
+| Values written by main-thread code | The screens hold a copy. Heat, last state, pause times, tick count, offline summary, chosen room slot, mana and completed research written there never reach the save | `ValuesWrittenByTheMainThreadAreNeverSaved` |
+| "While you were away" | Shown once, after a pause and after a start, from 60 seconds. It waits behind another open question. A PC clock that shows an earlier time gives nothing, blocks nothing and has its own text | `TimeAwayIsReportedOnceAfterAPauseAndAfterAStart` |
+
+How it stays exact: a save always holds the dungeon together with its wall time. The absence is settled in memory, and the next save carries both. Before that save a crash leaves the old wall time, so the whole absence is settled at the next start. After it, nothing is left to settle. No extra save and no change of the save format is needed.
+
+Three limits, on purpose:
+
+- Heat does not fall during an absence. This is the same in the current game.
+- Time beyond the lag limit while the game stays open and in front, for example when the PC sleeps, is neither played nor credited. The approved timed-save rule and the current game (`KnownForegroundStallsAndUnknownClassificationCannotBecomeAbsence`) both say so.
+- Native play cannot start research before step 7. Until then the research part is proved by tests of the shared rule only.

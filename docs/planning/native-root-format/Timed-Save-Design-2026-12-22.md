@@ -180,6 +180,9 @@ All are in one new validated file, `Assets/_Project/Data/Production/Save/timed_s
 | `PauseWaitSeconds` | 4 | 1 to 30 | Longest wait for the save when the game is paused by the system |
 | `QuitWaitSeconds` | 10 | 2 to 60 | Longest wait for the last save when quitting |
 | `ThreadEndWaitMilliseconds` | 1,000 | 100 to 10,000 | Longest wait for each background thread to end when the dungeon closes |
+| `AwayMessageSeconds` (activation PR 2, step 5) | 60 | 1 to 86,400 | From how long an absence the player is told what happened meanwhile. Shorter ones are credited without a message |
+| `AccessAttempts` (step 5) | 10 | 1 to 50 | How often the game tries a file that Windows refuses while a save is opened |
+| `AccessRetryMilliseconds` (step 5) | 100 | 10 to 1,000 | Wait between those tries |
 
 - **Interval by dungeon size is simple**, so it is included: one table lookup, with one row by default.
 - **No code, format or migration is needed to change a value.** None is written to a save or is part of any identity or rules hash, so existing saves and open layout drafts keep working.

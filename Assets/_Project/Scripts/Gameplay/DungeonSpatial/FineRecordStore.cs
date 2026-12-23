@@ -40,6 +40,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Capacity = "fine.store.capacity";
         internal const string DurabilityUnavailable = "fine.store.durability_unavailable";
         internal const string InUse = "fine.store.in_use";
+        // Windows does not let the game read or change a file of the save, also after several tries.
+        internal const string AccessDenied = "fine.store.access_denied";
         internal const string RecordInvalid = "fine.store.record_invalid";
         // A record over its kind's approved byte limit at capture (revision 2, 9.2). The save is refused before
         // anything is written, and play goes on up to the limit on unsaved time.
@@ -385,16 +387,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     throw new FineStoreException(FineStoreReason.DurabilityUnavailable);
             }
             catch (FineStoreException) { throw; }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
-                exception is ArgumentException || exception is NotSupportedException)
+            catch (UnauthorizedAccessException) { throw new FineStoreException(FineStoreReason.AccessDenied); }
+            catch (Exception exception) when (exception is IOException || exception is ArgumentException || exception is NotSupportedException)
             { throw new FineStoreException(FineStoreReason.DurabilityUnavailable); }
             try
             {
                 return new FineStoreSession(savePath, store.OpenExclusive(FineStorePaths.Lock(directory)));
             }
             catch (FineStoreException) { throw; }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-            { throw new FineStoreException(FineStoreReason.InUse); }
+            catch (UnauthorizedAccessException) { throw new FineStoreException(FineStoreReason.AccessDenied); }
+            catch (IOException) { throw new FineStoreException(FineStoreReason.InUse); }
         }
 
         /// <summary>Ends the session. Returns at once; the lock is released now, or when the last thread ends.</summary>

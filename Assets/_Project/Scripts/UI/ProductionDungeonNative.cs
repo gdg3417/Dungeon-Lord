@@ -17,6 +17,7 @@ namespace DungeonBuilder.M0
         private int fineQuarterTurns;
         private bool fineReplacing, fineReviewing;
         private NativePlay presentedNative;
+        private FineLiveDungeon.AwayReport presentedAway;
         private FineLiveDungeon.PlayerAction firstRoomAction;
         private FineLiveDungeon.State presentedNativeStatus;
         private string presentedNativeLayout;
@@ -74,6 +75,40 @@ namespace DungeonBuilder.M0
             }
             if (fineRoomEditor != null && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
+            var away = root.NativePicture?.Away;
+            // Another question on the screen is answered first.
+            if (away != null && !ReferenceEquals(away, presentedAway) && modal.style.display != DisplayStyle.Flex)
+            {
+                presentedAway = away;
+                ShowAway(away);
+            }
+        }
+
+        private void ShowAway(FineLiveDungeon.AwayReport away)
+        {
+            ShowModal("ui.native.away.title", () => { }, "ui.native.away.close");
+            document.rootVisualElement.Q<Button>("cancel").style.display = DisplayStyle.None;
+            document.rootVisualElement.Q<Label>("modalText").text = AwayText(away);
+            document.rootVisualElement.Q<Button>("confirm").Focus();
+        }
+
+        private string AwayText(FineLiveDungeon.AwayReport away)
+        {
+            if (away.ClockMovedBack) return Text("ui.native.away.title") + "\n\n" + Text("ui.native.away.clock");
+            var changes = away.Changes;
+            var time = TimeSpan.FromSeconds(away.Seconds);
+            string duration = time.TotalDays >= 1 ? Format("ui.native.away.days", (int)time.TotalDays, time.Hours) :
+                time.TotalHours >= 1 ? Format("ui.native.away.hours", time.Hours, time.Minutes) :
+                time.TotalMinutes >= 1 ? Format("ui.native.away.minutes", time.Minutes, time.Seconds) :
+                Format("ui.native.away.seconds", time.Seconds);
+            return Text("ui.native.away.title") + "\n\n" + string.Join("\n", new[] {
+                Format("ui.native.away.time", duration),
+                Format("ui.native.away.earned", Mana(changes.ManaEarned)),
+                changes.CapacityReached ? Text("ui.native.away.capacity") : null,
+                changes.HealingSpent > 0 ? Format("ui.native.away.healing", Mana(changes.HealingSpent)) : null,
+                changes.RepairSpent > 0 ? Format("ui.native.away.repair", Mana(changes.RepairSpent)) : null,
+                changes.ResearchFinished ? Text("ui.native.away.research") : null,
+                Format("ui.native.away.wallet", Mana(changes.ManaAfter), Mana(changes.ManaCapacity)) }.Where(line => line != null));
         }
 
         // The key a player reads when an action did not happen.
@@ -84,10 +119,10 @@ namespace DungeonBuilder.M0
         // table has no text for it. Null for every other message.
         private string NativeRefusal(string key)
         {
-            if (fineRoomEditor == null || key == null || key != fineRoomEditor.Reason) return null;
-            var shortage = fineRoomEditor.Shortage();
+            if (!IsNative || key == null) return null;
+            var shortage = key == fineRoomEditor?.Reason ? fineRoomEditor.Shortage() : null;
             if (shortage.HasValue) return ShortageText(shortage.Value);
-            return root.Content.GetString(key, null) == null ? Format("ui.dungeon.fine.refused", key) : null;
+            return root.Content.GetString(ConstructionReason(key), null) == null ? Format("ui.dungeon.fine.refused", key) : null;
         }
 
         private string ShortageText(FineRoomEditor.Affordability mana) =>

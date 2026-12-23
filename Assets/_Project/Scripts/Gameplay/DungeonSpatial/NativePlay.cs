@@ -77,6 +77,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             reason = diagnostic = null;
             FineStoreSession store = null;
             FineLiveDungeon live = null;
+            WindowsSpatialMigrationFileSystem.Patience patience = null;
             try
             {
                 if (setup?.IsComplete != true) { reason = RecoveryEpisode.ContextMismatch; return null; }
@@ -85,6 +86,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!preflight.IsSupported) { reason = preflight.Reason ?? NotOpenedReason; return null; }
                 string path = preflight.QualifiedActiveSavePath;
                 var files = preflight.FileSystem;
+                // Timed saves have their own retries, so this ends when the save is open.
+                patience = (files as WindowsSpatialMigrationFileSystem)?.BePatient(setup.Saves.AccessAttempts, setup.Saves.AccessRetryMilliseconds);
                 store = FineStoreSession.Acquire(path, files);
                 bool isNew = !files.Exists(path) && !ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files,
                     setup.Limits.Canonical.Serialized.MaximumCollectionRecords);
@@ -98,6 +101,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var context = NewContext(setup, path, files);
                 var opened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, setup.Limits, store);
                 if (!opened.IsSuccess) { reason = opened.Reason ?? NotOpenedReason; return null; }
+                patience?.Dispose();
                 live = opened.Session.NativeFineContinuation.BeginLive(setup.Saves, setup.Clock);
                 if (live == null) { reason = NotOpenedReason; return null; }
                 var play = new NativePlay(setup, path, files, context, store, live, isNew);
@@ -111,6 +115,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 live?.Dispose();
                 store?.Dispose();
+                patience?.Dispose();
+                // The code below only knows that something did not work. The player can do more with the cause.
+                if (reason != null && patience?.Refusal != null)
+                {
+                    diagnostic = "Refused by Windows: " + patience.Refusal + ". First reason: " + reason + (diagnostic == null ? "" : "\n" + diagnostic);
+                    reason = FineStoreReason.AccessDenied;
+                }
             }
         }
 
