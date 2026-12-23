@@ -2,6 +2,8 @@
 
 For the independent code review before anything else is built on this PR. [PR #290](https://github.com/gdg3417/Dungeon-Lord/pull/290) is a draft. Everything needed for the review is in the repository.
 
+**This is the first packet. The [final packet](Final-Review-Packet-2026-12-22.md) has the final test results.**
+
 **Update, 2026-12-22.** The review of `fcf48a9f` is done: "ready after listed fixes". [The review fixes](Code-Review-Fixes-2026-12-22.md) list each finding, its fix and test, the decision on F15, and what PR 2 must deliver. The rest of this packet describes `fcf48a9f`, with two statements corrected.
 
 ## 1. What to review
@@ -61,7 +63,7 @@ The main tests are `H1F4RecoveryIntegrationTests*.cs`, `FineRecordStoreTests.cs`
 10. Opening a save with purchases does not need the price list.
 11. Opening a save is one step and is not spread over frames.
 12. A player action while the dungeon is not running uses the same steps on the calling thread. The room editor uses it.
-13. Soak membership: two cases, listed in `Docs/testing/soak-dependencies.json`.
+13. Soak membership: two cases at `fcf48a9f`, three now, listed in `Docs/testing/soak-dependencies.json`.
 
 ## 5. Known limits
 

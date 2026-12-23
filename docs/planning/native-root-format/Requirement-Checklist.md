@@ -22,9 +22,9 @@ Saving at every event was removed on 2026-12-22. The tests named here are the cu
 
 ## 1. Summary
 
-Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
+Sections 2 to 7 list 98 items: 95 done, 1 pending, 2 deferred, none missing.
 
-- **Pending.** The independent review and the fresh soak tier.
+- **Pending.** The final independent review. The [final packet](Final-Review-Packet-2026-12-22.md) is ready.
 - **Timed saves.** Section 10 lists their items separately, with their own status.
 - **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy. Both are in activation PR 2.
 - **Scope, owner decision 2026-12-22.** Connecting the game (A4) and measuring it in a Windows build (A5) moved from this PR to activation PR 2. Section 11 lists what PR 2 must deliver before activation.
@@ -38,7 +38,7 @@ Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 | --- | --- | --- | --- | --- |
 | Split the root now; segment the save primary before public release | Review decision 2 | Done; the later split is deferred to P2 | `FineRootRecords.cs`, `FinePrimarySegments.cs` | Registry, "Before public release" |
 | Record store beside the save | Review decision 3 | Done | `FineRecordStore.cs` | Store and Set tests below |
-| Active document stays at 1,376,846 bytes | Review decision 5 | Done | Unchanged `save_spatial_migration_limits.json` | H1 `H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded` (soak, pending) |
+| Active document stays at 1,376,846 bytes | Review decision 5 | Done | Unchanged `save_spatial_migration_limits.json` | H1 `H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded` (soak, passed on `d15bd1bc`) |
 | Approved record, count, closure and file limits | Revision 2 decision 2 | Done | `fine_store_limits.json`, `FineStoreLimits.cs` | Codec `ProductionStoreLimitsLoadWithTheApprovedValues`, `StoreLimitsRefuseDeviations` |
 | Stop if a record kind measures above half its limit | Revision 2 decision 2 | Done. Limits raised for stored items by owner decisions of 2026-12-21 and, for `primary`, 2026-12-22 | `fine_store_limits.json` | `FineRootLimitDerivationTests`; Stored cases (section 8); [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) |
 | Folder-set wording in the retention decision and operations document | Review decision 6 | Done | Both documents | |
@@ -48,7 +48,7 @@ Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 | `fineRoomPlacements` ordered by floor, then assignment (schema 24 only) | Revision 3 decision, option R | Done | `FinePrimarySegments.Members` | Records `PrimarySegmentationRefusesFloorsOutOfEachMembersOrder` |
 | Structure ids start with their floor's id | Revision 3 decision | Done | `StructuralInvestment.NativeFloorPrefixRefusal` | Records `StructuralInvestmentIdsMustStartWithTheirOwnFloorsId` |
 | Two floors in both activation PRs | 2026-12-18 decision | Done | `NativeFloorCapacity` | Records `ARootManifestWithMoreThanTwoFloorsIsRefusedAndTwoAreRead` |
-| Independent review of the implemented code | Decisions 1 and 4 | Pending. The [packet](Review-Packet-2026-12-22.md) is ready; the merge candidate is reviewed later | | |
+| Independent review of the implemented code | Decisions 1 and 4 | Done for the code: `fcf48a9f`, `d0e68d1a` and `a0df25f8`. The [final packet](Final-Review-Packet-2026-12-22.md) waits for the final review | | |
 
 ## 3. Codec
 
@@ -144,7 +144,7 @@ Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 | Rev 3 item 9: quarantine tool | Rev 3, 10 | Superseded 2026-12-22: nothing is quarantined, so the tool command was removed | |
 | Rev 3 item 12: receipt that does not pin the document | Rev 3, 10 | Done | Tool `test_a_document_without_a_receipt_that_pins_it_is_refused` |
 | Soak manifest identifiers | Rev 2, 13.4 | Done | `check_soak_manifest.py` |
-| Fresh soak tier | Rev 2, 13.4 | Pending, merge candidate | |
+| Fresh soak tier | Rev 2, 13.4 | Done on `d15bd1bc`, 3 of 3 passed | [Final packet](Final-Review-Packet-2026-12-22.md) |
 
 ## 7. Folder set, tools and documents
 
@@ -169,7 +169,7 @@ Results: [Step-10-Measurements-2026-12-21.md](Step-10-Measurements-2026-12-21.md
 | Native list limit 256 and larger `primary`, `primary-floor` and `continuity` limits; schema 23 unchanged | Done | `ProductionStoreLimitsLoadWithTheApprovedValues`, `SaveSpatialMigrationLimitsTests` |
 | Every record kind, the manifest and the 4 MiB total measured in the adverse save | Done | Measurements, section 1 |
 | Fullest two-floor layout with storage at the 165-record cap; compacts, reopens and continues identically; items from rooms and corridors, with monsters and traps | Done | `H1FineFullLayoutWithStorageFilledToTheRecordCapSavesReopensAndContinuesExactly`, `H1FineStorageHoldingOnlyMonstersAtTheRecordCapSavesReopensAndContinuesExactly`, `H1FineStorageHoldingOnlyCorridorTrapsAtTheRecordCapSavesReopensAndContinuesExactly` |
-| The same with full run history | Done once on `4304f6b9`. Now a Soak case, for the merge candidate | `H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly` |
+| The same with full run history | Done. A Soak case, passed on `d15bd1bc` | `H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly` |
 | `runtime` may rise to 160 KiB if it alone is above half | Not needed: 28% measured, 44% derived | Derivation |
 | A test that fails when the record cap or the content rules change | Done | `TheNativeLimitsAdmitEveryStateUpToTheRecordCap` |
 | Milestone 4 raises the record cap together with these limits | Recorded | Decision log, 2026-12-21; the test above enforces it |
