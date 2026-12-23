@@ -15,7 +15,7 @@ For the independent code review before anything else is built on this PR. [PR #2
 
 **Scope.** Slices A0 to A2, A6 and the approved timed saves: the final native save format, and play that saves every few seconds. The native path is inactive. Players stay on schema 23, and nothing here changes what they see or how their save is written.
 
-**Not in scope.** Measuring in a Windows player for the final thresholds (A5), wiring into the game, the previous-save fallback, and activation. They come later or in PR 2.
+**Not in scope.** This PR does not connect the native system to the game. That work (A4), measuring it in a Windows build (A5), the previous-save fallback and activation are all in PR 2 (owner decision, 2026-12-22).
 
 ## 2. Reading order
 
@@ -68,7 +68,7 @@ The main tests are `H1F4RecoveryIntegrationTests*.cs`, `FineRecordStoreTests.cs`
 - **Five floors.** The time targets were met on two floors. The estimate for five floors misses them. Splitting the save by floor is a public-release blocker.
 - **Updates.** A game update or balance change would stop existing native saves from opening. This is a public-release blocker.
 - **Not covered:** phones, IL2CPP, low-end PCs, and editing during the screen measurement.
-- **Carried to PR 2:** the previous-save fallback (required before activation), real pause and quit events, player messages, the list of main-thread writes to saved values, the Windows shutdown hang, the schema-23 refusal and reset rules, and the supervisor's evidence copy.
+- **Carried to PR 2, before activation:** connecting the game, the player actions that native play does not have yet (research, monster upgrades, renovation, closing a floor), and everything else in [section 11 of the checklist](Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
 ## 6. Test results
 
@@ -114,4 +114,4 @@ The two soak tests are not in the regular suite and were never in the impacted s
 - Whether the code matches the approved design and the registry.
 - Each numbered item in section 4.
 - Whether any deleted test left something unproved ([the removal record](Removed-Per-Event-Saving-2026-12-22.md)).
-- Whether work may continue to the native integration (A4), or what must change first.
+- Whether the PR may go on, or what must change first. (The review allowed it. The native integration, A4, then moved to PR 2.)

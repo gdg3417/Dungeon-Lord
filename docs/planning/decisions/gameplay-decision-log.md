@@ -105,6 +105,18 @@ The owner approved the [timed-save design](../native-root-format/Timed-Save-Desi
 9. **Expedition record limit.** 320 KiB instead of 136 KiB, because one party in a full dungeon could outgrow it and block every save. The next save format version stores explored cells compactly, sized for about 100 floors with about one party on each floor.
 10. **Open, to be decided with the five-floor design.** Lock each floor for a party when it reaches that floor, instead of the whole dungeon when it enters. Today each party saves the condition of every monster in the dungeon, which grows with floors times parties. This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) and needs rules for changing, closing or removing a floor ahead of a party, for its target floor, and for replay. The current behavior does not change. [Details](../native-root-format/Code-Review-Fixes-2026-12-22.md#5-for-the-next-save-format-version-and-the-five-floor-design).
 
+## 2026-12-22 Scope of the two native activation PRs
+
+This changes the split of 2026-12-17, under which activation PR 1 would also have connected the native system to the game.
+
+1. **PR 1 delivers the native save format, timed saves and the running dungeon, inactive.** It does not connect them to the game. Players stay on schema 23.
+2. **PR 2 connects the game (A4), measures it in a Windows build (A5) and then switches it on.** A4 gets its own independent review before the switch-over.
+3. **Players lose nothing they can do today.** Research, monster upgrades, renovation (moving, adding and removing rooms and corridors, with undo) and closing a floor must all work in the native system before it is switched on.
+4. **Leaving the game.** The game always closes the dungeon first and then its save, so that no player is locked out of their own save.
+5. **Two messages.** "Save in use" and "dungeon running" must tell the player to restart the game if the problem does not clear.
+
+Items 2 to 5 are required in PR 2, before activation. [The full list](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

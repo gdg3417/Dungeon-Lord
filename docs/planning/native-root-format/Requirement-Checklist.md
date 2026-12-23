@@ -26,7 +26,8 @@ Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 
 - **Pending.** The independent review and the fresh soak tier.
 - **Timed saves.** Section 10 lists their items separately, with their own status.
-- **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy (activation PR 2).
+- **Deferred.** The codec check inside a Windows player (A5) and the supervisor's evidence copy. Both are in activation PR 2.
+- **Scope, owner decision 2026-12-22.** Connecting the game (A4) and measuring it in a Windows build (A5) moved from this PR to activation PR 2. Section 11 lists what PR 2 must deliver before activation.
 - **Done here, with a later part.** Splitting continuity and apparatus by floor (P2), the shared evidence probe and the wiring of the deletion (both activation PR 2).
 - **Missing until 2026-12-21.** The rows that say "added 2026-12-21", "extended 2026-12-21" or "corrected 2026-12-21" were missing or incomplete when steps 4 and 5 were first reported complete. They are in `c4bc70f1`, `f4d21321` and the commit that adds this file.
 - **How it was checked.** A script confirmed that every test and file named here exists. Whether each test really covers its requirement is the implementer's own reading, for the independent review to confirm.
@@ -69,7 +70,7 @@ Sections 2 to 7 list 98 items: 94 done, 2 pending, 2 deferred, none missing.
 | Forks through the codec; a root is captured from the causal coordinator, never from a fork (D8) | Rev 2, 12.1 | Done | `CopyRuntime`, `RecordExactRuntime` | H1 `NestedNullsAreRestoredExactlyByTheRootAndByEveryFork`, `ImportDropsHostOnlyMembersAndACoordinatorForkRefusesThem` |
 | `FineExactRuntime` table retired, `Difference` kept (D9) | Rev 2, 4.5 | Done | `FineExactRuntime.cs` | H1 `OccupiedRootRuntimeRecordIsBitExactWhereTheCodecIsNot` |
 | `link.xml` preserves the 54 runtime types | Rev 2, 4.5 | Done | `Assets/_Project/link.xml` | Runtime `GeneratedOutputsMatchTheGenerator` |
-| Codec check inside a Windows player | Rev 2, 4.5 and 13.2 item 10 | Deferred to A5. It gates activation, not this PR's merge | | |
+| Codec check inside a Windows player | Rev 2, 4.5 and 13.2 item 10 | Deferred to A5, in activation PR 2. It gates activation, not this PR's merge | | |
 
 ## 4. Root, records and segmentation
 
@@ -212,13 +213,8 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 | Old per-event saving, replay proof and root threshold removed; guard lowered and extended | Design 9; owner, 2026-12-22 | Done | [Removal record](Removed-Per-Event-Saving-2026-12-22.md) | The record maps every test; `InactiveNativeSuccessorHasNoNewProductionCaller` |
 | A dungeon without a room plays, saves and builds its first room | Found during the removal | Done | `FineNativeBootstrap.cs` (`EncodeSave`), `PlayerActionKind.Starter` | H1 `H1FineNativeDungeonWithoutARoomSavesCreditsEveryTickOnceAndBuildsItsFirstRoom`, `H1FineTheRunningDungeonStartsFromANewSaveAndBuildsItsFirstRoom` |
 | A purchase needs its permission, with the dungeon running or not | Found during the removal | Done | `FineActionRefusal` | H1 `H1FineBuyingWithoutPermissionIsRefusedWithTheDungeonRunningOrNot` |
-
 | Review findings F1 to F6, F13, F15 and F16 | Code review and owner, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md) | The record names each test |
-| F7 to F11: away time, one route for actions, closing after a stop, creation leftovers, player text | Code review and owner, 2026-12-22 | **Required in activation PR 2, before activation.** F7 in A4 if A4 starts the dungeon | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 2 | |
 | N1 to N3 and N6: waiting clicks at Retry, false Done, opening a save twice, expedition size in long play | Second code review check, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 6 | The record names each test |
-| N4: after Done, a screen waits for `Shown` before it redraws and before it opens the next draft, and stops waiting when the dungeon is no longer running | Second code review check | **Required in A4** | `PlayerAction.Shown` is ready | |
-| N5: an error from `BeginLive` is treated like a save that does not open | Second code review check | **Required in A4** | | |
-| Player actions without a native version: research, monster upgrades, renovation, closing a floor | Found while planning A4, 2026-12-22 | **Open. The owner decides** what must work at activation | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 6 | |
 | F12: adventurers freeze during an action save | Code review | The owner decides at the play test | | |
 | F14: repeated checks in each save | Code review | Before the five-floor work | | |
 | Compact explored cells, sized for about 100 floors with about one party each | Owner, 2026-12-22 | Next save format version (P2) | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
@@ -232,3 +228,33 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 - The running dungeon did not check the purchase permission. It does now.
 
 **Implementation choice for the code review.** The origin that a visit's identity is derived from is now the save's id and the dungeon time, not the digest of the last saved document. It fills the same field, no rule reads it, and no identity depends on when the game saved.
+
+## 11. Required in activation PR 2, before activation
+
+This PR does not connect the native system to the game (owner decision, 2026-12-22). Nothing in this section is built here. All of it must work and be proved before native play is switched on.
+
+| Item | Source |
+| --- | --- |
+| **A4.** The game opens, creates and runs a native save, and its real screens show the running dungeon | Activation plan; owner |
+| **A4 gets its own independent review** before the switch-over | Owner, 2026-12-22 |
+| **A5.** Measurements in a Windows build, limits approved by the owner, then pass or fail tests. Includes the check that a Windows build writes the same save bytes | Activation plan; Rev 2, 4.5 |
+| **Research** works: start, change and claim. The second floor depends on it | Owner, 2026-12-22 |
+| **Monster upgrades** work | Owner, 2026-12-22 |
+| **Renovation** works: moving, adding and removing rooms and corridors, with undo. More than one room per floor changes the record limits, which must be derived again | Owner, 2026-12-22 |
+| **Closing a floor** works | Owner, 2026-12-22 |
+| Players lose nothing they can do today. Every action of the current game is compared with the native system before the switch-over | Owner, 2026-12-22 |
+| F7. The time the player was away is settled before the dungeon starts and on resume | Code review |
+| F8. Every player action goes through the running dungeon, or the other way gets the same retries and results | Code review |
+| F9. Closing after play has stopped finishes a waiting save and tries one more | Code review |
+| F10. The reset rules can remove a creation file that has no save and no receipt | Code review |
+| F11. Every refusal has player text, with one general message for unknown codes | Code review |
+| N4. After Done, a screen waits for `PlayerAction.Shown` before it redraws and before it opens the next draft. It stops waiting when the dungeon is no longer running | Second check |
+| N5. An error from `BeginLive` is treated like a save that does not open | Second check |
+| The messages `fine.store.in_use` and `fine.store.dungeon_running` tell the player to restart the game if the problem does not clear | Owner, 2026-12-22 |
+| When the player leaves, the game always closes the dungeon first and then its save, so that nobody is locked out of their own save | Owner, 2026-12-22 |
+| Real pause and quit events. Every place where main-thread code changes a saved value goes through the dungeon thread, or is shown not to be saved | Timed-save design, 9 |
+| Previous-save fallback, with a full backup at each successful open | Timed-save design, 9.1 |
+| The schema-23 refusal with its bytes kept, and the reset rules. No reset while a recovery obligation exists | Owner, 2026-12-17; registry |
+| The shared recovery-evidence probe, and the wiring of the folder-set deletion | Owner, 2026-12-21 |
+| The supervisor's evidence copies the whole save set | Rev 2, 10.5 |
+| The Windows shutdown hang, and owner play testing with a forced crash. F12 is decided there: adventurers freeze during an action save | Carried |

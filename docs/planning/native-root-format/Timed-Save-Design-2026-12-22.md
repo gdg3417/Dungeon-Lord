@@ -289,7 +289,9 @@ The [code review of 2026-12-22](Code-Review-Fixes-2026-12-22.md) added fixes to 
 4. Removal of code that is no longer needed: saving at every event, root verification by replay and its catch-up logic, and the root threshold. This lowers counts that an inactive-path guard pins. The owner agreed on 2026-12-22. See [the removal record](Removed-Per-Event-Saving-2026-12-22.md).
 5. Tests, rule text, speed measurement, and an impacted stage.
 
-**Moves to activation PR 2:**
+**Moves to activation PR 2** (full list in [section 11 of the checklist](Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation)):
+- Connecting the game to the running dungeon at all (A4), and measuring it in a Windows build (A5). Owner decision 2026-12-22.
+- The player actions that native play does not have yet: research, monster upgrades, renovation and closing a floor.
 - Connecting the game's real pause and quit events, and the player messages.
 - Listing every place where main-thread code changes a saved value, and routing it through the dungeon thread or showing that it is not saved.
 - The previous-save fallback (9.1), required before activation.

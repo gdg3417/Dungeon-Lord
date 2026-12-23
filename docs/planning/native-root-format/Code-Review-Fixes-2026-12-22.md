@@ -1,6 +1,6 @@
 # Code review of 2026-12-22: findings, fixes and what PR 2 must deliver
 
-The independent review looked at `fcf48a9f`. Its verdict was "ready after listed fixes". The owner decided to make these fixes before native integration (A4) starts. Each finding was confirmed in the code first; none was disputed.
+The independent review looked at `fcf48a9f`. Its verdict was "ready after listed fixes". The owner decided to make these fixes before native integration (A4) starts. On the same day A4 moved to activation PR 2. Each finding was confirmed in the code first; none was disputed.
 
 The native path is still inactive. No byte format changed, and schema 23 is untouched.
 
@@ -30,7 +30,7 @@ Commit `cd32b804`, unless given. "Proved" means that the test was also run with 
 
 | Finding | What must be delivered |
 | --- | --- |
-| F7 | The time the player was away is settled before `BeginLive` and on resume. Otherwise the first timed save erases it. If A4 starts the running dungeon, it is done there |
+| F7 | The time the player was away is settled before `BeginLive` and on resume. Otherwise the first timed save erases it |
 | F8 | Every player action goes through the running dungeon, or the other way gets the same retries and results |
 | F9 | Closing after play has stopped finishes a waiting save and tries one more |
 | F10 | The reset rules can remove a creation file that has no save and no receipt |
@@ -135,7 +135,7 @@ Verdict: work may continue to A4. The items below were fixed first, in commit `a
 
 **Found while testing N3:** when a hung save ended after the dungeon was closed, the status of the closed dungeon went back to "paused". It now stays closed.
 
-**For A4**
+**For A4, in activation PR 2**
 
 - **N4.** After Done, a screen waits for `PlayerAction.Shown` before it redraws and before it opens the next draft. It stops waiting when the dungeon is no longer running.
 - **N5.** A4 treats an error from `BeginLive` like a save that does not open.
@@ -149,4 +149,4 @@ Verdict: work may continue to A4. The items below were fixed first, in commit `a
 - moving, adding or removing rooms and corridors after they are built, with undo;
 - closing a floor again.
 
-The owner decides which of these must work when native play is switched on, and where they are built.
+**Owner decision, 2026-12-22:** all of these must work in the native system before it is switched on, and they are required in activation PR 2. Players must not lose anything they can do today. The full list for PR 2 is in [section 11 of the checklist](Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
