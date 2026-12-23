@@ -160,7 +160,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Adopt(CommitDraft(Path, Files, Live, Context, Profile, kind, command, Paid));
 
             FineAcceptedInputReceipt Head => ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(Path, Files);
-            DetachedCompleteSaveValidationResult Validated() => Dungeon.BuildSave(Head, Head.Wall, Profile, () => { }).Validated;
+            internal DetachedCompleteSaveValidationResult Validated() => Dungeon.BuildSave(Head, Head.Wall, Profile, () => { }).Validated;
 
             StructuralRouteRenovation Move(string floor, string id, int x, int y) => new StructuralRouteRenovation {
                 Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor, TargetId = floor + "." + id, Anchor = new TileCoordinate(x, y) };

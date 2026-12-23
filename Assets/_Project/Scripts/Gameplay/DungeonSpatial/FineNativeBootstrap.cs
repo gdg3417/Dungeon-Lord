@@ -283,6 +283,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
                     runtime, intent, context);
+                FineNativeRoomContent.RequireOpenWay(runtime.validatedCanonicalSpatialState, Content?.Footprints, runtime.corridorContent,
+                    edited, intent.FloorInstanceId, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
                 Coordinator.ApplyNativeRoomContent(intent.FloorInstanceId, edited);

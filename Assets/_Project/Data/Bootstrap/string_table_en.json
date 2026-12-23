@@ -270,6 +270,8 @@
     {"key":"fine.placement.outside_mask","text":"This footprint extends outside the eligible placement area."},
     {"key":"fine.placement.blocked","text":"A wall, a doorway or another item leaves no room for this here."},
     {"key":"fine.placement.loot_unreachable","text":"Adventurers could not reach all the loot if this stood here."},
+    {"key":"fine.placement.way_closed","text":"This would close the way to the exit or into a room. Adventurers need a gap at least two feet wide between loot, walls and doors."},
+    {"key":"fine.placement.room_closed","text":"These monsters would block the door from inside. Leave enough space behind the door for one adventurer, two by two feet."},
     {"key":"fine.placement.outside_bounds","text":"This footprint extends past the edge of the room or passage."},
     {"key":"fine.placement.invalid_room_content","text":"The placement, footprint or access is invalid at this position."},
     {"key":"fine.store.dungeon_running","text":"This dungeon is still running or still being saved. Please wait a moment and try again. If this message stays, restart the game."},

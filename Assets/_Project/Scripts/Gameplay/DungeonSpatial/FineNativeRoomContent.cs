@@ -18,6 +18,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // A fixture whose oriented footprint leaves its room or passage segment. Preview,
         // commit and restore all refuse with this one localized reason.
         internal const string BlockedReason = "fine.placement.blocked", LootUnreachableReason = "fine.placement.loot_unreachable";
+        internal const string WayClosedReason = "fine.placement.way_closed", RoomClosedReason = "fine.placement.room_closed";
         internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
@@ -320,19 +321,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             FineFloorGeometry geometry, FineDetachedForeground.Manifest manifest, IReadOnlyCollection<HashSet<FineCell>> loot)
         {
             if (loot.Count == 0) return;
-            var entrance = floor.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.Entrance);
-            var footprint = catalog.FixedStructures.Single(item => item.StructureDefinitionId == entrance.FixedStructureDefinitionId).GrossFootprint;
-            int width = checked(footprint.Width * FineProjection.Scale);
-            int height = checked(footprint.Height * FineProjection.Scale);
-            var starts = Rectangle(width, height).Select(cell => FineProjection.ToFloor(cell, width, height,
-                entrance.Anchor, entrance.Orientation)).OrderBy(cell => cell).ToArray();
-            var bodies = manifest.Rows.Where(row => row.Kind == "Actor" && row.Id.StartsWith("adventurer.class.", StringComparison.Ordinal))
-                .Select(row => (Width: row.Values[0], Height: row.Values[1])).Distinct();
-            foreach (var size in bodies)
+            foreach (var (body, entry) in Arrivals(floor, catalog, geometry, manifest))
             {
-                var body = new FineMask(Rectangle(size.Width, size.Height));
-                var entry = starts.First(cell => geometry.Fits(body, cell) &&
-                    body.At(cell).All(point => geometry.Region(point) == geometry.EntranceRegion));
                 foreach (var fixture in loot)
                 {
                     var occupied = new HashSet<FineCell>(loot.Where(other => !ReferenceEquals(other, fixture)).SelectMany(mask => mask));
@@ -340,6 +330,71 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         throw new InvalidDataException(LootUnreachableReason);
                 }
             }
+        }
+
+        // Each size of adventurer body, and the place where it enters the floor.
+        private static IEnumerable<(FineMask Body, FineCell Entry)> Arrivals(SavedSpatialFloor floor, SpatialContentCatalog catalog,
+            FineFloorGeometry geometry, FineDetachedForeground.Manifest manifest)
+        {
+            var entrance = floor.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.Entrance);
+            var footprint = catalog.FixedStructures.Single(item => item.StructureDefinitionId == entrance.FixedStructureDefinitionId).GrossFootprint;
+            int width = checked(footprint.Width * FineProjection.Scale);
+            int height = checked(footprint.Height * FineProjection.Scale);
+            var starts = Rectangle(width, height).Select(cell => FineProjection.ToFloor(cell, width, height,
+                entrance.Anchor, entrance.Orientation)).OrderBy(cell => cell).ToArray();
+            foreach (var size in manifest.Rows.Where(row => row.Kind == "Actor" && row.Id.StartsWith("adventurer.class.", StringComparison.Ordinal))
+                .Select(row => (Width: row.Values[0], Height: row.Values[1])).Distinct())
+            {
+                var body = new FineMask(Rectangle(size.Width, size.Height));
+                yield return (body, starts.First(cell => geometry.Fits(body, cell) &&
+                    body.At(cell).All(point => geometry.Region(point) == geometry.EntranceRegion)));
+            }
+        }
+
+        // Review 2, A1 rule 1. After a change adventurers must still be able to walk from the entrance through each room to the
+        // exit past the loot, and to step completely into each room past the monsters at their posts. Otherwise a party would
+        // stay forever. What was closed before the change does not refuse it: an older save opens, and its player can clear the
+        // way one item at a time.
+        internal static void RequireOpenWay(DetachedCanonicalSpatialSaveState before,
+            IReadOnlyDictionary<string, IReadOnlyList<FineCell>> beforeCells, CorridorContentAuthority beforeCorridors, Effect after,
+            string floorId, DetachedCurrentTargetValidationContext context)
+        {
+            var closed = Closed(after.Spatial, after.Corridors, after.Footprints, floorId, context);
+            if (closed.Count == 0) return;
+            closed.ExceptWith(Closed(before, beforeCorridors, beforeCells, floorId, context));
+            if (closed.Count != 0)
+                throw new InvalidDataException(closed.Any(item => item.Monsters == false) ? WayClosedReason : RoomClosedReason);
+        }
+
+        // The regions of a floor that a body cannot stand in completely: because of the loot, or because of the room's monsters.
+        private static HashSet<(string Region, bool Monsters)> Closed(DetachedCanonicalSpatialSaveState spatial, CorridorContentAuthority corridors,
+            IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints, string floorId, DetachedCurrentTargetValidationContext context)
+        {
+            var closed = new HashSet<(string, bool)>();
+            var floor = spatial.Floors.Single(item => item.FloorInstanceId == floorId);
+            if (footprints == null || floor.Layout.Rooms.Length == 0) return closed;
+            var manifest = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(context.GetFineManifest()));
+            var geometry = Project(floor, context).Geometry;
+            IEnumerable<FineCell> Cells(IEnumerable<string> assignments) => assignments.SelectMany(id => footprints[id]);
+            var loot = new HashSet<FineCell>(Cells(floor.RoomContents.Assignments
+                .Where(item => item.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId).Select(item => item.AssignmentId)
+                .Concat((corridors?.Assignments ?? Array.Empty<CorridorContentAssignment>()).Where(item => item.FloorInstanceId == floorId &&
+                    item.CategoryId == MvpDungeonPlacementIds.LootNodeCategoryId).Select(item => item.AssignmentId))));
+            var rooms = floor.Layout.Rooms.Select(room => "room:" + room.RoomInstanceId).ToArray();
+            string exit = "fixed:" + floor.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.CompletionTerminal).FixedStructureInstanceId;
+            foreach (var (body, entry) in Arrivals(floor, context.Production.Catalog, geometry, manifest))
+            {
+                foreach (string region in FinePlacement.FindUnenterable(geometry, body, entry, loot, rooms.Append(exit), geometry.MaximumPoseStates))
+                    closed.Add((region, false));
+                foreach (var monsters in floor.RoomContents.Assignments.Where(item => item.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)
+                    .GroupBy(item => "room:" + item.RoomInstanceId))
+                {
+                    var occupied = new HashSet<FineCell>(loot.Concat(Cells(monsters.Select(item => item.AssignmentId))));
+                    foreach (string region in FinePlacement.FindUnenterable(geometry, body, entry, occupied, new[] { monsters.Key }, geometry.MaximumPoseStates))
+                        closed.Add((region, true));
+                }
+            }
+            return closed;
         }
 
         // The whole oriented footprint must lie inside its fine frame (the room, or one
