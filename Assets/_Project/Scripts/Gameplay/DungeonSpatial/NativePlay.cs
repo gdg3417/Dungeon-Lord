@@ -158,7 +158,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineRoomEditor OpenRoomEditor() => new FineRoomEditor(SavePath, files, Live, context, setup.Limits);
 
-        /// <summary>Builds the first room of an empty dungeon. It costs what the building rules say, and needs no draft.</summary>
+        /// <summary>Builds the first room of an empty dungeon. It is free, and needs no draft.</summary>
         internal FineLiveDungeon.PlayerAction BuildFirstRoom()
         {
             var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),

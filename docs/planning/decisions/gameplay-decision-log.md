@@ -129,6 +129,15 @@ The full regular suite replaced the separate impacted stage for the final tests 
 4. **Slow test selection.** It is fixed as the first step inside PR 2, if a short measurement passes the stop rule of the plan. Otherwise the fix is dropped, and large selections use the full regular suite.
    **Result, 2026-12-23: dropped.** Unity's `-orderedTestListFile` was measured with 200 test names in each mode. It was fast: the first test started within seconds, and a whole run took 36 seconds in EditMode and 30 seconds in PlayMode. But it ran 199 of the 200 listed tests in both modes, so it failed the first condition of the stop rule. The reason: some test classes contain two cases with the same full name. Unity's discovery numbers the second one, but no selection by name can address it, and the list runs only the first. Unity also drops an unknown name without a message. The qualification tools are unchanged, and large selections use the full regular suite.
 
+5. **Explored areas are stored compactly (D2, option A).** Step 8 builds it.
+6. **Monsters walk** toward adventurers they have noticed, to start and continue a fight in their own room, and return to their post after the fight. They never leave their room and never chase a retreating party. "Same-room pursuit is post-MVP" (DL-GAME-042) applies to the retreating party.
+7. **Heat stays outside the dungeon (L13).** Heat is pressure from the outside world that forces decisions (Spec 2, design document section 6.6, world lore). It is not a force inside the dungeon.
+   - The prototype formula in which Heat, a crisis and low mana decide whether a room is cleared is **not carried over** to native play. The fight decides.
+   - Heat keeps its real effects: mana efficiency by tier, fewer visitors in higher tiers, Heat from deaths, and cooling from survivors and extracted loot.
+   - Raids and higher tiers stay later work.
+8. **The mana balance** is decided in step 11, after monsters fight back and before the switch-over.
+9. **Still open:** loot without loot nodes (step 11), and a PC clock that was wrong (A4 of Review 2, before step 13).
+
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
 ## Active milestone dispositions (2026-11-27)

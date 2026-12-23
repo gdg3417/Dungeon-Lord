@@ -1,5 +1,7 @@
 # Monsters that walk: design
 
+**Version 2, with corrections B1 to B9 of [Review 2](PR_291_Review_2_Connection_And_Movement_2026-12-23.md).** All nine were checked in the code and are right. Each one is marked where it changed a rule.
+
 Activation PR 2, part 2 of the owner's order of 2026-12-23. **A design only.** No code of it is in the repository. The numbers come from a throwaway trial that was removed again.
 
 ## 1. Summary
@@ -17,22 +19,30 @@ Source of every rule: the owner's decision of 2026-12-23, Phase 7A0 Decision 52,
 ### 2.1 When a monster notices adventurers
 
 1. A living monster notices an adventurer when it can **see** that adventurer and at least one foot of the adventurer's body is inside the monster's own room. Walls and rocks block its view, as for adventurers.
-2. How far a monster notices is its own value in the data file. The trial used 15 feet, the same distance that adventurers see.
+2. How far a monster notices is its own value in the data file. The trial used 15 feet, the same distance that adventurers see. **(B7)** The sight of adventurers becomes a value of its own too. Today the code takes the largest reach of any adventurer (`FineDetachedForeground`, `vision`), so a change of the reach would silently change what they see, how they explore and when a fight starts.
 3. Monsters do not tell each other. Each one decides from what it sees itself.
-4. Nothing is remembered. The question is asked again at each step. If the monster sees nobody any more, it walks back.
+4. Nothing is remembered. The question is asked again at each step.
+5. **(B2) While a fight in its room is running,** a monster notices everybody it sees **and everybody who could strike it from where they stand now**. So a monster that is shot from outside its sight goes to the shooter.
+6. **(B2) While that fight is running,** a monster that notices nobody waits. It walks back only after the fight. This also stops it from walking to and fro when a loot node hides its target for a moment.
+
+Rules 5 and 6 need no new saved data: positions and the members of the fight are saved already.
 
 ### 2.2 Whom it walks to
 
 1. If it can already strike someone, it stays where it is. Whom it strikes follows the order of today: warrior, rogue, ranger, cleric, mage, only among those in reach.
-2. Otherwise it takes the shortest free way to the nearest place from which it can strike anyone it noticed.
+2. Otherwise it takes the shortest free way to the nearest place from which it can strike anyone it noticed. **(B1)** "Can strike" is the rule of the fight itself (`FineActualCombat.Eligible`): both bodies stand completely inside the room. A place from which only a foot in the door could be hit does not count.
 3. If two places are equally near, the fixed order of directions decides, as for adventurers. The result is always the same for the same dungeon.
 4. It walks with its own speed from the data file (5 feet each second today) and one foot at a time. It can stop or turn after every foot.
+5. It walks in four directions, as adventurers do today. Workshop 3 asks for diagonal steps. Neither side has them, and this design does not add them.
+6. It walks slower over the bodies of the dead, as adventurers do.
 
 ### 2.3 Blocked ways, bodies and traps
 
 - **Bodies.** Monsters and adventurers cannot pass through each other. Every step goes through the same check as the steps of adventurers (`FineMotion.Start`), so two bodies never claim the same place.
 - **Blocked way.** If no place to strike can be reached, the monster walks to the nearest place it can reach and waits there. It looks again when a body near it has moved. There is no endless search: one search never looks at more places than its room has.
 - **Doors.** The whole body stays inside its own room. A monster does not stand in the doorway or the corridor.
+- **(B1) Room at a door.** While an adventurer stands in a door of the room, and is not completely inside, the monsters keep room for one adventurer body free directly inside that door. A monster that already stands there steps aside, if it can. In the reviewer's model, monsters that walk up to somebody in the doorway got stuck in 14 of 400 starts, against 4 when they stand. With the real strike rule it was 4 again.
+- **(B1) Last safety.** A visit that still cannot go on ends by rule 2 of correction A1 (step 7).
 - **Traps** do not harm monsters and are not triggered by them. The trap rules already react to adventurers only. The step over a trap costs a monster no time.
 - **Striking and walking.** A monster that strikes in a round does not walk in the same moment. Moving gives no extra strike and costs none.
 
@@ -46,9 +56,15 @@ The moment the retreat is ordered, walking toward adventurers ends and all strik
 - **When the floor is empty** the party's movement data is gone. Today every party finds all monsters at their posts. With walking monsters that would be a jump. So the dungeon keeps for each monster where it stood when the floor became empty, and when that was. From this the way back can be calculated exactly for any later moment. All monsters of a floor are calculated together, in a fixed order.
 - **When the next party arrives,** each monster stands where it has got to. On floor 1 the next group comes at least 30 seconds later, and a room is crossed in a few seconds, so there they are normally back. On floor 2 the next party can arrive at once, so there it matters.
 - **No bonus.** A monster on its way back heals as every monster on an empty floor. It is not healed for walking, and nobody waits for it.
-- **If the way back is blocked** by another monster, it tries again a fixed number of times (value in the data file) and then stays where it is until the next chance. Posts never overlap, so a free way exists in the end.
+- **If the way back is blocked** by another monster, it tries again a fixed number of times (value in the data file) and then stays where it is until the next chance. **(B5)** Posts never overlap, but a free way does not always exist: a monster that is home can close the only gap to a corner behind a loot node, and nobody checks a way to a post when it is placed. So a monster at its post steps aside when another one cannot reach its own post, and walks back afterwards. If that does not help either, the other monster stays where it is until the floor changes. It is never moved in one jump (Workshop 5).
 - **If the player moved the post** meanwhile, the monster walks to its new post when that is in the same room. In another room or in storage it is simply there, as for every item that the player moves.
 - **Dead monsters** come back at their post, as today.
+- **(B4) Two floor plans.** After step 8 a party can still have an older plan of the floor than the present one:
+  - **Place on arrival.** If the post in the party's own plan is not the present post, the monster stands at the post of the party's plan.
+  - **Which place is stored.** Only a party whose plan has the monster in the same room as the present dungeon stores a place. Otherwise two parties that met the same monster on two floors would overwrite each other.
+  - **Renovation.** The place is stored relative to its room. If the room was moved, turned, replaced or removed, or if the cells are now taken, the monster is simply at its post.
+  - **Identity of a landing.** `DefenderIdentity` contains the places of the monsters. It uses the real place, not the post.
+- **The next floor waits for nobody.** `CanResolveTerminal` waits for every movement on the floor. A monster on its way back must neither delay nor stop a party that goes down or leaves.
 - **On the screen** the player sees the walk back between two visits. The picture uses the same calculation.
 
 ## 3. What a save must hold
@@ -56,13 +72,14 @@ The moment the retreat is ordered, walking toward adventurers ends and all strik
 | Data | Where | Size |
 | --- | --- | --- |
 | Position and step of a monster during a visit | Already in the party's movement record. Monsters are bodies in it today | No new field |
-| For each monster on an empty floor that is not at its post: place and time | New, next to the monster's condition | About 40 bytes each, 154 monsters: about 6,200 bytes |
+| For each monster on an empty floor that is not at its post: place and time | New, next to the monster's condition | **(B6)** 60 to 70 bytes each, because the condition record is text with field names. 154 monsters: about 10,000 bytes |
 | Whom a monster noticed or walks to | Not saved. It follows from the positions | 0 |
 
 **Limits**
 
-- The condition record grows from at most 26% to about 31% of its limit. No limit has to rise for it.
-- **To be derived again in step 8:** the movement part of a party's record. Today few monsters move at once. Now every monster in the rooms with adventurers can be in the middle of a step. The design of step 4 counts 20,480 bytes for this part. With option A for the explored areas about 70% of the record is free, so there is room, but the number must be calculated and not assumed.
+- **(B6)** The condition record grows from at most 26% to about 34% of its limit. No limit has to rise for it.
+- **(B6)** Each party keeps a copy of that record from its admission (`AdmissionContinuity`). The place is not copied there: a party gets the places when it arrives, and its movement record holds them from then on. If the building step shows that the copy needs them, every party record grows by the same amount and is calculated again.
+- **To be derived again in step 8:** the movement part of a party's record. Today few monsters move at once. Now every monster in the rooms with adventurers can be in the middle of a step. The design of step 4 counts 20,480 bytes for this part. With option A for the explored areas about 70% of the record is free, so there is room, but the number must be calculated and not assumed. The reviewer estimates about 12,000 bytes with 36 walking monsters, against 6,000 when they stand.
 - Sightings: the count stays the same (at most one shared and one newer private sighting for each member and monster). They change more often.
 
 **Effect on step 8.** The new data belongs to the one format change of step 8. If walking monsters came later, the format would have to change again. Two rules of the step 4 design become necessary and not only useful: the newest sighting wins, and "this place is empty" cancels only a sighting of that place (section 5.4, rule 3).
@@ -79,11 +96,11 @@ Measured in the Editor on the reference PC with simple trial code:
 
 One search took about 2.7 to 3.1 ms. That is fine for two monsters, but not for many: ten monsters that search at every foot of their way would need about 150 ms in each second. So the real version
 
-- keeps the way it found and searches again only when a body in the room has moved into it or a target has moved,
+- **(B3)** searches again after **every** change of a body in its room, and keeps no way between two changes. A kept way is not saved, so a running dungeon and a loaded one could take different ways. That would break the rule that a save gives exactly the same dungeon,
 - calculates the places from which a target can be struck once for all monsters with the same reach,
 - never looks at more places than the room has. The largest room has 1,600.
 
-Goal: at most 0.5 ms for one search. Step 8 measures it with a full room, step 10 in a Windows build.
+**(B8) The goal counts a whole second of play, not one search.** A blocked monster in a full large room looks at up to 1,600 places, about 35 ms with the trial code. And every step of a monster makes all adventurers search again. The trial did not measure that. So step 8 measures one second of play in a full large room, monsters and adventurers together. Goal: at most 100 ms of calculation for each second of play, which is 10% of one processor core. Single searches should stay under 0.5 ms on average. The owner sees both numbers. Step 10 repeats the measurement in a Windows build.
 
 ## 5. Values in data files
 
@@ -92,6 +109,7 @@ Nothing is fixed in code. All values go to `ContentAuthoring/DungeonSpatialFineG
 | Value | For | Today |
 | --- | --- | --- |
 | How far a monster notices | Each monster | New. Start value 15 feet |
+| How far an adventurer sees (B7) | All adventurers | New. Start value 15 feet, the same as today |
 | Speed | Each monster | Exists, 5 feet each second |
 | Reach of a strike | Each monster | Exists, 1.5 feet |
 | Tries on a blocked way back | All monsters | New |
@@ -164,3 +182,10 @@ None of these was tried. The owner decides after the comparison in step 11, toge
 | A dungeon with all 154 monsters away from their posts | Record limits |
 | Full room | Speed goal |
 | Every new value missing or invalid in the data file | Refused with a reason |
+| **(B9)** Two monsters near a door, adventurers with hand weapons outside, many starts | Nobody is stuck |
+| **(B9)** An adventurer strikes from outside the sight of the monster | The monster goes there |
+| **(B9)** A loot node hides the target on the way | No walking to and fro |
+| **(B9)** A monster whose post was closed off | It stays, no jump, no endless search |
+| **(B9)** Two parties with different plans and one moved monster | Each rule of B4 |
+| **(B9)** A room renovated during the way back | The monster is at its post |
+| **(B9)** A monster on its way back while a party goes down | The party is not delayed |
