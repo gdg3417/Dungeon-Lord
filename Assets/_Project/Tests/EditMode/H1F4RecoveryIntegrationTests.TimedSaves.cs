@@ -420,6 +420,47 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(saved.Document, Reopen(bench).Session.GetCurrentBytes());
         }
 
+        // A party can remember only as many places as reading a save allows. A save with exactly that many is written and
+        // opens again. One more is refused while the save is still in memory, so it never touches the good one on disk.
+        [Test, Timeout(600000)]
+        public void H1FineASaveWithMorePlacesThanReadingAllowsNeverReplacesAGoodOne()
+        {
+            var bench = OccupiedRootBench.Build();
+            bench.Admit(); bench.Observe(1);
+            int maximum = bench.Limits.MaximumCollectionRecords;
+            Assert.That(maximum, Is.EqualTo(5392));
+            HashSet<(string Actor, FineCell Anchor)> Places(FineNativeBootstrap.RunningDungeon of)
+            {
+                object party = OccupiedRootBench.ConfirmedExpeditions(of.Core).Values.Cast<object>().First(p => !TimeInitialized(p, "RetiredAt"));
+                return (HashSet<(string Actor, FineCell Anchor)>)party.GetType().GetField("Explored", TimedAny).GetValue(party);
+            }
+            void Fill(HashSet<(string Actor, FineCell Anchor)> places, int count)
+            { for (int i = 0; places.Count < count; i++) places.Add(("run-999999/member/" + i % 5, new FineCell(100 + i, 0))); }
+
+            var opened = Reopen(bench);
+            var writer = Writer(bench, opened);
+            var dungeon = Proof(opened).Run();
+            Fill(Places(dungeon), maximum);
+            var saved = BuildTimed(bench, dungeon, writer.Head);
+            Assert.That(saved.Records.Where(r => r.Reference.Kind == FineRecordKind.Expedition).Max(r => r.Bytes.Length), Is.GreaterThan(139264),
+                "This save did not fit the limit before 2026-12-22.");
+            Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
+            opened = Reopen(bench);
+            AssertSameDungeon(dungeon, Proof(opened).Run(), "the most places a save can hold");
+
+            // One place more, through the running dungeon while it is paused.
+            var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
+            Assert.That(live.Pause(), Is.True, live.Diagnostic);
+            string directory = System.IO.Path.GetDirectoryName(bench.Path);
+            var good = DirectoryState(directory);
+            Fill(Places((FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(live)), maximum + 1);
+            Assert.That(live.Pause(), Is.False, "The save is refused.");
+            Assert.That(live.Diagnostic, Does.Contain(nameof(InvalidDataException)));
+            AssertSameState(good, DirectoryState(directory));
+            live.Dispose();
+            CollectionAssert.AreEqual(good[System.IO.Path.GetFileName(bench.Path)], Reopen(bench).Session.GetCurrentBytes());
+        }
+
         // ---- The running dungeon ----
 
         static FineLiveDungeon GoLive(OccupiedRootBench bench, NativeCanonicalSaveResult opened, TimedSaveSettings settings, LiveClock clock)

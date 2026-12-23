@@ -142,6 +142,43 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(largestStore, Is.LessThan(FineRootTestLimits.Production.Store.ClosureBytes));
         }
 
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct ProcessMemory
+        {
+            public uint Size, PageFaults;
+            public UIntPtr PeakWorkingSet, WorkingSet, PeakPagedPool, PagedPool, PeakNonPagedPool, NonPagedPool, PageFile, PeakPageFile, Private;
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool K32GetProcessMemoryInfo(IntPtr process, out ProcessMemory memory, uint size);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+
+        // The process's own memory without the managed heap: what the engine and the system hold for it. Asked from Windows,
+        // because the runtime's Process class answers 0 here.
+        static long MemoryOutsideManaged()
+        {
+            uint size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<ProcessMemory>();
+            Assert.That(K32GetProcessMemoryInfo(GetCurrentProcess(), out var memory, size), Is.True, "The memory of this process can be read.");
+            long outside = (long)memory.Private.ToUInt64() - UnityEngine.Profiling.Profiler.GetMonoHeapSizeLong();
+            Assert.That(outside, Is.GreaterThan(0));
+            return outside;
+        }
+
+        [Test]
+        public void TheMemoryOutsideManagedIsARealValue()
+        {
+            const int megabytes = 256;
+            long before = MemoryOutsideManaged();
+            IntPtr block = System.Runtime.InteropServices.Marshal.AllocHGlobal(megabytes << 20);
+            long during;
+            try { during = MemoryOutsideManaged(); }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(block); }
+            long after = MemoryOutsideManaged();
+            TestContext.WriteLine($"MEMORY outsideManagedMB before={before >> 20} during={during >> 20} after={after >> 20}");
+            Assert.That(during - before, Is.InRange((long)(megabytes * 0.75) << 20, (long)(megabytes * 1.25) << 20));
+            Assert.That(during - after, Is.InRange((long)(megabytes * 0.75) << 20, (long)(megabytes * 1.25) << 20));
+        }
+
         static int StoreFiles(OccupiedRootBench bench) => Directory.GetFiles(bench.Path + FineStorePaths.DirectorySuffix).Length;
 
         // The running dungeon as the game would use it: its real threads, the production settings and real time, for fifteen
@@ -165,7 +202,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bool paused = false;
             FineLiveDungeon.PlayerAction action = null;
             var memory = new List<long>();
-            var process = Process.GetCurrentProcess();
             var watch = Stopwatch.StartNew();
             while (watch.Elapsed.TotalMinutes < minutes)
             {
@@ -200,12 +236,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 if (now >= nextSample)
                 {
                     nextSample = now + 60;
-                    process.Refresh();
                     long used = GC.GetTotalMemory(true);
                     if (now >= warmUp * 60) memory.Add(used);
                     records = StoreFiles(bench);
                     TestContext.WriteLine($"SAVE minute={now / 60:F0} document={size} storeFiles={records} files={count} managedMB={used / 1048576.0:F1} " +
-                        $"processMB={process.WorkingSet64 / 1048576.0:F0} saves={live.AutomaticSaves} finishedRuns={live.Latest.FinishedRuns} built={next}");
+                        $"outsideManagedMB={MemoryOutsideManaged() / 1048576.0:F1} saves={live.AutomaticSaves} finishedRuns={live.Latest.FinishedRuns} built={next}");
                 }
                 Thread.Sleep(15);
             }
