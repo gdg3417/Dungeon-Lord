@@ -271,6 +271,12 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | Real pause and quit events | Connected | F7, time away |
 | Several changes in one draft | Done for room content | Changes on two floors |
 
+**Test results of step 3**, code commit `1b02f9d8`. These are step tests, not merge evidence.
+
+- Full EditMode run: 3215 passed, 1 skipped (it applies only outside Windows), 1 failed. The campaign verdict stays FAILED.
+- The failed test is `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle`: Windows denied replacing a file that was written a moment before. Its whole class then passed five times out of five. `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` had the same message once in an earlier run. The code was not changed in PR 2, and about 12,800 such replacements in a separate probe were never refused. The cause is not proven. A running dungeon already tries a failed save again (`timed_save.json`: `ActionSaveAttempts`, `ActionRetryMilliseconds`, `SaveRetrySeconds`). **Open for step 6:** the file steps outside a running dungeon, such as opening, backup and reset, need the same tolerance or a clear message.
+- PlayMode: 4538 of 4664 passed in one run on an earlier state of step 3, and 2 were skipped. Of the 124 failures, 118 needed the official runner and passed there on `1b02f9d8`. The other 6 passed after their corrections.
+
 **Added on 2026-12-23: items from the final review**
 
 | Item | Source |
