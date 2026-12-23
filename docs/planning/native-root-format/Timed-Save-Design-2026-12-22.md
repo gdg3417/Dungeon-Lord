@@ -114,14 +114,17 @@ There is one switch, at step 6. Before it the player has the whole old save, aft
 
 The receipt comes before the document because opening refuses a staged document that no receipt names. A leftover pending receipt from a failed save is settled before the next one is written.
 
-**Damaged records.** The game holds the correct bytes of every record of the save it is writing. It replaces a damaged file and continues, also when the file belongs to the save on disk. It keeps no copy of the damaged bytes, which are useless to the player and would in the end block saving.
+**Damaged records.** A record that cannot be read counts as damaged. One that another program holds cannot be replaced either, so that save fails and is tried again. The game holds the correct bytes of every record of the save it is writing. It replaces a damaged file and continues, also when the file belongs to the save on disk. It keeps no copy of the damaged bytes, which are useless to the player and would in the end block saving.
+
+**A full record folder.** A failed save leaves its new records behind. When the folder has no room for the next save, everything that no save needs is deleted first: temporary files, and records used by neither the save on disk, an unsettled save nor the new one. Files with other names are never touched.
 
 ### 3.3 Player actions
 
 1. The button shows a pending state at once.
 2. If an automatic save is still in step 1, it is cancelled. Nothing is on disk yet, and the action's own save contains everything. A save past step 1 finishes first.
 3. The action is applied to a copy, together with any other actions that are waiting. One that the rules refuse is refused alone.
-4. The copy is saved. Only then does the game continue from it and show the action as done.
+4. The copy is saved. Only then does the game continue from it and show the action as done. The picture on the screen follows a moment later.
+5. If every waiting action was refused, an automatic save that was cancelled for them starts again at once.
 
 Adventurers stand still while an action saves. The screen stays responsive.
 
@@ -142,6 +145,8 @@ A draft keeps its own existing file. It is tied to a digest of the dungeon's lay
 - **A save fails:** play continues and the game retries. This keeps item 3 of the 2026-10-24 policy.
 - **Unsaved play reaches its limit:** the main thread compares the time played with the last completed save on every frame; the saver does not judge itself. At the limit the dungeon stops with a clear message and a retry button.
 - **A background thread fails or hangs:** the main thread notices, stops play and shows the same message. A PC that slept does not count as a hang.
+- **Anything unexpected fails:** the dungeon stops with a message, everyone who waits for an answer gets one, and Retry works. An action whose save is on disk is always answered as done.
+- **Retry** first settles what is on disk, whatever stopped play, because a save can end unknown after something else has stopped the dungeon.
 - **One event fails:** the dungeon stops with a message, and the last good state is saved. The player can retry. The game does not retry forever by itself.
 - **Pause and quit:** the dungeon stops, and the game waits for the save, each with its own limit. Stopping the wait loses automatic play only, because an action is never shown as done before it is saved.
 
@@ -174,6 +179,7 @@ All are in one new validated file, `Assets/_Project/Data/Production/Save/timed_s
 | `ThreadStallSeconds` | 10 | 2 to 120 | How long a background thread may show no progress before play stops |
 | `PauseWaitSeconds` | 4 | 1 to 30 | Longest wait for the save when the game is paused by the system |
 | `QuitWaitSeconds` | 10 | 2 to 60 | Longest wait for the last save when quitting |
+| `ThreadEndWaitMilliseconds` | 1,000 | 100 to 10,000 | Longest wait for each background thread to end when the dungeon closes |
 
 - **Interval by dungeon size is simple**, so it is included: one table lookup, with one row by default.
 - **No code, format or migration is needed to change a value.** None is written to a save or is part of any identity or rules hash, so existing saves and open layout drafts keep working.
@@ -273,6 +279,8 @@ Approved by the owner on 2026-12-22, as corrected by M7. The documents named her
 | [Spec 17](../../../Docs/17%20-%20Save_State_Offline_Simulation_and_Time_Handling.md), section 4 | Adds that up to one save interval of automatic play may be undone by closing the game, and player actions may not |
 
 ## 9. Scope and effort
+
+The [code review of 2026-12-22](Code-Review-Fixes-2026-12-22.md) added fixes to sections 3 and 4, and items that PR 2 must deliver before activation.
 
 **In this PR (inactive):**
 1. The settings file and its checks.

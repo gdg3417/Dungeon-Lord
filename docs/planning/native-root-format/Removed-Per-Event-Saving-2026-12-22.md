@@ -27,8 +27,9 @@ A third defect was found and fixed: letting a visitor in by hand added an entry 
 
 `InactiveNativeSuccessorHasNoNewProductionCaller` pins every production reference to native code by file and count.
 
-- **Lowered or gone:** the counts of the deleted code. No count went up.
+- **Lowered or gone:** the counts of the deleted code. The removal raised no count. (Compared with `main`, one count of this PR is higher: `OpenFineBootstrap` went from 1 to 2 in an earlier commit, because deleting a save first opens it to check it.)
 - **New rows:** every way to start the running dungeon or to write a native save: `BeginLive`, `FineLiveDungeon`, `RunningDungeon`, `.Run()`, `BuildSave`, `SavedDungeon`, `TimedSaveWriter`, `CommitFineAction`, `CreateFine` and `TimedSaveSettingsLoader`. None has a caller outside the native files.
+- **Added after the code review (F16):** `DeleteFineFolderSet` and `ResumeFineFolderSetDeletion`.
 - `ProductionAuthorityCannotReachTheInactiveNativeSuccessor` is unchanged.
 
 The replay screen test now requires that the replay screen has no write authority at all.

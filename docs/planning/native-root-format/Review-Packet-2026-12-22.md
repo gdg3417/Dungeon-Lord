@@ -2,6 +2,8 @@
 
 For the independent code review before anything else is built on this PR. [PR #290](https://github.com/gdg3417/Dungeon-Lord/pull/290) is a draft. Everything needed for the review is in the repository.
 
+**Update, 2026-12-22.** The review of `fcf48a9f` is done: "ready after listed fixes". [The review fixes](Code-Review-Fixes-2026-12-22.md) list each finding, its fix and test, the open question F15, and what PR 2 must deliver. The rest of this packet describes `fcf48a9f`, with two statements corrected.
+
 ## 1. What to review
 
 | | |
@@ -35,7 +37,7 @@ All paths are under `Assets/_Project/Scripts/Gameplay/DungeonSpatial/` unless gi
 | 4 | `DetachedCanonicalWriteAuthority.cs` | The lease, actions while the dungeon is not running, purchase permission, opening, creation and deletion |
 | 5 | `FineCodec.cs`, `FineRuntimeCodec.cs`, `FineRuntimeSplit.cs`, `FineRootRecords.cs`, `FinePrimarySegments.cs`, `FineRecordStore.cs`, `FineDetachedForeground.OccupiedRoot.cs` | The record format: strict reading, exact restoration, limits |
 | 6 | `FineNativeRoomContent.cs`, `FineStoreLimits.cs`, `TimedSaveSettings.cs`, `WindowsSpatialMigrationFileSystem.cs` | Footprint bounds, configuration, directory operations |
-| 7 | `Scripts/UI/ProductionDungeonReplay.cs`, `ProductionDungeonForeground.cs`, `Scripts/Services/ForegroundObservation.cs` | Only deletions. The current game must behave as before |
+| 7 | `Scripts/UI/ProductionDungeonReplay.cs`, `ProductionDungeonForeground.cs`, `Scripts/Services/ForegroundObservation.cs` | Mostly deletions of native playback, with small changes where shared lines read native values. A native save now always shows the "retired" replay reason. The current game must behave as before (corrected after the review, F16) |
 | 8 | `Tools/Presentation/fine_folder_set.py`, `development_storage.py` | A native save is kept, moved and retired only as a whole |
 
 The main tests are `H1F4RecoveryIntegrationTests*.cs`, `FineRecordStoreTests.cs`, `FineCodecTests.cs`, `FineRuntimeCodecTests.cs` and `FineRootRecordsTests.cs` in `Assets/_Project/Tests/EditMode/`. The guards are `InactiveNativeSuccessorHasNoNewProductionCaller` (`ProductionSpatialContentLoadingTests.cs`) and `ProductionAuthorityCannotReachTheInactiveNativeSuccessor`.
@@ -49,7 +51,7 @@ The main tests are `H1F4RecoveryIntegrationTests*.cs`, `FineRecordStoreTests.cs`
 3. **D-3.** One configured limit (256) for all lists, instead of one for each list.
 4. **Four manifest fields** (`PriorRoot`, `PriorTranscript`, `OpportunityPredecessor`, `ScheduleProfile`) cannot be checked when a save is opened. They are checked before a save is written, and the receipt binds the document.
 5. **Store without its document** is refused on the native paths only. The shared probe follows in PR 2.
-6. **The guard change** of 2026-12-22: counts only lowered, and every way to start the running dungeon pinned.
+6. **The guard change** of 2026-12-22: the removal only lowered counts, and every way to start the running dungeon is pinned. Compared with `main`, this PR raises one count: `OpenFineBootstrap` from 1 to 2, because deleting a save first opens it to check it (corrected after the review, F16).
 
 **Implementation choices, not decided by the owner in detail**
 

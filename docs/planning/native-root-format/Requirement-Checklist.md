@@ -213,6 +213,11 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 | A dungeon without a room plays, saves and builds its first room | Found during the removal | Done | `FineNativeBootstrap.cs` (`EncodeSave`), `PlayerActionKind.Starter` | H1 `H1FineNativeDungeonWithoutARoomSavesCreditsEveryTickOnceAndBuildsItsFirstRoom`, `H1FineTheRunningDungeonStartsFromANewSaveAndBuildsItsFirstRoom` |
 | A purchase needs its permission, with the dungeon running or not | Found during the removal | Done | `FineActionRefusal` | H1 `H1FineBuyingWithoutPermissionIsRefusedWithTheDungeonRunningOrNot` |
 
+| Review findings F1 to F6, F13 and F16 | Code review and owner, 2026-12-22 | Done. F15 waits for the owner | [Review fixes](Code-Review-Fixes-2026-12-22.md) | The record names each test |
+| F7 to F11: away time, one route for actions, closing after a stop, creation leftovers, player text | Code review and owner, 2026-12-22 | **Required in activation PR 2, before activation.** F7 in A4 if A4 starts the dungeon | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 2 | |
+| F12: adventurers freeze during an action save | Code review | The owner decides at the play test | | |
+| F14: repeated checks in each save | Code review | Before the five-floor work | | |
+
 **Defects found while building it, all fixed here**
 - A bought second floor without any room made every complete save, and every edit of the first floor, refuse. Older than timed saves. Fixed in `FineNativeRoomContent.Validate`; covered by the building case of the interval test.
 - Each admitted party read the monster recovery rules again through `Resources.Load`, which only the main thread may do. Native play now uses the rules it was opened with (`ActiveFloorRunSnapshot.Create`).

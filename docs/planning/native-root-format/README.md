@@ -13,6 +13,8 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 | 7 | [Partition-Survey-2026-12-18.md](Partition-Survey-2026-12-18.md) | Implementation step 1: which save members split by floor |
 | 8 | [Owner-Decisions-Root-Format-Revision-3-2026-12-18.md](Owner-Decisions-Root-Format-Revision-3-2026-12-18.md) | Owner decisions on the survey and revision 3 |
 
+**Reviewing the fixes?** See [Code-Review-Fixes-2026-12-22.md](Code-Review-Fixes-2026-12-22.md).
+
 **Reviewing the code?** Start with [Review-Packet-2026-12-22.md](Review-Packet-2026-12-22.md): the exact commit, the reading order, the code by risk and the points to confirm.
 
 [Requirement-Checklist.md](Requirement-Checklist.md) lists every required item and test from these documents, with the code and test that satisfies it, or its status.
