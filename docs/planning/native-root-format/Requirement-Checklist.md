@@ -215,6 +215,9 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 
 | Review findings F1 to F6, F13, F15 and F16 | Code review and owner, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md) | The record names each test |
 | F7 to F11: away time, one route for actions, closing after a stop, creation leftovers, player text | Code review and owner, 2026-12-22 | **Required in activation PR 2, before activation.** F7 in A4 if A4 starts the dungeon | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 2 | |
+| N1 to N3 and N6: waiting clicks at Retry, false Done, opening a save twice, expedition size in long play | Second code review check, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 6 | The record names each test |
+| N4: after Done, a screen waits for `Shown` before it redraws and before it opens the next draft, and stops waiting when the dungeon is no longer running | Second code review check | **Required in A4** | `PlayerAction.Shown` is ready | |
+| N5: an error from `BeginLive` is treated like a save that does not open | Second code review check | **Required in A4** | | |
 | F12: adventurers freeze during an action save | Code review | The owner decides at the play test | | |
 | F14: repeated checks in each save | Code review | Before the five-floor work | | |
 | Compact explored cells, sized for about 100 floors with about one party each | Owner, 2026-12-22 | Next save format version (P2) | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |

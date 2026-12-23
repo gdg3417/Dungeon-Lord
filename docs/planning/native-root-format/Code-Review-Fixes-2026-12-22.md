@@ -22,7 +22,7 @@ Commit `cd32b804`, unless given. "Proved" means that the test was also run with 
 
 **One consequence of F3.** An action is now answered as done a moment before the picture shows it. `PlayerAction.Shown` says when the picture has caught up. PR 2 should wait for it before it redraws the room.
 
-**One limit of F1.** The lease of the session that started the dungeon ends. Code that opens the same save again while the dungeon runs would get a new one. Nothing does that, and the running dungeon would notice at its next save and stop. A4 must not open a save twice.
+**One limit of F1 is gone.** The first version of this record said that code must not open a save twice. Since N3 the code refuses it.
 
 ## 2. Recorded, not built now
 
@@ -120,3 +120,22 @@ Sizes level off after about six minutes, when the history of ten runs is full. T
 - **Proposal to decide:** lock each floor for a party when the party reaches it.
 - **This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active)**, under which an active run stays bound to the dungeon at its start.
 - **It needs rules for:** changing, closing or removing a floor ahead of a party; a party's chosen target floor; and replay.
+
+## 6. Second check of the reviewer, on `d0e68d1a`
+
+Verdict: work may continue to A4. The items below were fixed first, in commit `a0df25f8`. Each finding was confirmed in the code. Every test was also run with only the fixes switched off, in a throwaway copy, and failed there.
+
+| Finding | What could go wrong | Fix | Test |
+| --- | --- | --- | --- |
+| N1 | A click or preview that waited when Retry was pressed was never answered | It is answered before Retry starts: the click as refused, the preview as stopped | `H1FineRetryAfterAHangAnswersEveryoneWhoWaited` |
+| N2 | Another program swapped the save file and put it back. Retry then called an action done that was never saved | The writer forgets a finished save as its last attempt | `H1FineASwappedAndRestoredSaveNeverMakesAnUnsavedActionDone` |
+| N3 | A save could be opened a second time while its dungeon ran, or while a hung disk kept the old saver alive | The store session knows that a dungeon runs on it. Opening, creating and deleting are refused until both threads have ended, and the lock on the save is not released before that. The answer comes at once, with text in the language file (`fine.store.dungeon_running`, `fine.store.in_use`) | `H1FineARunningDungeonsSaveCannotBeOpenedCreatedOrDeleted`, `H1FineASaveStaysClosedUntilAHungSaverHasEnded` |
+| Missing test | Cleaning a full folder right after opening could have deleted records that the opened save needs | No change was needed | `H1FineCleaningAFullFolderKeepsEveryRecordOfASaveJustOpened`, for a single action and for the running dungeon |
+| N6 | The long-play tests did not look at the expedition record | Both require the largest one to stay under half its limit. They run next at the merge candidate | `H1FineASaveWithMorePlacesThanReadingAllowsNeverReplacesAGoodOne` checks the measurement itself |
+
+**Found while testing N3:** when a hung save ended after the dungeon was closed, the status of the closed dungeon went back to "paused". It now stays closed.
+
+**For A4**
+
+- **N4.** After Done, a screen waits for `PlayerAction.Shown` before it redraws and before it opens the next draft. It stops waiting when the dungeon is no longer running.
+- **N5.** A4 treats an error from `BeginLive` like a save that does not open.

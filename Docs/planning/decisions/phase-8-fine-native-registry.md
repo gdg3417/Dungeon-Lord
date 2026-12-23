@@ -98,7 +98,7 @@ An unknown root kind, codec version, record kind or record version is refused. B
 
 **Folder set.** A native save is one unit: `<save>`, `<save>.fine-input.receipt`, `<save>.fine-input.pending` and `<save>.fine-input.prepare` when present, `<save>.deleting` when present, and `<save>.fine-records/` with all its contents. Copy, back up, restore, hash and retain it as a whole, with the game closed. A document with a store from another moment is refused.
 
-**Session lock.** A game session holds `<save>.fine-records/.session.lock` exclusively for as long as the save is open. Open, creation, publication and deletion refuse without it (`fine.store.in_use`).
+**Session lock.** A game session holds `<save>.fine-records/.session.lock` exclusively for as long as the save is open. Open, creation, publication and deletion refuse without it (`fine.store.in_use`). While a dungeon runs on the save, or a thread of it has not ended, open, creation and deletion are refused (`fine.store.dungeon_running`), and the lock stays held even when the session has ended.
 
 **Deletion.** Only a folder set that validates completely, with no outstanding recovery obligation, can be deleted. An interrupted deletion leaves `<save>.deleting`, blocks open and creation at that path, and is finished only by the explicit delete or reset workflow.
 
