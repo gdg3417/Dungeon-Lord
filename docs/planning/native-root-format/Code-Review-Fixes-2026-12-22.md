@@ -108,7 +108,7 @@ Sizes level off after about six minutes, when the history of ten runs is full. T
 
 **Saved every second for 800 seconds of play.** The document grows to 84 KB at second 160 and then stays between 82 and 84 KB. The records stay between 124 and 194 KB in the printed samples and reach 228 KB at most.
 
-**After the F15 decision**, on `d0e68d1a`: results follow when the runs have finished.
+**After the F15 decision**, on `6b5bd4ab`, whose `Assets`, `Packages` and `ProjectSettings` are identical to the code commit `d0e68d1a`: the limit tests, the two new tests, and the full-layout, stored-items and folder-set tests. EditMode 10 of 10 and PlayMode 13 of 13 passed. By the owner's decision the full suite and the two long-play tests were not run again.
 
 ## 5. For the next save format version and the five-floor design
 
