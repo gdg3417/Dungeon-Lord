@@ -85,12 +85,14 @@ namespace DungeonBuilder.M0
                 moved = item.AssignmentId;
                 FineDraftLocation At(int x, int y) => new FineDraftLocation { RoomInstanceId = item.RoomInstanceId, Segment = -1, X = x, Y = y };
                 var source = At(item.Local.X, item.Local.Y);
-                home = home ?? source;
-                bool atHome = home.X == source.X && home.Y == source.Y;
+                bool away = source.X == settings.MoveTo.X && source.Y == settings.MoveTo.Y;
+                // In a dungeon from an earlier check the item can already be away. Its way back is a bought place that is free.
+                home = home ?? (!away ? source : settings.Purchases.Select(value => At(value.Location.X, value.Location.Y)).First(place =>
+                    !Live.Latest.Placements.Any(value => value.RoomInstanceId == place.RoomInstanceId && value.Local.X == place.X && value.Local.Y == place.Y)));
                 // While adventurers are inside, the floor cannot be changed yet. That is counted and tried again.
                 yield return Change(item.FloorInstanceId, new[] { new FineRoomContentIntent { Moves = new[] { new FineDraftReposition {
                     FloorInstanceId = item.FloorInstanceId, AssignmentId = item.AssignmentId, Source = source,
-                    Destination = atHome ? At(settings.MoveTo.X, settings.MoveTo.Y) : home } } } }, reason => refusals[reason] = refusals.TryGetValue(reason, out int count) ? count + 1 : 1);
+                    Destination = away ? home : At(settings.MoveTo.X, settings.MoveTo.Y) } } } }, reason => refusals[reason] = refusals.TryGetValue(reason, out int count) ? count + 1 : 1);
             }
             Finish(failure);
         }

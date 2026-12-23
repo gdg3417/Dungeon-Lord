@@ -245,6 +245,14 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
             Assert.That(Root.NativePicture.Placements.Count, Is.EqualTo(2));
             Assert.That(Root.Save.runHistory.LatestOutcome?.RunId, Is.Not.Null.And.Not.Empty);
+
+            // The reopened dungeon can be changed as before. Right after a visit nobody is inside.
+            string seen = Root.Save.runHistory.LatestOutcome.RunId;
+            yield return Until(() => Root.Save.runHistory.LatestOutcome.RunId != seen && Root.NativePicture.OccupiedFloors?.Count == 0, "the next visit to end", 180);
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0, "ui.dungeon.fine.move_item");
+            yield return SaveDraft();
+            Assert.That(Root.NativePicture.Placements.Select(item => item.Local), Is.EquivalentTo(new[] { new FineCell(0, 0), new FineCell(5, 5) }));
         }
 
         [UnityTest, Timeout(600000)]

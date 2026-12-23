@@ -168,6 +168,12 @@ namespace DungeonBuilder.M0
             else if (fineReplacing)
                 intent = new FineRoomCustodyIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity,
                     Returns = new[] { fineAssignment }, Purchases = new[] { NewFinePurchase(destination) } };
+            else if (existing.Matches(destination))
+            {
+                // It is already there.
+                fineRoomEditor.Forget(); feedback = "ui.dungeon.content.position_hint"; Present();
+                return;
+            }
             else
                 intent = new FineRoomContentIntent { Moves = new[] { new FineDraftReposition { FloorInstanceId = selectedFloor,
                     AssignmentId = fineAssignment, Source = new FineDraftLocation { RoomInstanceId = existing.RoomInstanceId,
