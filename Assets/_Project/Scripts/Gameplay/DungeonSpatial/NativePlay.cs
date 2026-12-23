@@ -86,7 +86,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!preflight.IsSupported) { reason = preflight.Reason ?? NotOpenedReason; return null; }
                 string path = preflight.QualifiedActiveSavePath;
                 var files = preflight.FileSystem;
-                // Timed saves have their own retries, so this ends when the save is open.
+                // Timed saves have their own retries, so this ends directly before play starts.
                 patience = (files as WindowsSpatialMigrationFileSystem)?.BePatient(setup.Saves.AccessAttempts, setup.Saves.AccessRetryMilliseconds);
                 store = FineStoreSession.Acquire(path, files);
                 bool isNew = !files.Exists(path) && !ExactCompleteSaveAtomicPersistence.HasFineRecoveryObligation(path, files,
@@ -101,8 +101,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var context = NewContext(setup, path, files);
                 var opened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, setup.Limits, store);
                 if (!opened.IsSuccess) { reason = opened.Reason ?? NotOpenedReason; return null; }
-                patience?.Dispose();
-                live = opened.Session.NativeFineContinuation.BeginLive(setup.Saves, setup.Clock);
+                live = opened.Session.NativeFineContinuation.BeginLive(setup.Saves, setup.Clock, () => patience?.Dispose());
                 if (live == null) { reason = NotOpenedReason; return null; }
                 var play = new NativePlay(setup, path, files, context, store, live, isNew);
                 live = null; store = null; // Both belong to the open save from here on.

@@ -163,14 +163,29 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), clock);
             double start = live.Latest.Runtime.structureRuntime.ManaReserve;
             var shown = live.Latest.Away;
+            double Credit(int absences) { double sum = 0; for (int i = 0; i < absences; i++) sum += CurrentGameAward(bench, live.Latest.Runtime, 7).ActualAwardedMana; return sum; }
+
+            // Every pause waited for: exactly the sum.
+            for (int i = 0; i < 20; i++)
+            {
+                Assert.That(live.Pause(), Is.True, live.Diagnostic);
+                Interlocked.Add(ref clock.WallSeconds, 7);
+                live.Resume();
+                Until(live, () => live.Status == FineLiveDungeon.State.Running, "play");
+            }
+            Assert.That(Credit(20), Is.GreaterThan(0));
+            Assert.That(live.Latest.Runtime.structureRuntime.ManaReserve, Is.EqualTo(start + Credit(20)).Within(1e-9));
+            start = live.Latest.Runtime.structureRuntime.ManaReserve;
+
+            // Mixed with pauses that end before they are noticed. Those may count as play.
             const int Changes = 60;
-            var expected = live.Latest.Runtime;
+            int waited = 0;
             for (int i = 0; i < Changes; i++)
             {
                 bool wait = i % 3 != 0;
                 if (wait) Assert.That(live.Pause(), Is.True, live.Diagnostic);
                 else typeof(FineLiveDungeon).GetMethod("Flush", TimedAny).Invoke(live, new object[] { 0, false }); // Back before the save is done.
-                if (wait) Until(live, () => live.Status == FineLiveDungeon.State.Paused, "the pause");
+                if (wait) { waited++; Until(live, () => live.Status == FineLiveDungeon.State.Paused, "the pause"); }
                 Interlocked.Add(ref clock.WallSeconds, 7);
                 live.Resume();
                 if (i % 2 == 0) Until(live, () => live.Status == FineLiveDungeon.State.Running, "play");
@@ -178,9 +193,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // A pause that comes before the return was noticed continues the same absence, so wait for the return.
             Until(live, () => live.Status == FineLiveDungeon.State.Running, "play");
             Assert.That(live.Pause(), Is.True, live.Diagnostic);
-            double most = start;
-            for (int i = 0; i < Changes; i++) most += CurrentGameAward(bench, live.Latest.Runtime, 7).ActualAwardedMana;
-            Assert.That(live.Latest.Runtime.structureRuntime.ManaReserve, Is.GreaterThan(start).And.LessThanOrEqualTo(most + 1e-9));
+            Assert.That(live.Latest.Runtime.structureRuntime.ManaReserve, Is.GreaterThanOrEqualTo(start + Credit(waited) - 1e-9)
+                .And.LessThanOrEqualTo(start + Credit(Changes) + 1e-9));
             Assert.That(live.Latest.Away, Is.SameAs(shown), "Short absences show no message and replace none.");
 
             // A long one after a pause, and nothing for time in which the dungeon played.
@@ -314,7 +328,152 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Saved(), Is.GreaterThanOrEqualTo(reached), "Nothing that the player saw is lost.");
         }
 
+        // The same after a save whose result is unknown, and after an event that failed.
+        [Test, Timeout(600000)]
+        public void H1FineClosingAfterAnUnknownSaveOrAFailedEventKeepsWhatIsOnDisk()
+        {
+            var bench = OccupiedRootBench.Build();
+            bench.Admit(); bench.Observe(1);
+            foreach (bool possible in new[] { true, false })
+            {
+                var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 1, unsaved: 60, quit: 6), new LiveClock(4));
+                bool dead = false;
+                bench.Files.Timed = (kind, path, starting) =>
+                {
+                    if (dead && starting) throw new IOException("Test: the drive is gone.");
+                    if (kind == "atomic replacement" && path == bench.Path && !starting) { dead = true; throw new IOException("Test: the drive is gone."); }
+                };
+                Until(live, () => live.Status == FineLiveDungeon.State.Stopped, "the unknown save");
+                Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.SaveUnknown));
+                if (possible) bench.Files.Timed = null;
+                Assert.That(live.Close(), Is.EqualTo(possible), live.Diagnostic);
+                bench.Files.Timed = null;
+                Release(bench.Path);
+                long disk = Proof(Reopen(bench)).Run().PlayedThrough;
+                Assert.That(disk, Is.GreaterThanOrEqualTo(possible ? live.Latest.At.Milliseconds : 1), "The save opens.");
+                Release(bench.Path);
+            }
+
+            var failing = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120), new LiveClock(4));
+            var core = ((FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(failing)).Core;
+            typeof(FineDetachedForeground).GetField("maximumEvents", TimedAny).SetValue(core, 0);
+            Until(failing, () => failing.Status == FineLiveDungeon.State.Stopped, "the failing event");
+            Assert.That(failing.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.EventFailed));
+            var reached = ((FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(failing)).PlayedThrough;
+            Assert.That(reached, Is.GreaterThanOrEqualTo(failing.Latest.At.Milliseconds));
+            Assert.That(failing.Close(), Is.True, failing.Diagnostic);
+            Release(bench.Path);
+            Assert.That(Proof(Reopen(bench)).Run().PlayedThrough, Is.EqualTo(reached), "The last good moment.");
+        }
+
+        // A clock one year ahead for one save, and corrected afterwards. Nothing breaks and nothing is earned twice.
+        [Test, Timeout(600000)]
+        public void H1FineAClockThatWasFarAheadBlocksNothing()
+        {
+            const long Year = 365L * 24 * 3600;
+            var bench = OccupiedRootBench.Build(single: true);
+            Spend(bench);
+            NativePlay Start(long wall) => OpenPreview(PreviewSetup(bench, new LiveClock(0) { WallSeconds = wall }));
+            var play = Start(5000 + Year);
+            Assert.That(play.Live.Latest.Away.Seconds, Is.GreaterThan(Year - 10));
+            double wallet = WalletOf(play);
+            Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
+            for (int start = 0; start < 2; start++)
+            {
+                play = Start(5000 + 3600);
+                Assert.That((play.Live.Latest.Away.ClockMovedBack, play.Live.Latest.Away.Seconds), Is.EqualTo((true, 0L)));
+                Assert.That(WalletOf(play), Is.EqualTo(wallet));
+                Assert.That(play.Live.Status, Is.EqualTo(FineLiveDungeon.State.Running), "The player can play.");
+                Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
+            }
+            play = Start(5000 + Year + 100);
+            Assert.That((play.Live.Latest.Away.ClockMovedBack, play.Live.Latest.Away.Seconds), Is.EqualTo((false, 100L)), "Only what is new counts.");
+            Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
+        }
+
+        // Stopped, and the player leaves the window: the dungeon thread rests instead of using a processor core.
+        [Test, Timeout(600000)]
+        public void H1FineAStoppedDungeonRestsWhenTheWindowIsLeft()
+        {
+            var bench = OccupiedRootBench.Build();
+            var clock = new LiveClock(4);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 1, unsaved: 10), clock);
+            bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write") throw new IOException("Test: disk full"); };
+            Until(live, () => live.Status == FineLiveDungeon.State.Stopped, "the limit on unsaved play");
+            Assert.That(live.Pause(), Is.False);
+            int Beats() => (int)typeof(FineLiveDungeon).GetField("dungeonBeats", TimedAny).GetValue(live);
+            Thread.Sleep(200);
+            int before = Beats();
+            Thread.Sleep(1000);
+            Assert.That(Beats() - before, Is.InRange(5, 200), "About one look every 20 milliseconds.");
+            bench.Files.Timed = null;
+            live.Resume();
+            live.Retry();
+            Until(live, () => live.Status == FineLiveDungeon.State.Running, "retry");
+            Assert.That(live.Pause(), Is.True, live.Diagnostic);
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+        }
+
+        // The last save owes a part of a moment, and the event in it fails again when the save is opened.
+        [Test, Timeout(600000)]
+        public void H1FineASaveWhoseNextEventFailsOpensStopped()
+        {
+            var bench = OccupiedRootBench.Build();
+            bench.Admit(); bench.Observe(1);
+            var maximum = typeof(FineDetachedForeground).GetField("maximumEvents", TimedAny);
+            object usual = maximum.GetValue(bench.Dungeon.Core);
+            maximum.SetValue(bench.Dungeon.Core, 0);
+            Assert.That(() => bench.Dungeon.Advance(bench.Dungeon.PlayedThrough + 2000, bench.Validated), Throws.Exception);
+            maximum.SetValue(bench.Dungeon.Core, usual);
+            // The time up to the event that failed is played. The millisecond of the event is still owed.
+            long whole = bench.Dungeon.Core.ProcessedThrough.Milliseconds;
+            while (bench.Dungeon.Copy().Advance(whole + 1, bench.Validated) == 0) bench.Dungeon.Advance(++whole, bench.Validated);
+            var confirmed = typeof(FineDetachedForeground).GetField("confirmed", TimedAny);
+            object at = confirmed.GetValue(bench.Dungeon.Core);
+            confirmed.SetValue(bench.Dungeon.Core, at.GetType().GetMethod("WithClock", TimedAny).Invoke(at, new object[] {
+                FineForegroundClock.RestoreConfirmed(whole + 1, new FineOuterTime(whole, 1)) }));
+            Assert.That(bench.Dungeon.Core.ProcessedThrough, Is.Not.EqualTo(bench.Dungeon.Core.AcceptedThrough), "A part is open.");
+            bench.Save();
+            byte[] disk = File.ReadAllBytes(bench.Path);
+            object proof = Proof(bench.Live);
+            object restored = proof.GetType().GetField("restored", TimedAny).GetValue(proof);
+            var core = restored.GetType().GetProperty("Coordinator", TimedAny).GetValue(restored);
+            maximum.SetValue(core, 0);
+            var live = GoLive(bench, bench.Live, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
+            Assert.That((live.Status, live.Stopped), Is.EqualTo((FineLiveDungeon.State.Stopped, FineLiveDungeon.StopReason.EventFailed)));
+            Assert.That(live.StopMessageKey, Is.EqualTo("ui.living.play_stopped"));
+            Assert.That(live.Latest.Runtime, Is.Not.Null, "The player sees the dungeon.");
+            Thread.Sleep(200);
+            CollectionAssert.AreEqual(disk, File.ReadAllBytes(bench.Path), "Nothing is written while it is stopped.");
+            maximum.SetValue(((FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(live)).Core, usual);
+            live.Retry();
+            Until(live, () => live.Status == FineLiveDungeon.State.Running, "retry after the cause is gone");
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Reopen(bench);
+        }
+
         // ---- Windows refuses a file ----
+
+        // The retry lasts until everything is read, and a refusal of the last read keeps its cause.
+        [Test, Timeout(600000)]
+        public void H1FineTheRetryOfTheOpenerLastsUntilPlayStarts()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var opened = Reopen(bench);
+            int told = 0;
+            var live = opened.Session.NativeFineContinuation.BeginLive(TimedSettings(interval: 60, unsaved: 120), new LiveClock(1).Clock(), () => told++);
+            liveDungeons.Add(live);
+            Assert.That(told, Is.EqualTo(1));
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Release(bench.Path);
+            var files = new WindowsSpatialMigrationFileSystem();
+            var patience = files.BePatient(2, 1);
+            string receipt = bench.Path + ".fine-input.receipt";
+            Assert.That(HeldFor(receipt, FileShare.None, -1, () => ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(bench.Path, files)), Is.Null);
+            patience.Dispose();
+            Assert.That(patience.Refusal, Does.Contain(Path.GetFileName(receipt)).And.Contains("Windows error 32"));
+            Assert.That(ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(bench.Path, files), Is.Not.Null);
+        }
 
         static T HeldFor<T>(string path, FileShare share, int milliseconds, Func<T> action)
         {

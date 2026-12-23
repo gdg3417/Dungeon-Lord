@@ -610,12 +610,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             // The running dungeon of this exact head (timed saves, 2026-12-22). It is the only writer of the open save from
             // here on: this lease ends before its threads start, and does not come back. Opening the save again gives a new one.
-            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock)
+            // `beforePlay` runs when everything has been read and nothing plays yet.
+            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock, Action beforePlay = null)
             {
                 if (!IsCurrent || !(files is IFineStoreFileSystem store) || !TryBegin(out var receipt, out var validated)) return null;
                 var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding,
                     FineNativeBootstrap.RecordNames(bytes, context), validated);
                 ended = true;
+                beforePlay?.Invoke();
                 live.Start();
                 return live;
             }

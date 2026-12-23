@@ -164,12 +164,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 context.Limits.Serialized, receipt, binding, records);
             head = receipt;
             wall = receipt.Wall;
-            // Finish time an older save still owes, then let visitors start if the dungeon can attract them.
-            running.Advance(running.Core.AcceptedThrough.Milliseconds, () => validated);
-            // Then the time since that save was made.
             awayFrom = wall;
-            ComeBack();
-            running.StartVisitors(() => validated);
+            try
+            {
+                // Finish time an older save still owes. Then the time since that save was made.
+                running.Advance(running.Core.AcceptedThrough.Milliseconds, () => validated);
+                ComeBack();
+                var ready = running.Copy();
+                ready.StartVisitors(() => validated);
+                running = ready;
+            }
+            catch (Exception error)
+            {
+                // An event of the game that fails must not lock the player out of the save. The dungeon opens stopped, as if
+                // the event had failed in play: Retry works, and the save can be reset or replaced by the copy.
+                Stop(StopReason.EventFailed, error.ToString());
+            }
             double now = Now();
             lastWatch = now;
             playedThrough = running.PlayedThrough;
@@ -409,6 +419,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         {
                             batch?.ForEach(Refuse);
                             last = now;
+                            // Nobody waits for a pause of a dungeon that has stopped. Only closing it tries once more.
+                            lock (gate) if (flushWanted && !quitting) { flushed = flushWanted = false; Monitor.PulseAll(gate); }
                             Rest(20);
                             continue;
                         }
