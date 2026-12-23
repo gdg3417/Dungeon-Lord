@@ -139,3 +139,14 @@ Verdict: work may continue to A4. The items below were fixed first, in commit `a
 
 - **N4.** After Done, a screen waits for `PlayerAction.Shown` before it redraws and before it opens the next draft. It stops waiting when the dungeon is no longer running.
 - **N5.** A4 treats an error from `BeginLive` like a save that does not open.
+
+**Results**, on `d93012b2`, whose `Assets`, `Packages` and `ProjectSettings` are identical to the code commit `a0df25f8`: the new and changed tests, the timed-save, record-store and session-lock tests, the guards and the language-file test. EditMode 37 of 37 and PlayMode 70 of 70 passed. The full suite and the long-play tests were not run.
+
+**Found while planning A4: player actions that native play cannot do yet.** The running dungeon can build the first room, edit room and corridor contents, build, lay out and open the second floor, and let a party in. It has no action for:
+
+- starting, changing or claiming research. Today's way refuses a native save. The second floor needs a finished research project, so a new native save could not reach it. The tests set that research directly;
+- upgrading monsters outside the room editor;
+- moving, adding or removing rooms and corridors after they are built, with undo;
+- closing a floor again.
+
+The owner decides which of these must work when native play is switched on, and where they are built.
