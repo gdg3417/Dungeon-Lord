@@ -3,6 +3,7 @@
   "SchemaVersion": 1,
   "ProductName": "Dungeon Lord Preview",
   "SaveFileName": "preview_save.json",
+  "StartingMana": 300,
   "SpeedCheck": {
     "SaveFileName": "preview_speed_check.json",
     "ReportFileName": "preview_speed_check.report.json",

@@ -272,7 +272,29 @@ namespace DungeonBuilder.M0
             if (footprints == null) return;
             for (int i = 0; i < identities.Count; i++)
                 if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
-                    pool[i].transform.localPosition = FineContentCenter(cells);
+                {
+                    var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
+                    ShowOnFootprint(pool[i], cells, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+                }
+        }
+
+        // The picture is as large as the longer side of the cells that the item stands on, and stays inside its room or
+        // corridor tile. So an item in a corner is not drawn over the wall.
+        private static void ShowOnFootprint(SpriteRenderer view, IReadOnlyList<FineCell> cells, IEnumerable<TileCoordinate> site)
+        {
+            int width = cells.Max(cell => cell.X) - cells.Min(cell => cell.X) + 1, height = cells.Max(cell => cell.Y) - cells.Min(cell => cell.Y) + 1;
+            var art = view.sprite.bounds.size;
+            float scale = Mathf.Max(width, height) / (FineProjection.Scale * Mathf.Max(art.x, art.y));
+            view.transform.localScale = new Vector3(scale, scale, 1);
+            float left = float.MaxValue, bottom = float.MaxValue, right = float.MinValue, top = float.MinValue;
+            foreach (var tile in site)
+            {
+                left = Mathf.Min(left, tile.X); right = Mathf.Max(right, tile.X + 1);
+                bottom = Mathf.Min(bottom, tile.Y); top = Mathf.Max(top, tile.Y + 1);
+            }
+            var center = FineContentCenter(cells);
+            float x = art.x * scale * .5f, y = art.y * scale * .5f;
+            view.transform.localPosition = new Vector3(Mathf.Clamp(center.x, left + x, right - x), Mathf.Clamp(center.y, bottom + y, top - y));
         }
 
         internal RoomContentAssignment SelectFineRoomContent(Vector2 point)
@@ -310,10 +332,10 @@ namespace DungeonBuilder.M0
                 var view = corridorContentPool[index++];
                 bool trap = assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId;
                 view.sprite = art?.Resolve(assignment.CategoryId, assignment.OptionId) ?? sprite;
-                view.transform.localPosition = fineContentFootprints != null &&
-                    fineContentFootprints.TryGetValue(assignment.AssignmentId, out var cells)
-                    ? FineContentCenter(cells) : new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
+                view.transform.localPosition = new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
                 view.transform.localScale = Vector3.one * policy.EntitySize;
+                if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment.AssignmentId, out var cells))
+                    ShowOnFootprint(view, cells, new[] { assignment.Tile });
                 view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
                 var color = art != null ? Color.white : trap ? policy.TrapColor : policy.LootColor;
                 if (trap && state?.Contains(assignment.AssignmentId) == true && !state.IsReady(assignment.AssignmentId))
@@ -520,7 +542,9 @@ namespace DungeonBuilder.M0
                     var bar = monsterHealthPool[monsterHealthCount++];
                     var body = pool[i];
                     float fraction = (float)record.Health / rules.MaximumHealth(assignment.OptionId, record);
-                    const float width = .62f, height = .09f, inset = .02f;
+                    const float height = .09f, inset = .02f;
+                    float width = fineContentFootprints?.ContainsKey(assignment.AssignmentId) == true
+                        ? body.sprite.bounds.size.x * body.transform.localScale.x : .62f;
                     bar.Track.transform.localPosition = body.transform.localPosition +
                         new Vector3(0, body.sprite.bounds.extents.y * body.transform.localScale.y + .10f);
                     bar.Track.transform.localScale = new Vector3(width, height, 1);

@@ -20,6 +20,10 @@ namespace DungeonBuilder.M0
         private FineLiveDungeon.PlayerAction firstRoomAction;
         private FineLiveDungeon.State presentedNativeStatus;
         private string presentedNativeLayout;
+        private SaveData presentedFineRuntime;
+        // What the edit screen offers for mana, so that it follows the mana of the running dungeon.
+        private readonly List<(Button Button, Label Why, Func<FineRoomEditor.Affordability> Now)> fineOffers =
+            new List<(Button, Label, Func<FineRoomEditor.Affordability>)>();
 
         private bool IsNative => root.IsNativePlay;
         private FineLiveDungeon Live => root.Native?.Live;
@@ -68,12 +72,58 @@ namespace DungeonBuilder.M0
                 Present();
                 if (review && fineRoomEditor.Reason == null) ShowFineRoomReview();
             }
+            if (fineRoomEditor != null && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
         }
 
         // The key a player reads when an action did not happen.
         private static string ActionMessage(FineLiveDungeon.PlayerAction action) =>
             action.State == FineLiveDungeon.ActionState.Refused ? action.Reason : action.MessageKey;
+
+        // A refused change always says why: with the numbers when it is about mana, and with the reason code when the string
+        // table has no text for it. Null for every other message.
+        private string NativeRefusal(string key)
+        {
+            if (fineRoomEditor == null || key == null || key != fineRoomEditor.Reason) return null;
+            var shortage = fineRoomEditor.Shortage();
+            if (shortage.HasValue) return ShortageText(shortage.Value);
+            return root.Content.GetString(key, null) == null ? Format("ui.dungeon.fine.refused", key) : null;
+        }
+
+        private string ShortageText(FineRoomEditor.Affordability mana) =>
+            Format(mana.Added > 0 ? "ui.dungeon.fine.cannot_afford_monster" : "ui.dungeon.fine.cannot_afford",
+                Mana(mana.Price), Mana(mana.Added), Mana(mana.Usable), Mana(mana.Total), Mana(mana.Held));
+
+        // Rounded down, so that the screen never promises mana that is not there.
+        private string Mana(double value) => PlayerManaPresentationFormatter.FormatDiscreteAmount(Math.Floor(value * 10) / 10, Culture);
+
+        private void OfferFine(VisualElement choices, Action choose, string text, Func<FineRoomEditor.Affordability> now)
+        {
+            var button = new Button(choose) { text = text };
+            var why = new Label { name = "cannotAfford" };
+            choices.Add(button); choices.Add(why);
+            fineOffers.Add((button, why, now));
+        }
+
+        private void PresentFineMana()
+        {
+            presentedFineRuntime = root.Save;
+            foreach (var (button, why, now) in fineOffers)
+            {
+                var mana = now();
+                button.SetEnabled(mana.IsAffordable);
+                why.text = mana.IsAffordable ? string.Empty : ShortageText(mana);
+                why.style.display = mana.IsAffordable ? DisplayStyle.None : DisplayStyle.Flex;
+            }
+            bool selectedSite = fineRoom != null || fineEdge != null;
+            // The hint is shown once: here, or as the message above.
+            string hint = selectedSite ? "ui.dungeon.fine.choose" : "ui.dungeon.fine.select_room";
+            document.rootVisualElement.Q<Label>("contentCapacity").text = string.Join("\n", new[] { hint == feedback ? null : Text(hint),
+                Format("ui.dungeon.fine.usable_after_draft", Mana(Math.Max(0, fineRoomEditor.ManaAfterDraft - fineRoomEditor.HeldBack)),
+                    Mana(fineRoomEditor.HeldBack)),
+                fineRoomEditor.Changes.Count == 0 ? null : Format("ui.dungeon.fine.draft_count", fineRoomEditor.Changes.Count) }
+                .Where(line => line != null));
+        }
 
         private void RetryNative() { root.RetryNativePlay(); Present(); }
 
@@ -144,13 +194,13 @@ namespace DungeonBuilder.M0
             {
                 var projection = new FineFloorProjection(floor, draftContext.Production.Catalog,
                     new SpatialValidationWorkloadLimits(draftContext.SpatialLimits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
-                if (!projection.TryPassageAddress(fineEdge, floorCell, out var address)) return;
+                if (!projection.TryPassageAddress(fineEdge, floorCell, out var address)) { RefuseOutsideSite(); return; }
                 destination = new FineDraftLocation { EdgeId = address.EdgeId, EdgeLineage = address.Lineage,
                     Segment = address.Segment, X = address.Offset.X, Y = address.Offset.Y, QuarterTurns = fineQuarterTurns };
             }
             else
             {
-                if (target == null || target != fineRoom) return;
+                if (target == null || target != fineRoom) { RefuseOutsideSite(); return; }
                 var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == fineRoom);
                 var bounds = draftContext.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
                 var local = FineProjection.FromFloor(floorCell, bounds.Width * FineProjection.Scale, bounds.Height * FineProjection.Scale,
@@ -181,6 +231,11 @@ namespace DungeonBuilder.M0
                         X = existing.Local.X, Y = existing.Local.Y, QuarterTurns = (int)existing.Orientation },
                     Destination = destination } } };
             PreviewFineRoomIntent(intent);
+        }
+
+        private void RefuseOutsideSite()
+        {
+            fineRoomEditor.Forget(); feedback = "ui.dungeon.fine.outside_site"; Present();
         }
 
         private FineRoomPurchase NewFinePurchase(FineDraftLocation location) =>
@@ -247,11 +302,6 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("confirmContent").SetEnabled(editable && proposal != null && fineRoomEditor.Candidate != null);
             ui.Q<Button>("cancelContent").text = Text(proposal != null ? "ui.dungeon.construction.cancel" : "ui.dungeon.fine.undo");
             bool selectedSite = fineRoom != null || fineEdge != null;
-            // The hint is shown once: here, or as the message above.
-            string hint = selectedSite ? "ui.dungeon.fine.choose" : "ui.dungeon.fine.select_room";
-            ui.Q<Label>("contentCapacity").text = string.Join("\n", new[] { hint == feedback ? null : Text(hint),
-                fineRoomEditor.Changes.Count == 0 ? null : Format("ui.dungeon.fine.draft_count", fineRoomEditor.Changes.Count) }
-                .Where(line => line != null));
             // Corridors hold traps and loot. Monsters live in rooms.
             foreach (var (name, id) in new[] { ("monstersCategory", MvpDungeonPlacementIds.MonsterCategoryId),
                 ("trapsCategory", MvpDungeonPlacementIds.TrapCategoryId), ("lootCategory", MvpDungeonPlacementIds.LootNodeCategoryId) })
@@ -263,7 +313,7 @@ namespace DungeonBuilder.M0
             }
             var choices = ui.Q("contentChoices");
             ArrangeCatalog(choices.GetFirstAncestorOfType<ScrollView>());
-            choices.Clear();
+            choices.Clear(); fineOffers.Clear();
             world.SetEdit(true);
             if (fineRoom != null) world.PresentFineRoomPlacementGrid(fineRoom);
             else if (fineEdge != null) world.PresentFineCorridorPlacementGrid(fineEdge);
@@ -278,11 +328,12 @@ namespace DungeonBuilder.M0
                 {
                     string optionId = option.OptionId;
                     if (!fineRoomEditor.TryPrice(category, optionId, out double mana)) continue;
-                    choices.Add(new Button(() => {
+                    string replaced = fineReplacing ? fineAssignment : null;
+                    OfferFine(choices, () => {
                         fineOption = optionId; if (!fineReplacing) fineAssignment = null;
                         fineRoomEditor.Forget(); feedback = "ui.dungeon.content.position_hint"; Present();
-                    }) { text = Format("ui.dungeon.fine.buy_item", ContentName(optionId),
-                        PlayerManaPresentationFormatter.FormatDiscreteAmount(mana, Culture)) });
+                    }, Format("ui.dungeon.fine.buy_item", ContentName(optionId), Mana(mana)),
+                        () => fineRoomEditor.Afford(selectedFloor, category, optionId, mana, replaced: replaced));
                 }
                 var floor = renderState.Floors.Single(item => item.FloorInstanceId == selectedFloor);
                 var placed = fineRoom != null
@@ -303,10 +354,12 @@ namespace DungeonBuilder.M0
                 foreach (var item in renderState.LifecycleAndOwnership.ReturnedContents.Where(item => item.CategoryId == category))
                 {
                     string id = item.AssignmentId;
-                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: false)) {
-                        text = Format("ui.dungeon.fine.redeploy_item", ContentName(item.OptionId)) });
+                    OfferFine(choices, () => SelectExistingFineContent(id, replace: false),
+                        Format("ui.dungeon.fine.redeploy_item", ContentName(item.OptionId)),
+                        () => fineRoomEditor.Afford(selectedFloor, category, item.OptionId, 0, id));
                 }
             }
+            PresentFineMana();
 
             var candidate = fineRoomEditor.Candidate;
             string target = proposal?.Moves.FirstOrDefault()?.AssignmentId ??

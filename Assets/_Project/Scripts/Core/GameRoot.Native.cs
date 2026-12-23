@@ -101,6 +101,8 @@ namespace DungeonBuilder.M0
                         architectureResearchTablesJson?.bytes, Content.ProductionSpatialContent, SaveSpatialMigrationLimits.Canonical),
                     Manifest = fineGeometryManifestJson?.bytes, FirstRoom = FineFirstRoom.Load(fineFirstRoomJson?.bytes),
                     StoreLimits = FineStoreLimitsLoader.Load(fineStoreLimitsJson?.bytes).Limits,
+                    StartingMana = (NativePreviewSettings.Load(nativePreviewJson) ??
+                        throw new System.IO.InvalidDataException(NativePreviewSettings.InvalidReason)).StartingMana,
                     Saves = TimedSaveSettingsLoader.Load(timedSaveJson?.bytes).Settings,
                     Clock = new SimulationClock(rules.tickSeconds, rules.timeRules.detectClockSkewSeconds, utc, monotonic)
                 };

@@ -33,6 +33,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal TimedSaveSettings Saves;
             internal FineStarterIntent FirstRoom;
             internal SimulationClock Clock;
+            /// <summary>The mana of a new dungeon. Without a value it is the one of the shared price file.</summary>
+            internal double? StartingMana;
             internal bool IsComplete => Path != null && Inputs != null && Production != null && Limits != null && Acquisition != null &&
                 RemovalPolicy != null && Floors != null && Manifest != null && StoreLimits != null && Saves != null && FirstRoom != null && Clock != null;
         }
@@ -89,7 +91,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (isNew)
                 {
                     var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, store, new SaveData(), setup.Production,
-                        setup.Limits, setup.Acquisition, setup.Inputs, setup.Clock.CaptureUtc(), setup.Manifest, setup.Floors);
+                        setup.Limits, setup.Acquisition, setup.Inputs, setup.Clock.CaptureUtc(), setup.Manifest, setup.Floors,
+                        setup.StartingMana);
                     if (!created.IsSuccess) { reason = created.Reason ?? NotOpenedReason; return null; }
                 }
                 var context = NewContext(setup, path, files);

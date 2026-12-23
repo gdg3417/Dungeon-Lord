@@ -17,6 +17,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string Invalid = "fine.placement.invalid_room_content";
         // A fixture whose oriented footprint leaves its room or passage segment. Preview,
         // commit and restore all refuse with this one localized reason.
+        internal const string BlockedReason = "fine.placement.blocked", LootUnreachableReason = "fine.placement.loot_unreachable";
         internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
@@ -276,7 +277,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 roomWidth, roomHeight, room.Anchor, room.Orientation)).ToArray();
                         var mask = new HashSet<FineCell>(cells);
                         if (!geometry.ContainsStationBody("room:" + room.RoomInstanceId, mask) || !geometry.FitsCells(mask))
-                            throw new InvalidDataException(Invalid);
+                            throw new InvalidDataException(BlockedReason);
                         eligible.UnionWith(mask);
                         footprints.Add(assignment.AssignmentId, Array.AsReadOnly(cells));
                         fixtures.Add((category, shape[0], cells));
@@ -306,7 +307,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         fixtures.Add((address, category, mask));
                     }
                     if (!projection.ValidateCorridorFixtures(edge.Key, permission.GetValueOrDefault(), fixtures))
-                        throw new InvalidDataException(Invalid);
+                        throw new InvalidDataException(BlockedReason);
                     foreach (var fixture in fixtures.Where(item => item.Category == FineCategory.Loot))
                         loot.Add(new HashSet<FineCell>(fixture.Mask.At(fixture.Address.Offset).Select(cell =>
                             projection.ToPassageCell(edge.Key, fixture.Address.Segment, cell))));
@@ -336,7 +337,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     var occupied = new HashSet<FineCell>(loot.Where(other => !ReferenceEquals(other, fixture)).SelectMany(mask => mask));
                     if (FinePlacement.FindAccess(geometry, body, entry, fixture, occupied, geometry.MaximumPoseStates) != FineAccess.Reachable)
-                        throw new InvalidDataException(Invalid);
+                        throw new InvalidDataException(LootUnreachableReason);
                 }
             }
         }

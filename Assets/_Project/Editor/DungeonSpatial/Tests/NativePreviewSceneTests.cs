@@ -47,6 +47,7 @@ namespace DungeonBuilder.M0.Tests
         private PlayClock clock;
         private ProductionDungeonController controller;
         private bool expectSave;
+        private double? startingMana;
 
         private GameRoot Root => GameRoot.Instance;
         private FineLiveDungeon Live => Root.Native.Live;
@@ -64,7 +65,7 @@ namespace DungeonBuilder.M0.Tests
                 yield return new EnterPlayMode();
             }
             filename = "phase7a4-scene-" + Guid.NewGuid().ToString("N") + ".json";
-            expectSave = true;
+            expectSave = true; startingMana = null;
         }
 
         [UnityTearDown]
@@ -83,6 +84,14 @@ namespace DungeonBuilder.M0.Tests
             value.save.fileName = filename;
             config = new TextAsset(JsonUtility.ToJson(value));
             Root.buildConfigJson = config;
+            if (startingMana.HasValue)
+            {
+                string settings = Root.nativePreviewJson.text;
+                string changed = System.Text.RegularExpressions.Regex.Replace(settings, "\"StartingMana\": [0-9.]+", "\"StartingMana\": " +
+                    startingMana.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.That(changed, Is.Not.EqualTo(settings));
+                Root.nativePreviewJson = new TextAsset(changed);
+            }
             Root.InjectSceneRecoveryClockForTests(clock, clock.Monotonic);
             Root.RequestNativePlayForTests();
         }
@@ -147,12 +156,33 @@ namespace DungeonBuilder.M0.Tests
         // Selects the room, a kind and a content, and taps a place in the room as a player does.
         private IEnumerator Place(string categoryButton, string option, int x, int y, string choiceKey = null)
         {
+            yield return Try(categoryButton, option, x, y, choiceKey);
+            var quote = Editor.Quote;
+            Assert.That(Editor.Candidate, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " mana " + quote?.CurrentMana +
+                " cost " + quote?.Cost + " reserve " + quote?.RequiredReserveAfter + " wallet " + Root.Save.structureRuntime.ManaReserve);
+            int before = Editor.Changes.Count;
+            Click("confirmContent");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(before + 1));
+            yield return Until(() => !Editor.Calculating, "the draft");
+        }
+
+        private static string Mana(double value) =>
+            PlayerManaPresentationFormatter.FormatDiscreteAmount(value, System.Globalization.CultureInfo.CurrentCulture);
+        private string Message(string key, params object[] values) => string.Format(Root.Content.GetString(key, "missing " + key), values);
+        private string Name(string option) =>
+            (string)typeof(ProductionDungeonController).GetMethod("ContentName", Any).Invoke(controller, new object[] { option });
+        private System.Collections.Generic.List<VisualElement> Choices => Ui.Q("contentChoices").Children().ToList();
+
+        // Does everything but confirm. With a replaced item, first chooses that item.
+        private IEnumerator Try(string categoryButton, string option, int x, int y, string choiceKey = null, string replaced = null)
+        {
             var floor = Root.Save.validatedCanonicalSpatialState.Floors.Single();
             var room = floor.Layout.Rooms.Single();
             controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
             Assert.That(Field("fineRoom"), Is.EqualTo(room.RoomInstanceId), "The room is selected.");
             Click(categoryButton);
-            string name = (string)typeof(ProductionDungeonController).GetMethod("ContentName", Any).Invoke(controller, new object[] { option });
+            if (replaced != null) Click(Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.replace_item", Name(replaced))));
+            string name = Name(option);
             string category = categoryButton == "monstersCategory" ? MvpDungeonPlacementIds.MonsterCategoryId :
                 categoryButton == "trapsCategory" ? MvpDungeonPlacementIds.TrapCategoryId : MvpDungeonPlacementIds.LootNodeCategoryId;
             Assert.That(Editor.TryPrice(category, option, out double price), Is.True);
@@ -165,13 +195,6 @@ namespace DungeonBuilder.M0.Tests
             yield return Until(() => !Editor.Calculating, "a preview");
             Assert.That(Editor.Proposal, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " " + Field("feedback") +
                 " option " + Field("fineOption") + " item " + Field("fineAssignment"));
-            var quote = Editor.Quote;
-            Assert.That(Editor.Candidate, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " mana " + quote?.CurrentMana +
-                " cost " + quote?.Cost + " reserve " + quote?.RequiredReserveAfter + " wallet " + Root.Save.structureRuntime.ManaReserve);
-            int before = Editor.Changes.Count;
-            Click("confirmContent");
-            Assert.That(Editor.Changes.Count, Is.EqualTo(before + 1));
-            yield return Until(() => !Editor.Calculating, "the draft");
         }
 
         private IEnumerator Edit()
@@ -253,6 +276,145 @@ namespace DungeonBuilder.M0.Tests
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0, "ui.dungeon.fine.move_item");
             yield return SaveDraft();
             Assert.That(Root.NativePicture.Placements.Select(item => item.Local), Is.EquivalentTo(new[] { new FineCell(0, 0), new FineCell(5, 5) }));
+        }
+
+        private int Placed(string option) => Root.Save.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments
+            .Count(item => item.OptionId == option);
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TwoMonstersAndTwoLootNodesGoIntoOneDraft()
+        {
+            yield return Boot(1);
+            Assert.That(Root.Save.structureRuntime.ManaReserve,
+                Is.EqualTo(NativePreviewSettings.Load(Root.nativePreviewJson).StartingMana), "The preview's own starting mana.");
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 10, 10);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return Place("lootCategory", CheapLoot, 15, 15);
+            // Every refusal has its own text: here the room is full of loot.
+            yield return Try("lootCategory", CheapLoot, 15, 5);
+            Assert.That(Editor.Candidate, Is.Null);
+            Assert.That(Ui.Q<Label>("status").text, Is.EqualTo(Message("fine.placement.category_budget")));
+            Click("cancelContent");
+            yield return Until(() => !Editor.Calculating, "the draft");
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(2));
+            Assert.That(Placed(CheapLoot), Is.EqualTo(2));
+
+            // The pictures show the cells that the items stand on, also in the corner: nothing is drawn over the wall.
+            var room = Root.Save.validatedCanonicalSpatialState.Floors.Single().Layout.Rooms.Single();
+            var size = Root.Content.ProductionSpatialContent.Catalog.Rooms.Single(item => item.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+            var pictures = ((System.Collections.Generic.List<SpriteRenderer>)typeof(DungeonFloorWorldView).GetField("pool", Any)
+                .GetValue(controller.World)).Where(item => item.gameObject.activeSelf).ToArray();
+            Assert.That(pictures.Length, Is.EqualTo(4));
+            foreach (var picture in pictures)
+            {
+                Vector3 center = picture.transform.localPosition, half = Vector3.Scale(picture.sprite.bounds.size, picture.transform.localScale) / 2;
+                Assert.That(center.x - half.x, Is.GreaterThanOrEqualTo(room.Anchor.X - .001f)); Assert.That(center.y - half.y, Is.GreaterThanOrEqualTo(room.Anchor.Y - .001f));
+                Assert.That(center.x + half.x, Is.LessThanOrEqualTo(room.Anchor.X + size.Width + .001f));
+                Assert.That(center.y + half.y, Is.LessThanOrEqualTo(room.Anchor.Y + size.Height + .001f));
+            }
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator EveryKindOfTrapCanBePlaced()
+        {
+            const string sigil = "placement.option.trap.chilling_sigil", snare = "placement.option.trap.snare", spike = "placement.option.trap.spike";
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("trapsCategory", sigil, 3, 3);
+            yield return Place("trapsCategory", snare, 12, 12);
+            yield return SaveDraft();
+            Assert.That(Placed(sigil), Is.EqualTo(1)); Assert.That(Placed(snare), Is.EqualTo(1));
+            // A room holds two traps, so the third kind replaces one of them.
+            yield return Edit();
+            yield return Try("trapsCategory", spike, 3, 12);
+            Assert.That(Ui.Q<Label>("status").text, Is.EqualTo(Message("fine.placement.category_budget")));
+            Click("cancelContent");
+            yield return Try("trapsCategory", spike, 12, 12, replaced: snare);
+            Assert.That(Editor.Candidate, Is.Not.Null, Editor.Reason);
+            Click("confirmContent");
+            yield return Until(() => !Editor.Calculating, "the draft");
+            yield return SaveDraft();
+            Assert.That(Placed(sigil), Is.EqualTo(1)); Assert.That(Placed(spike), Is.EqualTo(1)); Assert.That(Placed(snare), Is.EqualTo(0));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator SecondMonsterAndLootNodeAreAddedInALaterEdit()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            yield return Until(() => !string.IsNullOrEmpty(Root.Save.runHistory?.LatestOutcome?.RunId) &&
+                Root.NativePicture.OccupiedFloors?.Count == 0, "a finished visit", 180);
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 10, 10);
+            yield return Place("lootCategory", CheapLoot, 15, 15);
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(2));
+            Assert.That(Placed(CheapLoot), Is.EqualTo(2));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TooLittleManaIsShownBeforePlacingAndWhenRefused()
+        {
+            startingMana = 40;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+
+            // 20 mana are left and 6 are held back. The screen says so before anything is placed, and the dungeon agrees.
+            string floor = Root.Save.validatedCanonicalSpatialState.Floors.Single().FloorInstanceId, room = (string)Field("fineRoom");
+            var preview = typeof(ProductionDungeonController).GetMethod("PreviewFineRoomIntent", Any);
+            int refusals = 0, allowed = 0;
+            foreach (var (button, category) in new[] { ("monstersCategory", MvpDungeonPlacementIds.MonsterCategoryId),
+                ("trapsCategory", MvpDungeonPlacementIds.TrapCategoryId), ("lootCategory", MvpDungeonPlacementIds.LootNodeCategoryId) })
+            {
+                Click(button);
+                foreach (string option in MvpDungeonPlacementIds.OrderedOptionIds.Where(id =>
+                    MvpDungeonPlacementIds.TryGetCategoryForOption(id, out string owner) && owner == category).ToArray())
+                {
+                    if (!Editor.TryPrice(category, option, out double price)) continue;
+                    var mana = Editor.Afford(floor, category, option, price);
+                    var offered = Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.buy_item", Name(option), Mana(price)));
+                    var why = (Label)Choices[Choices.IndexOf(offered) + 1];
+                    string expected = Message(category == MvpDungeonPlacementIds.MonsterCategoryId ? "ui.dungeon.fine.cannot_afford_monster" :
+                        "ui.dungeon.fine.cannot_afford", Mana(price), Mana(mana.Added), "{usable}", "{total}", Mana(6));
+                    Assert.That(offered.enabledSelf, Is.EqualTo(mana.IsAffordable), option);
+                    Assert.That(why.style.display == DisplayStyle.None, Is.EqualTo(mana.IsAffordable), option);
+                    void Explains(string text) => Assert.That(text, Does.StartWith(expected.Substring(0, expected.IndexOf("{usable}", StringComparison.Ordinal))), option);
+                    if (!mana.IsAffordable) Explains(why.text);
+
+                    // The same purchase in the dungeon itself, as when the mana went down after the choice.
+                    preview.Invoke(controller, new object[] { new FineRoomContentIntent { Purchases = new[] { new FineRoomPurchase {
+                        CategoryId = category, OptionId = option, Location = new FineDraftLocation { RoomInstanceId = room, Segment = -1, X = 12, Y = 12 } } } } });
+                    yield return Until(() => !Editor.Calculating, "a preview");
+                    yield return null;
+                    Assert.That(Editor.Candidate != null, Is.EqualTo(mana.IsAffordable), option + " " + Editor.Reason);
+                    if (mana.IsAffordable) allowed++;
+                    else { refusals++; Explains(Ui.Q<Label>("status").text); }
+                    Click("cancelContent");
+                    yield return Until(() => !Editor.Calculating, "the draft");
+                    Assert.That(Editor.Changes.Count, Is.EqualTo(1));
+                }
+            }
+            Assert.That(refusals, Is.GreaterThanOrEqualTo(3)); Assert.That(allowed, Is.GreaterThanOrEqualTo(1));
+
+            // A place outside the room is refused with a reason as well.
+            Click("lootCategory");
+            Click(Choices.OfType<Button>().First(item => item.enabledSelf && item.text.StartsWith(Name(CheapLoot), StringComparison.Ordinal)));
+            typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null).Invoke(controller,
+                new object[] { new Vector2(-50, -50) });
+            Assert.That(Ui.Q<Label>("status").text, Is.EqualTo(Message("ui.dungeon.fine.outside_site")));
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(1));
         }
 
         [UnityTest, Timeout(600000)]

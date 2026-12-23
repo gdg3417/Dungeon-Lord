@@ -33,12 +33,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public string Schema;
             public int SchemaVersion;
             public string ProductName, SaveFileName;
+            public double StartingMana = double.NaN; // Not a number until the file gives one.
             public SpeedCheckSettings SpeedCheck;
         }
 
         internal SpeedCheckSettings SpeedCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
+        /// <summary>The mana of a new dungeon in the preview. The normal game keeps the value of the shared price file.</summary>
+        internal double StartingMana { get; private set; }
 
         internal static NativePreviewSettings Load(TextAsset asset)
         {
@@ -47,8 +50,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch (ArgumentException) { record = null; }
             if (record == null || record.Schema != "native_preview" || record.SchemaVersion != 1 ||
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
+                !Economy.StructuralEconomySnapshot.Nonnegative(record.StartingMana) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName) return null;
-            return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName, SpeedCheck = record.SpeedCheck };
+            return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
+                StartingMana = record.StartingMana, SpeedCheck = record.SpeedCheck };
         }
 
         internal static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && Path.GetFileName(name) == name &&

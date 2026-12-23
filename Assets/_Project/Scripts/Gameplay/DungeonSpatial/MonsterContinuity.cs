@@ -293,6 +293,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     rules.Readiness(a.OptionId, records[a.AssignmentId])) * rules.ManaPerHealth));
         }
 
+        // What one monster adds to the required reserve. Without a record it is a new one, at the level it is bought at.
+        internal static long RequiredReserve(string option, MonsterRecoveryRules rules, MonsterContinuityRecord record)
+        {
+            int maximum = record != null ? rules.MaximumHealth(option, record) :
+                rules.Progression != null && rules.Progression.TryGetStats(option, rules.InitialLevel, out var stats)
+                    ? stats.MaxHealth : rules.MaximumHealth(option);
+            return checked((long)rules.ReadinessForMaximum(maximum) * rules.ManaPerHealth);
+        }
+
         // The caller supplies vacancy and owns the final atomic publication.
         internal static DungeonRestorationResult RestoreVacant(MonsterContinuityState value,
             DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules, double wallet, ISet<string> occupiedFloors,

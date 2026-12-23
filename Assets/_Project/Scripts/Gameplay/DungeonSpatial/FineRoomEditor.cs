@@ -36,6 +36,66 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>The mana that a new item costs, from the same prices that the dungeon charges.</summary>
         internal bool TryPrice(string category, string option, out double mana)
         { mana = 0; return context.FineContentPricing?.TryPrice(category, option, out mana) == true; }
+
+        /// <summary>Whether mana allows a change on top of the draft, in the numbers that a player sees.</summary>
+        internal readonly struct Affordability
+        {
+            internal readonly double Price, Total;
+            internal readonly long Held, Added;
+            internal Affordability(double price, long added, double total, long held)
+            { Price = price; Added = added; Total = total; Held = held; }
+            /// <summary>What is left when the mana held back for healing stays untouched.</summary>
+            internal double Usable => Math.Max(0, Total - Held);
+            // The same rule as in the quote: something that costs mana, or needs more to be held back, may not touch it.
+            internal bool IsAffordable => Total >= Price && (Price <= 0 && Added <= 0 || Total - Price >= Held + Added);
+        }
+
+        /// <summary>A new item, or with a price of zero one that comes back from storage. The replaced item leaves the floor.</summary>
+        internal Affordability Afford(string floor, string category, string option, double price, string assignment = null,
+            string replaced = null)
+        {
+            // Only monsters on an open floor need mana to be held back.
+            bool monster = category == MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId &&
+                Spatial.Floors.Any(item => item.FloorInstanceId == floor && item.ActivationState == FloorActivationState.Active);
+            long added = monster ? MonsterContinuity.RequiredReserve(option, context.MonsterRecovery, Continuity(assignment)) : 0;
+            var leaving = monster ? Continuity(replaced) : null;
+            if (leaving != null)
+                added -= MonsterContinuity.RequiredReserve(MonsterContinuity.Owned(Spatial).Single(item => item.Id == replaced).Option,
+                    context.MonsterRecovery, leaving);
+            return new Affordability(price, added, ManaAfterDraft, HeldBack);
+        }
+
+        /// <summary>The mana of the running dungeon after the changes in the draft.</summary>
+        internal double ManaAfterDraft => live.Latest.Runtime.structureRuntime.ManaReserve -
+            (draftedQuote == null ? 0 : draftedQuote.CurrentMana - draftedQuote.ResultingMana);
+        /// <summary>The mana that the dungeon holds back for healing with the changes in the draft.</summary>
+        internal long HeldBack => MonsterContinuity.RequiredReserve(Spatial, context.MonsterRecovery, Monsters);
+        private MonsterContinuityState Monsters => drafted?.Continuity ?? live.Latest.Runtime.monsterContinuity;
+        private MonsterContinuityRecord Continuity(string assignment) => assignment == null ? null :
+            Monsters?.Records.SingleOrDefault(record => record.AssignmentId == assignment);
+
+        /// <summary>The mana behind a refusal: of the change that is tried out, or of the whole draft. Null when the
+        /// reason of the refusal is another one.</summary>
+        internal Affordability? Shortage()
+        {
+            if (Reason != MonsterRecoveryRules.Insufficient && Reason != Economy.StructuralEconomyService.InsufficientReason) return null;
+            var purchase = Proposal?.Purchases.FirstOrDefault();
+            var custody = Proposal as FineRoomCustodyIntent;
+            if (purchase != null && TryPrice(purchase.CategoryId, purchase.OptionId, out double price))
+                return Afford(Proposal.FloorInstanceId, purchase.CategoryId, purchase.OptionId, price, replaced: custody?.Returns.FirstOrDefault());
+            string back = custody?.Redeployments.FirstOrDefault()?.AssignmentId;
+            if (back != null)
+            {
+                var item = Spatial.LifecycleAndOwnership.ReturnedContents.Single(value => value.AssignmentId == back);
+                return Afford(Proposal.FloorInstanceId, item.CategoryId, item.OptionId, 0, back);
+            }
+            double total = live.Latest.Runtime.structureRuntime.ManaReserve;
+            long held = MonsterContinuity.RequiredReserve(live.Latest.Runtime.validatedCanonicalSpatialState, context.MonsterRecovery,
+                live.Latest.Runtime.monsterContinuity);
+            return draftedQuote == null ? new Affordability(0, 0, total, held) :
+                new Affordability(draftedQuote.Cost, draftedQuote.RequiredReserveAfter - held, total, held);
+        }
+
         internal string RemovalIdentity => FineNativeRoomContent.RemovalIdentity(context.FineRemovalPolicy);
         /// <summary>The changes in the draft, in their order.</summary>
         internal IReadOnlyList<FineRoomContentIntent> Changes => changes;
