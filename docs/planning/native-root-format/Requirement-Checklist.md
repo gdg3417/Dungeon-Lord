@@ -213,10 +213,12 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 | A dungeon without a room plays, saves and builds its first room | Found during the removal | Done | `FineNativeBootstrap.cs` (`EncodeSave`), `PlayerActionKind.Starter` | H1 `H1FineNativeDungeonWithoutARoomSavesCreditsEveryTickOnceAndBuildsItsFirstRoom`, `H1FineTheRunningDungeonStartsFromANewSaveAndBuildsItsFirstRoom` |
 | A purchase needs its permission, with the dungeon running or not | Found during the removal | Done | `FineActionRefusal` | H1 `H1FineBuyingWithoutPermissionIsRefusedWithTheDungeonRunningOrNot` |
 
-| Review findings F1 to F6, F13 and F16 | Code review and owner, 2026-12-22 | Done. F15 waits for the owner | [Review fixes](Code-Review-Fixes-2026-12-22.md) | The record names each test |
+| Review findings F1 to F6, F13, F15 and F16 | Code review and owner, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md) | The record names each test |
 | F7 to F11: away time, one route for actions, closing after a stop, creation leftovers, player text | Code review and owner, 2026-12-22 | **Required in activation PR 2, before activation.** F7 in A4 if A4 starts the dungeon | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 2 | |
 | F12: adventurers freeze during an action save | Code review | The owner decides at the play test | | |
 | F14: repeated checks in each save | Code review | Before the five-floor work | | |
+| Compact explored cells, sized for about 100 floors with about one party each | Owner, 2026-12-22 | Next save format version (P2) | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
+| Lock each floor when a party reaches it, instead of the whole dungeon at entry | Owner, 2026-12-22 | **Open question.** Decided with the five-floor design; amends Phase 7 Decisions 57 and 63 | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
 
 **Defects found while building it, all fixed here**
 - A bought second floor without any room made every complete save, and every edit of the first floor, refuse. Older than timed saves. Fixed in `FineNativeRoomContent.Validate`; covered by the building case of the interval test.

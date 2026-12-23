@@ -24,6 +24,8 @@ Three saves, all at exactly 165 spatial records. "Full layout" is the fullest du
 | Files | 512 | 49 (10%) | 15 (3%) | 15 (3%) |
 | Document | 1,376,846 | 175,292 (13%) | 104,058 (8%) | 108,472 (8%) |
 
+**`expedition` was measured too low here.** These saves caught parties early. A party that has explored a full floor reaches 120,947 bytes, and the limit is 327,680 bytes since 2026-12-22 ([review fixes](Code-Review-Fixes-2026-12-22.md#3-f15-the-expedition-record-outgrew-its-limit)).
+
 Every row is under half its limit. `primary` was measured against 96 KiB first, where it reached 65%. The owner raised it to 192 KiB on 2026-12-22. The [derivation](List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives the worst cases.
 
 **Behavior.** Every save compacted, reopened cold to the same bytes and continued exactly like a twin that never took the root. One more item over the record cap was refused with every file unchanged.

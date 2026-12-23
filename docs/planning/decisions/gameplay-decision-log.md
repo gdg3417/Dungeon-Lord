@@ -102,6 +102,8 @@ The owner approved the [timed-save design](../native-root-format/Timed-Save-Desi
 6. **H2.** Other notes that H2 stays paused apply to schema 23 only.
 7. **Public-release blocker, beside the split of the save by floor.** A game update or balance change must not stop existing saves from opening. Today it would, because a native save opens only with exactly the same rules hash.
 8. **The old saving at every event is removed in activation PR 1**, with its history replay, its root threshold and its tests. The owner approved lowering the inactive-path guard only for deleted code, and pinning every way to start the running dungeon. [The removal record](../native-root-format/Removed-Per-Event-Saving-2026-12-22.md) maps every removed test.
+9. **Expedition record limit.** 320 KiB instead of 136 KiB, because one party in a full dungeon could outgrow it and block every save. The next save format version stores explored cells compactly, sized for about 100 floors with about one party on each floor.
+10. **Open, to be decided with the five-floor design.** Lock each floor for a party when it reaches that floor, instead of the whole dungeon when it enters. Today each party saves the condition of every monster in the dungeon, which grows with floors times parties. This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) and needs rules for changing, closing or removing a floor ahead of a party, for its target floor, and for replay. The current behavior does not change. [Details](../native-root-format/Code-Review-Fixes-2026-12-22.md#5-for-the-next-save-format-version-and-the-five-floor-design).
 
 ## Active milestone dispositions (2026-11-27)
 

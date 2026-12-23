@@ -104,7 +104,7 @@ An unknown root kind, codec version, record kind or record version is refused. B
 
 **Schema-24 ordering and identity rules.** `fineRoomPlacements` is ordered by floor and then by assignment id. Every `structuralInvestment` structure id must start with the id of an existing floor followed by `.`. Schema 23 is unchanged.
 
-**Before public release.** The save primary, monster continuity and trap apparatus are still stored as global state, so the document and ordinary publications grow with the number of floors. Splitting them by floor is a public-release blocker. It needs one more root version before release and no player save conversion.
+**Before public release.** The save primary, monster continuity and trap apparatus are still stored as global state, so the document and ordinary publications grow with the number of floors. Splitting them by floor is a public-release blocker. It needs one more root version before release and no player save conversion. That version also stores the cells a party has explored compactly, sized for about 100 floors with about one party on each floor (owner decision 2026-12-22).
 
 **A game update must not lock players out (public-release blocker).** Today a native save opens only with exactly the same rules hash, so any game update or balance change after release would stop existing saves from opening. How updates open older saves must be decided and delivered before public release (owner decision 2026-12-22).
 

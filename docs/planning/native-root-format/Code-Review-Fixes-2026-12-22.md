@@ -17,7 +17,7 @@ Commit `cd32b804`, unless given. "Proved" means that the test was also run with 
 | F5 | One record that could not be read blocked every save | It is replaced from memory, like a damaged one. If another program holds the file, the save fails and is tried again, as before | `FineRecordStoreTests.ARecordThatCannotBeReadIsReplacedFromMemory`, `H1FineTimedSaveReplacesAnUnreadableRecordAndWaitsForALockedOne` | Yes |
 | F6 | No long test used the real threads | A 15-minute soak test plays the running dungeon in real time with the production settings, builds, lets parties in and pauses. The long-play test prints its sizes over time | `H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff`, `H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded` | Results in section 4 |
 | F13 | A refused click cancelled an automatic save and cost a full interval | The automatic save starts again at once | `H1FineARefusedActionDoesNotDelayTheAutomaticSave` | Yes |
-| F15 | The worst-case test left out the expedition record | **Stopped for the owner.** See section 3 | None yet | |
+| F15 | The worst-case test left out the expedition record, which could outgrow its limit | The limit is 320 KiB (owner decision, `d0e68d1a`). See section 3 | `FineRootLimitDerivationTests.TheNativeLimitsAdmitEveryStateUpToTheRecordCap`, `H1FineASaveWithMorePlacesThanReadingAllowsNeverReplacesAGoodOne` | Yes, with the old limit |
 | F16 | The guard did not watch the deletion of a native save. A one-second wait was fixed in code. Two statements in the packet were wrong | `DeleteFineFolderSet` and `ResumeFineFolderSetDeletion` are pinned. The wait is `ThreadEndWaitMilliseconds` in `timed_save.json`. The packet is corrected | `InactiveNativeSuccessorHasNoNewProductionCaller`, `TimedSaveSettingsTests` | |
 
 **One consequence of F3.** An action is now answered as done a moment before the picture shows it. `PlayerAction.Shown` says when the picture has caught up. PR 2 should wait for it before it redraws the room.
@@ -44,43 +44,40 @@ Commit `cd32b804`, unless given. "Proved" means that the test was also run with 
 
 - F14. Measure and remove repeated checks in each save.
 
-## 3. F15: the expedition record does not fit its limit
+## 3. F15: the expedition record outgrew its limit
 
-**Finding.** One record holds one party in the dungeon. In the worst case it is larger than its limit of 139,264 bytes. The limit is not changed and no test is added until the owner decides.
+**Finding.** One record holds one party in the dungeon. In the worst case it was larger than its limit of 139,264 bytes. Saves would then have been refused while that party was inside. After 30 seconds of unsaved play the dungeon would have stopped, and Retry would not have helped. No save would have been damaged.
+
+**Owner decision, 2026-12-22 (option 3).** The limit is now 320 KiB (327,680 bytes). The next save format version stores explored cells compactly (section 5). No other limit and no byte format changed.
 
 **Measured** in a throwaway copy of `cd32b804`: every party of long automatic play, sampled once per second. Sizes are the record's content without its small frame.
 
 | Dungeon | Parties | Median of each party's largest size | Largest |
 | --- | ---: | ---: | ---: |
-| Typical, two basic rooms | 508 | 34,920 B (25%) | 45,922 B (33%) |
-| Fullest two floors, storage at the cap | 145 | 90,207 B (65%) | **120,947 B (87%)** |
-| Large second room, storage full of monsters | 120 | 99,193 B (71%) | **120,449 B (86%)** |
+| Typical, two basic rooms | 508 | 34,920 B | 45,922 B |
+| Fullest two floors, storage at the cap | 145 | 90,207 B | **120,947 B** |
+| Large second room, storage full of monsters | 120 | 99,193 B | **120,449 B** |
 
-Step 10 measured 32% because it looked at one moment of a few saves, not at a party that has explored a whole floor.
+A finished party kept at most 2,312 bytes. Step 10 measured less because it looked at one moment of a few saves, not at a party that has explored a whole floor.
 
-**Where the bytes are.** Each party of up to five remembers every fine map cell it has seen, once for the party and once for each member, at 8 bytes a cell. It also remembers every place each member stood, at about 28 bytes. The largest floor that native commands build has 1,275 cells.
+**The worst case, as the test calculates it.** Each party of up to five remembers every fine map cell it has seen, once for the party and once for each member. It also remembers every place each member stood. The test counts the largest floor that native commands can build (1,300 cells) and rounds the measured parts up.
 
-| Part | Reached in play | Largest possible |
+| Part | Largest parts seen in play | Theoretical maximum |
 | --- | ---: | ---: |
-| Cells the party knows | 10,200 | 10,200 |
-| Cells each of five members knows | 51,000 | 51,000 |
-| Places where members stood | 21,000 (753 places) | about 160,000 (every place, every member) |
-| Condition of up to 154 monsters | 34,300 | 34,300 |
-| Movement, traps and bodies | 19,800 | 19,800 |
-| Everything else in the largest record | 16,500 | 16,500 |
-| **Total** | **about 153,000 (110%)** | **about 292,000 (210%)** |
+| Cells the party and five members know | 62,400 | 62,400 |
+| Places where members stood | 21,084 (753 places) | 184,160 (all 5,755 places, longest run number) |
+| Condition of up to 154 monsters | 34,188 | 34,188 |
+| Movement and traps (measured 19,765) | 20,480 | 20,480 |
+| Everything else (measured 18,455) | 19,456 | 19,456 |
+| **Total** | **157,608 (48% of the limit)** | **320,684 (98%)** |
 
-The middle column adds the largest value of each part. No single run reached all of them together, but the fullest dungeon with monsters in storage comes close to it.
+These totals replace the estimates of 153,000 and 292,000 bytes in the first version of this section. It counted "everything else" about 2,000 bytes too low, the floor 25 cells too small, and shorter run numbers.
 
-**What would happen.** Saves are refused while such a party is inside. After 30 seconds of unsaved play the dungeon stops with a message, and Retry does not help. No save is damaged.
+**A measured part, not a proved ceiling.** Trap hits are added to the movement part for as long as a party is inside, so that part has no fixed maximum.
 
-**Options**
+**A whole save.** With two parties at the theoretical maximum and every other record at its full limit, the records of one save take 3,647,832 bytes, 87% of the 4 MiB closure limit. The same test checks it.
 
-1. **Raise the limit to 320 KiB** (327,680 bytes). The middle total is 47% of it, which keeps the rule of at most half. Even the largest possible total fits, at 89%. It needs one configured value, the missing test and a short check. There is no format change. (In the last column a party would also remember about 5,700 places, slightly more than the 5,392 entries that reading a save allows. Play reached 753.)
-2. **Store the cells as a bitmap.** That brings the largest possible record to roughly 75,000 bytes, and makes saves faster. It changes the byte format, so it needs new pinned values and a review.
-3. **Both:** option 1 now, and option 2 with the next format version. One is needed before release anyway, to split the save by floor.
-
-**Recommended: option 3.**
+**More places than reading allows.** Reading a save allows 5,392 places for one party, and 5,755 are possible in theory. Such a save is refused while it is still in memory, because every save is reloaded from its own bytes before anything is written. The test writes and reopens a save with exactly 5,392 places, then adds one: the save is refused and no file changes. The good save stays, but no new one can be written while that party is inside. Play reached 753 places.
 
 ## 4. Test results
 
@@ -107,6 +104,19 @@ The record-store tests, the settings tests and the guards exist only in PlayMode
 | 12 | 84 KB | 49 | 733.2 MB |
 | 14 | 84 KB | 47 | 734.8 MB |
 
-Sizes level off after about six minutes, when the history of ten runs is full. The memory is the Editor's managed memory with everything loaded. Memory outside it was not measured: the value the test prints for it is always 0.
+Sizes level off after about six minutes, when the history of ten runs is full. The memory is the Editor's managed memory with everything loaded. Memory outside it was not measured in this run, because the test printed 0 for it. Since `d0e68d1a` it asks Windows for a real value. `TheMemoryOutsideManagedIsARealValue` checks that a block of 256 MB shows up in it.
 
 **Saved every second for 800 seconds of play.** The document grows to 84 KB at second 160 and then stays between 82 and 84 KB. The records stay between 124 and 194 KB in the printed samples and reach 228 KB at most.
+
+**After the F15 decision**, on `d0e68d1a`: results follow when the runs have finished.
+
+## 5. For the next save format version and the five-floor design
+
+**Compact explored cells (P2, owner decision).** The next format version stores the cells and places that a party remembers compactly, for example as one bit per cell. With the measured parts, the worst case of a record falls to roughly 75,000 bytes. **Size that design for about 100 floors with about one party on each floor**, so for about 100 live parties in one save. The present limits and the closure limit assume two.
+
+**Open question: what a party locks when it enters.** To be decided with the five-floor design. The current behavior does not change until then.
+
+- **Today:** a party is bound to the whole dungeon as it was when the party entered. Its record therefore holds the condition of every monster in the dungeon, which grows with floors times parties.
+- **Proposal to decide:** lock each floor for a party when the party reaches it.
+- **This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active)**, under which an active run stays bound to the dungeon at its start.
+- **It needs rules for:** changing, closing or removing a floor ahead of a party; a party's chosen target floor; and replay.

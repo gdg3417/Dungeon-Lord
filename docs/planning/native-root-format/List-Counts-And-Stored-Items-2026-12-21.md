@@ -96,6 +96,9 @@ The smallest dungeon that can hold content uses 11 records, so at most 154 items
 | `runtime` | 35,696 B: 152 B per stored item and a run result of 10 KiB | 81,920 B | 43.6% |
 | `continuity` | 34,252 B: 222 B per monster | 131,072 B | 26.1% |
 | `apparatus` | 16,388 B: 106 B per trap | 65,536 B | 25.0% |
+| `expedition` | 157,608 B: the largest parts of one party seen in play. Theoretical maximum 320,684 B | 327,680 B | 48.1% (97.9%) |
+
+**`expedition` was added on 2026-12-22** after the code review, and its limit rose from 136 to 320 KiB. The [review fixes](Code-Review-Fixes-2026-12-22.md#3-f15-the-expedition-record-outgrew-its-limit) give the parts. The same test checks that a whole save with two such parties fits the 4 MiB closure limit (87%).
 
 **`primary` was raised twice.** Against the 96 KiB approved first, its worst case is 95.9%. That estimate counted 205 B per stored item. The `primary` record also holds each stored monster's and trap's own entry, until P2 splits those lists. The owner raised the limit to **192 KiB** on 2026-12-22.
 

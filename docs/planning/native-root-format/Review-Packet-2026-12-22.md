@@ -2,7 +2,7 @@
 
 For the independent code review before anything else is built on this PR. [PR #290](https://github.com/gdg3417/Dungeon-Lord/pull/290) is a draft. Everything needed for the review is in the repository.
 
-**Update, 2026-12-22.** The review of `fcf48a9f` is done: "ready after listed fixes". [The review fixes](Code-Review-Fixes-2026-12-22.md) list each finding, its fix and test, the open question F15, and what PR 2 must deliver. The rest of this packet describes `fcf48a9f`, with two statements corrected.
+**Update, 2026-12-22.** The review of `fcf48a9f` is done: "ready after listed fixes". [The review fixes](Code-Review-Fixes-2026-12-22.md) list each finding, its fix and test, the decision on F15, and what PR 2 must deliver. The rest of this packet describes `fcf48a9f`, with two statements corrected.
 
 ## 1. What to review
 
