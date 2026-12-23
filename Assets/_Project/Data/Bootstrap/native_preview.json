@@ -6,7 +6,7 @@
   "SpeedCheck": {
     "SaveFileName": "preview_speed_check.json",
     "ReportFileName": "preview_speed_check.report.json",
-    "Seconds": 75,
+    "Seconds": 90,
     "WarmUpSeconds": 3,
     "SecondsBetweenActions": 2,
     "LongFrameSeconds": 0.05,
@@ -15,6 +15,6 @@
       { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.goblin", "Location": { "Segment": -1, "X": 0, "Y": 0 } },
       { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.hidden_cache", "Location": { "Segment": -1, "X": 5, "Y": 5 } }
     ],
-    "MoveTo": { "Segment": -1, "X": 5, "Y": 4 }
+    "MoveTo": { "Segment": -1, "X": 3, "Y": 3 }
   }
 }

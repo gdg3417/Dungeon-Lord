@@ -33,6 +33,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal string PriceIdentity => context.FineContentPricing?.Identity;
+        /// <summary>The mana that a new item costs, from the same prices that the dungeon charges.</summary>
+        internal bool TryPrice(string category, string option, out double mana)
+        { mana = 0; return context.FineContentPricing?.TryPrice(category, option, out mana) == true; }
         internal string RemovalIdentity => FineNativeRoomContent.RemovalIdentity(context.FineRemovalPolicy);
         /// <summary>The changes in the draft, in their order.</summary>
         internal IReadOnlyList<FineRoomContentIntent> Changes => changes;

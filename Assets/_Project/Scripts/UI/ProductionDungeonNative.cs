@@ -134,7 +134,7 @@ namespace DungeonBuilder.M0
                 fineRoom = target;
                 fineEdge = target == null ? world.SelectCorridor(cell) : null;
                 ClearFineSelection(keepRoom: true);
-                feedback = fineRoom == null && fineEdge == null ? "ui.dungeon.fine.select_room" : "ui.dungeon.content.choose";
+                feedback = fineRoom == null && fineEdge == null ? "ui.dungeon.fine.select_room" : "ui.dungeon.fine.choose";
                 Present();
                 return;
             }
@@ -207,12 +207,12 @@ namespace DungeonBuilder.M0
             if (fineRoomEditor.Proposal != null)
             {
                 fineRoomEditor.Forget();
-                feedback = "ui.dungeon.content.choose";
+                feedback = "ui.dungeon.fine.choose";
             }
             else
             {
                 ClearFineSelection(keepRoom: true);
-                feedback = fineRoomEditor.Undo() ? "ui.dungeon.content.choose" : fineRoomEditor.Reason;
+                feedback = fineRoomEditor.Undo() ? "ui.dungeon.fine.choose" : fineRoomEditor.Reason;
             }
             RebuildFloor(false); Present();
         }
@@ -241,8 +241,11 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("confirmContent").SetEnabled(editable && proposal != null && fineRoomEditor.Candidate != null);
             ui.Q<Button>("cancelContent").text = Text(proposal != null ? "ui.dungeon.construction.cancel" : "ui.dungeon.fine.undo");
             bool selectedSite = fineRoom != null || fineEdge != null;
-            ui.Q<Label>("contentCapacity").text = Text(selectedSite ? "ui.dungeon.content.choose" : "ui.dungeon.fine.select_room") +
-                (fineRoomEditor.Changes.Count == 0 ? string.Empty : "\n" + Format("ui.dungeon.fine.draft_count", fineRoomEditor.Changes.Count));
+            // The hint is shown once: here, or as the message above.
+            string hint = selectedSite ? "ui.dungeon.fine.choose" : "ui.dungeon.fine.select_room";
+            ui.Q<Label>("contentCapacity").text = string.Join("\n", new[] { hint == feedback ? null : Text(hint),
+                fineRoomEditor.Changes.Count == 0 ? null : Format("ui.dungeon.fine.draft_count", fineRoomEditor.Changes.Count) }
+                .Where(line => line != null));
             // Corridors hold traps and loot. Monsters live in rooms.
             foreach (var (name, id) in new[] { ("monstersCategory", MvpDungeonPlacementIds.MonsterCategoryId),
                 ("trapsCategory", MvpDungeonPlacementIds.TrapCategoryId), ("lootCategory", MvpDungeonPlacementIds.LootNodeCategoryId) })
@@ -250,7 +253,7 @@ namespace DungeonBuilder.M0
                 var button = ui.Q<Button>(name);
                 button.SetEnabled(editable && (fineRoom != null || fineEdge != null && id != MvpDungeonPlacementIds.MonsterCategoryId));
                 button.EnableInClassList("selected-floor", fineCategory == id);
-                button.tooltip = Text(selectedSite ? "ui.dungeon.content.choose" : "ui.dungeon.fine.select_room");
+                button.tooltip = Text(selectedSite ? "ui.dungeon.fine.choose" : "ui.dungeon.fine.select_room");
             }
             var choices = ui.Q("contentChoices");
             ArrangeCatalog(choices.GetFirstAncestorOfType<ScrollView>());
@@ -268,10 +271,12 @@ namespace DungeonBuilder.M0
                     .OrderBy(item => item.OptionId, StringComparer.Ordinal))
                 {
                     string optionId = option.OptionId;
+                    if (!fineRoomEditor.TryPrice(category, optionId, out double mana)) continue;
                     choices.Add(new Button(() => {
                         fineOption = optionId; if (!fineReplacing) fineAssignment = null;
                         fineRoomEditor.Forget(); feedback = "ui.dungeon.content.position_hint"; Present();
-                    }) { text = ContentName(optionId) });
+                    }) { text = Format("ui.dungeon.fine.buy_item", ContentName(optionId),
+                        PlayerManaPresentationFormatter.FormatDiscreteAmount(mana, Culture)) });
                 }
                 var floor = renderState.Floors.Single(item => item.FloorInstanceId == selectedFloor);
                 var placed = fineRoom != null
@@ -313,7 +318,7 @@ namespace DungeonBuilder.M0
             if (placement == null) return;
             fineAssignment = id; fineReplacing = replace; fineOption = null;
             fineQuarterTurns = (int)placement.Orientation; fineRoomEditor.Forget();
-            feedback = replace ? "ui.dungeon.content.choose" : "ui.dungeon.content.position_hint";
+            feedback = replace ? "ui.dungeon.fine.choose" : "ui.dungeon.content.position_hint";
             Present();
         }
 

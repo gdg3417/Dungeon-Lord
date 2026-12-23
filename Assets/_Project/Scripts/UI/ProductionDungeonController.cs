@@ -696,6 +696,8 @@ namespace DungeonBuilder.M0
             PresentPerformanceSummary();
             PlaceDevelopmentAction();
             PresentComposition();
+            if (fineRoomEditor != null) PresentFineRoomEdit();
+            if (initialized) { PresentNativeLimits(); SetTextSize(textSize); }
             viewportElement.UnregisterCallback<GeometryChangedEvent>(ViewportGeometry);
             viewportElement.RegisterCallback<GeometryChangedEvent>(ViewportGeometry);
         }

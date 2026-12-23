@@ -118,18 +118,19 @@ namespace DungeonBuilder.M0
             }
             var ui = document.rootVisualElement;
             var entry = ui.Q<Button>("openAnalysis");
-            var host = IsEditing ? ui.Q("displayPopover") : ui.Q("sheetTitle").parent;
+            bool editing = IsEditing || fineRoomEditor != null;
+            var host = editing ? ui.Q("displayPopover") : ui.Q("sheetTitle").parent;
             if (entry.parent != host)
             {
-                if (IsEditing) host.Add(entry);
+                if (editing) host.Add(entry);
                 else host.Insert(1, entry);
             }
-            entry.text = IsEditing ? Text("ui.analysis.title") : string.Empty;
+            entry.text = editing ? Text("ui.analysis.title") : string.Empty;
             PresentPerformanceSummary();
             ui.Q<Label>("analysisReport").text = ProductionAnalysisPresenter.Details(analysisReport, Text, Culture);
             // Detailed causal evidence remains owned and validated by the existing replay presenter.
             ui.Q<Label>("analysisEvidence").text = Text("ui.analysis.evidence");
-            ui.Q("performanceSummary").style.display = IsEditing ? DisplayStyle.None : DisplayStyle.Flex;
+            ui.Q("performanceSummary").style.display = editing ? DisplayStyle.None : DisplayStyle.Flex;
             PresentNavigationReview();
         }
 

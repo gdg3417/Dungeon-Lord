@@ -153,7 +153,12 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Field("fineRoom"), Is.EqualTo(room.RoomInstanceId), "The room is selected.");
             Click(categoryButton);
             string name = (string)typeof(ProductionDungeonController).GetMethod("ContentName", Any).Invoke(controller, new object[] { option });
-            if (choiceKey != null) name = string.Format(Root.Content.GetString(choiceKey, "missing"), name);
+            string category = categoryButton == "monstersCategory" ? MvpDungeonPlacementIds.MonsterCategoryId :
+                categoryButton == "trapsCategory" ? MvpDungeonPlacementIds.TrapCategoryId : MvpDungeonPlacementIds.LootNodeCategoryId;
+            Assert.That(Editor.TryPrice(category, option, out double price), Is.True);
+            // The player sees the price before buying.
+            name = string.Format(Root.Content.GetString(choiceKey ?? "ui.dungeon.fine.buy_item", "missing"), name,
+                PlayerManaPresentationFormatter.FormatDiscreteAmount(price, System.Globalization.CultureInfo.CurrentCulture));
             Click(Ui.Q("contentChoices").Query<Button>().ToList().First(item => item.text == name));
             typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null).Invoke(controller,
                 new object[] { new Vector2(room.Anchor.X + (x + .5f) / FineProjection.Scale, room.Anchor.Y + (y + .5f) / FineProjection.Scale) });
@@ -204,6 +209,13 @@ namespace DungeonBuilder.M0.Tests
             // The first room is free. One save buys two things and moves one of them.
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana), "The first room is free.");
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            // A window of another size draws the screens again, and the editor stays as it is.
+            typeof(ProductionDungeonController).GetMethod("Layout", Any).Invoke(controller, null);
+            foreach (string category in new[] { "monstersCategory", "trapsCategory", "lootCategory" })
+                Assert.That(Ui.Q<Button>(category).enabledSelf, Is.True, category);
+            Assert.That(Shown("floorSummary"), Is.False); Assert.That(Shown("roomsCategory"), Is.False);
+            Assert.That(Shown("save"), Is.True); Assert.That(Shown("manageFloors"), Is.False);
+            Assert.That(Ui.Q("openAnalysis").parent, Is.SameAs(Ui.Q("displayPopover")), "Analysis moves to the display menu, as in the editor today.");
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 3, "ui.dungeon.fine.move_item");
             yield return Place("lootCategory", CheapLoot, 5, 5);
             yield return SaveDraft();

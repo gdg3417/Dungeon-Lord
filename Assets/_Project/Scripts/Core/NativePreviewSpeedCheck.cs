@@ -24,6 +24,9 @@ namespace DungeonBuilder.M0
             public string Result, Processor, Graphics, Resolution;
             public int DisplayHertz, VSync, Frames, LongFrames, AutomaticSaves, FinishedRuns, ActionsRefused;
             public double MeasuredSeconds, PausedSeconds, FramesPerSecond, MedianFrameMs, LongestFrameMs, LongestFrameAtSeconds;
+            // While adventurers are inside, a floor cannot be changed yet. This shows how often that is.
+            public double VisitedSeconds, LongestEmptySeconds;
+            public string[] Refusals;
             public double[] ActionWaitMs;
             public double MedianActionWaitMs, LongestActionWaitMs, PlayAheadSeconds;
             public string[] PlayAhead; // Fingerprints that the Editor must reproduce from the same save.
@@ -35,7 +38,8 @@ namespace DungeonBuilder.M0
         private bool measuring;
         private const double GiveUpFactor = 3d; // A check that hangs still ends and reports.
         private double started, paused, total, longest, longestAt;
-        private int refused;
+        private double visited, empty, longestEmpty;
+        private readonly SortedDictionary<string, int> refusals = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
         internal void Begin(GameRoot owner, NativePreviewSettings.SpeedCheckSettings check)
         {
@@ -54,6 +58,8 @@ namespace DungeonBuilder.M0
             if (frame > longest) { longest = frame; longestAt = total; }
             total += frame;
             frames.Add(frame);
+            if (Live.Latest.OccupiedFloors?.Count > 0) { visited += frame; empty = 0; }
+            else { empty += frame; longestEmpty = Math.Max(longestEmpty, empty); }
         }
 
         private IEnumerator Check()
@@ -84,7 +90,7 @@ namespace DungeonBuilder.M0
                 // While adventurers are inside, the floor cannot be changed yet. That is counted and tried again.
                 yield return Change(item.FloorInstanceId, new[] { new FineRoomContentIntent { Moves = new[] { new FineDraftReposition {
                     FloorInstanceId = item.FloorInstanceId, AssignmentId = item.AssignmentId, Source = source,
-                    Destination = atHome ? At(settings.MoveTo.X, settings.MoveTo.Y) : home } } } }, _ => refused++);
+                    Destination = atHome ? At(settings.MoveTo.X, settings.MoveTo.Y) : home } } } }, reason => refusals[reason] = refusals.TryGetValue(reason, out int count) ? count + 1 : 1);
             }
             Finish(failure);
         }
@@ -126,13 +132,14 @@ namespace DungeonBuilder.M0
 
         private void Write(string failure)
         {
-            double Median(IEnumerable<double> values) { var sorted = values.OrderBy(value => value).ToArray(); return sorted.Length == 0 ? 0 : sorted[sorted.Length / 2]; }
+            double Median(IEnumerable<double> values) { var sorted = values.OrderBy(value => value).ToArray(); return sorted.Length == 0 ? 0 : (sorted[(sorted.Length - 1) / 2] + sorted[sorted.Length / 2]) / 2; }
             var report = new Report {
                 Result = failure ?? (Live.Stopped == FineLiveDungeon.StopReason.None ? "Done" : Live.Stopped.ToString()),
                 Processor = SystemInfo.processorType, Graphics = SystemInfo.graphicsDeviceName, Resolution = Screen.width + " x " + Screen.height,
                 DisplayHertz = (int)Math.Round(Screen.currentResolution.refreshRateRatio.value), VSync = QualitySettings.vSyncCount,
                 Frames = frames.Count, LongFrames = frames.Count(value => value > settings.LongFrameSeconds), AutomaticSaves = Live.AutomaticSaves,
-                FinishedRuns = (int)Math.Max(0, (root.Save.runHistory?.NextRunSequence ?? 1) - 1), ActionsRefused = refused,
+                FinishedRuns = (int)Math.Max(0, (root.Save.runHistory?.NextRunSequence ?? 1) - 1), ActionsRefused = refusals.Values.Sum(),
+                VisitedSeconds = visited, LongestEmptySeconds = longestEmpty, Refusals = refusals.Select(item => item.Value + " x " + item.Key).ToArray(),
                 MeasuredSeconds = total, PausedSeconds = paused, FramesPerSecond = total > 0 ? frames.Count / total : 0,
                 MedianFrameMs = Median(frames) * 1000d, LongestFrameMs = longest * 1000d, LongestFrameAtSeconds = longestAt,
                 ActionWaitMs = waits.ToArray(), MedianActionWaitMs = Median(waits), LongestActionWaitMs = waits.DefaultIfEmpty(0).Max()

@@ -96,7 +96,7 @@ namespace DungeonBuilder.M0
                         else if (hide) label.text = string.Empty;
                         else if (latest?.SurvivalSummary?.RuleResolved == true)
                             label.text = ProductionDungeonPresenter.ForegroundOutcome(latest, Text, Culture, ContentName);
-                        else label.text = Text("ui.living.awaiting");
+                        else label.text = Text(NeedsFirstRoom ? "ui.living.not_eligible" : "ui.living.awaiting");
                     }
                     else if (view != null) {
                         label.text = view.RunId == null ? Text(view.StateKey) : Format("ui.living.active_format", view.RunId,

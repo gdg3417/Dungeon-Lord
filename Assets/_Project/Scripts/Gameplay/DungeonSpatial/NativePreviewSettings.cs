@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public string SaveFileName, ReportFileName;
             public double Seconds, WarmUpSeconds, SecondsBetweenActions, LongFrameSeconds, PlayAheadSeconds;
             public FineRoomPurchase[] Purchases;
-            public FineDraftLocation MoveTo; // Where the last purchase moves to, and back again.
+            public FineDraftLocation MoveTo; // Where one of the purchases moves to, and back again.
 
             internal bool IsValid => IsFileName(SaveFileName) && IsFileName(ReportFileName) && SaveFileName != ReportFileName &&
                 Seconds > 0 && WarmUpSeconds >= 0 && SecondsBetweenActions >= 0 && LongFrameSeconds > 0 && PlayAheadSeconds > 0 && MoveTo != null &&
