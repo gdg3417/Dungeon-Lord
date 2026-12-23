@@ -274,8 +274,26 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 **Test results of step 3**, code commit `1b02f9d8`. These are step tests, not merge evidence.
 
 - Full EditMode run: 3215 passed, 1 skipped (it applies only outside Windows), 1 failed. The campaign verdict stays FAILED.
-- The failed test is `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle`: Windows denied replacing a file that was written a moment before. Its whole class then passed five times out of five. `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` had the same message once in an earlier run. The code was not changed in PR 2, and about 12,800 such replacements in a separate probe were never refused. The cause is not proven. A running dungeon already tries a failed save again (`timed_save.json`: `ActionSaveAttempts`, `ActionRetryMilliseconds`, `SaveRetrySeconds`). **Open for step 6:** the file steps outside a running dungeon, such as opening, backup and reset, need the same tolerance or a clear message.
+- The failed test is `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle`: Windows denied replacing a file that was written a moment before. Its whole class then passed five times out of five. `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` had the same message once in an earlier run. The code was not changed in PR 2, and about 12,800 such replacements in a separate probe were never refused. The cause is not proven. A running dungeon already tries a failed save again (`timed_save.json`: `ActionSaveAttempts`, `ActionRetryMilliseconds`, `SaveRetrySeconds`). **Open for step 5:** the file steps outside a running dungeon, such as opening, backup and reset, need the same tolerance or a clear message.
 - PlayMode: 4538 of 4664 passed in one run on an earlier state of step 3, and 2 were skipped. Of the 124 failures, 118 needed the official runner and passed there on `1b02f9d8`. The other 6 passed after their corrections.
+
+**Progress after step 3b (2026-12-23), native preview only.** The owner played Preview 1 and could not place a second monster, a second loot node or a trap.
+
+- **Cause:** mana only. A new dungeon had 40, a Goblin and a Hidden Cache cost 30, and 6 stay in reserve for healing. With enough mana, two monsters and two loot nodes go into one draft, every kind of trap can be placed, and a later edit adds more. No placement failed for another reason (`NativePreviewSceneTests`).
+- A new preview dungeon starts with 300 mana (`native_preview.json`, `StartingMana`). The shared price file and the normal game are unchanged.
+- The edit screen marks what cannot be afforded before it is placed, with the price, the usable mana and the amount held back. Every refused placement gives a reason from the string table.
+- Pictures in a native room are fitted to the cells they occupy. Before, a picture could be larger than its cells and cover the wall. The position was right.
+- **Fault found in Preview 1:** after a real mouse click on the X of the window, the window went away but the program kept running. Everything had been saved. Unity quit while Windows was still handling the click, and its last message was lost. The preview now ends one frame later (`NativePreviewQuit`). **Open for step 12:** the normal game uses the same Unity version and was not tested for this. It was not changed.
+- **Mana for each visit** with one Goblin and one Hidden Cache, visits 1 to 7: the current game loses 4.62, native play loses 4.89. The rules and prices are the same code. Fight mana is counted for each hit, and adventurers who move one by one hit a little differently. No balance was changed. Step 11 makes the full comparison.
+
+**Record of "Access is denied" failures.** Every new one is added here with test, file and time.
+
+| Test | File | Time | Afterwards |
+| --- | --- | --- | --- |
+| `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` | Not recorded by the test | 2026-12-23, PlayMode run of step 3 | Passed twice |
+| `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle` | `source.tmp` to `destination.tmp`, `WindowsSpatialMigrationFileSystem.Move` | 2026-12-23 16:02:48 UTC, full EditMode run | Its class passed five times out of five |
+
+None happened in the tests of step 3b.
 
 **Added on 2026-12-23: items from the final review**
 

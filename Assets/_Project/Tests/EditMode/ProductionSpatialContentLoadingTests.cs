@@ -731,7 +731,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "            editorNativeRequested;\n#else\n            false;\n#endif", start);
             Assert.That(File.ReadAllText("ProjectSettings/ProjectSettings.asset"), Does.Not.Contain(symbol));
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs",
-                    "Assets/_Project/Scripts/Core/GameRoot.Native.cs", "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs",
+                    "Assets/_Project/Scripts/Core/GameRoot.Native.cs", "Assets/_Project/Scripts/Core/NativePreviewQuit.cs",
+                    "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs",
                     "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
                     .SelectMany(root => Directory.GetFiles(root, "*.*", SearchOption.AllDirectories))
