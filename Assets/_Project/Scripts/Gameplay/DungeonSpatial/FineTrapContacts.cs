@@ -100,6 +100,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly long interval;
         private readonly double mitigation;
         private bool bound;
+        // Traps that no longer stand where this party would meet them. This follows from the dungeon, so no save holds it.
+        private HashSet<string> ignored = new HashSet<string>(StringComparer.Ordinal);
+        internal IEnumerable<string> Ignored => ignored.OrderBy(id => id, StringComparer.Ordinal);
+        internal void Ignore(IEnumerable<string> assignments) => ignored = new HashSet<string>(assignments, StringComparer.Ordinal);
         internal long? NextDue => pending.Min?.Due;
 
         internal FineTrapContacts(IEnumerable<FineTrapTrigger> triggers, long interval,
@@ -125,6 +129,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineTrapContacts(FineTrapContacts source)
         {
             if (source.canAuthorize != null) throw new InvalidOperationException("fine.trap.fixture_cannot_fork");
+            ignored = source.ignored; // Replaced as a whole, never changed.
             byCell = source.byCell; // Built once by admission and never mutated.
             interval = source.interval;
             mitigation = source.mitigation;
@@ -260,6 +265,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!byCell.TryGetValue(cell, out var definitions)) continue;
                 foreach (var trigger in definitions)
                 {
+                    if (ignored.Contains(trigger.AssignmentId)) continue;
                     if (!found.TryGetValue(trigger, out var cells)) found.Add(trigger, cells = new List<FineCell>());
                     cells.Add(cell);
                 }

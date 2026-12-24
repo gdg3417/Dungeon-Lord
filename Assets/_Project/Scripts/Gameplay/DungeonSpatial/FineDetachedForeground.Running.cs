@@ -116,7 +116,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var floors = new Dictionary<string, FloorObservation>(StringComparer.Ordinal);
             foreach (var party in confirmed.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
             {
-                string floor = visits[party.FloorOrdinal].Floor;
+                string floor = party.Floor.Floor;
                 floors.Add(floor, FloorObservation.FromConfirmed(this, floor));
             }
             return floors;
@@ -129,7 +129,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool SameSavedState(FineDetachedForeground other)
         {
             if (other == null || current != null || other.current != null || sequence != other.sequence ||
-                visits.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
+                openFloors.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
                 scheduleProfile != other.scheduleProfile || admitImmediately != other.admitImmediately ||
                 automaticMovement != other.automaticMovement || reversePartyEnumeration != other.reversePartyEnumeration ||
                 !confirmed.Clock.IsConfirmedBoundary || !other.confirmed.Clock.IsConfirmedBoundary ||

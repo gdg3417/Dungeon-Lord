@@ -436,7 +436,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var opened = Reopen(bench);
             var writer = Writer(bench, opened);
             var dungeon = Proof(opened).Run();
-            object visit = ((Array)typeof(FineDetachedForeground).GetField("visits", TimedAny).GetValue(dungeon.Core)).GetValue(0);
+            object visit = ((Array)typeof(FineDetachedForeground).GetField("openFloors", TimedAny).GetValue(dungeon.Core)).GetValue(0);
             var floor = PartyField<FineFloorGeometry>(visit, "Geometry");
             var all = Enumerable.Range(floor.Lowest.X, floor.Highest.X - floor.Lowest.X + 1).SelectMany(x =>
                 Enumerable.Range(floor.Lowest.Y, floor.Highest.Y - floor.Lowest.Y + 1).Select(y => new FineCell(x, y))).Where(floor.Contains).ToArray();

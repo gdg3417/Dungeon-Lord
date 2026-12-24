@@ -183,7 +183,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string goblin = bench.Dungeon.Placements.Single(item => item.Local.Equals(new FineCell(18, 18))).AssignmentId;
             // Nothing that a player can place does this today, so the test digs a ditch around the corner: it can be looked
             // over and not walked over.
-            object ground = ((Array)typeof(FineDetachedForeground).GetField("visits", TimedAny).GetValue(bench.Dungeon.Core)).GetValue(0);
+            object ground = ((Array)typeof(FineDetachedForeground).GetField("openFloors", TimedAny).GetValue(bench.Dungeon.Core)).GetValue(0);
             var geometry = PartyField<FineFloorGeometry>(ground, "Geometry");
             object defender = PartyField<Array>(ground, "Defenders").GetValue(0);
             var corner = PartyField<FineCell>(defender, "Anchor");
@@ -225,7 +225,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var bench = OccupiedRootBench.Build();
             bench.Saves = false;
-            var visits = (Array)typeof(FineDetachedForeground).GetField("visits", TimedAny).GetValue(bench.Dungeon.Core);
             bool blocked = false;
             for (int attempt = 0; attempt < 20 && !blocked; attempt++)
             {
@@ -234,7 +233,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 for (int second = 0; second < 300 && Inside(bench, run); second++)
                 {
                     // Nothing that a player can place gets this far, so the test takes the entrance away.
-                    visits = (Array)typeof(FineDetachedForeground).GetField("visits", TimedAny).GetValue(bench.Dungeon.Core);
+                    var visits = PartyField<Array>(Party(bench, run), "Floors");
                     visits.GetValue(1).GetType().GetField("Entrance", TimedAny).SetValue(visits.GetValue(1), Array.Empty<FineCell>());
                     if (PartyField<bool>(Party(bench, run), "LandingBlocked")) blocked = true;
                     bench.Dungeon.Advance(bench.Dungeon.PlayedThrough + 100, bench.Validated);

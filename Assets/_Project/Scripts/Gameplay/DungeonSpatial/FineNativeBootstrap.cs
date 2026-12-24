@@ -290,7 +290,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (Starter == null || intent?.HasExactPayload != true) throw new InvalidDataException(Invalid);
                 var floors = new[] { intent.FloorInstanceId }.Concat((intent as FineRoomRosterIntent)?.Transfers
                     .Select(item => item.SourceFloorInstanceId) ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
-                foreach (string floor in floors) Coordinator.RequireNativeVacantEdit(floor);
+                foreach (string floor in floors) Coordinator.RequireNativeEdit(floor);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
@@ -336,7 +336,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (shell == null || shell.ActivationState != FloorActivationState.Inactive ||
                     shell.Layout.Rooms.Length != 0 || runtime.structureRuntime.PlacementLocked)
                     throw new InvalidDataException(Invalid);
-                Coordinator.RequireNativeVacantEdit(shell.FloorInstanceId);
+                Coordinator.RequireNativeEdit(shell.FloorInstanceId);
 
                 var draft = new DungeonDraftContext(context);
                 var room = StructuralEditService.PreviewIndependentPlacement(baseline, intent.Room, draft);
@@ -377,7 +377,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var eligible = FloorActivationEligibilityAuthority.Resolve(source, runtime.completedResearch, floors.Profiles,
                     floors.Research, context.Production, context.RecoveryInputs.Configuration, context.Limits, nativeRoomPlacement: true);
                 if (!eligible.IsEligible) throw new InvalidDataException(eligible.PrimaryBlocker);
-                Coordinator.RequireNativeVacantEdit(eligible.TargetFloorInstanceId);
+                Coordinator.RequireNativeEdit(eligible.TargetFloorInstanceId);
                 if (!CanonicalSpatialSaveContracts.TryCanonicalize(source, context.Limits.Spatial, out var candidate))
                     throw new InvalidDataException(Invalid);
                 DetachedCanonicalWriteAuthority.ApplyDetachedActivation(candidate, eligible.TargetFloorInstanceId, true);

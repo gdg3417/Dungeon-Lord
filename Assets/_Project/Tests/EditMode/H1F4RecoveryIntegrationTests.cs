@@ -3459,8 +3459,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         Source = At(6, 5, 1), Destination = At(6, 6) } }
                 };
                 var (occupiedDraft, occupiedBytes) = Acknowledge(admission, whileOccupied);
-                Assert.That(CommitContent(admission, occupiedBytes, null).IsSuccess, Is.False,
-                    "An admitted expedition still occupies the floor at a fully closed clock cut.");
+                // Building goes on around the party (owner decision D1). Its bodies and motion stay as they are.
+                var building = Proof(admission).Run();
+                building.Apply(FineNativeBootstrap.PlayerActionKind.RoomContent, occupiedBytes, () => admission.Validation);
+                Assert.That(building.Placements.Single(item => item.AssignmentId == loot.AssignmentId).ToForegroundAddress(),
+                    Is.Not.EqualTo(Proof(admission).Run().Placements.Single(item => item.AssignmentId == loot.AssignmentId).ToForegroundAddress()));
+                CollectionAssert.AreEqual(before.Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)),
+                    building.Core.ObserveOccupiedFloors()[floor].Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)));
                 CollectionAssert.AreEqual(admission.Session.GetCurrentBytes(), files.ReadAllBytes(path));
                 Assert.That(occupiedDraft.Delete(occupiedBytes), Is.True);
 

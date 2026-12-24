@@ -170,10 +170,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidOperationException(RootInvalid);
             var limits = RootLimits;
             var s = confirmed;
-            if (s.VacancyEpisodes.Length != visits.Length || s.ConditionRevisions.Length != visits.Length ||
-                s.Maintained.Length != visits.Length) throw new InvalidOperationException(RootInvalid);
+            // A floor that was opened keeps its counters when it is closed, and open floors are always the first ones.
+            var opened = OpenedFloors(s);
+            if (opened.Length != s.VacancyEpisodes.Length || s.ConditionRevisions.Length != opened.Length || s.Maintained.Length != opened.Length ||
+                !IsFirst(openFloors, opened) || s.Expeditions.Values.Any(party => party.FloorOrdinal >= opened.Length ||
+                    party.Floors != null && !IsFirst(party.Floors, opened))) throw new InvalidOperationException(RootInvalid);
             // Every floor of the runtime counts, visited or not.
-            if (visits.Length > NativeFloorCapacity || FineRuntimeCodec.Floors(s.Runtime).Length > NativeFloorCapacity)
+            if (opened.Length > NativeFloorCapacity || FineRuntimeCodec.Floors(s.Runtime).Length > NativeFloorCapacity)
                 throw new InvalidOperationException(RootFloorCapacity);
             // The configured source caps, tighter than the format bounds (revision 3, 6.2): the run-history window,
             // and live parties plus one receipt per history entry plus the opening receipt.
@@ -181,8 +184,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if ((s.Runtime.runHistory?.RecentOutcomes?.Length ?? 0) > window || s.Expeditions.Count > inputs.TwoFloor.Capacity + window + 1)
                 throw new FineStoreException(FineStoreReason.Capacity);
             var counters = new Dictionary<string, FineRootRecords.Counters>(StringComparer.Ordinal);
-            for (int i = 0; i < visits.Length; i++)
-                if (!counters.TryAdd(visits[i].Floor, new FineRootRecords.Counters(s.VacancyEpisodes[i], s.ConditionRevisions[i], s.Maintained[i])))
+            for (int i = 0; i < opened.Length; i++)
+                if (!counters.TryAdd(opened[i].FloorInstanceId, new FineRootRecords.Counters(s.VacancyEpisodes[i], s.ConditionRevisions[i], s.Maintained[i])))
                     throw new InvalidOperationException(RootInvalid);
             // The codec-independent exactness check of the live runtime (revision 2, 4.5).
             RecordExactRuntime(s.Runtime);
@@ -642,7 +645,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var result = new FineDetachedForeground(null, null, null, null, genesis, context, root.Runtime, rows, manifest,
                 floors == 0 ? Array.Empty<Address>() : placement, admitImmediately: false, automaticMovement: true,
                 nativeStart: floors == 0 ? (long?)null : root.Processed.Milliseconds, restored: header);
-            if (result.visits.Length != floors) throw new InvalidDataException(RootInvalid);
             var apparatusNode = result.ParseRootNode(root.Apparatus);
             if (!TrapApparatusState.TryRead(apparatusNode, limits.MaximumCollectionRecords, out var apparatus) ||
                 !root.Apparatus.AsSpan().SequenceEqual(result.ApparatusBytes(apparatus)))
@@ -660,21 +662,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 VacancyEpisodes = new long[floors], ConditionRevisions = new long[floors],
                 Maintained = new (long, long, long)[floors]
             };
+            var opened = OpenedFloors(state);
+            if (opened.Length != floors || !IsFirst(result.openFloors, opened)) throw new InvalidDataException(RootInvalid);
             for (int i = 0; i < floors; i++)
             {
-                if (!root.Counters.TryGetValue(result.visits[i].Floor, out var counters)) throw new InvalidDataException(RootInvalid);
+                if (!root.Counters.TryGetValue(opened[i].FloorInstanceId, out var counters)) throw new InvalidDataException(RootInvalid);
                 state.VacancyEpisodes[i] = counters.Vacancy; state.ConditionRevisions[i] = counters.Condition;
                 state.Maintained[i] = counters.Maintained;
             }
+            // Parties whose floors are the same share one compiled plan.
+            var plans = new Dictionary<string, Visit[]>(StringComparer.Ordinal);
+            if (floors != 0) plans.Add(result.PlanKey(state.Runtime, result.placements), result.openFloors);
             foreach (var (body, basis) in root.Expeditions)
             {
                 using var reader = new BinaryReader(new MemoryStream(body, false), RootEncoding, false);
-                var party = result.ReadRootExpedition(reader, limits, basis);
+                var party = result.ReadRootExpedition(reader, limits, basis, plans, opened);
                 RunCheckpointCodec.End(reader);
                 if (state.Expeditions.Count != 0 && party.Sequence <= state.Expeditions.Keys.Last())
                     throw new InvalidDataException(RootInvalid);
                 state.Expeditions.Add(party.Sequence, party);
             }
+            foreach (var party in state.Expeditions.Values) result.FindMissingTraps(state, party);
             result.confirmed = state;
             result.nativeScheduleSeeded = root.Seeded;
             result.scheduleProfile = root.Profile;
@@ -688,11 +696,29 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return result;
         }
 
-        private Expedition ReadRootExpedition(BinaryReader reader, SpatialSerializedInputLimits limits, SaveData admission)
+        private static bool IsFirst(Visit[] plan, SavedSpatialFloor[] opened) =>
+            plan.Length <= opened.Length && plan.Zip(opened, (visit, floor) => visit.Floor == floor.FloorInstanceId).All(same => same);
+
+        // Everything that `CompileVisits` reads apart from the fixed content tables. Written with the codec and never with
+        // JsonUtility: that sets the markers of a route edge as it writes, which would change the runtime that is compared.
+        private string PlanKey(SaveData runtime, Address[] addresses)
+        {
+            var parts = new SaveData { validatedCanonicalSpatialState = runtime.validatedCanonicalSpatialState,
+                canonicalSpatialAuthority = runtime.canonicalSpatialAuthority, spatialFloors = runtime.spatialFloors,
+                corridorContent = runtime.corridorContent, completedResearch = runtime.completedResearch };
+            return RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+            {
+                RunCheckpointCodec.Blob(writer, FineRootRecords.Full(parts, RootLimits.Codec));
+                WriteAddresses(writer, addresses);
+            }));
+        }
+
+        private Expedition ReadRootExpedition(BinaryReader reader, SpatialSerializedInputLimits limits, SaveData admission,
+            Dictionary<string, Visit[]> plans, SavedSpatialFloor[] opened)
         {
             int maximum = limits.MaximumCollectionRecords;
             var party = new Expedition { Sequence = reader.ReadInt32(), FloorOrdinal = reader.ReadInt32(), Identity = reader.ReadString() };
-            if (party.Sequence < 1 || party.FloorOrdinal < 0 || party.FloorOrdinal >= visits.Length ||
+            if (party.Sequence < 1 || party.FloorOrdinal < 0 || party.FloorOrdinal >= opened.Length ||
                 !SpatialContractSha256.IsCanonical(party.Identity))
                 throw new InvalidDataException(RootInvalid);
             party.AdmittedAt = ReadFineTime(reader); party.RetiredAt = ReadFineTime(reader);
@@ -723,10 +749,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 party.AdmissionPlacements = ReadAddresses(reader, maximum);
                 party.AdmissionRuntime = RecordExactRuntime(admission);
                 var condition = ReadContinuity(party.AdmissionContinuity, limits, ContinuityBytes);
-                party.Snapshot = Capture(ReadRuntime(party.AdmissionRuntime), condition);
+                var before = ReadRuntime(party.AdmissionRuntime);
+                party.Snapshot = Capture(before, condition);
+                party.Admitted = condition;
+                string key = PlanKey(before, party.AdmissionPlacements);
+                if (!plans.TryGetValue(key, out party.Floors)) plans.Add(key, party.Floors = CompileVisits(party.Snapshot, before, party.AdmissionPlacements));
+                if (party.FloorOrdinal >= party.Floors.Length || !IsFirst(party.Floors, opened)) throw new InvalidDataException(RootInvalid);
             }
 
-            var visit = visits[party.FloorOrdinal];
+            // A finished party has no plan and no map. Its sections are there and empty.
+            var visit = party.Floors?[party.FloorOrdinal] ?? openFloors[0];
             if (RunCheckpointCodec.Flag(reader))
             {
                 if (party.Snapshot == null) throw new InvalidDataException(RootInvalid);
@@ -740,7 +772,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (!bodies.TryAdd(body.Id, body) || i > 0 && string.CompareOrdinal(bodies.Keys.ElementAt(i - 1), body.Id) >= 0)
                         throw new InvalidDataException(RootInvalid);
                 }
-                // Current obligations regenerate from the admission capture against the occupied (therefore unedited) visit.
+                // Current obligations regenerate from the admission capture against the floor as the party found it.
                 party.Motion = FineMotion.RestoreRoot(projection, limits, visit.Geometry, bodies, timing[0], timing[1], timing[4],
                     contacts ? NewContacts(visit, party.Snapshot).Triggers : null, trapInterval,
                     inputs.Configuration.PhaseFiveB.TrapMitigationCoefficient);
@@ -824,13 +856,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             int targets = RootCount(reader, maximum);
             for (int i = 0; i < targets; i++)
                 if (!party.ExplorationTargets.TryAdd(reader.ReadString(), ReadCell(reader))) throw new InvalidDataException(RootInvalid);
-            if (party.Withdrawal != null && party.HasMap) throw new InvalidDataException(RootInvalid);
+            if ((party.Withdrawal != null || !live) && party.HasMap) throw new InvalidDataException(RootInvalid);
             int collections = RootCount(reader, maximum);
+            if (collections != 0 && !live) throw new InvalidDataException(RootInvalid);
             for (int i = 0; i < collections; i++)
             {
                 long due = reader.ReadInt64();
                 string collector = reader.ReadString(), identity = reader.ReadString();
-                var nodes = visits.SelectMany(item => item.Loot).Where(node => node.Identity == identity).ToArray();
+                var nodes = party.Floors.SelectMany(item => item.Loot).Where(node => node.Identity == identity).ToArray();
                 if (nodes.Length != 1) throw new InvalidDataException(RootInvalid);
                 party.Collections.Add((due, collector, nodes[0]));
             }
@@ -924,7 +957,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool SameOccupiedState(FineDetachedForeground other)
         {
             if (other == null || current != null || other.current != null || sequence != other.sequence ||
-                visits.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
+                openFloors.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
                 scheduleProfile != other.scheduleProfile || admitImmediately != other.admitImmediately ||
                 automaticMovement != other.automaticMovement || reversePartyEnumeration != other.reversePartyEnumeration ||
                 !confirmed.Clock.IsConfirmedBoundary || !other.confirmed.Clock.IsConfirmedBoundary ||
@@ -943,8 +976,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // trap severity are not consumed: severity regenerates from each admission.
         private byte[] VisitIdentity() => RunCheckpointCodec.Bytes(writer =>
         {
-            writer.Write(visits.Length);
-            foreach (var visit in visits)
+            WritePlan(writer, openFloors);
+            WriteAddresses(writer, placements);
+        });
+
+        private static void WritePlan(BinaryWriter writer, Visit[] plan)
+        {
+            writer.Write(plan?.Length ?? -1);
+            foreach (var visit in plan ?? Array.Empty<Visit>()) writer.Write(FloorIdentity(visit));
+        }
+
+        private static bool SameFloor(Visit left, Visit right) => ReferenceEquals(left, right) || FloorIdentity(left) == FloorIdentity(right);
+
+        // A compiled floor never changes, so this is calculated once for each.
+        private static string FloorIdentity(Visit visit) => visit.Identity ??= RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
+        {
             {
                 writer.Write(visit.Floor); writer.Write(visit.Completion);
                 visit.Geometry.WriteIdentity(writer);
@@ -987,9 +1033,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(visit.Solid.Count);
                 foreach (var pair in visit.Solid.OrderBy(pair => pair.Key)) { WriteCell(writer, pair.Key); writer.Write(pair.Value); }
             }
-            writer.Write(deployments.Length);
-            WriteAddresses(writer, placements);
-        });
+        }));
 
         // State regenerated from an expedition's admission capture, and the exact
         // authored bodies, triggers and combat bindings it executes against.
@@ -999,6 +1043,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (party.Roster != null)
                 foreach (var member in party.Roster.Members)
                 { writer.Write(member.Id); writer.Write(member.ClassId); writer.Write(member.Level); }
+            WritePlan(writer, party.Floors);
+            writer.Write(party.Admitted != null);
+            if (party.Admitted != null) RunCheckpointCodec.Blob(writer, ContinuityBytes(party.Admitted));
             writer.Write(party.Snapshot != null);
             if (party.Snapshot != null)
             {
@@ -1022,6 +1069,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var triggers = party.Motion.ContactTriggers;
                 writer.Write(triggers != null);
                 foreach (var trigger in triggers ?? Array.Empty<FineTrapTrigger>()) WriteTrigger(writer, trigger);
+                foreach (string trap in party.Motion.IgnoredTraps) writer.Write(trap);
             }
             writer.Write(party.Combat != null);
             if (party.Combat != null)

@@ -128,6 +128,8 @@ The current game already answers each case. Native play takes the same answer.
 | Adds something | The party does not see it |
 | Upgrades a monster that a party may still meet | Refused with `combat.monsterology.captured_obligation`. The exact rule is below |
 
+**Built on 2026-12-24** (step 8, part 2). One thing is left for step 9: the picture. The screen shows the present floor, also while an older party still walks on its own. Step 8 adds a text that says so, and draws a monster that was moved or stored where the party still meets it. Without renovation, only placed items can differ. With renovation a party could seem to walk through a wall, so step 9 has to show the old floor.
+
 #### Damage and condition of a monster (C2)
 
 Today native combat sets the monster's health and demands that nobody else has changed it. With two plans that is wrong. The full rule, which follows the current game:

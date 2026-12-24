@@ -186,7 +186,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 existingCorridor: corridors, finalCorridor: workingCorridor);
             if (!quote.IsAffordable && quote.Reason != StructuralEconomyService.InsufficientReason) throw new InvalidDataException(quote.Reason);
             string reason = MonsterDraftEconomy.Apply(before, monsters, candidate, monsterChanges, inputs.Monsters, pricing,
-                id => !placements[id].InCustody && mayStillMeet?.Invoke(placements[id].FloorInstanceId) == true,
+                id => mayStillMeet?.Invoke(id) == true,
                 out var continuity, out var progression, out var retirement);
             if (reason != null) throw new InvalidDataException(reason);
             // What was bought in this draft and is given up in it was never paid for, so all of it comes back.

@@ -559,6 +559,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal ActorDefinition[] InspectDefinitions() => actors.Values.Select(actor => actor.Definition).ToArray();
         internal bool HasContacts => traps != null;
         internal FineTrapTrigger[] ContactTriggers => traps?.Triggers;
+        internal void IgnoreTraps(IEnumerable<string> assignments) => traps.Ignore(assignments);
+        internal IEnumerable<string> IgnoredTraps => traps?.Ignored ?? Array.Empty<string>();
 
         internal ActorDefinition[] InspectCommitted() =>
             actors.Values.Select(actor => new ActorDefinition(actor.Definition.Id, actor.Anchor, actor.Mask,

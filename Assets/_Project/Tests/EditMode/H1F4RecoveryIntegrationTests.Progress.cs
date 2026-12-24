@@ -163,11 +163,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var buy = BuyItems(bench, bench.Second, Purchase(bench.Second + ".room.player.0000", MvpDungeonPlacementIds.LootNodeCategoryId,
                 MvpDungeonPlacementIds.BasicLootNodeOptionId, 14, 14));
             Assert.That(Refused(bench, buy), Is.Null);
-            // The floor with the party itself waits until step 8.
+            // The floor with the party can be changed too. The party keeps its own.
             string first = FirstRoom(bench);
-            string occupied = Refused(bench, BuyItems(bench, bench.First, Purchase(first, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId, 0, 0)));
-            Assert.That(occupied, Is.EqualTo("fine.foreground.construction_occupied"));
-            Assert.That(Refused(bench, Bring(bench, bench.Second, bench.First, goblin, first, 0, 0)), Is.EqualTo(occupied));
+            Assert.That(Refused(bench, BuyItems(bench, bench.First, Purchase(first, MvpDungeonPlacementIds.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId, 0, 0))), Is.Null);
+            Assert.That(Refused(bench, Bring(bench, bench.Second, bench.First, goblin, first, 0, 0)), Is.Null);
 
             Empty(bench);
             var monster = MonsterOf(bench, goblin);

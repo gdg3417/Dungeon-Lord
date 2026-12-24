@@ -287,6 +287,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal LootNode[] Loot;
             internal Defender[] Defenders;
             internal IReadOnlyDictionary<FineCell, int> Solid;
+            internal string Identity; // Remembered by `FloorIdentity`.
 
             internal Dictionary<string, FineCell> Pack(IEnumerable<FineMotion.ActorDefinition> actors)
             {
@@ -442,6 +443,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal byte[] AdmissionRuntime, AdmissionContinuity;
             // Where everything stood when the party came in. With the two above, the floors as this party finds them.
             internal Address[] AdmissionPlacements;
+            // Those floors, compiled, and the condition of the monsters at that moment. The party plays on them until it leaves
+            // the dungeon, whatever the player builds meanwhile (owner decision D1). Both follow from what is saved.
+            internal Visit[] Floors;
+            internal MonsterContinuityState Admitted;
+            internal Visit Floor => Floors[FloorOrdinal];
             internal TransientDepthObjective DepthObjective;
             internal bool WaitingForVacancy, LandingBlocked;
             internal TerminalReceipt CompletedRun;
@@ -611,14 +617,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Where everything on the open floors stands now, by assignment. The next party takes it with it.
         private Address[] placements;
         private List<Input> transcript = new List<Input>();
-        private Deployment[] deployments;
         private string scheduleProfile;
         private bool nativeScheduleSeeded;
         private readonly int maximumEvents;
         private readonly long tickWidth;
         private readonly RecoveryRuntimeInputs inputs;
         private readonly CanonicalPassiveManaService passive;
-        private Visit[] visits;
+        // The open floors as they are now. Only admissions and the editor use them: a party has its own plan (`Expedition.Floors`),
+        // and the counters are asked by floor number. `H1FineOnlyAdmissionsAndTheEditorUseThePresentFloors` counts the uses.
+        private Visit[] openFloors;
         private readonly long trapInterval;
         private readonly RunSimulationService engine;
         private readonly int sequence;
@@ -641,13 +648,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private Expedition Primary => confirmed.Expeditions[sequence];
         internal FineFloorGeometry Geometry => GeometryFor(sequence);
-        internal FineFloorGeometry GeometryFor(int run) => visits[confirmed.Expeditions[run].FloorOrdinal].Geometry;
+        internal FineFloorGeometry GeometryFor(int run) => FloorOf(confirmed.Expeditions[run]).Geometry;
         internal string AdmissionIdentity => confirmed.Expeditions.TryGetValue(sequence, out var expedition) ? expedition.Identity : null;
         internal string CompletionRegion => CompletionFor(sequence);
-        internal string CompletionFor(int run) => visits[confirmed.Expeditions[run].FloorOrdinal].Completion;
+        internal string CompletionFor(int run) => FloorOf(confirmed.Expeditions[run]).Completion;
+        // A finished party has no plan any more. Its last floor is then the present one.
+        private Visit FloorOf(Expedition party) => (party.Floors ?? openFloors)[party.FloorOrdinal];
         internal string OccupiedFloor => FloorFor(sequence);
         internal string FloorFor(int run) => confirmed.Expeditions.TryGetValue(run, out var expedition) &&
-            !expedition.RetiredAt.IsInitialized ? visits[expedition.FloorOrdinal].Floor : null;
+            !expedition.RetiredAt.IsInitialized ? expedition.Floor.Floor : null;
         internal FineOuterTime OriginFor(int run) => confirmed.Expeditions[run].AdmittedAt;
         internal FineOuterTime TransferDue => TransferDueFor(sequence);
         internal FineOuterTime TransferDueFor(int run) => confirmed.Expeditions[run].TransferDue;
@@ -702,9 +711,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineOuterTime TransferDue { get; }
             internal IReadOnlyList<(FineMotion.ActorDefinition Body, FineMotion.ObservedTransit? Transit, bool Held)> Actors { get; }
             internal IReadOnlyList<FineCell> CorpseCells { get; }
+            // The player has changed this floor since the party came in. The party still walks on the floor as it was.
+            internal bool ChangedSince { get; }
+            // The kind of each monster that the party can meet here, by the name of its body.
+            internal IReadOnlyDictionary<string, string> Monsters { get; }
 
-            private FloorObservation(FineOuterTime processedAt, Expedition party)
+            private FloorObservation(FineOuterTime processedAt, Expedition party, bool changedSince)
             {
+                ChangedSince = changedSince;
+                string run = RunSimulationService.RunId(party.Sequence) + "/";
+                Monsters = party.Floor.Defenders.ToDictionary(defender => run + defender.Assignment, defender => defender.Option, StringComparer.Ordinal);
                 ProcessedAt = processedAt;
                 AdmittedAt = party.AdmittedAt;
                 Sequence = party.Sequence;
@@ -725,8 +741,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var cut = owner.confirmed;
                 var occupant = cut.Expeditions.Values.SingleOrDefault(party =>
-                    !party.RetiredAt.IsInitialized && owner.visits[party.FloorOrdinal].Floor == floor);
-                return occupant == null ? null : new FloorObservation(cut.Clock.ProcessedThrough, occupant);
+                    !party.RetiredAt.IsInitialized && party.Floor.Floor == floor);
+                return occupant == null ? null : new FloorObservation(cut.Clock.ProcessedThrough, occupant,
+                    !owner.openFloors.Any(open => open.Floor == floor && SameFloor(open, occupant.Floor)));
             }
         }
 
@@ -792,7 +809,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long CaptureEmptyRootFunding()
         {
             RequireIdle();
-            if (visits.Length != 0 || confirmed.Runtime.spatialFloors.Length != 0 || nativeScheduleSeeded ||
+            if (openFloors.Length != 0 || confirmed.Runtime.spatialFloors.Length != 0 || nativeScheduleSeeded ||
                 confirmed.Expeditions.Count != 0 || confirmed.TerminalCount != 0 || confirmed.OpportunityOrdinal != 0 ||
                 confirmed.NextOpportunity.HasValue || confirmed.LastOpportunity.HasValue ||
                 confirmed.PendingMaintenance.IsInitialized || confirmed.MaintenanceGeneration != 0 ||
@@ -846,7 +863,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        internal bool HasNativeLayout => visits.Length > 0;
+        internal bool HasNativeLayout => openFloors.Length > 0;
         internal bool HasNativeSchedule => nativeScheduleSeeded;
 
         internal void SeedNativeSchedule()
@@ -896,7 +913,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var occupied = new Dictionary<string, FloorObservation>(StringComparer.Ordinal);
             foreach (var party in state.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
             {
-                string floor = visits[party.FloorOrdinal].Floor;
+                string floor = party.Floor.Floor;
                 occupied.Add(floor, ObserveConfirmedFloor(floor));
             }
             var cut = Frontier(state);
@@ -1055,7 +1072,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal void ApplyNativeFloorLayout(string floor, DetachedCanonicalSpatialSaveState spatial, double mana)
         {
-            int ordinal = RequireNativeVacantEdit(floor);
+            int ordinal = RequireNativeEdit(floor);
             if (ordinal >= 0 || NativeFloorCount != 2 || spatial.Floors.Length != 2)
                 throw new InvalidOperationException(Invalid);
             var next = confirmed.Fork();
@@ -1066,7 +1083,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal void ApplyNativeFloorActivation(string floor, DetachedCanonicalSpatialSaveState spatial, Address[] addresses)
         {
-            int ordinal = RequireNativeVacantEdit(floor);
+            int ordinal = RequireNativeEdit(floor);
             if (ordinal >= 0 || NativeFloorCount != 2 || spatial.Floors.Length != 2)
                 throw new InvalidOperationException(Invalid);
             var next = confirmed.Fork();
@@ -1075,11 +1092,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var snapshot = Capture(next.Runtime, next.Continuity);
                 var revised = CompileVisits(snapshot, next.Runtime, addresses);
-                if (revised.Length != visits.Length + 1 || revised[revised.Length - 1].Floor != floor)
+                if (revised.Length != openFloors.Length + 1 || revised[revised.Length - 1].Floor != floor)
                     throw new InvalidOperationException(Invalid);
                 placements = InOrder(addresses);
-                visits = visits.Append(revised[revised.Length - 1]).ToArray();
-                deployments = visits.SelectMany(visit => visit.Deployments).ToArray();
+                openFloors = openFloors.Append(revised[revised.Length - 1]).ToArray();
                 next.VacancyEpisodes = next.VacancyEpisodes.Append(0L).ToArray();
                 next.ConditionRevisions = next.ConditionRevisions.Append(0L).ToArray();
                 next.Maintained = next.Maintained.Append((-1L, -1L, -1L)).ToArray();
@@ -1098,16 +1114,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        internal int RequireNativeVacantEdit(string floor)
+        // A party inside does not stop the player: it goes on with its own plan. Returns the place of the floor among the open
+        // ones, or -1 for a floor that is not open.
+        internal int RequireNativeEdit(string floor)
         {
             RequireIdle();
             if (owner != null || !ProcessedThrough.Equals(AcceptedThrough) ||
                 !confirmed.Runtime.spatialFloors.Any(item => item.FloorInstanceId == floor))
                 throw new InvalidOperationException(Invalid);
-            int ordinal = Array.FindIndex(visits, visit => visit.Floor == floor);
-            if (ordinal >= 0 && OccupiedAt(confirmed, ordinal))
-                throw new InvalidOperationException("fine.foreground.construction_occupied");
-            return ordinal;
+            return Array.FindIndex(openFloors, visit => visit.Floor == floor);
         }
 
         // Research starts and is claimed by the rules of the current game. They get this moment of the dungeon as the time
@@ -1132,19 +1147,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
-        // A monster on this floor belongs to what a party inside will still find there. The party meets it as it was when it
-        // came, so it cannot be raised until the party has been there, turns back or leaves (review 1, C3).
-        internal bool MayStillMeet(string floor)
+        // A party meets each monster at the level it had when the party came in. So a monster cannot be raised while a party that
+        // goes on has it standing on its own floor, or on a floor of its plan that it has not reached, there alive or dead, because
+        // a dead one can be back before the party comes (review 1, C3). Where the monster is now does not matter.
+        internal bool MayStillMeet(string assignment) =>
+            confirmed.Expeditions.Values.Any(party => !party.RetiredAt.IsInitialized && !party.RetreatRequired &&
+                (party.Floors.Skip(party.FloorOrdinal + 1).Any(floor => floor.Defenders.Any(defender => defender.Assignment == assignment)) ||
+                 party.Motion.InspectCommitted().Any(body => body.Id == RunSimulationService.RunId(party.Sequence) + "/" + assignment)));
+
+        // Traps in the plan of a party that no longer stand there: moved to another tile, stored or given up. They hold nobody up.
+        // Inside one tile a moved trap still counts as the same one, as in the current game (`CapturedTrap.Identity`).
+        private void FindMissingTraps(State state, Expedition party)
         {
-            int ordinal = Array.FindIndex(visits, visit => visit.Floor == floor);
-            return ordinal >= 0 && confirmed.Expeditions.Values.Any(party => !party.RetiredAt.IsInitialized && !party.RetreatRequired &&
-                party.FloorOrdinal <= ordinal);
+            if (party.Motion?.HasContacts != true) return;
+            party.Motion.IgnoreTraps(party.Floor.Deployments.Where(trap => IsGone(state, trap)).Select(trap => trap.Owner.AssignmentId));
         }
+
+        private bool IsGone(State state, Deployment trap)
+        {
+            var found = state.Apparatus.Authorize(trap.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state));
+            return found == TrapAuthorization.Absent || found == TrapAuthorization.Moved;
+        }
+
+        private CorridorContentAuthority Corridors(State state) =>
+            owned.FinePublication == null ? owned.CorridorContent : state.Runtime.corridorContent;
 
         // One change of a draft. It touches one floor, or two when an item moves between them.
         internal void ApplyNativeRoomContent(IReadOnlyCollection<string> floors, FineNativeRoomContent.Effect edit)
         {
-            var ordinals = floors.Select(RequireNativeVacantEdit).Where(ordinal => ordinal >= 0).ToArray();
+            var ordinals = floors.Select(RequireNativeEdit).Where(ordinal => ordinal >= 0).ToArray();
             if (confirmed.Runtime.spatialFloors.Length != edit.Spatial.Floors.Length)
                 throw new InvalidOperationException(Invalid);
             var next = confirmed.Fork();
@@ -1160,15 +1191,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     .Select(item => item.ToForegroundAddress()).ToArray();
                 var snapshot = Capture(next.Runtime, next.Continuity);
                 var revised = CompileVisits(snapshot, next.Runtime, addresses);
-                if (revised.Length != visits.Length) throw new InvalidOperationException(Invalid);
-                var updated = (Visit[])visits.Clone();
+                if (revised.Length != openFloors.Length) throw new InvalidOperationException(Invalid);
+                var updated = (Visit[])openFloors.Clone();
                 foreach (int ordinal in ordinals)
                 {
-                    if (revised[ordinal].Floor != visits[ordinal].Floor) throw new InvalidOperationException(Invalid);
+                    if (revised[ordinal].Floor != openFloors[ordinal].Floor) throw new InvalidOperationException(Invalid);
                     updated[ordinal] = revised[ordinal];
                     next.ConditionRevisions[ordinal] = checked(next.ConditionRevisions[ordinal] + 1);
                 }
-                var captured = updated.SelectMany(visit => visit.Deployments).ToArray();
 
                 // A dormant opportunity stream can become eligible after a real content edit.
                 if (nativeScheduleSeeded && !next.NextOpportunity.HasValue)
@@ -1177,8 +1207,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (interval > 0) next.NextOpportunity = checked(ClosedThrough.Value + interval);
                 }
                 placements = InOrder(addresses);
-                visits = updated;
-                deployments = captured;
+                openFloors = updated;
+                foreach (var party in next.Expeditions.Values) FindMissingTraps(next, party);
             }
             if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
                 next.FundingRevision = checked(next.FundingRevision + 1);
@@ -1227,8 +1257,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             engine = new RunSimulationService(config, inputs.Loot);
             timing = rows.Single(r => r.Kind == "Timing").Values;
             trapInterval = checked(timing[6] * 1000L);
-            visits = CompileVisits(snapshot, admissionRuntime, placements);
-            deployments = visits.SelectMany(v => v.Deployments).ToArray();
+            openFloors = CompileVisits(snapshot, admissionRuntime, placements);
             long start = nativeStart ?? Math.Max(0, owned.LivingDungeon.Scheduler?.ClosedThrough ?? -1);
             tickWidth = checked((long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond);
             if (tickWidth <= 0 || inputs.TwoFloor.UnitsPerSecond != 1000 ||
@@ -1246,9 +1275,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 TickOrdinal = start / tickWidth, Continuity = continuity,
                 OpportunityOrdinal = scheduler?.NextOpportunityOrdinal ?? 0,
                 NextOpportunity = scheduler?.NextOpportunityTime, LastOpportunity = scheduler?.LastOpportunityTime,
-                VacancyEpisodes = new long[visits.Length],
-                ConditionRevisions = new long[visits.Length],
-                Maintained = Enumerable.Repeat((-1L, -1L, -1L), visits.Length).ToArray()
+                VacancyEpisodes = new long[openFloors.Length],
+                ConditionRevisions = new long[openFloors.Length],
+                Maintained = Enumerable.Repeat((-1L, -1L, -1L), openFloors.Length).ToArray()
             };
             var origin = new FineOuterTime(start, 0);
             var admitted = admitImmediately ? Admit(confirmed, origin) : null;
@@ -1509,10 +1538,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
             var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
             admission.Validate(snapshot);
-            if (checked(roster.Members.Count * deployments.Length) > maximumEvents)
+            var floors = openFloors;
+            if (checked(roster.Members.Count * floors.Sum(floor => floor.Deployments.Length)) > maximumEvents)
                 throw new InvalidOperationException("fine.foreground.work_exhausted");
             var party = roster.CreateParty(config.PhaseFiveB, runId, rules);
-            var visit = visits[0];
+            var visit = floors[0];
             var admitted = party.Members.Select(member =>
             {
                 var body = rows.Single(r => r.Id == member.ClassId && r.Kind == "Actor").Values;
@@ -1539,8 +1569,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (opportunity.HasValue) writer.Write(opportunity.Value);
                 writer.Write(admission.Capture(nextSequence, snapshot, inputs.TwoFloor.Timing));
                 writer.Write(ApparatusBytes(state.Apparatus));
-                foreach (var deployment in deployments) writer.Write(deployment.Trigger.PlacementBinding);
-                foreach (var floor in visits)
+                foreach (var deployment in floors.SelectMany(floor => floor.Deployments)) writer.Write(deployment.Trigger.PlacementBinding);
+                foreach (var floor in floors)
                 {
                     foreach (var node in floor.Loot) writer.Write(node.Identity);
                     writer.Write(DefenderIdentity(floor, state.Continuity));
@@ -1549,13 +1579,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var expedition = new Expedition {
                 Sequence = nextSequence, Identity = identity, AdmittedAt = origin, Motion = motion, Roster = roster,
                 Snapshot = snapshot, AdmissionRuntime = admissionRuntime, AdmissionContinuity = admissionContinuity,
-                AdmissionPlacements = native ? placements : null,
+                AdmissionPlacements = native ? placements : null, Floors = floors, Admitted = state.Continuity.Copy(),
                 DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId)
             };
             state.Expeditions.Add(nextSequence, expedition);
             state.Runtime.runHistory.NextRunSequence = checked(nextSequence + 1);
             Plan(state, expedition, origin);
             return expedition;
+        }
+
+        // The monsters as this party finds them: as they are now, or as they were at its admission if the dungeon has them no more.
+        private static MonsterContinuityState ConditionFor(State state, Expedition party)
+        {
+            var now = state.Continuity.Records.ToDictionary(record => record.AssignmentId, StringComparer.Ordinal);
+            return new MonsterContinuityState(party.Admitted.Records.Select(record =>
+                (now.TryGetValue(record.AssignmentId, out var live) ? live : record).Copy()).ToArray(), party.Admitted.HasInvestment, party.Admitted.HasRevivalRestoration);
         }
 
         private IEnumerable<FineMotion.ActorDefinition> DeployDefenders(Visit visit, MonsterContinuityState state, string run)
@@ -1990,7 +2028,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private bool CanResolveTerminal(Expedition party)
         {
-            var visit = visits[party.FloorOrdinal];
+            var visit = party.Floor;
             if (party.Collections.Count != 0 || party.Motion.NextDeadline.HasValue) return false;
             var survivors = party.Motion.InspectCommitted().Where(actor => actor.Adventurer).ToArray();
             if (survivors.Length == 0) return true;
@@ -2062,12 +2100,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 else if (cut.Phase == FineForegroundPhase.Trap)
                 {
                     var contact = party.Motion.NextTrapContact;
-                    var deployed = visits[party.FloorOrdinal].Deployments.Single(d => d.Trigger.PlacementBinding == contact?.Trigger.PlacementBinding);
+                    var deployed = party.Floor.Deployments.Single(d => d.Trigger.PlacementBinding == contact?.Trigger.PlacementBinding);
                     if (contact.Due != cut.At.ElapsedSince(party.AdmittedAt) || contact.Exposure.Count == 0 ||
                         contact.Exposure.Except(deployed.Trigger.Cells).Any())
                         throw new InvalidOperationException(Invalid);
-                    var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState,
-                        owned.FinePublication == null ? owned.CorridorContent : state.Runtime.corridorContent);
+                    var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state));
                     var outcome = party.Motion.ResolveTrapContact(contact, decision);
                     if (outcome.Reason == FineTrapResolution.Activated)
                     {
@@ -2085,7 +2122,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void RecordTraversedOpenings(Expedition expedition, IEnumerable<FineMotion.Arrival> arrivals)
         {
             if (expedition.Withdrawal != null) return; // The way back has its own map.
-            var floor = visits[expedition.FloorOrdinal].Geometry;
+            var floor = expedition.Floor.Geometry;
             foreach (var arrival in arrivals)
             {
                 if (!arrival.Adventurer) continue;
@@ -2124,7 +2161,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             long due = at.ElapsedSince(expedition.AdmittedAt);
             if (expedition.Motion.Now < due) expedition.Motion.ReachDecisionTime(due);
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             var floor = visit.Geometry;
             var bodies = expedition.Motion.InspectCommitted();
             var survivors = bodies.Where(actor => actor.Adventurer).ToArray();
@@ -2314,7 +2351,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private bool NothingLeft(Expedition expedition, FineMotion.ActorDefinition[] survivors)
         {
             if (!automaticMovement || expedition.Collections.Count != 0) return false;
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             var monsters = expedition.Motion.InspectCommitted().Where(body => !body.Adventurer).ToArray();
             // Monsters stand still, so the answer changes only with who is alive and which loot is left.
             string question = string.Join("|", monsters.Concat(survivors).Select(body => body.Id)
@@ -2360,7 +2397,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Companions move on, so they are no obstacle here.
         private bool CanEngage(Expedition expedition)
         {
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             var floor = visit.Geometry;
             string room = expedition.Combat.Room;
             var bodies = expedition.Motion.InspectCommitted();
@@ -2535,7 +2572,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private void ObserveDefenders(State state, Expedition expedition)
         {
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             if (visit.Defenders.Length == 0 || expedition.RetreatRequired || expedition.CombatStalled) return;
             string run = RunSimulationService.RunId(expedition.Sequence);
             var bodies = expedition.Motion.InspectCommitted().ToDictionary(body => body.Id, StringComparer.Ordinal);
@@ -2583,7 +2620,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var defenders = visit.Defenders.Where(defender => defender.Station == station &&
                     bodies.ContainsKey(run + "/" + defender.Assignment)).Select(defender =>
                     Bind(run + "/" + defender.Assignment, defender.Option,
-                        state.Continuity.Records.Single(row => row.AssignmentId == defender.Assignment).Level, defender.Order));
+                        expedition.Admitted.Records.Single(row => row.AssignmentId == defender.Assignment).Level, defender.Order));
                 expedition.Combat = new FineActualCombat(visit.Geometry, expedition.Motion, null, inputs.Progression.Combat,
                     expedition.Snapshot.CombatRules, station, admitted.Concat(defenders), checked(timing[2] * 1000),
                     timing[5], obstructions, allowBystanders: true);
@@ -2599,7 +2636,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void ApplyCombat(State state, Expedition expedition, long due)
         {
             using var combat = Measure(Work.Combat);
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             string run = RunSimulationService.RunId(expedition.Sequence);
             var defenders = visit.Defenders.ToDictionary(defender => run + "/" + defender.Assignment, StringComparer.Ordinal);
             var rules = inputs.Progression.Combat;
@@ -2652,21 +2689,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     defender = defenders[hit.Target];
                 }
                 expedition.ReachedAssignments.Add(defender.Assignment);
-                var record = state.Continuity.Records.Single(row => row.AssignmentId == defender.Assignment);
+                if (!monsterStrike && hit.After == 0)
+                    expedition.Report(hit.Source, hit.Target, new DefenderObservation(
+                        currentBodies[hit.Target], expedition.AdmittedAt.AddMicroseconds(due), defender.Option, DefenderReport.Defeated));
+                // The party fights the monster it found. The dungeon is charged with the damage, wherever the monster is now, and
+                // with nothing if the player has given the monster up (review 1, C2).
+                var record = state.Continuity.Records.SingleOrDefault(row => row.AssignmentId == defender.Assignment);
+                if (record == null) continue;
                 int before = record.Health;
                 bool topped = record.AwaitingFullRestoration;
                 record.AwaitingFullRestoration = false;
                 if (!monsterStrike)
                 {
-                    if (hit.After == 0)
-                        expedition.Report(hit.Source, hit.Target, new DefenderObservation(
-                            currentBodies[hit.Target], expedition.AdmittedAt.AddMicroseconds(due), defender.Option, DefenderReport.Defeated));
-                    if (record.Health != hit.Before) throw new InvalidOperationException("fine.foreground.stale_defender");
-                    record.Health = hit.After;
-                    record.RevivalRequired = hit.After == 0;
+                    record.Health = Math.Max(0, record.Health - (hit.Before - hit.After));
+                    record.RevivalRequired |= record.Health == 0;
                 }
-                if (before != record.Health || topped)
-                    state.ConditionRevisions[expedition.FloorOrdinal] = checked(state.ConditionRevisions[expedition.FloorOrdinal] + 1);
+                if (before == record.Health && !topped) continue;
+                // It heals where it stands now. In storage nothing heals.
+                int stands = StandsOn(state, defender.Assignment);
+                if (stands >= 0) state.ConditionRevisions[stands] = checked(state.ConditionRevisions[stands] + 1);
             }
             switch (expedition.Combat.Status)
             {
@@ -2678,9 +2719,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ObserveDefenders(state, expedition);
         }
 
+        // The number of the opened floor on which a monster stands now, or -1.
+        private static int StandsOn(State state, string monster)
+        {
+            var floors = OpenedFloors(state);
+            return Array.FindIndex(floors, floor => floor.RoomContents.Assignments.Any(item => item.AssignmentId == monster));
+        }
+
+        // Every floor that was opened once, in order. The counters belong to these, open or closed.
+        private static SavedSpatialFloor[] OpenedFloors(State state) =>
+            state.Runtime.spatialFloors.OrderBy(floor => floor.FloorIndex).Take(state.VacancyEpisodes.Length).ToArray();
+
         private void OfferCollections(Expedition expedition, IEnumerable<string> arrivals, bool passing = false)
         {
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             if (visit.Loot.Length == 0 || expedition.RetreatRequired || expedition.Combat != null && !passing) return;
             var roster = expedition.Motion.InspectCommitted();
             var arrived = new HashSet<string>(arrivals, StringComparer.Ordinal);
@@ -2708,7 +2760,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Collections.RemoveAt(0);
             if (expedition.Motion.Health(next.Collector) == 0) return;
             var collector = expedition.Motion.InspectCommitted().Single(actor => actor.Id == next.Collector);
-            var visit = visits[expedition.FloorOrdinal];
+            var visit = expedition.Floor;
             if (!FinePlacement.HasCardinalAccess(visit.Geometry, collector.Mask.At(collector.Anchor), next.Node.Cells))
                 throw new InvalidOperationException("fine.foreground.unproven_collection");
             var reward = engine.CollectFineReusableNode(expedition.Snapshot, RunSimulationService.RunId(expedition.Sequence),
@@ -2788,7 +2840,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (runtime.structureRuntime.ManaReserve != before)
             {
                 state.FundingRevision = checked(state.FundingRevision + 1);
-                if (Enumerable.Range(0, visits.Length).Any(floor => !OccupiedAt(state, floor)))
+                if (Enumerable.Range(0, state.VacancyEpisodes.Length).Any(floor => !OccupiedAt(state, floor)))
                     MarkMaintenance(state, cut.At, 0);
             }
         }
@@ -2796,7 +2848,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void RecordRouteEvidence(State state, Expedition expedition, FineMotion.Arrival[] arrivals)
         {
             int floor = expedition.FloorOrdinal;
-            var visit = visits[floor];
+            var visit = expedition.Floor;
             var living = expedition.Motion.InspectCommitted().Where(actor => actor.Adventurer).ToArray();
             foreach (var arrival in arrivals.Where(arrival => arrival.Adventurer))
             {
@@ -2835,16 +2887,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             int floor = expedition.FloorOrdinal;
             if (!expedition.Rooms.TryGetValue((floor, index), out var reached) || reached.Clear) return;
-            var visit = visits[floor];
+            var visit = expedition.Floor;
             var room = visit.Route.RequiredRooms[index].Room;
             var assignments = room.OrderedAssignments();
+            string run = RunSimulationService.RunId(expedition.Sequence) + "/";
+            var standing = expedition.Motion.InspectCommitted().Select(body => body.Id).ToHashSet(StringComparer.Ordinal);
+            // What this party found counts, not what the player has done since: its own monsters are down, and each trap was used
+            // by this party, is not ready, or is gone from where the party would have met it (review 1, C4).
             bool clear = assignments.Where(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)
-                .All(a =>
-                {
-                    var defender = state.Continuity.Records.Single(record => record.AssignmentId == a.AssignmentId);
-                    return defender.Health == 0 || defender.RevivalRequired;
-                }) && assignments.Where(a => a.CategoryId == MvpDungeonPlacementIds.TrapCategoryId)
-                .All(a => !state.Apparatus.IsReady(a.AssignmentId));
+                .All(a => !standing.Contains(run + a.AssignmentId)) &&
+                visit.Deployments.Where(trap => assignments.Any(a => a.AssignmentId == trap.Owner.AssignmentId))
+                .All(trap => expedition.ReachedAssignments.Contains(trap.Owner.AssignmentId) || IsGone(state, trap) ||
+                    !state.Apparatus.IsReady(trap.Owner.AssignmentId));
             expedition.Rooms[(floor, index)] = (reached.Entered, survivors, clear);
         }
 
@@ -2853,7 +2907,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             int carried = 0;
             return expedition.Rooms.OrderBy(room => room.Key.Floor).ThenBy(room => room.Key.Room).Select(item =>
             {
-                var room = visits[item.Key.Floor].Route.RequiredRooms[item.Key.Room].Room;
+                var room = expedition.Floors[item.Key.Floor].Route.RequiredRooms[item.Key.Room].Room;
                 var contributors = room.OrderedAssignments().Where(a => expedition.ReachedAssignments.Contains(a.AssignmentId)).ToArray();
                 int generated = contributors.Sum(a => expedition.Collected.TryGetValue(a.AssignmentId, out int value) ? value : 0);
                 carried = checked(carried + generated);
@@ -2915,6 +2969,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 state.Runtime.runHistory.RecentOutcomes.Any(o => o.RunId == RunSimulationService.RunId(run)))
                 throw new InvalidOperationException("fine.foreground.invalid_terminal");
             var party = CurrentParty(expedition);
+            var visits = expedition.Floors;
             int floor = expedition.FloorOrdinal;
             int next = floor + 1;
             bool completedRoute = !party.IsWiped && !expedition.RetreatRequired && Enumerable
@@ -2951,7 +3006,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var rules = inputs.Progression.Combat;
             // Live motion is replaced after landing. The expedition retains
             // each authentic activation for settlement across all visited floors.
-            var activatedTraps = deployments.Where(d => expedition.ReachedAssignments.Contains(d.Owner.AssignmentId)).ToArray();
+            var activatedTraps = visits.SelectMany(visit => visit.Deployments).Where(d => expedition.ReachedAssignments.Contains(d.Owner.AssignmentId)).ToArray();
             // What the party reached outside the required rooms: a room's own receipt already holds what is in it.
             var inRooms = expedition.Rooms.SelectMany(item => visits[item.Key.Floor].Route.RequiredRooms[item.Key.Room].Room.OrderedAssignments()
                 .Select(assignment => (assignment.AssignmentId, item.Value.Clear))).ToDictionary(item => item.AssignmentId, item => item.Clear, StringComparer.Ordinal);
@@ -2992,6 +3047,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.AdmissionRuntime = null;
             expedition.AdmissionContinuity = null;
             expedition.AdmissionPlacements = null;
+            expedition.Floors = null;
+            expedition.Admitted = null;
             expedition.Roster = null;
             expedition.Transitions.Clear();
             expedition.Rooms.Clear();
@@ -3014,7 +3071,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineOuterTime CrossingDue(FineOuterTime at) =>
             at.AddMicroseconds(checked(inputs.TwoFloor.Timing.FloorTransferUnits * 1000));
 
-        private bool CanPack(Expedition party) => visits[party.FloorOrdinal + 1].Pack(party.Motion.InspectQuiet().Where(actor => actor.Adventurer)) != null;
+        private bool CanPack(Expedition party) => party.Floors[party.FloorOrdinal + 1].Pack(party.Motion.InspectQuiet().Where(actor => actor.Adventurer)) != null;
 
         private void Land(State state, Expedition party, FineForegroundClock.Cut cut)
         {
@@ -3029,7 +3086,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 party.WaitingForVacancy = true;
                 return;
             }
-            var next = visits[destination];
+            var next = party.Floors[destination];
             var pack = next.Pack(party.Motion.InspectQuiet().Where(actor => actor.Adventurer));
             party.WaitingForVacancy = false;
             if (pack == null)
@@ -3047,18 +3104,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
 
             string run = RunSimulationService.RunId(party.Sequence);
+            var condition = ConditionFor(state, party);
             var landed = party.Motion.Land(next.Geometry, pack, run + "/" + next.Floor,
-                cut.At.ElapsedSince(party.AdmittedAt), NewContacts(next, party.Snapshot), DeployDefenders(next, state.Continuity, run));
+                cut.At.ElapsedSince(party.AdmittedAt), NewContacts(next, party.Snapshot), DeployDefenders(next, condition, run));
             if (party.PendingTransition?.NextFloorInstanceId != next.Floor || !party.PendingTransition.Descend)
                 throw new InvalidOperationException("fine.foreground.unproven_transition");
             party.Transitions.Add(party.PendingTransition);
             party.PendingTransition = null;
-            party.LandedCondition = DefenderIdentity(next, state.Continuity);
+            party.LandedCondition = DefenderIdentity(next, condition);
             int source = party.FloorOrdinal;
             party.Motion = landed;
             party.FloorOrdinal = destination;
             party.LandedAt = cut.At;
             party.ForgetMap();
+            FindMissingTraps(state, party);
             Plan(state, party, cut.At);
             Vacate(state, source, cut.At, checked(cut.Generation + 1));
         }
@@ -3099,14 +3158,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private void Restore(State state)
         {
-            var vacancies = Enumerable.Range(0, visits.Length).Where(floor => !OccupiedAt(state, floor)).ToArray();
+            var vacancies = Enumerable.Range(0, state.VacancyEpisodes.Length).Where(floor => !OccupiedAt(state, floor)).ToArray();
             if (vacancies.All(floor => WasMaintained(state, floor))) return;
-            var occupied = new HashSet<string>(Enumerable.Range(0, visits.Length)
-                .Where(floor => OccupiedAt(state, floor)).Select(floor => visits[floor].Floor), StringComparer.Ordinal);
+            // Closed floors are marked too, although nothing heals there: a party may still be on its way down to one.
+            var occupied = state.Expeditions.Values.Where(party => !party.RetiredAt.IsInitialized).Select(party => party.Floor.Floor)
+                .ToHashSet(StringComparer.Ordinal);
             double before = state.Runtime.structureRuntime.ManaReserve;
             var result = MonsterContinuity.RestoreVacant(state.Continuity, state.Runtime.validatedCanonicalSpatialState, inputs.Monsters,
-                before, occupied, inputs.TrapRestoration, state.Apparatus,
-                owned.FinePublication == null ? owned.CorridorContent : state.Runtime.corridorContent);
+                before, occupied, inputs.TrapRestoration, state.Apparatus, Corridors(state));
             state.Runtime.structureRuntime.ManaReserve = result.Wallet;
             state.Apparatus = result.Traps;
             state.RestorationSpent += result.TrapRestoration;
