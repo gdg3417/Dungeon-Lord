@@ -61,5 +61,7 @@ New tests: `H1F4RecoveryIntegrationTests.VisitsEnd.cs` and `H1F4RecoveryIntegrat
 | --- | --- | --- |
 | `H1FineASaveWithMorePlacesThanReadingAllowsNeverReplacesAGoodOne` | `H1FineTheMostPlacesFitAndAnImpossibleOneNeverReplacesAGoodSave` | A party that has seen everything now fits, so the old case cannot happen any more |
 | `H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens` | Same name. It expected that building with a party inside is refused. Now it proves that building works and that the party's bodies stay the same | Owner decision D1 |
+| `FineDetachedForegroundDeliberateExitDistinguishesBypassedThreats`, `FineDetachedForegroundReconstructsTwoEndogenousExpeditionsAcrossVacancy` | Same names. They expected that an untouched trap prevents success | Loss L4, owner order of 2026-12-24 |
+| `H1FineEachHeatTierChangesManaAndVisitorsAsInTheCurrentGame` | Same name. The visit before now counts as a failure in every tier, because after a success the shortest time between two parties is reached in every tier | Loss L4 |
 
 New tests: `FineCellSetTests`, `FineRootLimitDerivationTests`, `H1F4RecoveryIntegrationTests.OccupiedBuilding.cs`, `H1F4RecoveryIntegrationTests.WalkingMonsters.cs`.

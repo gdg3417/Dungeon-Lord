@@ -2888,8 +2888,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(firstReceipt, Is.Not.Null, "The floor two incumbent must physically settle.");
             Assert.That(secondReceipt, Is.Not.Null, "The follower must resume through the genuine vacancy.");
             Assert.That(secondReceipt.At.CompareTo(firstReceipt.At), Is.Positive);
-            Assert.That(firstReceipt.Reason, Is.EqualTo("run.reason.failed_threshold"));
-            Assert.That(firstReceipt.Rooms.Any(room => room.Floor == 0 && !room.Cleared), Is.True);
+            // The trap on floor one that nobody touched does not matter (L4, activation PR 2 step 8).
+            Assert.That(firstReceipt.Reason, Is.EqualTo("run.reason.success"));
+            Assert.That(firstReceipt.Rooms.All(room => room.Cleared), Is.True);
             Assert.That(firstReceipt.Rooms.Count(room => room.Floor == 1 && room.Cleared), Is.EqualTo(2));
             Assert.That(firstReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
             Assert.That(secondReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
@@ -3062,11 +3063,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.CompletedRun, Is.Not.Null);
             Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.floor_exit"));
             Assert.That(session.CompletedRun.Success, Is.False);
-            CollectionAssert.AreEqual(new[] { (0, 0, !bypassTrap) }, session.CompletedRun.Rooms);
+            // A trap that nobody touched does not matter, as in the current game (L4, activation PR 2 step 8).
+            CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
             Assert.That(session.CompletedRun.Transitions.Single().Descend, Is.False);
             Assert.That(session.FloorFor(run), Is.Null);
             Assert.That(session.FloorKnowledge.Records.Select(record => record.FloorInstanceId),
-                Is.EqualTo(bypassTrap ? Array.Empty<string>() : new[] { floor.FloorInstanceId }));
+                Is.EqualTo(new[] { floor.FloorInstanceId }));
             if (bypassTrap) Assert.That(session.Ready(trap.AssignmentId), Is.True);
             Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());

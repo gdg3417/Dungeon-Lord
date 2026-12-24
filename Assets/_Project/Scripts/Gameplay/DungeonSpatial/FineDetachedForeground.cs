@@ -2290,6 +2290,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var hostiles = observedDefenders.Values.Where(fact => !fact.Absent).ToArray();
                 var nodes = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment) &&
                     node.Cells.Any(cell => local.Cells.Contains(cell) || expedition.Known.Contains(cell))).ToArray();
+                // Nobody goes to the exit while a loot node of a required room is known and can be reached (L3).
+                bool leavesLoot = !engaging && nodes.Any(node => visit.Route.RequiredRooms.Any(required => required.Room.RoomInstanceId == node.Container));
                 var terminalMouths = local.Openings.Concat(expedition.KnownOpenings).SelectMany(pair => new[] { pair.A, pair.B })
                     .Where(cell => floor.Region(cell) == visit.Completion).Distinct().ToArray();
                 var knownEnemies = hostiles.Where(enemy => engaging && enemy.Body.Station == expedition.Combat.Room)
@@ -2332,7 +2334,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var visited = new HashSet<FineCell> { actor.Anchor };
                 var queue = new Queue<(FineCell Anchor, FineCell First)>();
                 queue.Enqueue((actor.Anchor, default));
-                (FineCell Anchor, FineCell First)? preferred = null, terminalAccess = null, unexplored = null, retained = null;
+                (FineCell Anchor, FineCell First)? preferred = null, exit = null, terminalAccess = null, unexplored = null, retained = null;
                 bool hasTarget = expedition.ExplorationTargets.TryGetValue(actor.Id, out var explorationTarget);
                 while (queue.Count != 0)
                 {
@@ -2340,12 +2342,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     expedition.NavigationWork = checked(expedition.NavigationWork + 1);
                     if (!here.Anchor.Equals(actor.Anchor))
                     {
-                        if (AttackPosition(here.Anchor) ||
-                            (!engaging && beside.Contains(here.Anchor) && nodes.Any(node => Collects(node, here.Anchor))) ||
-                            (!engaging && Parked(here.Anchor)))
+                        if (AttackPosition(here.Anchor) || !engaging && beside.Contains(here.Anchor) && nodes.Any(node => Collects(node, here.Anchor)))
                         {
                             preferred = here;
                             break;
+                        }
+                        if (!engaging && !exit.HasValue && Parked(here.Anchor))
+                        {
+                            exit = here;
+                            if (!leavesLoot) break;
                         }
                         if (assembling && AtTerminal(here.Anchor) && !terminalAccess.HasValue)
                             terminalAccess = here;
@@ -2369,7 +2374,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 // Revalidate routes each cut. Keep a reachable exploration
                 // destination stable while allies make independent progress.
-                var directed = preferred ?? terminalAccess;
+                var directed = preferred ?? exit ?? terminalAccess;
                 var exploration = insideTerminal ? null : retained ?? unexplored;
                 var chosen = directed ?? exploration;
                 if (!directed.HasValue && exploration.HasValue)
@@ -2926,7 +2931,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     }
                 if (!expedition.RetreatRequired)
                     for (int i = 1; i < visit.Route.RequiredRooms.Length; i++)
-                        if (expedition.Rooms.ContainsKey((floor, i))) CloseRoom(state, expedition, i - 1, living.Length);
+                        if (expedition.Rooms.ContainsKey((floor, i))) CloseRoom(expedition, i - 1, living.Length);
                 var optional = occupied.Select(visit.Geometry.OptionalAt).Where(cell => cell.Branch != null)
                     .OrderByDescending(cell => cell.Depth).FirstOrDefault();
                 if (optional.Branch != null)
@@ -2946,22 +2951,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        private void CloseRoom(State state, Expedition expedition, int index, int survivors)
+        private static void CloseRoom(Expedition expedition, int index, int survivors)
         {
             int floor = expedition.FloorOrdinal;
             if (!expedition.Rooms.TryGetValue((floor, index), out var reached) || reached.Clear) return;
-            var visit = expedition.Floor;
-            var room = visit.Route.RequiredRooms[index].Room;
-            var assignments = room.OrderedAssignments();
+            var room = expedition.Floor.Route.RequiredRooms[index].Room;
             string run = RunSimulationService.RunId(expedition.Sequence) + "/";
             var standing = expedition.Motion.InspectCommitted().Select(body => body.Id).ToHashSet(StringComparer.Ordinal);
-            // What this party found counts, not what the player has done since: its own monsters are down, and each trap was used
-            // by this party, is not ready, or is gone from where the party would have met it (review 1, C4).
-            bool clear = assignments.Where(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)
-                .All(a => !standing.Contains(run + a.AssignmentId)) &&
-                visit.Deployments.Where(trap => assignments.Any(a => a.AssignmentId == trap.Owner.AssignmentId))
-                .All(trap => expedition.ReachedAssignments.Contains(trap.Owner.AssignmentId) || IsGone(state, trap) ||
-                    !state.Apparatus.IsReady(trap.Owner.AssignmentId));
+            // What this party found counts, not what the player has done since: its own monsters are down (review 1, C4). A trap
+            // that nobody touched does not matter, as in the current game (L4).
+            bool clear = room.OrderedAssignments().Where(a => a.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId)
+                .All(a => !standing.Contains(run + a.AssignmentId));
             expedition.Rooms[(floor, index)] = (reached.Entered, survivors, clear);
         }
 
@@ -3041,7 +3041,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!party.IsWiped && !expedition.RetreatRequired)
             {
                 for (int index = 0; index < visits[floor].Route.RequiredRooms.Length; index++)
-                    CloseRoom(state, expedition, index, party.ActiveCount);
+                    CloseRoom(expedition, index, party.ActiveCount);
                 var decision = FloorTransitionDecision.Resolve(inputs.Configuration.PhaseSix, party,
                     visits[floor].Floor, next < visits.Length ? visits[next].Floor : null,
                     expedition.Rewards.Sum(reward => reward.TotalGeneratedWorldValue),

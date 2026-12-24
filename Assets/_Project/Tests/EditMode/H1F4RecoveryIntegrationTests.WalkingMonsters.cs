@@ -442,6 +442,52 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(steps, Is.GreaterThan(5)); Assert.That(turns * 5, Is.LessThanOrEqualTo(steps));
         }
 
+        // Loot that the party has seen and can reach is taken before it leaves, wherever the exit is (L3), and a trap in a corner
+        // that nobody steps on does not spoil the success (L4).
+        [Test, Timeout(600000)]
+        public void H1FineLootOnTheWayIsTakenAndAnUntouchedTrapDoesNotMatter()
+        {
+            var bench = OneRoom(Item(LootCategory, Cache, 0, 2), Item(LootCategory, Cache, 16, 9),
+                Item(TrapCategory, MvpDungeonPlacementIds.SpikeTrapOptionId, 18, 18), Item(MonsterCategory, Goblin, 9, 14));
+            string trap = At(bench, bench.First, 18, 18);
+            string[] loot = bench.Dungeon.Placements.Where(item => item.AssignmentId.Contains(".loot")).Select(item => item.AssignmentId).ToArray();
+            Assert.That(loot.Length, Is.EqualTo(2)); // The most that this room holds.
+            bench.Saves = false;
+            int wins = 0, taken = 0, left = 0, unseen = 0, untouched = 0;
+            for (int visit = 0; visit < 8; visit++)
+            {
+                int run = NextParty(bench, () => Play(bench, 1000));
+                var known = new HashSet<FineCell>();
+                HashSet<string> attempted = new HashSet<string>(StringComparer.Ordinal), reached = new HashSet<string>(StringComparer.Ordinal);
+                bool back = false;
+                for (int second = 0; Inside(bench, run); second++)
+                {
+                    Assert.That(second, Is.LessThan(300), Situation(Party(bench, run)));
+                    var party = Party(bench, run);
+                    known.UnionWith(PartyField<HashSet<FineCell>>(party, "Known"));
+                    foreach (var (_, note) in PrivateNotes(party)) known.UnionWith(PartyField<HashSet<FineCell>>(note, "Cells"));
+                    back |= PartyField<bool>(party, "RetreatRequired");
+                    Play(bench, 200);
+                    // A party that has left forgets this, so it is collected on the way.
+                    attempted.UnionWith(PartyField<HashSet<string>>(Party(bench, run), "Attempted"));
+                    reached.UnionWith(PartyField<HashSet<string>>(Party(bench, run), "ReachedAssignments"));
+                }
+                var outcome = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory.LatestOutcome;
+                if (!back && outcome.RoomResolutions[0].SurvivorsLeaving > 0)
+                {
+                    wins++;
+                    Assert.That(outcome.ClearedRoomCount, Is.EqualTo(1), "The Goblin is down.");
+                    if (!reached.Contains(trap)) untouched++;
+                    taken += loot.Count(attempted.Contains);
+                    foreach (string node in loot.Except(attempted))
+                        if (bench.Dungeon.Footprints[node].Any(known.Contains)) left++; else unseen++;
+                }
+                Play(bench, 40000);
+            }
+            TestContext.WriteLine($"LOOT wins={wins} taken={taken} seen and left={left} never seen={unseen} visits past the trap={untouched}");
+            Assert.That(wins, Is.GreaterThan(0)); Assert.That(left, Is.Zero); Assert.That(taken, Is.GreaterThan(0)); Assert.That(untouched, Is.GreaterThan(0));
+        }
+
         // The goal of the design: a second of play in a full large room costs at most 100 ms of calculation (review 2, B8).
         [Test, Timeout(840000)]
         public void H1FineAFullLargeRoomIsCalculatedFastEnough()

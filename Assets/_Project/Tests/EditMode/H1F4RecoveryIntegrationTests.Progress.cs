@@ -340,6 +340,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Empty(bench);
                 var runtime = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core);
                 runtime.structureRuntime.Heat = heat; runtime.structureRuntime.ManaReserve = 100;
+                // After a success the chances already come as fast as they can in every tier, in both systems. So this visit counts
+                // as a failure, which leaves room for the effect of the Heat.
+                long afterSuccess = FineDetachedForeground.NativeOpportunityInterval(runtime, bench.Context);
+                Assert.That(runtime.runHistory.LatestOutcome.Success, Is.True);
+                runtime.runHistory.LatestOutcome.Success = false;
                 string tier = CurrentHeatTierResolver.Resolve(bench.Inputs.Configuration, heat).TierId;
 
                 // The time between two chances for a visit, as it happens, right after the same first visit in every tier.
@@ -371,7 +376,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Assert.That(online.ApplyTick(expected, bench.Inputs.Configuration, expected.totalTicks + 1).Applied, Is.True);
                 bench.Observe(seconds);
                 Assert.That(WalletOf(bench), Is.EqualTo(expected.structureRuntime.ManaReserve).Within(1e-9), "mana at " + heat);
-                TestContext.WriteLine($"TIER heat={heat} {tier} mana/{seconds}s={expected.structureRuntime.ManaReserve - 100:F4} between chances={interval} ms");
+                TestContext.WriteLine($"TIER heat={heat} {tier} mana/{seconds}s={expected.structureRuntime.ManaReserve - 100:F4} between chances={interval} ms, after a success {afterSuccess} ms");
                 if (tiers.TryGetValue(tier, out var known)) Assert.That(known.Mana, Is.EqualTo(expected.structureRuntime.ManaReserve - 100).Within(1e-9));
                 tiers[tier] = (expected.structureRuntime.ManaReserve - 100, Math.Max(interval, tiers.TryGetValue(tier, out var old) ? old.Interval : 0));
             }
