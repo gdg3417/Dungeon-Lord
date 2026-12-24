@@ -23,11 +23,11 @@ def kind_bytes(kind):
     return struct.pack("<i", len(kind)) + kind.encode()
 
 
-def reference_bytes(kind, data, version=1):
+def reference_bytes(kind, data, version=tool.KIND_VERSION):
     return kind_bytes(kind) + struct.pack("<H", version) + bytes.fromhex(tool.sha256(data))
 
 
-def frame(kind, references=(), payload=b"x", version=1, codec=1):
+def frame(kind, references=(), payload=b"x", version=tool.KIND_VERSION, codec=1):
     return (b"DLFR" + struct.pack("<H", codec) + kind_bytes(kind) + struct.pack("<Hi", version, len(references)) +
             b"".join(references) + struct.pack("<i", len(payload)) + payload)
 
@@ -111,12 +111,12 @@ class FolderSetTests(unittest.TestCase):
         block = re.search(r"GoldenHex =(.*?);", source, re.S).group(1)
         golden = bytes.fromhex("".join(re.findall(r'"([0-9a-f]+)"', block)))
         self.assertEqual(re.search(r'GoldenSha256 = "([0-9a-f]{64})"', source).group(1), tool.sha256(golden))
-        self.assertEqual([("fine.record.history", 1, tool.sha256(b"a"))], tool.read_frame(golden, "fine.test.golden", 8))
+        self.assertEqual([("fine.record.history", 1, tool.sha256(b"a"))], tool.read_frame(golden, "fine.test.golden", 8, 1))
         for length in range(len(golden)):
             with self.assertRaises(tool.Refused):
-                tool.read_frame(golden[:length], "fine.test.golden", 8)
+                tool.read_frame(golden[:length], "fine.test.golden", 8, 1)
         with self.assertRaises(tool.Refused):
-            tool.read_frame(golden + b"\0", "fine.test.golden", 8)
+            tool.read_frame(golden + b"\0", "fine.test.golden", 8, 1)
 
     def test_format_constants_match_the_game(self):
         scripts = ROOT / "Assets/_Project/Scripts/Gameplay/DungeonSpatial"
@@ -240,9 +240,9 @@ class FolderSetTests(unittest.TestCase):
         manifest = lambda data: {"Kind": tool.MANIFEST, "Manifest": base64.b64encode(data).decode()}
         cases = {
             "StoreReferences is not empty": {"StoreReferences": "AA=="},
-            "unsupported root kind": {"RootPrimary": {"Kind": "fine.root.occupied.v1"}},
+            "unsupported root kind": {"RootPrimary": {"Kind": "fine.root.occupied.v2"}},
             "unknown codec": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, codec=2))},
-            "unexpected kind or version": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, version=2))},
+            "unexpected kind or version": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, version=1))},
             "trailing bytes": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references) + b"\0")},
             "unknown record kind": {"RootPrimary": manifest(frame(tool.MANIFEST, [reference_bytes("fine.record.other", b"x")]))},
         }

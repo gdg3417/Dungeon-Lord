@@ -177,7 +177,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var files = new MemoryStoreFileSystem();
             files.Directories.Add(Store);
             byte[] bytes = Frame(FineRecordKind.History, "history");
-            var reference = new FineRecordReference(FineRecordKind.History, 1, FineCodec.Sha256(bytes));
+            var reference = new FineRecordReference(FineRecordKind.History, FineRecordKind.Version, FineCodec.Sha256(bytes));
             string path = Path.Combine(Store, reference.Name);
             DiskRecordResolver disk = DiskRecordResolver.For(SavePath, files, limits);
 
@@ -193,15 +193,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             // Right hash, but the reference names another kind than the frame carries.
             files.Put(path, bytes);
-            AssertRefused(() => disk.Read(new FineRecordReference(FineRecordKind.Runtime, 1, reference.Digest)),
+            AssertRefused(() => disk.Read(new FineRecordReference(FineRecordKind.Runtime, FineRecordKind.Version, reference.Digest)),
                 FineStoreReason.RecordInvalid, "wrong kind");
-            AssertRefused(() => disk.Read(new FineRecordReference(FineRecordKind.History, 2, reference.Digest)),
-                FineStoreReason.RecordInvalid, "unknown kind version");
-            AssertRefused(() => disk.Read(new FineRecordReference("fine.record.unknown", 1, reference.Digest)),
+            foreach (int other in new[] { FineRecordKind.Version - 1, FineRecordKind.Version + 1 })
+                AssertRefused(() => disk.Read(new FineRecordReference(FineRecordKind.History, (ushort)other, reference.Digest)),
+                    FineStoreReason.RecordInvalid, "a version from before the last format change, and an unknown one");
+            AssertRefused(() => disk.Read(new FineRecordReference("fine.record.unknown", FineRecordKind.Version, reference.Digest)),
                 FineStoreReason.RecordInvalid, "unknown kind");
 
             byte[] large = Frame(FineRecordKind.History, new string('x', 2000));
-            var largeReference = new FineRecordReference(FineRecordKind.History, 1, FineCodec.Sha256(large));
+            var largeReference = new FineRecordReference(FineRecordKind.History, FineRecordKind.Version, FineCodec.Sha256(large));
             files.Put(Path.Combine(Store, largeReference.Name), large);
             AssertRefused(() => disk.Read(largeReference), FineStoreReason.RecordInvalid, "over the kind's byte limit");
 

@@ -54,11 +54,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string DungeonRunning = "fine.store.dungeon_running";
     }
 
-    /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 1.</summary>
+    /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 2.</summary>
     internal static class FineRecordKind
     {
-        internal const ushort Version = 1;
-        internal const string Manifest = "fine.root.occupied.v2";
+        internal const ushort Version = 2;
+        internal const string Manifest = "fine.root.occupied.v3";
         internal const string Template = "fine.record.template";
         internal const string Primary = "fine.record.primary";
         internal const string PrimaryFloor = "fine.record.primary-floor";

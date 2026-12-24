@@ -10,7 +10,7 @@ Independent ChatGPT accepted the registry at reviewed PR #285 head `a55384c60411
 | H1 recovery context | `DL-H1F4-context-v8`. Keep v3–v7 and the narrow schema-22 trap-restoration LF/CRLF exception. |
 | Start and global foreground reference | `fine.admission` / 1 and `fine.foreground.reference` / 1. Leave numeric checkpoint 6 unallocated. |
 | Completed replay | `fine.replay` / 1 |
-| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v4` and `retreat.protected` / 1. |
+| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v5` (`v4` until 2026-12-24) and `retreat.protected` / 1. |
 
 Native creation uses the existing missing-path and H1 recovery gates. The fine opener refuses obsolete development schemas including 19–23 without changing the bytes. Existing historical contexts keep their compatible migrations and frozen readers. Keep the owner-authorized native break. An unknown save, invalid save or outstanding recovery obligation cannot authorize a reset.
 
@@ -74,9 +74,19 @@ Publication follows the concurrent lineage protocol: verify at the current commi
 
 Owner decisions of 2026-12-18 on an independent design review and check. The [design record](../../../docs/planning/native-root-format/README.md) holds the full design, its corrections and the decisions. Every condition of the verified complete-state persistence root above still applies.
 
-**Allocations.** All are version 1 except the root kind.
+**Format change of 2026-12-24** (activation PR 2, step 8; owner decisions D1 and D2 and "monsters walk", 2026-12-23; [design](../native-root-format/Renovation-And-Occupied-Building-Design-2026-12-23.md), sections 5 and 6). It is one change:
 
-- `fine.root.occupied.v2`: the root manifest. It is a small codec frame inside the save document that references its records. It accepts at most two floors, checked at capture and at restore.
+- The root kind is `fine.root.occupied.v3`, the executable is `fine.foreground.starter.v5`, and every record kind has version 2. `fine.root.occupied.v2` is retired and refused with its bytes kept, and there is no migration, because only previews of the owner exist.
+- Explored areas are stored as the smallest rectangle around them and one bit for each cell (`FineCellSet`). Every set has exactly one form, and its size depends on the floor and not on what was seen.
+- A party stores the place of every item from the moment it came in, next to the runtime and the condition of the monsters from that moment.
+- A party stores how many traps it has settled, and no notes about them.
+- A member stores only what the party does not know. A party on its way back stores no map.
+- The continuity record also holds the place of each living monster that stands away from its post on an empty floor.
+- `MaximumPrimaryFloorBytes` is 163,840, before 131,072. All other limits stay. `FineRootLimitDerivationTests` derives them.
+
+**Allocations.** All were version 1 except the root kind.
+
+- `fine.root.occupied.v3` (`v2` until 2026-12-24): the root manifest. It is a small codec frame inside the save document that references its records. It accepts at most two floors, checked at capture and at restore.
 - `fine.codec.v1`: a canonical binary codec with fixed field order, presence bytes, raw floating-point bits and strict UTF-8. It does not depend on the engine version. Every reader requires that its result re-encodes to the same bytes.
 - `fine.store.v1`: the content-addressed record store in `<save>.fine-records/`. A record's file name is the SHA-256 of its bytes. Records are written under a temporary name and moved into place. Wrong content under a record's name is replaced when the game holds the correct bytes in memory, which is always so for a record of the save being written. A record that the finished save does not use is deleted, whatever its content (amended 2026-12-22: nothing is quarantined).
 - Eleven record kinds: `fine.record.template`, `fine.record.primary`, `fine.record.primary-floor`, `fine.record.primary-history`, `fine.record.runtime`, `fine.record.runtime-floor`, `fine.record.history`, `fine.record.floor-page`, `fine.record.expedition`, `fine.record.apparatus` and `fine.record.continuity`.
@@ -118,7 +128,7 @@ Owner decision, 2026-12-22, on the [timed-save design](../../../docs/planning/na
 
 1. **When.** Automatic dungeon activity is saved together at a configured interval. Player actions, pause and quit save immediately. An action is acknowledged only after its save.
 2. **Rollback.** After an unexpected end, everything since the last completed save rolls back together, including finished runs and their rewards. Nothing is duplicated or half applied.
-3. **What a save is.** Each timed save is one complete `fine.root.occupied.v2` root (or `fine.root.empty.v1` before the first room exists) with nothing after it, captured from one complete copy of the running dungeon at a confirmed boundary. The byte formats do not change.
+3. **What a save is.** Each timed save is one complete `fine.root.occupied.v3` root (`v2` until 2026-12-24) (or `fine.root.empty.v1` before the first room exists) with nothing after it, captured from one complete copy of the running dungeon at a confirmed boundary. The byte formats do not change.
 4. **Proof before replacement.** A fresh instance restores the candidate from its bytes. Its complete state must equal the copy exactly, and the candidate must pass the same validation as opening it, including that its receipt follows the current one. No replay of the predecessor is required.
 5. **Authority.** One dungeon thread owns every saved value, and there is one writer per open save: starting the dungeon ends the right of the session that opened the save to write, before the dungeon's first step. After creation the timed-save writer is the only code that writes a native save: saving at every event, replaying history and root catch-up were removed (owner decision 2026-12-22). A player action on an open save whose dungeon is not running uses the same copy, action, save and write. Every purchase needs the purchase permission on both ways. The transition receipt binds the predecessor save, receipt, root and transcript. The confirmed state, horizons and wall boundary may advance, never move backwards.
 6. **Order.** Records; one read of every referenced record; the pending receipt; the staged document and its readback; the atomic replacement, which is the commit point; retirement. A leftover pending receipt is settled before the next save. When the record folder is full, only temporary files and records that neither the save on disk, an unsettled save nor the new save uses are deleted to make room.

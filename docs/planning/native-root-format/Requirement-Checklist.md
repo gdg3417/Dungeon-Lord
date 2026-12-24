@@ -451,3 +451,17 @@ One limit, on purpose: a save that does not open and has no good copy cannot be 
 Until step 8, a floor can be changed only while no adventurers are on it (`fine.foreground.construction_occupied`).
 
 **Screen tests of the normal game.** Step 7 changed screen code that both games use, so all 124 cases of `PhaseSevenA4ProductionScene` belong to its selection. All 124 passed: 76 in the quick runner, 32 in the official runner (campaign `1a5c114c3dd343abbf5ac82f5cc92346`) and 16 in a second official run (campaign `30c042064fe943929f4df0fd0bad2c07`). These 16 had failed in the first official run while another program was in front of the Unity window. They passed on the same code (`343eb065`) while nobody used the PC. The verdict of the first campaign stays as it is.
+
+**Added on 2026-12-24: work order for step 8.** The owner decides these three in step 11. Nothing of them is built before that. Approved changes from step 11 are built before the owner's play test in step 12.
+
+| Item | Required in |
+| --- | --- |
+| Heat differs from Spec 2 in both systems. A larger surviving party cools more, but the spec says it should cool less. The depth that a party reached is not counted. The passive decay is not connected. Options with numbers. The decay is not connected alone, because that only lowers Heat further | Step 11, owner decides |
+| The empty mana store. The preview of step 7 ran all night: 585 visits took 1,000 mana to almost none, the monsters and the trap could no longer be restored, and the last ten parties won without a death. Compare several hours of unattended play in the current game and in native play: when the mana runs out, whether the dungeon can recover by itself, and options | Step 11, owner decides |
+| The 300 compared visits of step 7 used the fights of the current game. Also compare Heat, deaths and loot from real native fights | Step 11 |
+
+**Progress: step 8 (2026-12-24)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| Part 1: limits and save format (D2, C5, C6, C7, C8, C9, and the format of D1 and of the walking monsters) | One format change. Play is the same as before, visit by visit and hit by hit, in 96 compared visits. The calculated worst case of a party's record is 47% of its limit. What is still measured and not calculated is marked in the test and counted twice | `FineCellSetTests`, `FineRootLimitDerivationTests`, `H1FineAPartyKeepsNoFactTwiceAndNoMapOnItsWayBack`, `H1FineASaveWithAForbiddenFormIsRefused`, `AnEmptyPlaceDoesNotHideAMonsterSeenAtAnotherPlace` |

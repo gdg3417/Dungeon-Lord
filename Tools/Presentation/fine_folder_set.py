@@ -28,11 +28,11 @@ import sys
 LIMITS = Path(__file__).resolve().parents[2] / "Assets/_Project/Data/Production/Save/fine_store_limits.json"
 SCHEMA, OWNER = 24, "fineForeground"
 OWNER_FIELDS = ["SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference", "StoreReferences"]
-MANIFEST, EMPTY_ROOT = "fine.root.occupied.v2", "fine.root.empty.v1"
-MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 1, 64
+MANIFEST, EMPTY_ROOT = "fine.root.occupied.v3", "fine.root.empty.v1"
+MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 2, 64
 RECEIPT_TAG = "fine.h1.accepted-input.v1"
 TRANSITION_TAG = "fine.h1.accepted-input.root-transition.v1"
-SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v4", 1024
+SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v5", 1024
 # Record kind: (byte limit, reference limit) as functions of the limits file.
 KINDS = {
     "fine.record.template": ("MaximumTemplateBytes", lambda l: 0),
@@ -119,12 +119,12 @@ class Reader:
             raise Refused("trailing bytes")
 
 
-def read_frame(data, kind, maximum_references):
+def read_frame(data, kind, maximum_references, version=KIND_VERSION):
     """Reference table of one frame of the expected kind. The payload is skipped, its length is checked."""
     reader = Reader(data)
     if reader.take(4) != MAGIC or reader.unpack("H") != CODEC_VERSION:
         raise Refused("unknown codec")
-    if reader.kind() != kind or reader.unpack("H") != KIND_VERSION:
+    if reader.kind() != kind or reader.unpack("H") != version:
         raise Refused("unexpected kind or version")
     count = reader.unpack("i")
     if not 0 <= count <= maximum_references:

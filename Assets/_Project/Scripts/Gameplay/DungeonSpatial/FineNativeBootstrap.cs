@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Owner = "fineForeground";
         private const string Invalid = "save.fine_bootstrap_invalid";
         internal const string EmptyRootKind = "fine.root.empty.v1";
-        internal const string OccupiedRootKind = "fine.root.occupied.v2";
+        internal const string OccupiedRootKind = "fine.root.occupied.v3";
         internal const string RootUnsupported = "fine.root.unsupported";
 
         internal static byte[] Initial(byte[] common, DetachedCurrentTargetValidationContext context)
@@ -538,7 +538,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
                 !ContractJson.String(root.Fields[0].Value, out string kind)) throw new InvalidDataException(Invalid);
             if (kind == EmptyRootKind) return ReadEmptyRoot(root, out primary, out funding, limits);
-            // Unknown root kinds and versions, fine.root.occupied.v1 included, are refused (no migration).
+            // Unknown root kinds and versions, fine.root.occupied.v1 and v2 included, are refused (no migration).
             if (kind != OccupiedRootKind) throw new InvalidDataException(RootUnsupported);
             var manifestBytes = ReadManifestBytes(root, context);
             if (records == null) throw new InvalidDataException(Invalid);
@@ -552,7 +552,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineReferenceRootTransition(manifest.Input.PriorRoot, manifest.Input.PriorTranscript);
         }
 
-        // The exact manifest bytes of a fine.root.occupied.v2 root primary: {"Kind":...,"Manifest":"<base64>"}.
+        // The exact manifest bytes of a fine.root.occupied.v3 root primary: {"Kind":...,"Manifest":"<base64>"}.
         private static byte[] ReadManifestBytes(ContractJsonNode root, DetachedCurrentTargetValidationContext context)
         {
             var limits = context.Limits.Serialized;

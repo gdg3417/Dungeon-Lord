@@ -84,7 +84,7 @@
         "R5"
       ],
       "identifiers": [
-        "fine.root.occupied.v2",
+        "fine.root.occupied.v3",
         "fine.store.v1",
         "fine.codec.v1",
         "TimedSaveWriter",
@@ -116,7 +116,7 @@
         "R7"
       ],
       "identifiers": [
-        "fine.root.occupied.v2",
+        "fine.root.occupied.v3",
         "fine.store.v1",
         "fine.codec.v1",
         "FineLiveDungeon",
@@ -150,7 +150,7 @@
         "R5"
       ],
       "identifiers": [
-        "fine.root.occupied.v2",
+        "fine.root.occupied.v3",
         "fine.store.v1",
         "fine.codec.v1",
         "TimedSaveWriter",

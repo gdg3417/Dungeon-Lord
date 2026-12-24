@@ -209,7 +209,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        internal static FineReachedTrap ReadRootContact(BinaryReader reader, SpatialSerializedInputLimits limits,
+        private static FineReachedTrap ReadRootContact(BinaryReader reader, SpatialSerializedInputLimits limits,
             IReadOnlyDictionary<string, FineTrapTrigger> placements, long interval, long now)
         {
             const string invalid = "fine.trap.invalid_root";
@@ -234,7 +234,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineReachedTrap(trigger, actor, visit, pose, exposed, endpoint, reached, due);
         }
 
-        internal static void WriteContact(System.IO.BinaryWriter writer, FineReachedTrap contact)
+        private static void WriteContact(System.IO.BinaryWriter writer, FineReachedTrap contact)
         {
             writer.Write(contact.Trigger.PlacementBinding); writer.Write(contact.Actor); writer.Write(contact.Visit);
             writer.Write(contact.CommittedPose.X); writer.Write(contact.CommittedPose.Y);
@@ -252,7 +252,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal void Reach(string actor, string visit, FineCell pose, ISet<FineCell> swept,
-            ISet<FineCell> endpoint, long now, int health, ICollection<FineTrapOutcome> outcomes)
+            ISet<FineCell> endpoint, long now, int health, Action<FineTrapOutcome> settled)
         {
             var found = new Dictionary<FineTrapTrigger, List<FineCell>>();
             foreach (var cell in swept)
@@ -270,7 +270,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     pair.Value.Any(endpoint.Contains), now, checked(now + interval));
                 if (canAuthorize != null ? spent.Contains(pair.Key.AssignmentId) :
                     visitActivations.Contains((visit, pair.Key.AssignmentId)))
-                    outcomes.Add(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
+                    settled(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
                 else if (!pending.Add(contact))
                     throw new InvalidOperationException("fine.trap.duplicate_reached_contact");
             }

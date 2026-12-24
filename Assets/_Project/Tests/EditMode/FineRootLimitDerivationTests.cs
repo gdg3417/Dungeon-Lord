@@ -24,8 +24,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         const string Inputs =
             "records=165 tiles=64 floors=2 parties=2 partySize=5 history=10 lootRolls=2\n" +
-            "floor=0 space=60 branches=1\n" +
-            "floor=1 space=80 branches=1\n" +
+            "floor=0 space=60 bounds=12x12 branches=1\n" +
+            "floor=1 space=80 bounds=14x14 branches=1\n" +
             "room=spatial.room.basic size=4x4 connections=3 content=2/2/2\n" +
             "room=spatial.room.large_chamber size=5x6 connections=3 content=4/4/4\n" +
             "room=spatial.room.rectangle size=3x5 connections=3 content=3/1/2\n" +
@@ -36,16 +36,18 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout\n";
 
         // Measured on the fullest native saves, storage excluded (step 10), with room for a run result at half its own limit.
-        const int PrimaryFixedBytes = 8 * 1024, PrimaryFloorStructureBytes = 6 * 1024, RuntimeFixedBytes = 2 * 1024;
-        // One room per floor is all native commands build today: the large chamber and six corridor traps.
-        const int ActiveOnOneFloor = 18;
+        // An empty floor with three rooms and full 80 tiles measured 5,540 bytes of structure.
+        const int PrimaryFixedBytes = 8 * 1024, PrimaryFloorStructureBytes = 8 * 1024, RuntimeFixedBytes = 2 * 1024;
+        // The most items that fit on one full floor of 80 tiles, with every room and every corridor filled.
+        const int ActiveOnOneFloor = 36;
         // The smallest dungeon that can hold content: one floor, its lifecycle, two fixed structures, one room with its
         // semantics, three nodes and two edges. Everything else under the record cap can be stored items.
         const int SmallestStructure = 11;
-        // One party inside, in 773 parties of long automatic play (Code-Review-Fixes-2026-12-22.md, section 3): the largest
-        // movement part, the largest rest of a record, and the most places where members had stood. A finished party keeps
-        // only its result; the largest measured is given in the same section.
-        const int ExpeditionMotionBytes = 20 * 1024, ExpeditionOtherBytes = 19 * 1024, PlacesStoodInPlay = 753, FinishedPartyBytes = 16 * 1024;
+        // MEASURED, not calculated, and therefore counted twice below. One party inside, in 773 parties of long automatic play
+        // (Code-Review-Fixes-2026-12-22.md, section 3): the largest movement part, and the largest rest of a record (roster,
+        // fight, way back, rooms, loot, rewards). Both were measured in the older format, with trap notes and with full copies
+        // of each sighting, so today they are smaller. A finished party keeps only its result, from the same section.
+        const int ExpeditionMotionBytes = 20 * 1024, ExpeditionOtherBytes = 19 * 1024, FinishedPartyBytes = 16 * 1024;
 
         [Test]
         public void TheNativeLimitsAdmitEveryStateUpToTheRecordCap()
@@ -62,7 +64,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 $"parties={Number("Resources/living_dungeon_foreground_v2.json", "GameplayPartyCapacity")} " +
                 $"partySize={Number("Data/Bootstrap/run_simulation_config.json", "MaxPartySize")} history={history} " +
                 $"lootRolls={Number("Data/Bootstrap/loot_config.json", "maxRollCount")}\n");
-            foreach (var f in catalog.Floors.OrderBy(f => f.FloorIndex)) text.Append($"floor={f.FloorIndex} space={f.FinalFloorSpaceCapacity} branches={f.OptionalBranchAllowance}\n");
+            foreach (var f in catalog.Floors.OrderBy(f => f.FloorIndex)) text.Append($"floor={f.FloorIndex} space={f.FinalFloorSpaceCapacity} bounds={f.Bounds.Width}x{f.Bounds.Height} branches={f.OptionalBranchAllowance}\n");
             foreach (var r in catalog.Rooms.OrderBy(r => r.RoomDefinitionId, StringComparer.Ordinal))
                 text.Append($"room={r.RoomDefinitionId} size={r.GrossFootprint.Width}x{r.GrossFootprint.Height} connections={r.MaximumConnectionCount} content={r.MonsterCapacity}/{r.TrapCapacity}/{r.LootCapacity}\n");
             foreach (var c in catalog.Corridors.OrderBy(c => c.CorridorDefinitionId, StringComparer.Ordinal))
@@ -105,37 +107,37 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int codec = new[] { (room + ".content.monster.0000", monsters), (edge + ".content.trap.0000", traps), (room + ".content.loot.0000", loot) }
                 .Max(e => 1 + 3 * 5 + e.Item1.Length + e.Item2.Length + Longest(e.Item2).Length + 8 + 4);
 
-            // A party of five in the dungeon remembers every fine cell it has seen, for itself and for each member, and every
-            // place each member stood. On the largest floor of today's native commands: one room, the two fixed structures
-            // and two corridors. Bodies are two cells wide, so a tile holds 16 places and each open side between tiles 4 more.
-            const int cellBytes = 8, corridors = 2;
+            // A party of five in the dungeon. What it has seen is stored as areas, and the size of an area depends on the floor
+            // and not on what was seen: at most seen cells, corpses and two sets of openings for the party and for each member,
+            // and for each member the places where it stood. Of each monster on the floor the party knows one sighting, and
+            // each member at most one newer one. The party also keeps the condition of every monster and the place of every
+            // item from the moment it came in.
             int parties = Number("Resources/living_dungeon_foreground_v2.json", "GameplayPartyCapacity"), members = Number("Data/Bootstrap/run_simulation_config.json", "MaxPartySize");
-            var areas = catalog.FixedStructures.Select(s => (s.GrossFootprint.Width, s.GrossFootprint.Height)).ToList();
-            areas.Add(catalog.Rooms.Select(r => (r.GrossFootprint.Width, r.GrossFootprint.Height)).OrderByDescending(r => r.Width * r.Height).First());
-            int length = catalog.Corridors.Max(c => c.MaximumLength);
-            for (int i = 0; i < corridors; i++) areas.Add((1, length));
-            int cells = areas.Sum(a => a.Width * a.Height) * FineProjection.Scale * FineProjection.Scale;
-            int places = areas.Sum(a => (a.Width * FineProjection.Scale - 1) * (a.Height * FineProjection.Scale - 1)) + corridors * 2 * (FineProjection.Scale - 1);
-            int Place(int run) => 1 + CombatC0Kernel.MemberId(RunSimulationService.RunId(run), members - 1).Length + cellBytes;
-            long known = (long)(1 + members) * cells * cellBytes, condition = (long)items * monster;
-            long inPlay = known + (long)PlacesStoodInPlay * Place(999999) + condition + ExpeditionMotionBytes + ExpeditionOtherBytes;
-            long largest = known + (long)members * places * Place(int.MaxValue) + condition + ExpeditionMotionBytes + ExpeditionOtherBytes;
+            const int cellBytes = 8, timeBytes = 12, floorsHere = FineDetachedForeground.NativeFloorCapacity;
+            int area = catalog.Floors.Max(f => FineCellSet.Bytes(f.Bounds.Width * FineProjection.Scale, f.Bounds.Height * FineProjection.Scale));
+            int name = 1 + CombatC0Kernel.MemberId(RunSimulationService.RunId(int.MaxValue), members - 1).Length;
+            int monsterName = 1 + (room + ".content.monster.0000").Length, itemName = 1 + (edge + ".content.trap.0000").Length;
+            int sighting = monsterName + cellBytes + 4 + timeBytes + 1, address = itemName + cellBytes + 1 + 1 + 4;
+            int away = monsterName + cellBytes + timeBytes;
+            int sets = 4 + members * 5;
+            long map = (long)sets * area + 2L * members * name + (long)(1 + members) * ActiveOnOneFloor * sighting;
+            long largest = map + (long)items * monster + (long)floorsHere * ActiveOnOneFloor * address +
+                2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
             var worst = new Dictionary<string, long> {
                 [FineRecordKind.Primary] = PrimaryFixedBytes + limits.PrimaryHistoryBytes / 2 + (long)items * stored,
                 [FineRecordKind.PrimaryFloor] = PrimaryFloorStructureBytes + (long)ActiveOnOneFloor * assignment + (long)items * placement,
                 [FineRecordKind.Runtime] = RuntimeFixedBytes + limits.HistoryBytes / 4 + (long)items * codec,
-                [FineRecordKind.Continuity] = 64 + (long)items * monster,
+                [FineRecordKind.Continuity] = 64 + (long)items * (monster + away),
                 [FineRecordKind.Apparatus] = 64 + (long)items * trap,
-                [FineRecordKind.Expedition] = inPlay
+                [FineRecordKind.Expedition] = largest
             };
             foreach (var pair in worst)
                 TestContext.WriteLine($"DERIVED {pair.Key} items={items} worst={pair.Value} limit={FineRecordKind.MaximumBytes(pair.Key, limits)} percent={100.0 * pair.Value / FineRecordKind.MaximumBytes(pair.Key, limits):F1}");
             TestContext.WriteLine($"ENTRY storedInPrimary={stored} monster={monster} trap={trap} placement={placement} assignment={assignment} codec={codec}");
             var over = worst.Where(p => p.Value * 2 > FineRecordKind.MaximumBytes(p.Key, limits)).Select(p => p.Key).ToArray();
             Assert.That(over, Is.Empty, "At most half of each limit. " + Changed);
-            TestContext.WriteLine($"EXPEDITION cells={cells} places={members * places} inPlay={inPlay} largest={largest} percent={100.0 * largest / limits.ExpeditionBytes:F1}");
-            Assert.That(largest, Is.LessThanOrEqualTo(limits.ExpeditionBytes), "Even a party that stood everywhere fits. " + Changed);
+            TestContext.WriteLine($"EXPEDITION sets={sets} area={area} map={map} sighting={sighting} address={address} away={away} largest={largest}");
 
             // One whole save: both parties at that maximum, and every other record at its full limit. The runtime, its floors
             // and its histories count three times, because each party also keeps the runtime it entered with.

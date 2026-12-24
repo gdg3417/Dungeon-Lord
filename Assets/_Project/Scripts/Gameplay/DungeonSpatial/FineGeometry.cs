@@ -102,6 +102,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly Dictionary<TileCoordinate, (string Branch, int Depth)> optional;
         private readonly HashSet<string> stationRooms;
         internal string EntranceRegion { get; }
+        // The smallest rectangle around the floor.
+        internal FineCell Lowest { get; }
+        internal FineCell Highest { get; }
         // For one fixed body and orientation, any one mask cell identifies its
         // anchor. There are at most eight authored physical orientations.
         internal int MaximumPoseStates => checked(regions.Count * FineProjection.Scale * FineProjection.Scale * 8);
@@ -114,6 +117,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             regions = tiles.ToDictionary(pair => pair.Key, pair => pair.Value);
             if (regions.Values.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("fine.floor.invalid_region");
+            if (regions.Count != 0)
+            {
+                Lowest = FineProjection.Origin(new TileCoordinate(regions.Keys.Min(tile => tile.X), regions.Keys.Min(tile => tile.Y)));
+                Highest = FineProjection.Origin(new TileCoordinate(regions.Keys.Max(tile => tile.X), regions.Keys.Max(tile => tile.Y)))
+                    .Offset(FineProjection.Scale - 1, FineProjection.Scale - 1);
+            }
             if (entranceRegion != null && !regions.ContainsValue(entranceRegion))
                 throw new ArgumentException("fine.floor.invalid_entrance");
             EntranceRegion = entranceRegion;

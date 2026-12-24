@@ -294,6 +294,13 @@ The moment is directly after `Withdrawal.Begin()`, not when the retreat is order
 
 No player has a native save, so nothing is converted. Preview saves stop working at this point. The start sheet says so.
 
+**Built on 2026-12-24** (step 8, part 1). Differences from the text above, all small:
+
+- The counters of the manifest needed no new field. The list already has room for every opened floor, and the reader accepts it.
+- The place of a monster on its way back is stored in the condition record, next to the condition and not inside it. So the copy that each party keeps from its admission does not grow.
+- A sighting stores only what was seen: the place, the time, the health and the direction. The shape of the monster comes from the floor.
+- Notes about traps stay in memory for the developer view. They are not saved, and nothing depends on them.
+
 ## 7. Renovation itself (step 9)
 
 - **Reuse, do not rebuild.** The services of the current game work on a detached copy: `StructuralEditService`, `StructuralRouteRenovationService`, `StructuralRouteInsertionService`, `StructuralDeletionService`, `OptionalBranchStructuralEditService`, `CorridorRenovationConsequences` and `StructuralInvestment`. The trial used the first two for both full floors without changing them.

@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    // fine.root.occupied.v2 coordinator manifest and records (root format revision 2, as amended by
+    // fine.root.occupied.v3 coordinator manifest and records (root format revision 2, as amended by
     // revision 3). It captures the complete detached coordinator at a confirmed boundary, restores it
     // strictly from records resolved through the given source, and compares two of them. It never restores a live foreground capability: owner, time and
     // lease stay absent.
@@ -39,7 +39,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long Closed;
         }
 
-        // A fine.root.occupied.v2 manifest with every record it references resolved, decoded and proved.
+        // A fine.root.occupied.v3 manifest with every record it references resolved, decoded and proved.
         internal sealed class RootManifest
         {
             internal byte[] Bytes;
@@ -160,7 +160,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private FineRootLimits RootLimits => validationContext.FineRootLimits ?? throw new InvalidOperationException(StoreLimitsMissing);
 
-        // Capture the complete detached coordinator at a confirmed boundary as a fine.root.occupied.v2
+        // Capture the complete detached coordinator at a confirmed boundary as a fine.root.occupied.v3
         // manifest. Every record it references is added to the candidate resolver; the manifest bytes are
         // returned. Every irreducible fact is written exactly; derived state is omitted.
         internal byte[] CaptureOccupiedRoot(RootManifestInput input, CandidateRecordResolver records)
@@ -189,7 +189,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var template = FineRootRecords.Opaque(records, FineRecordKind.Template, input.Template, limits.Store);
             var main = FineRootRecords.Main(records, input.Primary, s.Runtime, counters, limits, serializationLimits);
             var apparatus = FineRootRecords.Opaque(records, FineRecordKind.Apparatus, ApparatusBytes(s.Apparatus), limits.Store);
-            var continuity = FineRootRecords.Opaque(records, FineRecordKind.Continuity, ContinuityBytes(s.Continuity), limits.Store);
+            var continuity = FineRootRecords.Opaque(records, FineRecordKind.Continuity, MonstersBytes(s), limits.Store);
             if (s.Expeditions.Count > limits.Store.ExpeditionReferences) throw new FineStoreException(FineStoreReason.Capacity);
             var expeditions = new List<FineRecordReference>();
             foreach (var pair in s.Expeditions)
@@ -305,6 +305,67 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return result;
         }
 
+        // The condition of the monsters, and where those are that stand away from their post on an empty floor.
+        private byte[] MonstersBytes(State state) => RunCheckpointCodec.Bytes(writer =>
+        {
+            RunCheckpointCodec.Blob(writer, ContinuityBytes(state.Continuity));
+            WriteAway(writer, state.Away);
+        });
+
+        private static void WriteAway(BinaryWriter writer, SortedDictionary<string, (FineCell Place, FineOuterTime At)> away)
+        {
+            writer.Write(away.Count);
+            foreach (var item in away) { writer.Write(item.Key); WriteCell(writer, item.Value.Place); WriteFineTime(writer, item.Value.At); }
+        }
+
+        private static SortedDictionary<string, (FineCell Place, FineOuterTime At)> ReadAway(BinaryReader reader, int maximum,
+            MonsterContinuityState monsters, FineOuterTime now)
+        {
+            var away = new SortedDictionary<string, (FineCell Place, FineOuterTime At)>(StringComparer.Ordinal);
+            var living = new HashSet<string>(monsters.Records.Where(record => record.Health > 0 && !record.RevivalRequired)
+                .Select(record => record.AssignmentId), StringComparer.Ordinal);
+            int count = RootCount(reader, maximum);
+            string last = null;
+            for (int i = 0; i < count; i++)
+            {
+                string id = reader.ReadString();
+                var place = ReadCell(reader);
+                var at = ReadFineTime(reader);
+                if (!living.Contains(id) || last != null && string.CompareOrdinal(last, id) >= 0 || place.X < 0 || place.Y < 0 ||
+                    !at.IsInitialized || at.CompareTo(now) > 0) throw new InvalidDataException(RootInvalid);
+                away.Add(last = id, (place, at));
+            }
+            return away;
+        }
+
+        private static void WriteAddresses(BinaryWriter writer, IReadOnlyCollection<Address> addresses)
+        {
+            writer.Write(addresses.Count);
+            foreach (var address in addresses)
+            {
+                writer.Write(address.Assignment); WriteCell(writer, address.RoomLocal); writer.Write((byte)address.Orientation);
+                writer.Write(address.Segment.HasValue);
+                if (address.Segment.HasValue) writer.Write(address.Segment.Value);
+            }
+        }
+
+        // One order only, and nothing twice: compiling sorts them, so a wrong order would not show there.
+        private static Address[] ReadAddresses(BinaryReader reader, int maximum)
+        {
+            var addresses = new Address[RootCount(reader, maximum)];
+            for (int i = 0; i < addresses.Length; i++)
+            {
+                string assignment = reader.ReadString();
+                var local = ReadCell(reader);
+                int orientation = reader.ReadByte();
+                int? segment = RunCheckpointCodec.Flag(reader) ? reader.ReadInt32() : (int?)null;
+                if (orientation > (int)CardinalOrientation.TwoSeventy || string.IsNullOrEmpty(assignment) ||
+                    i > 0 && string.CompareOrdinal(addresses[i - 1].Assignment, assignment) >= 0) throw new InvalidDataException(RootInvalid);
+                addresses[i] = new Address(assignment, local, (CardinalOrientation)orientation, segment);
+            }
+            return addresses;
+        }
+
         private static void WriteCell(BinaryWriter writer, FineCell cell) { writer.Write(cell.X); writer.Write(cell.Y); }
         private static FineCell ReadCell(BinaryReader reader) => new FineCell(reader.ReadInt32(), reader.ReadInt32());
 
@@ -375,17 +436,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(trigger.Severity); writer.Write(trigger.HeatPressure);
         }
 
-        private static FineTrapTrigger ReadTrigger(BinaryReader reader, int maximum)
-        {
-            string assignment = reader.ReadString(), binding = reader.ReadString();
-            int order = reader.ReadInt32();
-            var cells = ReadCells(reader, maximum);
-            int minimum = reader.ReadInt32(), maximumDamage = reader.ReadInt32();
-            double severity = reader.ReadDouble();
-            int heat = reader.ReadInt32();
-            return new FineTrapTrigger(assignment, binding, order, cells, minimum, maximumDamage, severity, heat);
-        }
-
         private static void WriteTransition(BinaryWriter writer, FloorTransitionEvidence floor)
         {
             RunCheckpointCodec.Text(writer, floor.RunId); RunCheckpointCodec.Text(writer, floor.CurrentFloorInstanceId);
@@ -432,6 +482,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             bool live = party.Snapshot != null;
             if (live != (party.AdmissionRuntime != null) || live != (party.AdmissionContinuity != null) ||
+                live != (party.AdmissionPlacements != null) ||
                 party.DepthObjective == null || party.Combat != null && party.Motion == null ||
                 party.Withdrawal != null && party.Motion == null)
                 throw new InvalidOperationException(RootInvalid);
@@ -451,10 +502,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(live);
             writer.Write(party.Roster != null);
             // The admission runtime is the expedition record's basis reference.
-            if (live) RunCheckpointCodec.Blob(writer, party.AdmissionContinuity);
+            if (live)
+            {
+                RunCheckpointCodec.Blob(writer, party.AdmissionContinuity);
+                WriteAddresses(writer, party.AdmissionPlacements);
+            }
 
-            // Motion: the exact committed projection, authored bodies, and every
-            // trigger a reached obligation or settled outcome refers to.
+            // Motion: the exact committed projection and the authored bodies.
             writer.Write(party.Motion != null);
             if (party.Motion != null)
             {
@@ -463,11 +517,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var bodies = party.Motion.InspectDefinitions().OrderBy(body => body.Id, StringComparer.Ordinal).ToArray();
                 writer.Write(bodies.Length);
                 foreach (var body in bodies) WriteBody(writer, body);
-                var outcomeTriggers = party.Motion.TrapOutcomes.Select(outcome => outcome.Contact.Trigger)
-                    .GroupBy(trigger => trigger.PlacementBinding, StringComparer.Ordinal)
-                    .Select(group => group.First()).OrderBy(trigger => trigger.PlacementBinding, StringComparer.Ordinal).ToArray();
-                writer.Write(outcomeTriggers.Length);
-                foreach (var trigger in outcomeTriggers) WriteTrigger(writer, trigger);
             }
             writer.Write(party.Combat != null);
             if (party.Combat != null)
@@ -490,17 +539,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(party.FinalBodies.Length);
                 foreach (var body in party.FinalBodies) WriteBody(writer, body);
             }
-            WriteCells(writer, party.Known); WriteCells(writer, party.KnownCorpses);
-            WriteOpenings(writer, party.KnownOpenings); WriteDefenders(writer, party.KnownDefenders);
-            writer.Write(party.Observations.Count);
-            foreach (var pair in party.Observations.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            // The map: what the party knows, what a member alone knows, and where each member has stood.
+            string run = RunSimulationService.RunId(party.Sequence) + "/";
+            FineCellSet.Write(writer, party.Known); FineCellSet.Write(writer, party.KnownCorpses);
+            FineCellSet.WriteOpenings(writer, party.KnownOpenings); WriteDefenders(writer, party.KnownDefenders, run);
+            var observations = party.Private.ToArray();
+            writer.Write(observations.Length);
+            foreach (var pair in observations)
             {
-                writer.Write(pair.Key); WriteCells(writer, pair.Value.Cells); WriteCells(writer, pair.Value.Corpses);
-                WriteOpenings(writer, pair.Value.Openings); WriteDefenders(writer, pair.Value.Defenders);
+                writer.Write(pair.Key); FineCellSet.Write(writer, pair.Value.Cells); FineCellSet.Write(writer, pair.Value.Corpses);
+                FineCellSet.WriteOpenings(writer, pair.Value.Openings); WriteDefenders(writer, pair.Value.Defenders, run);
             }
-            var explored = party.Explored.OrderBy(item => item.Actor, StringComparer.Ordinal).ThenBy(item => item.Anchor).ToArray();
+            var explored = party.Explored.GroupBy(item => item.Actor, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal).ToArray();
             writer.Write(explored.Length);
-            foreach (var item in explored) { writer.Write(item.Actor); WriteCell(writer, item.Anchor); }
+            foreach (var group in explored) { writer.Write(group.Key); FineCellSet.Write(writer, group.Select(item => item.Anchor).ToArray()); }
             writer.Write(party.ExplorationTargets.Count);
             foreach (var pair in party.ExplorationTargets.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             { writer.Write(pair.Key); WriteCell(writer, pair.Value); }
@@ -537,20 +589,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.CompletedRun?.WriteRoot(writer);
         }
 
-        private static void WriteOpenings(BinaryWriter writer, IEnumerable<(FineCell A, FineCell B)> values)
-        {
-            var ordered = values.OrderBy(item => item.A).ThenBy(item => item.B).ToArray();
-            writer.Write(ordered.Length);
-            foreach (var item in ordered) { WriteCell(writer, item.A); WriteCell(writer, item.B); }
-        }
-
-        private static void WriteDefenders(BinaryWriter writer, Dictionary<string, DefenderObservation> values)
+        // Sightings of monsters. The shape, kind and room of a monster come from the floor, so only what was seen is stored.
+        private static void WriteDefenders(BinaryWriter writer, Dictionary<string, DefenderObservation> values, string run)
         {
             writer.Write(values.Count);
             foreach (var pair in values.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
-                writer.Write(pair.Key); WriteBody(writer, pair.Value.Body); WriteFineTime(writer, pair.Value.At);
-                RunCheckpointCodec.Text(writer, pair.Value.Profile); writer.Write((int)pair.Value.Report);
+                if (!pair.Key.StartsWith(run, StringComparison.Ordinal) || pair.Value.Body.Id != pair.Key) throw new InvalidOperationException(RootInvalid);
+                writer.Write(pair.Key.Substring(run.Length)); WriteCell(writer, pair.Value.Body.Anchor); writer.Write(pair.Value.Body.Health);
+                WriteFineTime(writer, pair.Value.At); writer.Write((byte)pair.Value.Report);
             }
         }
 
@@ -573,12 +620,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !root.Processed.Equals(boundary.Processed) || root.Floors > NativeFloorCapacity)
                 throw new InvalidDataException(RootInvalid);
             var header = new RootHeader { OpeningSequence = root.OpeningSequence, OpportunityPredecessor = root.OpportunityPredecessor };
-            header.Continuity = ReadContinuity(root.Continuity, limits, value =>
+            SortedDictionary<string, (FineCell Place, FineOuterTime At)> away;
+            using (var reader = new BinaryReader(new MemoryStream(root.Continuity, false), RootEncoding, false))
             {
-                var writer = new ContractJsonWriter(limits);
-                MonsterContinuity.Write(writer, value);
-                return writer.Finish();
-            });
+                header.Continuity = ReadContinuity(RunCheckpointCodec.Blob(reader), limits, value =>
+                {
+                    var writer = new ContractJsonWriter(limits);
+                    MonsterContinuity.Write(writer, value);
+                    return writer.Finish();
+                });
+                away = ReadAway(reader, limits.MaximumCollectionRecords, header.Continuity, root.Processed);
+                RunCheckpointCodec.End(reader);
+            }
 
             // Build the coordinator from genesis exactly as a prepared native
             // coordinator is built, at the restored runtime and condition.
@@ -599,7 +652,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Clock = FineForegroundClock.RestoreConfirmed(root.Accepted, root.Processed), Apparatus = apparatus,
                 // A second exact decode, not a shared object: the restored runtime must equal the captured one bit for bit.
                 Runtime = FineRootRecords.ReadFull(FineRootRecords.Full(root.Runtime, bounds), bounds),
-                Continuity = header.Continuity.Copy(),
+                Continuity = header.Continuity.Copy(), Away = away,
                 TickOrdinal = root.Tick, FundingRevision = root.Funding, OpportunityOrdinal = root.OpportunityOrdinal,
                 TerminalCount = root.Terminal, NextOpportunity = root.Next, LastOpportunity = root.Last,
                 PendingMaintenance = root.PendingMaintenance, MaintenanceGeneration = root.MaintenanceGeneration,
@@ -667,6 +720,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (live)
             {
                 party.AdmissionContinuity = RunCheckpointCodec.Blob(reader);
+                party.AdmissionPlacements = ReadAddresses(reader, maximum);
                 party.AdmissionRuntime = RecordExactRuntime(admission);
                 var condition = ReadContinuity(party.AdmissionContinuity, limits, ContinuityBytes);
                 party.Snapshot = Capture(ReadRuntime(party.AdmissionRuntime), condition);
@@ -686,20 +740,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (!bodies.TryAdd(body.Id, body) || i > 0 && string.CompareOrdinal(bodies.Keys.ElementAt(i - 1), body.Id) >= 0)
                         throw new InvalidDataException(RootInvalid);
                 }
-                var captured = new Dictionary<string, FineTrapTrigger>(StringComparer.Ordinal);
-                count = RootCount(reader, maximum);
-                for (int i = 0; i < count; i++)
-                {
-                    var trigger = ReadTrigger(reader, maximum);
-                    if (!captured.TryAdd(trigger.PlacementBinding, trigger)) throw new InvalidDataException(RootInvalid);
-                }
-                // Current obligations regenerate from the admission capture against
-                // the occupied (therefore unedited) visit; outcomes keep their own.
-                var current = contacts ? NewContacts(visit, party.Snapshot).Triggers : null;
-                foreach (var trigger in current ?? Array.Empty<FineTrapTrigger>())
-                    captured.TryAdd(trigger.PlacementBinding, trigger);
+                // Current obligations regenerate from the admission capture against the occupied (therefore unedited) visit.
                 party.Motion = FineMotion.RestoreRoot(projection, limits, visit.Geometry, bodies, timing[0], timing[1], timing[4],
-                    current, captured, trapInterval, inputs.Configuration.PhaseFiveB.TrapMitigationCoefficient);
+                    contacts ? NewContacts(visit, party.Snapshot).Triggers : null, trapInterval,
+                    inputs.Configuration.PhaseFiveB.TrapMitigationCoefficient);
             }
             if (RunCheckpointCodec.Flag(reader))
             {
@@ -740,27 +784,47 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 for (int i = 0; i < bodies.Length; i++) bodies[i] = ReadBody(reader, maximum);
                 party.FinalBodies = bodies;
             }
-            party.Known = new HashSet<FineCell>(ReadCells(reader, maximum));
-            party.KnownCorpses = new HashSet<FineCell>(ReadCells(reader, maximum));
-            party.KnownOpenings = ReadOpenings(reader, maximum);
-            party.KnownDefenders = ReadDefenders(reader, maximum);
+            var members = new HashSet<string>(party.Roster?.Members.Select(member => member.Id) ?? Array.Empty<string>(), StringComparer.Ordinal);
+            string last = null;
+            // Members come in the order of their names, and one with nothing to store is left out.
+            string NextMember(int index)
+            {
+                string actor = reader.ReadString();
+                if (!members.Contains(actor) || index > 0 && string.CompareOrdinal(last, actor) >= 0) throw new InvalidDataException(RootInvalid);
+                return last = actor;
+            }
+            party.Known = FineCellSet.Read(reader, visit.Geometry);
+            party.KnownCorpses = FineCellSet.Read(reader, visit.Geometry);
+            party.KnownOpenings = FineCellSet.ReadOpenings(reader, visit.Geometry);
+            party.KnownDefenders = ReadDefenders(reader, maximum, visit, runId);
             int observations = RootCount(reader, maximum);
             for (int i = 0; i < observations; i++)
             {
-                string actor = reader.ReadString();
-                var observation = new IndividualObservation();
-                observation.Cells.UnionWith(ReadCells(reader, maximum));
-                observation.Corpses.UnionWith(ReadCells(reader, maximum));
-                observation.Openings.UnionWith(ReadOpenings(reader, maximum));
-                foreach (var pair in ReadDefenders(reader, maximum)) observation.Defenders.Add(pair.Key, pair.Value);
-                if (!party.Observations.TryAdd(actor, observation)) throw new InvalidDataException(RootInvalid);
+                var observation = party.ObserveAs(NextMember(i));
+                observation.Cells.UnionWith(FineCellSet.Read(reader, visit.Geometry));
+                observation.Corpses.UnionWith(FineCellSet.Read(reader, visit.Geometry));
+                observation.Openings.UnionWith(FineCellSet.ReadOpenings(reader, visit.Geometry));
+                foreach (var pair in ReadDefenders(reader, maximum, visit, runId))
+                {
+                    if (party.KnownDefenders.TryGetValue(pair.Key, out var shared) && !DefenderObservation.Supersedes(pair.Value, shared))
+                        throw new InvalidDataException(RootInvalid);
+                    observation.Defenders.Add(pair.Key, pair.Value);
+                }
+                if (observation.IsEmpty || observation.Cells.Overlaps(party.Known) || observation.Corpses.Overlaps(party.KnownCorpses) ||
+                    observation.Openings.Overlaps(party.KnownOpenings)) throw new InvalidDataException(RootInvalid);
             }
             int explored = RootCount(reader, maximum);
             for (int i = 0; i < explored; i++)
-                if (!party.Explored.Add((reader.ReadString(), ReadCell(reader)))) throw new InvalidDataException(RootInvalid);
+            {
+                string actor = NextMember(i);
+                var places = FineCellSet.Read(reader, visit.Geometry);
+                if (places.Count == 0) throw new InvalidDataException(RootInvalid);
+                foreach (var place in places) party.Explored.Add((actor, place));
+            }
             int targets = RootCount(reader, maximum);
             for (int i = 0; i < targets; i++)
                 if (!party.ExplorationTargets.TryAdd(reader.ReadString(), ReadCell(reader))) throw new InvalidDataException(RootInvalid);
+            if (party.Withdrawal != null && party.HasMap) throw new InvalidDataException(RootInvalid);
             int collections = RootCount(reader, maximum);
             for (int i = 0; i < collections; i++)
             {
@@ -826,29 +890,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return profiles;
         }
 
-        private static HashSet<(FineCell A, FineCell B)> ReadOpenings(BinaryReader reader, int maximum)
-        {
-            var result = new HashSet<(FineCell A, FineCell B)>();
-            int count = RootCount(reader, maximum);
-            for (int i = 0; i < count; i++)
-                if (!result.Add((ReadCell(reader), ReadCell(reader)))) throw new InvalidDataException(RootInvalid);
-            return result;
-        }
-
-        private static Dictionary<string, DefenderObservation> ReadDefenders(BinaryReader reader, int maximum)
+        private static Dictionary<string, DefenderObservation> ReadDefenders(BinaryReader reader, int maximum, Visit visit, string run)
         {
             var result = new Dictionary<string, DefenderObservation>(StringComparer.Ordinal);
             int count = RootCount(reader, maximum);
+            string last = null;
             for (int i = 0; i < count; i++)
             {
-                string key = reader.ReadString();
-                var body = ReadBody(reader, maximum);
+                string assignment = reader.ReadString();
+                var anchor = ReadCell(reader);
+                int health = reader.ReadInt32();
                 var at = ReadFineTime(reader);
-                string profile = RunCheckpointCodec.Text(reader);
-                int report = reader.ReadInt32();
-                if (!Enum.IsDefined(typeof(DefenderReport), report) ||
-                    !result.TryAdd(key, new DefenderObservation(body, at, profile, (DefenderReport)report)))
+                int report = reader.ReadByte();
+                var defender = visit.Defenders.SingleOrDefault(item => item.Assignment == assignment);
+                if (defender == null || i > 0 && string.CompareOrdinal(last, assignment) >= 0 || health <= 0 || !at.IsInitialized ||
+                    !Enum.IsDefined(typeof(DefenderReport), report) ||
+                    !visit.Geometry.ContainsStationBody(defender.Station, defender.Mask.At(anchor)))
                     throw new InvalidDataException(RootInvalid);
+                var body = DefenderBody(visit, defender, run, anchor, health);
+                result.Add(body.Id, new DefenderObservation(body, at, defender.Option, (DefenderReport)report));
+                last = assignment;
             }
             return result;
         }
@@ -927,6 +988,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (var pair in visit.Solid.OrderBy(pair => pair.Key)) { WriteCell(writer, pair.Key); writer.Write(pair.Value); }
             }
             writer.Write(deployments.Length);
+            WriteAddresses(writer, placements);
         });
 
         // State regenerated from an expedition's admission capture, and the exact
@@ -960,7 +1022,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var triggers = party.Motion.ContactTriggers;
                 writer.Write(triggers != null);
                 foreach (var trigger in triggers ?? Array.Empty<FineTrapTrigger>()) WriteTrigger(writer, trigger);
-                foreach (var outcome in party.Motion.TrapOutcomes) WriteTrigger(writer, outcome.Contact.Trigger);
             }
             writer.Write(party.Combat != null);
             if (party.Combat != null)
