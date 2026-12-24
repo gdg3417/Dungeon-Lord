@@ -145,6 +145,7 @@ namespace DungeonBuilder.M0
             }
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
             world?.PresentFineForeground(fineView);
+            world?.PresentFineWalkers(fine && !hide && fineView == null ? root.Native?.Live.Latest.Walking : null);
             PresentForegroundPartyLabel();
         }
 

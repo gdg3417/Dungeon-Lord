@@ -148,6 +148,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException("fine.floor.invalid_blocked_cell");
         }
 
+        // The walking grids of the bodies on this floor. The floor never changes, so they stay right.
+        private readonly List<(FineMask Mask, FineWalkGrid Grid)> grids = new List<(FineMask Mask, FineWalkGrid Grid)>();
+
+        internal FineWalkGrid GridFor(FineMask mask)
+        {
+            lock (grids)
+            {
+                foreach (var item in grids)
+                    if (ReferenceEquals(item.Mask, mask) || item.Mask.Offsets.SequenceEqual(mask.Offsets)) return item.Grid;
+                var grid = new FineWalkGrid(this, mask);
+                grids.Add((mask, grid));
+                return grid;
+            }
+        }
+
         internal FineFloorGeometry WithBlocked(IEnumerable<FineCell> cells) =>
             new FineFloorGeometry(regions, interfaces, blocked.Concat(cells), EntranceRegion, optional, stationRooms);
 

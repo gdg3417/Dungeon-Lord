@@ -524,9 +524,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test, Timeout(600000)]
         public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
         {
-            const string engine = "6000.3.2f1", pinned = "6b06ecbab33d4136654125f7892e074a8b4cd526b724bb59e4b686e83ab230ab";
+            const string engine = "6000.3.2f1", pinned = "1cd1c47f091066d50061ff798ffa0aa7cb4845f02bbfddb8608830771c6c38cb";
             // Pinned again in activation PR 2, step 7: the reports of finished visits now hold the values that were empty before
-            // (losses L5 to L7, L14 and L15). No field of the save was added, removed or renamed.
+            // (losses L5 to L7, L14 and L15). No field of the save was added, removed or renamed. And in step 8: monsters walk, so
+            // these visits end with other numbers. No field of this text was added, removed or renamed for it.
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 49; step++) { bench.Admit(); bench.Observe(1); }
 

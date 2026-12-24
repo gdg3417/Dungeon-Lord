@@ -210,6 +210,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        // Something of an adventurer is still going on: a step, or a trap that has to be settled. Monsters do not count.
+        internal bool PartyMoves => traps?.NextDue != null || actors.Values.Any(actor => actor.Pending != null && actor.Definition.Adventurer);
+
+        // The cells that each body holds: where it stands and, during a step, where it goes.
+        internal Dictionary<string, HashSet<FineCell>> Claims() => actors.ToDictionary(pair => pair.Key,
+            pair => new HashSet<FineCell>(pair.Value.Pending?.Reserved ?? pair.Value.Mask.At(pair.Value.Anchor)), StringComparer.Ordinal);
+
         internal long? NextDeadline
         {
             get
@@ -294,7 +301,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             string visit, long elapsed, FineTrapContacts contacts, IEnumerable<ActorDefinition> defenders = null)
         {
             var survivors = actors.Where(pair => pair.Value.Definition.Adventurer).ToArray();
-            if (NextDeadline.HasValue || elapsed < Now || survivors.Length == 0 || anchors.Count != survivors.Length ||
+            if (PartyMoves || elapsed < Now || survivors.Length == 0 || anchors.Count != survivors.Length ||
                 survivors.Any(pair => !anchors.ContainsKey(pair.Key)))
                 throw new InvalidOperationException("fine.motion.unproven_landing");
             var roster = survivors.Select(pair =>
@@ -553,6 +560,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (NextDeadline.HasValue) throw new InvalidOperationException("fine.motion.not_quiet");
             return InspectCommitted();
+        }
+
+        // The adventurers, standing still. Monsters may walk meanwhile: the next floor waits for nobody.
+        internal ActorDefinition[] InspectQuietParty()
+        {
+            if (PartyMoves) throw new InvalidOperationException("fine.motion.not_quiet");
+            return InspectCommitted().Where(actor => actor.Adventurer).ToArray();
         }
 
         // Root capture reads the exact authored definitions, not the committed poses.

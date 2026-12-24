@@ -492,7 +492,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(party.Sequence); writer.Write(party.FloorOrdinal); writer.Write(party.Identity);
             WriteFineTime(writer, party.AdmittedAt); WriteFineTime(writer, party.RetiredAt);
             WriteFineTime(writer, party.TransferDue); WriteFineTime(writer, party.LandedAt);
-            WriteFineTime(writer, party.MaintenanceAt); WriteFineTime(writer, party.DecisionDue);
+            WriteFineTime(writer, party.MaintenanceAt); WriteFineTime(writer, party.DecisionDue); WriteFineTime(writer, party.ActiveAt);
             writer.Write(party.RetreatRequired); writer.Write(party.CombatStalled);
             writer.Write(party.WaitingForVacancy); writer.Write(party.LandingBlocked);
             writer.Write(party.NavigationWork); writer.Write(party.CommunicationEvents); writer.Write(party.ActionCount);
@@ -683,6 +683,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 state.Expeditions.Add(party.Sequence, party);
             }
             foreach (var party in state.Expeditions.Values) result.FindMissingTraps(state, party);
+            result.CheckAway(state);
             result.confirmed = state;
             result.nativeScheduleSeeded = root.Seeded;
             result.scheduleProfile = root.Profile;
@@ -723,7 +724,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidDataException(RootInvalid);
             party.AdmittedAt = ReadFineTime(reader); party.RetiredAt = ReadFineTime(reader);
             party.TransferDue = ReadFineTime(reader); party.LandedAt = ReadFineTime(reader);
-            party.MaintenanceAt = ReadFineTime(reader); party.DecisionDue = ReadFineTime(reader);
+            party.MaintenanceAt = ReadFineTime(reader); party.DecisionDue = ReadFineTime(reader); party.ActiveAt = ReadFineTime(reader);
             party.RetreatRequired = RunCheckpointCodec.Flag(reader); party.CombatStalled = RunCheckpointCodec.Flag(reader);
             party.WaitingForVacancy = RunCheckpointCodec.Flag(reader); party.LandingBlocked = RunCheckpointCodec.Flag(reader);
             party.NavigationWork = reader.ReadInt64(); party.CommunicationEvents = reader.ReadInt64(); party.ActionCount = reader.ReadInt64();

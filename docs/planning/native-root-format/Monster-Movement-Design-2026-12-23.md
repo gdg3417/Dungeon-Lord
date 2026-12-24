@@ -2,7 +2,7 @@
 
 **Version 2, with corrections B1 to B9 of [Review 2](PR_291_Review_2_Connection_And_Movement_2026-12-23.md).** All nine were checked in the code and are right. Each one is marked where it changed a rule.
 
-Activation PR 2, part 2 of the owner's order of 2026-12-23. **A design only.** No code of it is in the repository. The numbers come from a throwaway trial that was removed again.
+Activation PR 2, part 2 of the owner's order of 2026-12-23. **Built in step 8 on 2026-12-24.** [Section 9](#9-as-built) says what was built, what differs from this text and what was measured. The numbers in sections 4 and 6 come from the throwaway trial before that.
 
 ## 1. Summary
 
@@ -189,3 +189,41 @@ None of these was tried. The owner decides after the comparison in step 11, toge
 | **(B9)** Two parties with different plans and one moved monster | Each rule of B4 |
 | **(B9)** A room renovated during the way back | The monster is at its post |
 | **(B9)** A monster on its way back while a party goes down | The party is not delayed |
+
+## 9. As built
+
+Code: `FineDetachedForeground.Monsters.cs` and `FineWalkGrid.cs`.
+
+**Values in the data file** (`fine_geometry.csv`)
+
+| Row | Value | Meaning |
+| --- | --- | --- |
+| `Notice`, one for each monster | 60 | How far it notices, in quarter feet: 15 feet |
+| `adventurer.sight` | 60 | How far adventurers see: 15 feet, as before |
+| `monster.return` | 3 tries, 1,000 ms | Tries on a blocked way back, and the time between two of them |
+| `party.patience` | 10,000 ms | How long a party that can do nothing waits for monsters that still walk |
+
+A missing or invalid row is refused (`WalkingValuesFailClosedWhenOneIsMissingOrInvalid`).
+
+**Differences from the text above**
+
+| Text | Built | Why |
+| --- | --- | --- |
+| Room at a door is kept while somebody stands in it (B1) | Also while somebody stands directly in front of it | A test found a party that stayed for good. A Goblin and a Skeleton stood close behind the door. The adventurers in front of it could not see them and could not enter, and the monsters did not see the adventurers. So no fight began, and the rest of the party kept walking in the entrance hall |
+| A monster at its post steps aside for another one (B5) | Only on an empty floor | While adventurers are there, the fight decides where monsters stand |
+| Nothing about waiting | A party that can do nothing waits at most 10 seconds for walking monsters. Then rule 2 of A1 ends its visit | Otherwise a party could leave just before a monster arrives |
+| Part 1 of step 8 already holds all data for walking monsters | The record of a party got one more time in part 3: when it last did something. Without it, a dungeon that was closed and opened again would wait longer than one that kept running | No preview was made between part 1 and part 3, so for the player the format changes only once |
+| The time of one search is a goal of its own (B8) | Only the whole second of play is measured | It contains every search. Adventurers now search on the same prepared table of steps as monsters. In 96 visits the result was the same as with the slow search, byte for byte |
+
+**Measured** with the same groups in the same rooms, 24 visits each, about 4 adventurers for each visit:
+
+| Setup | Strikes for each visit, before | Now | Adventurers hurt, before | Now | Deaths, before | Now | Heat from deaths, now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| One Goblin | 0.92 | 1.21 | 0.83 | 1.00 | 0 | 0 | 0 |
+| One Skeleton | 0.58 | 0.88 | 0.54 | 0.83 | 0 | 0 | 0 |
+| Both | 1.88 | 2.58 | 1.12 | 1.33 | 0 | 0 | 0 |
+| Two floors | 2.62 | 4.38 | 1.21 | 1.67 | 0 | 0.25 | 0.19 |
+
+**Speed in the Editor:** a full large room with 4 monsters, 31 seconds of play: 41 ms of calculation for each second on average, 76 ms at worst. Goal: 100 ms. The first version needed 111 ms on average. The faster ones gave the same play, byte for byte. Step 10 repeats this in a Windows build.
+
+**Tests of section 8.** All are built except one: a room renovated during the way back needs renovation, so it belongs to step 9. The others are `H1FineAMonsterAtTheBackWalksToThePartyAndStrikes`, `H1FineMonstersNeverJumpAndNeverLeaveTheirRoom`, `H1FineWalkingMonstersSurviveASaveAtAnyMoment`, `H1FineAWayBackGoesOnAfterASaveAtAnyMoment`, `H1FineMonstersThatBlockEachOtherFindTheirPosts`, `H1FineAMonsterThatCannotGoHomeStays`, `H1FineBuildingWhileMonstersWalkBack`, `H1FineOneMonsterInThePlansOfTwoParties`, `H1FineMonstersNearTheDoorLetTheFightHappen`, `H1FineAMonsterThatIsStruckFromFarAwayComes`, `H1FineAFullLargeRoomIsCalculatedFastEnough`, `WalkingValuesFailClosedWhenOneIsMissingOrInvalid`. The record limits are proven by `FineRootLimitDerivationTests`.

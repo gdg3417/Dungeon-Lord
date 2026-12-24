@@ -137,6 +137,7 @@ namespace DungeonBuilder.M0
             HideReplay();
             floor = selected; this.production = production; this.occupancy = occupancy;
             fineContentFootprints = null;
+            fineWalkers = null;
             this.maximumTiles = maximumTiles; invalidIntents = Array.Empty<DungeonDraftInvalidMovement>(); invalidRooms.ClearAllTiles(); InvalidFootprintTileCount = 0;
             this.maximumGridTiles = maximumGridTiles;
             rooms.ClearAllTiles(); fixedStructures.ClearAllTiles(); corridors.ClearAllTiles(); grid.ClearAllTiles();
@@ -269,6 +270,7 @@ namespace DungeonBuilder.M0
         internal void PresentFineContents(IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints)
         {
             fineContentFootprints = footprints;
+            fineWalkers = null;
             if (footprints == null) return;
             for (int i = 0; i < identities.Count; i++)
                 if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
@@ -276,6 +278,26 @@ namespace DungeonBuilder.M0
                     var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
                     ShowOnFootprint(pool[i], cells, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
                 }
+        }
+
+        // Monsters on their way back to their posts, on a floor without adventurers. Everybody else is drawn at the post.
+        private IReadOnlyDictionary<string, FineCell[]> fineWalkers;
+
+        internal void PresentFineWalkers(IReadOnlyDictionary<string, FineCell[]> walkers)
+        {
+            if (walkers?.Count == 0) walkers = null;
+            if (ReferenceEquals(fineWalkers, walkers) || fineContentFootprints == null || floor == null) return;
+            for (int i = 0; i < identities.Count; i++)
+            {
+                string id = identities[i].AssignmentId;
+                FineCell[] cells = null;
+                bool walks = walkers != null && walkers.TryGetValue(id, out cells);
+                if (!walks && (fineWalkers == null || !fineWalkers.ContainsKey(id))) continue;
+                if (!fineContentFootprints.TryGetValue(id, out var post)) continue;
+                var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
+                ShowOnFootprint(pool[i], walks ? cells : post, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+            }
+            fineWalkers = walkers;
         }
 
         // The picture is as large as the longer side of the cells that the item stands on, and stays inside its room or

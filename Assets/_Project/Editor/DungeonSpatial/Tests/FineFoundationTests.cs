@@ -778,6 +778,25 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             }
         }
 
+        // The values of walking monsters: each one missing, twice or not a number above zero is refused with a reason.
+        [Test]
+        public void WalkingValuesFailClosedWhenOneIsMissingOrInvalid()
+        {
+            string csv = File.ReadAllText(FineGeometryAuthoring.InputPath).Replace("\r\n", "\n");
+            foreach (var (row, values) in new[] { ("placement.option.monster.goblin,Notice,", "60,,,,,,"), ("placement.option.monster.skeleton,Notice,", "60,,,,,,"),
+                ("adventurer.sight,Sight,", "60,,,,,,"), ("monster.return,MonsterReturn,", "3,1000,,,,,"), ("party.patience,PartyPatience,", "10000,,,,,,") })
+            {
+                string line = row + values + "\n";
+                Assert.That(csv, Does.Contain(line));
+                foreach (string changed in new[] { "", row + ",,,,,,\n", row + "0" + values.Substring(values.IndexOf(',')) + "\n", row + "-1" + values.Substring(values.IndexOf(',')) + "\n",
+                    row + "far" + values.Substring(values.IndexOf(',')) + "\n", line + line, "x" + line, line + "x" + line })
+                {
+                    var refused = Assert.Throws<InvalidDataException>(() => FineGeometryAuthoring.Build(Encoding.UTF8.GetBytes(csv.Replace(line, changed))), row + " as: " + changed);
+                    Assert.That(refused.Message, Does.StartWith("fine.authoring."));
+                }
+            }
+        }
+
         [Test]
         public void CalibrationExportIsRepeatableAndRejectsDuplicateRows()
         {

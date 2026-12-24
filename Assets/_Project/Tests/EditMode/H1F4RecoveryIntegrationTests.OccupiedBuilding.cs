@@ -317,9 +317,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             string folder = Path.Combine(Application.dataPath, "_Project/Scripts/Gameplay/DungeonSpatial");
             int Uses(string file) => Regex.Matches(File.ReadAllText(Path.Combine(folder, file)), @"\bopenFloors\b").Count;
-            Assert.That(Uses("FineDetachedForeground.cs"), Is.EqualTo(18));
+            Assert.That(Uses("FineDetachedForeground.cs"), Is.EqualTo(24));
             Assert.That(Uses("FineDetachedForeground.OccupiedRoot.cs"), Is.EqualTo(6));
             Assert.That(Uses("FineDetachedForeground.Running.cs"), Is.EqualTo(1));
+            Assert.That(Uses("FineDetachedForeground.Monsters.cs"), Is.EqualTo(5), "Monsters on empty floors.");
             Assert.That(Directory.GetFiles(folder, "*.cs").Where(file => !Path.GetFileName(file).StartsWith("FineDetachedForeground", StringComparison.Ordinal))
                 .Sum(file => Regex.Matches(File.ReadAllText(file), @"\bopenFloors\b").Count), Is.Zero);
         }

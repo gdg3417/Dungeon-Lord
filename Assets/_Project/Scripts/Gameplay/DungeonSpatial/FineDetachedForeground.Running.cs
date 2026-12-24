@@ -99,7 +99,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Without a floor nothing is healed or repaired, and a floorless root holds one funding step for each tick at most.
             if (grant.WalletAfter != grant.WalletBefore && runtime.spatialFloors.Length != 0) next.FundingRevision = checked(next.FundingRevision + 1);
             double repaired = next.RestorationSpent;
-            Restore(next);
+            Restore(next, next.Clock.ProcessedThrough);
             confirmed = next;
             repaired = next.RestorationSpent - repaired;
             double after = runtime.structureRuntime.ManaReserve;

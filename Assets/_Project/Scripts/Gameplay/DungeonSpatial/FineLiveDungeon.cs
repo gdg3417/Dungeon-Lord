@@ -24,6 +24,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             internal FineOuterTime At;
             internal IReadOnlyDictionary<string, FineDetachedForeground.FloorObservation> OccupiedFloors;
+            // Where the monsters of empty floors are that still walk back to their posts.
+            internal IReadOnlyDictionary<string, FineCell[]> Walking;
             internal int FinishedRuns;
             // Refreshed less often than the floors: the values panels show, and what a draft is tied to.
             internal SaveData Runtime;
@@ -791,6 +793,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var before = picture;
             var next = new Picture {
                 At = running.Core.ProcessedThrough, OccupiedFloors = running.Core.ObserveOccupiedFloors(),
+                Walking = running.Core.ObserveMonstersOnTheirWay(),
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
                 Placements = before?.Placements, Footprints = before?.Footprints, Away = away
             };

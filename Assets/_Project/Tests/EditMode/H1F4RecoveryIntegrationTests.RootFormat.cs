@@ -64,6 +64,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void H1FineASaveWithAForbiddenFormIsRefused()
         {
             var bench = OccupiedRootBench.Build();
+            Spend(bench, 900);
+            Change(bench, BuyItems(bench, bench.First, Purchase(FirstRoom(bench), MonsterCategory, Skeleton, 12, 17))); // Now both floors have one.
             bench.Saves = false;
             Assert.That(bench.Admit(), Is.True);
             object Party(FineDetachedForeground core) => LiveParties(core).Single();
@@ -86,7 +88,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string Member(object party) => PartyField<HashSet<(string Actor, FineCell Anchor)>>(party, "Explored").Select(item => item.Actor).OrderBy(id => id, StringComparer.Ordinal).First();
             SortedDictionary<string, (FineCell Place, FineOuterTime At)> Away(FineDetachedForeground core) =>
                 (SortedDictionary<string, (FineCell, FineOuterTime)>)Confirmed(core).GetType().GetField("Away", TimedAny).GetValue(Confirmed(core));
-            string Monster(FineDetachedForeground core) => core.NativeContinuity.Records.First(record => record.Health > 0).AssignmentId;
+            // A living monster of the floor on which nobody is, or of the one with the party.
+            string Monster(FineDetachedForeground core, bool empty = true) => bench.Dungeon.Placements.First(item => !item.InCustody &&
+                core.ObserveOccupiedFloors().ContainsKey(item.FloorInstanceId) != empty &&
+                core.NativeContinuity.Records.Any(record => record.AssignmentId == item.AssignmentId && record.Health > 0)).AssignmentId;
 
             Assert.That(Reason((core, party) => { }), Is.Null, "The dungeon as it is can be saved.");
             Assert.That(Reason((core, party) => Away(core).Add(Monster(core), (new FineCell(3, 4), new FineOuterTime(1, 0)))), Is.Null, "A living monster away from its post.");
@@ -102,6 +107,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("a seen place outside the floor", (core, party) => PartyField<HashSet<FineCell>>(party, "Known").Add(new FineCell(-1, 0))),
                 ("addresses in another order", (core, party) => Array.Reverse(PartyField<Array>(party, "AdmissionPlacements"))),
                 ("an address twice", (core, party) => { var all = PartyField<Array>(party, "AdmissionPlacements"); all.SetValue(all.GetValue(0), 1); }),
+                ("a monster away while adventurers are on its floor", (core, party) => Away(core).Add(Monster(core, empty: false), (new FineCell(3, 4), new FineOuterTime(1, 0)))),
                 ("an unknown monster away from its post", (core, party) => Away(core).Add("nobody", (new FineCell(3, 4), new FineOuterTime(1, 0)))),
                 ("a monster away since a later time", (core, party) => Away(core).Add(Monster(core), (new FineCell(3, 4), new FineOuterTime(long.MaxValue / 4, 0)))),
                 ("a monster at a place that no room has", (core, party) => Away(core).Add(Monster(core), (new FineCell(-1, 4), new FineOuterTime(1, 0)))) })

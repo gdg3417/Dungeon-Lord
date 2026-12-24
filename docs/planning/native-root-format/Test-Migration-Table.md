@@ -54,3 +54,12 @@ New tests: `H1F4RecoveryIntegrationTests.VisitsEnd.cs` and `H1F4RecoveryIntegrat
 | Monster levels, upgrades and retirement in the Monsterology tests | Prices, limits, refunds | `H1FineLevelsAndRefundsFollowTheCurrentRules`, `H1FineAMonsterThatAPartyMayStillMeetIsNotRaised`, `MonsterIsBoughtWithLevelsUpgradedAndRetired` | Nothing |
 | `RunHeatDelta`, `LootExtraction` and attraction rules | The results of a visit | `H1FineTheSameVisitGivesTheSameHeatAndResultsAsInTheCurrentGame`, `H1FineEachHeatTierChangesManaAndVisitorsAsInTheCurrentGame` | Long play in both systems (step 11) |
 | `GraphicalFloorsControlsRemainReachableAtSupportedSizes`, `R1ResearchExpandedProjectTitleFitsSupportedPhoneTextSizes` and the other layout tests | Screen sizes and large text | The screens are the same ones, so these tests stay valid. The new native buttons are clicked only when they are visible and enabled | Phone sizes of the native editor. The owner redoes that screen later, so this is checked in step 11 |
+
+**Step 8: save format, building while adventurers are inside, walking monsters.** No test of the normal game changed. These native tests changed, because the rule they checked changed:
+
+| Test before | Now | Why |
+| --- | --- | --- |
+| `H1FineASaveWithMorePlacesThanReadingAllowsNeverReplacesAGoodOne` | `H1FineTheMostPlacesFitAndAnImpossibleOneNeverReplacesAGoodSave` | A party that has seen everything now fits, so the old case cannot happen any more |
+| `H1FineNativeAcknowledgedStarterBuildsAuthoredRouteAndColdReopens` | Same name. It expected that building with a party inside is refused. Now it proves that building works and that the party's bodies stay the same | Owner decision D1 |
+
+New tests: `FineCellSetTests`, `FineRootLimitDerivationTests`, `H1F4RecoveryIntegrationTests.OccupiedBuilding.cs`, `H1F4RecoveryIntegrationTests.WalkingMonsters.cs`.

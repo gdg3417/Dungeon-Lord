@@ -121,7 +121,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int away = monsterName + cellBytes + timeBytes;
             int sets = 4 + members * 5;
             long map = (long)sets * area + 2L * members * name + (long)(1 + members) * ActiveOnOneFloor * sighting;
-            long largest = map + (long)items * monster + (long)floorsHere * ActiveOnOneFloor * address +
+            // Monsters walk since step 8. Each one on the floor can be in the middle of a step (its target, three times, two
+            // numbers and the six cells that a body of two by two feet holds) or wait for a free place (a time and the request).
+            // The measured parties had monsters that stood still, so this comes on top.
+            long walking = (long)ActiveOnOneFloor * Math.Max(cellBytes + 3 * 8 + 2 * 4 + 6 * cellBytes, 2 * 8 + monsterName + 12 + 3 * 4);
+            long largest = map + (long)items * monster + (long)floorsHere * ActiveOnOneFloor * address + walking +
                 2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
             var worst = new Dictionary<string, long> {
@@ -137,7 +141,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine($"ENTRY storedInPrimary={stored} monster={monster} trap={trap} placement={placement} assignment={assignment} codec={codec}");
             var over = worst.Where(p => p.Value * 2 > FineRecordKind.MaximumBytes(p.Key, limits)).Select(p => p.Key).ToArray();
             Assert.That(over, Is.Empty, "At most half of each limit. " + Changed);
-            TestContext.WriteLine($"EXPEDITION sets={sets} area={area} map={map} sighting={sighting} address={address} away={away} largest={largest}");
+            TestContext.WriteLine($"EXPEDITION sets={sets} area={area} map={map} sighting={sighting} address={address} away={away} walking={walking} largest={largest}");
 
             // One whole save: both parties at that maximum, and every other record at its full limit. The runtime, its floors
             // and its histories count three times, because each party also keeps the runtime it entered with.
