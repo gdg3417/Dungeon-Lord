@@ -610,14 +610,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             // The running dungeon of this exact head (timed saves, 2026-12-22). It is the only writer of the open save from
             // here on: this lease ends before its threads start, and does not come back. Opening the save again gives a new one.
-            // `beforePlay` runs when everything has been read and nothing plays yet.
-            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock, Action beforePlay = null)
+            // `beforePlay` runs when everything has been read and nothing plays yet. It gets the dungeon, which can already
+            // have stopped, and what a copy of the open save needs.
+            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock,
+                Action<FineLiveDungeon, byte[], FineAcceptedInputReceipt, IReadOnlyCollection<string>> beforePlay = null)
             {
                 if (!IsCurrent || !(files is IFineStoreFileSystem store) || !TryBegin(out var receipt, out var validated)) return null;
-                var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding,
-                    FineNativeBootstrap.RecordNames(bytes, context), validated);
+                var records = FineNativeBootstrap.RecordNames(bytes, context);
+                var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding, records, validated);
                 ended = true;
-                beforePlay?.Invoke();
+                beforePlay?.Invoke(live, bytes, receipt, records);
                 live.Start();
                 return live;
             }
@@ -763,6 +765,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { return Refused(RecoveryRequiredReason); }
         }
 
+        /// <summary>The full opening check of an older copy, without changing anything: everything that opening the save
+        /// checks, and that the dungeon in it can go on. `context` is bound to the records of the copy.</summary>
+        internal static bool OpensFineCopy(DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineSaveCopy copy)
+        {
+            try
+            {
+                if (IsObsoleteFine(copy.Document, limits) || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy)) return false;
+                var proof = new FineNativeBootstrap.ColdValidation(copy.Document, context);
+                var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(copy.Document, context, proof);
+                if (validated?.FinePublication == null || !copy.Receipt.Matches(copy.Document, validated.FinePublication, limits.Canonical.Serialized) ||
+                    !FineNativeBootstrap.DiskClosure(copy.Document, context) ||
+                    !DetachedCanonicalSaveSession.OpenVerifiedFineReadback(copy.Document, validated, context, limits).IsSuccess ||
+                    !CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out _, out _)) return false;
+                var dungeon = proof.Run();
+                dungeon.Advance(dungeon.Core.AcceptedThrough.Milliseconds, () => validated);
+                copy.Records = FineNativeBootstrap.RecordNames(copy.Document, context);
+                return true;
+            }
+            catch (Exception) { return false; } // Whatever is wrong with it, it is not offered.
+        }
+
         private static bool IsObsoleteFine(byte[] bytes, SaveSpatialMigrationLimitsProfile limits)
         {
             var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
@@ -775,8 +798,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction;
         }
 
-        // Folder-set deletion (root format revision 3, section 5). Inactive in PR 1: it has no production caller;
-        // PR 2 wires it to the in-game delete and new-game paths. Owner decision 3: the whole folder set validates
+        // Folder-set deletion (root format revision 3, section 5), for the player's new dungeon (NativePlay.StartOver). Owner decision 3: the whole folder set validates
         // first (the document and its receipts through H1, every referenced record through the disk closure
         // check), so an invalid or unopenable save is never deleted here and keeps every byte. The caller holds
         // the store session lock; the deletion releases it before removing the store directory. Returns null on

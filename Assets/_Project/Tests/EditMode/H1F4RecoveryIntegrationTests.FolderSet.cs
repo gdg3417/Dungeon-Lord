@@ -324,8 +324,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             File.Delete(path + ".fine-input.pending");
 
             // Owner decision 3: an invalid folder set (one corrupt record) is never deleted here; every byte stays.
+            var needed = FineNativeBootstrap.RecordNames(File.ReadAllBytes(path), bench.NewContext());
             string corrupt = System.IO.Path.Combine(directory, records.OrderBy(key => key, StringComparer.Ordinal)
-                .First(key => FineStorePaths.IsDigestName(System.IO.Path.GetFileName(key))).Replace('/', System.IO.Path.DirectorySeparatorChar));
+                .First(key => needed.Contains(System.IO.Path.GetFileName(key))).Replace('/', System.IO.Path.DirectorySeparatorChar));
             byte[] original = File.ReadAllBytes(corrupt), damaged = (byte[])original.Clone();
             damaged[damaged.Length / 2] ^= 0x5a;
             File.WriteAllBytes(corrupt, damaged);
@@ -653,8 +654,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Refused(Mix(newer, older), "A newer document with an older store");
             Refused(Mix(older, newer), "An older document with a newer store");
             Refused(Mix(newer, new Dictionary<string, byte[]>()), "A document without its store");
-            // One damaged record is enough, whichever it is (revision 2, 7.5).
-            foreach (string name in newer.Keys.Where(Record).OrderBy(n => n, StringComparer.Ordinal).ToArray())
+            // One damaged record is enough, whichever it is (revision 2, 7.5). Records that only the older copy uses do not matter.
+            RestoreDirectory(directory, newer);
+            var needed = FineNativeBootstrap.RecordNames(newer[System.IO.Path.GetFileName(bench.Path)], bench.NewContext());
+            var unused = newer.Keys.Where(name => Record(name) && !needed.Contains(System.IO.Path.GetFileName(name))).ToArray();
+            Assert.That(unused, Is.Not.Empty, "The previous save has records of its own.");
+            foreach (string name in newer.Keys.Where(name => Record(name) && !unused.Contains(name)).OrderBy(n => n, StringComparer.Ordinal).ToArray())
             {
                 var damaged = new Dictionary<string, byte[]>(newer);
                 damaged[name] = newer[name].Take(newer[name].Length - 1).ToArray();
@@ -663,6 +668,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 damaged[name][newer[name].Length / 2] ^= 1;
                 Refused(damaged, "A record whose bytes do not match its name");
             }
+            var withoutCopy = new Dictionary<string, byte[]>(newer);
+            foreach (string name in unused) withoutCopy[name] = newer[name].Take(newer[name].Length - 1).ToArray();
+            RestoreDirectory(directory, withoutCopy);
+            var stillOpen = OpenHeld(bench.Path, bench.Files, bench.NewContext(), bench.Profile);
+            Assert.That(stillOpen.IsSuccess, Is.True, "Damage in the older copy only: " + stillOpen.Reason);
+            CollectionAssert.AreEqual(newer[System.IO.Path.GetFileName(bench.Path)], stillOpen.Session.GetCurrentBytes());
             // The control: each whole set opens at the same clock, so only the mixing was refused.
             foreach (var set in new[] { older, newer })
             {

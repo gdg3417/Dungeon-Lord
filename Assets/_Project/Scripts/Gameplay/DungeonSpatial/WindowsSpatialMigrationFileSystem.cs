@@ -162,6 +162,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        /// <summary>Whether Windows refused the file. Any other error means that the file itself cannot be read.</summary>
+        internal static bool IsRefusal(Exception error) => RefusalCode(error) != 0;
+
         private static int RefusalCode(Exception error)
         {
             int code = error is Win32Exception native ? native.NativeErrorCode :

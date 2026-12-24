@@ -678,6 +678,65 @@ namespace DungeonBuilder.M0.Tests
             CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath));
             var files = SpatialMigrationFileSystemSelector.Evaluate(SavePath).FileSystem;
             using (FineStoreSession.Acquire(SavePath, files)) { }
+            // Nothing can replace this save, so the player can only try again.
+            Assert.That(Shown("nativeTrouble"), Is.True); Assert.That(Shown("safeRoot"), Is.False);
+            Assert.That(Ui.Q("troubleCopy"), Is.Null); Assert.That(Ui.Q("troubleStartOver"), Is.Null);
+            Assert.That(Ui.Q<Label>("troubleText").text, Does.Contain(Message("ui.native.trouble.no_copy")));
+            Click("troubleRetry");
+            yield return null;
+            Assert.That(Shown("nativeTrouble"), Is.True);
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath));
+        }
+
+        // The whole way of the player: the save is damaged, the game says so, and the older copy is used when it is chosen.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator DamagedSaveIsReplacedByItsCopyWhenThePlayerChooses()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            UnityEngine.Object.Destroy(Root.gameObject); yield return null;
+            byte[] damaged = File.ReadAllBytes(SavePath); damaged[damaged.Length / 2] ^= 1;
+            File.WriteAllBytes(SavePath, damaged);
+            LogAssert.ignoreFailingMessages = true;
+            expectSave = false;
+            yield return Boot(1);
+            yield return Until(() => Ui.Q("troubleCopy") != null, "the older copy");
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath), "Nothing changes before the choice.");
+            Assert.That(Ui.Q("troubleStartOver"), Is.Null, "A damaged save is not deleted.");
+            string text = Ui.Q<Label>("troubleText").text;
+            Assert.That(text, Does.Not.Contain("{").And.Not.Contain("ui.").And.Not.Contain("fine."));
+            Click("troubleCopy");
+            yield return Until(() => Root.Save != null && controller.World != null, "the dungeon from the copy");
+            Assert.That(Ui.Q("nativeTrouble"), Is.Null); Assert.That(Shown("safeRoot"), Is.True);
+            Assert.That(Root.BannerMessage, Is.Null.Or.Empty);
+            Focus(true);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon");
+            if (Root.Save.validatedCanonicalSpatialState.Floors.Length == 0) yield return BuildFirstRoom();
+            string kept = Directory.GetDirectories(Application.persistentDataPath, filename + ".refused-*").Single();
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(Path.Combine(kept, filename)));
+        }
+
+        // The player deletes a dungeon that works, after a question, and plays on in a new one.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator NewDungeonReplacesTheOldOneAfterAQuestion()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Click("displaySettings");
+            Click("startOver");
+            Assert.That(Ui.Q<Label>("modalText").text, Is.EqualTo(Message("ui.native.start_over.question")));
+            Click("cancel");
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "Nothing happened.");
+            Click("displaySettings");
+            Click("startOver");
+            Click("confirm");
+            yield return Until(() => Root.Save.validatedCanonicalSpatialState.Floors.Length == 0, "the new dungeon");
+            Assert.That(Root.Native.IsNew, Is.True); Assert.That(Root.BannerMessage, Is.Null.Or.Empty);
+            yield return Until(() => Ui.Q<Button>("buildFirstRoom").enabledSelf && Shown("buildFirstRoom"), "the first room button");
+            yield return BuildFirstRoom();
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon");
         }
     }
 }

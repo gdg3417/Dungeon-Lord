@@ -141,7 +141,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var first = new Root(Production, "floor-1");
             int writes = files.DurableWrites;
             slot.Save(first, "document 2");
-            Assert.That(files.DurableWrites - writes, Is.EqualTo(12 + 2), "Every record, the receipt and the document");
+            Assert.That(files.DurableWrites - writes, Is.EqualTo(12 + 2 + 2), "Every record, the receipt and the document, and the copy of the save before");
             foreach (FineRecordReference reference in first.All)
                 Assert.That(FineCodec.Hex(FineCodec.Sha256(files.ReadAllBytes(Path.Combine(Store, reference.Name)))), Is.EqualTo(reference.Name));
             Assert.That(files.NamesIn(Store).Where(FineStorePaths.IsTemporaryName), Is.Empty);
@@ -149,15 +149,23 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // Same records again: none is rewritten.
             writes = files.DurableWrites;
             slot.Save(first, "document 3");
-            Assert.That(files.DurableWrites - writes, Is.EqualTo(2));
+            Assert.That(files.DurableWrites - writes, Is.EqualTo(2 + 2));
 
             // One floor changes: its two floor records, the page, primary and runtime are new; the other floor,
-            // template, history, apparatus and continuity are not rewritten. Cleanup removes the superseded records.
+            // template, history, apparatus and continuity are not rewritten. The save before keeps its records, and the
+            // cleanup of the next save removes them.
             var second = new Root(Production, "floor-1-changed");
             writes = files.DurableWrites; int deletes = files.Deletes;
             slot.Save(second, "document 4");
-            Assert.That(files.DurableWrites - writes, Is.EqualTo(5 + 2));
-            Assert.That(files.Deletes - deletes, Is.EqualTo(5));
+            Assert.That(files.DurableWrites - writes, Is.EqualTo(5 + 2 + 2));
+            Assert.That(files.Deletes - deletes, Is.EqualTo(2), "The older copy.");
+            AssertComplete(files, first); AssertComplete(files, second);
+            Assert.That(Encoding.UTF8.GetString(files.ReadAllBytes(FineStorePaths.Previous(SavePath))), Is.EqualTo("document 3"));
+            Assert.That(FineAcceptedInputReceipt.Read(files.ReadAllBytes(FineStorePaths.PreviousReceipt(SavePath))).Candidate,
+                Is.EqualTo(FineCodec.Hex(FineCodec.Sha256(Encoding.UTF8.GetBytes("document 3")))));
+            deletes = files.Deletes;
+            slot.Save(second, "document 5");
+            Assert.That(files.Deletes - deletes, Is.EqualTo(2 + 5));
             Assert.That(files.NamesIn(Store).OrderBy(n => n, StringComparer.Ordinal),
                 Is.EqualTo(second.All.Select(r => r.Name).Append(FineStorePaths.LockName).Distinct().OrderBy(n => n, StringComparer.Ordinal)));
         }
@@ -269,11 +277,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             using var slot = new Slot(files, limits);
             for (int i = 0; i < present; i++) files.Put(Path.Combine(Store, "notes-" + i), new byte[] { 1 });
             var saved = slot.Next(new Root(limits, "floor-1"), "document 2");
-            int before = files.Count, writes = files.DurableWrites;
+            var before = files.NamesIn(Store).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+            int writes = files.DurableWrites;
             Assert.That(slot.Writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Failed));
-            Assert.That(files.Count, Is.EqualTo(before));
+            Assert.That(files.NamesIn(Store).OrderBy(n => n, StringComparer.Ordinal), Is.EqualTo(before));
             Assert.That(files.Deletes, Is.Zero);
-            Assert.That(files.DurableWrites, Is.EqualTo(writes));
+            Assert.That(files.DurableWrites, Is.EqualTo(writes + 2), "Only the copy of the save that stays.");
             Assert.That(files.ReadAllBytes(SavePath), Is.EqualTo(Encoding.UTF8.GetBytes("document 1")));
         }
 
@@ -284,7 +293,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // Every failed save leaves its new records behind. They make room when it is needed, and only they: the save on disk
-        // keeps every record, and unknown files stay.
+        // keeps every record, so does the copy of the save before, and unknown files stay.
         [Test]
         public void FailedSavesNeverFillTheStore()
         {
@@ -306,8 +315,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             files.FailMoveAfter = -1;
             var last = new Root(limits, "floor-1-last");
             slot.Save(last, "document 3");
-            AssertComplete(files, last);
-            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 2), "The records, the lock and the unknown file.");
+            AssertComplete(files, last); AssertComplete(files, root);
+            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 5 + 2), "The records of both saves, the lock and the unknown file.");
         }
 
         // A store that already holds more files than its limit, for example from an earlier version, is cleaned by the next save.
@@ -328,8 +337,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             files.FailMoveAfter = -1;
             var next = new Root(limits, "floor-1-next");
             slot.Save(next, "document 3");
-            AssertComplete(files, next);
-            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 2));
+            AssertComplete(files, next); AssertComplete(files, root);
+            Assert.That(files.NamesIn(Store).Count(), Is.EqualTo(12 + 5 + 2));
             Assert.That(files.Exists(Path.Combine(Store, "notes.txt")), Is.True);
         }
 
@@ -413,7 +422,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             files.FailDeletes = false;
             int deletes = files.Deletes;
             slot.Save(second, "document 4");
-            Assert.That(files.Deletes - deletes, Is.EqualTo(5));
+            Assert.That(files.Deletes - deletes, Is.EqualTo(2 + 5), "The older copy and the records that only the first save used.");
         }
 
         [Test]

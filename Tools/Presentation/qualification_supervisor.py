@@ -17,6 +17,7 @@ import sys
 import uuid
 import xml.etree.ElementTree as ET
 
+import fine_folder_set
 import qualification_inputs as inputs
 import qualification_planned_stop as planned_stop
 import qualification_tiers as tiers
@@ -331,6 +332,10 @@ def evidence(campaign, stage, record):
         if path.is_dir():
             rows[name] = {n: digest(path / n) for n in sorted_file_names(path)}
             if not rows[name]: raise ValueError('Empty artifact directory')
+            # A native save is evidence only as its whole, unaltered folder set (fine_folder_set.py copy).
+            for save in fine_folder_set.native_saves(path):
+                try: fine_folder_set.FolderSet(save).verify()
+                except fine_folder_set.Refused as error: raise ValueError(f'Incomplete native save {name}/{save.name}: {error}')
         elif path.is_file():
             rows[name] = digest(path)
         else: missing.append(str(path))

@@ -64,6 +64,7 @@ namespace DungeonBuilder.M0
         private void Update()
         {
             if (root == null) root = GameRoot.Instance;
+            UpdateNativeTrouble();
             if (!HasCanonicalRuntime()) return;
             if (!initialized)
             {
@@ -178,6 +179,8 @@ namespace DungeonBuilder.M0
             Button("confirm", () => { var action = confirm; CloseModal(); action?.Invoke(); });
             Button("cancel", CancelModal);
             Button("legacy", ToggleLegacy);
+            Button("startOver", ReviewStartOver);
+            ui.Q<Button>("startOver").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
             foreach (var label in ui.Query<Label>().ToList())
                 if (!string.IsNullOrEmpty(label.tooltip)) { label.text = Text(label.tooltip); label.tooltip = label.text; }
             foreach (var button in ui.Query<Button>().ToList()) { button.text = Text(button.tooltip); button.tooltip = button.text; }

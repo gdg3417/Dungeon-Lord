@@ -376,6 +376,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var (bench, opened, dungeon) = BeforeARunIsSaved();
             var saved = BuildTimed(bench, dungeon, ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(bench.Path, bench.Files));
             string store = bench.Path + FineStorePaths.DirectorySuffix;
+            var before = FineNativeBootstrap.RecordNames(File.ReadAllBytes(bench.Path), bench.Context);
             var shared = saved.Records.Where(record => File.Exists(System.IO.Path.Combine(store, record.Reference.Name))).ToArray();
             Assert.That(shared, Is.Not.Empty, "The new save uses records of the save on disk.");
             var writer = Writer(bench, opened); // The save was sound when it was opened. It is damaged while the game runs.
@@ -388,7 +389,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(OpenHeld(bench.Path, bench.Files, bench.Context, bench.Profile).IsSuccess, Is.False, "The damaged save does not open.");
             Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
             foreach (var record in shared) CollectionAssert.AreEqual(record.Bytes, File.ReadAllBytes(System.IO.Path.Combine(store, record.Reference.Name)));
-            Assert.That(Directory.GetFiles(store).Length, Is.EqualTo(saved.Records.Count + 1), "Only the records of the save and the session lock are left.");
+            CollectionAssert.AreEquivalent(saved.Records.Select(record => record.Reference.Name).Union(before).Append(FineStorePaths.LockName),
+                Directory.GetFiles(store).Select(System.IO.Path.GetFileName), "Only the records of this save and the one before, and the session lock, are left.");
             CollectionAssert.AreEqual(saved.Document, Reopen(bench).Session.GetCurrentBytes());
         }
 

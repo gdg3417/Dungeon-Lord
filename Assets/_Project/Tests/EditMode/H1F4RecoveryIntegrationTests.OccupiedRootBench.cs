@@ -42,14 +42,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal int Admissions;
             internal FineDetachedForeground.NativeExecution Execution => Dungeon.Core.CaptureNativeExecution();
 
-            internal DetachedCurrentTargetValidationContext NewContext(FineRootLimits rootLimits = null)
+            internal DetachedCurrentTargetValidationContext NewContext(FineRootLimits rootLimits = null, string records = null)
             {
                 var target = new DetachedCurrentTargetValidationContext(Inputs.Compatibility, Fixture.Production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(Inputs.Configuration), Fixture.Profile.Canonical,
                     Inputs.Occupancy, monsterRecovery: Inputs.Monsters);
                 target.BindRecoveryInputs(Inputs);
                 target.BindFineNative(Manifest, contentPricing: Acquisition, removalPolicy: Fixture.RemovalPolicy, floors: Floors, rootLimits: rootLimits ?? FineRootTestLimits.Production);
-                if (Path != null) target.BindFineStore(Path, Files);
+                if (Path != null) target.BindFineStore(Path, Files, records);
                 return target;
             }
 

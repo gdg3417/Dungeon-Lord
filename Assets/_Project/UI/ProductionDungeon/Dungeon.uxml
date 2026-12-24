@@ -178,6 +178,7 @@
         <ui:VisualElement name="displayPopover" class="display-popover">
             <ui:Label tooltip="ui.dungeon.text_size" />
             <ui:VisualElement class="row text-controls"><ui:Button name="small" tooltip="ui.dungeon.text_small" /><ui:Button name="default" tooltip="ui.dungeon.text_default" /><ui:Button name="large" tooltip="ui.dungeon.text_large" /></ui:VisualElement>
+            <ui:Button name="startOver" tooltip="ui.native.start_over" />
             <ui:Button name="closeDisplay" tooltip="ui.dungeon.display.close" />
         </ui:VisualElement>
         <ui:VisualElement name="modal" class="modal">

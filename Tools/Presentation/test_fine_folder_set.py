@@ -153,7 +153,7 @@ class FolderSetTests(unittest.TestCase):
         self.save.write(self.save.document(Reference="AAE="))
         self.assertNotEqual(identity, self.save.verify()["identity"])
 
-    def test_reserved_fallback_files_belong_to_the_set_but_not_to_its_identity(self):
+    def test_older_copies_belong_to_the_set_but_not_to_its_identity(self):
         identity = self.save.verify()["identity"]
         source = (ROOT / "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRecordStore.cs").read_text(encoding="utf-8-sig")
         for value in (tool.PREVIOUS, tool.PREVIOUS_RECEIPT, tool.OPENED_BACKUP, *tool.BACKUP_NAMES):
@@ -168,9 +168,34 @@ class FolderSetTests(unittest.TestCase):
             (backup / member).write_bytes(b"3")
         report = self.save.verify()
         self.assertEqual(identity, report["identity"])
-        self.assertEqual(5, len(report["fallback"]))
+        self.assertEqual(7, len(report["fallback"]))
         (backup / "stranger").write_bytes(b"4")
         self.refused("unknown file")
+
+    def test_copy_takes_the_whole_set_verifies_it_and_never_overwrites(self):
+        name = self.save.path.name
+        (self.folder / (name + tool.PREVIOUS)).write_bytes(b"1")
+        backup = self.folder / (name + tool.OPENED_BACKUP)
+        backup.mkdir()
+        (backup / "document").write_bytes(b"3")
+        (self.folder / "other.json").write_bytes(b"not part of the save")
+        before = self.save.state()
+        target = self.folder / "evidence" / "copy"
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(0, tool.main(["copy", str(self.save.path), str(target)]))
+        report = json.loads(output.getvalue())
+        copied = {path.relative_to(target).as_posix(): path.read_bytes() for path in target.rglob("*") if path.is_file()}
+        self.assertEqual({key: value for key, value in before.items() if key != "other.json" and not key.endswith(tool.LOCK)}, copied)
+        self.assertEqual(len(copied), report["copied_files"])
+        self.assertEqual(self.save.verify()["identity"], report["identity"])
+        self.assertEqual([target / name], tool.native_saves(target))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(1, tool.main(["copy", str(self.save.path), str(target)]), "An existing folder is kept.")
+        self.assertEqual(copied, {path.relative_to(target).as_posix(): path.read_bytes() for path in target.rglob("*") if path.is_file()})
+        (self.save.store / self.save.records["fine.record.template"]).unlink()
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(1, tool.main(["copy", str(self.save.path), str(self.folder / "second")]))
+        self.assertFalse((self.folder / "second").exists(), "An incomplete save is not copied.")
 
     def test_every_missing_or_altered_record_is_refused(self):
         for kind, name in self.save.records.items():

@@ -1,0 +1,96 @@
+using System;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace DungeonBuilder.M0
+{
+    // The recovery screen: a native save does not open, or its dungeon stopped at once. It also works when no dungeon was
+    // ever shown, so it builds its own small panel. Nothing here changes a save without a choice of the player.
+    public sealed partial class ProductionDungeonController
+    {
+        private const string TroublePanel = "nativeTrouble";
+        private NativePlay.Trouble presentedTrouble;
+
+        private void UpdateNativeTrouble()
+        {
+            var trouble = root == null ? null : root.NativeTrouble;
+            if (ReferenceEquals(trouble, presentedTrouble)) return;
+            presentedTrouble = trouble;
+            PresentNativeTrouble(false);
+        }
+
+        private void PresentNativeTrouble(bool confirming)
+        {
+            if (document == null) document = GetComponent<UIDocument>();
+            var ui = document.rootVisualElement;
+            ui.Q(TroublePanel)?.RemoveFromHierarchy();
+            ui.Q("safeRoot").style.display = presentedTrouble == null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (presentedTrouble == null) return;
+            if (root.overlay != null)
+            { root.overlay.enabled = false; if (root.overlay.overlayText != null) root.overlay.overlayText.gameObject.SetActive(false); }
+            document.panelSettings.scale = Mathf.Max(1, Mathf.Min(Screen.width, Screen.height) / presentationPolicy.ReferenceShortSide);
+            var panel = new VisualElement { name = TroublePanel };
+            panel.AddToClassList("modal");
+            panel.style.display = DisplayStyle.Flex;
+            var content = new ScrollView(ScrollViewMode.Vertical);
+            content.AddToClassList("modal-content");
+            panel.Add(content);
+            content.Add(new Label { name = "troubleText", text = confirming ? Text("ui.native.start_over.question") : TroubleText(presentedTrouble) });
+            void Choice(string name, string key, Action action) => content.Add(new Button(action) { name = name, text = Text(key) });
+            if (confirming)
+            {
+                Choice("troubleConfirm", "ui.native.start_over.confirm", () => ChooseTrouble(() => root.StartNewNativeDungeon()));
+                Choice("troubleBack", "ui.native.trouble.back", () => PresentNativeTrouble(false));
+            }
+            else
+            {
+                if (presentedTrouble.Copy != null) Choice("troubleCopy", "ui.native.trouble.use_copy", () => ChooseTrouble(() => root.UseNativeCopy()));
+                Choice("troubleRetry", "ui.native.trouble.retry", () => ChooseTrouble(root.RetryNativePlay));
+                // Only a dungeon that can still be opened is lost here, so only then the player is asked once more.
+                if (presentedTrouble.CanStartOver) Choice("troubleStartOver", "ui.native.start_over", () => {
+                    if (root.Native != null) PresentNativeTrouble(true);
+                    else ChooseTrouble(() => root.StartNewNativeDungeon());
+                });
+            }
+            ui.Add(panel);
+        }
+
+        private void ChooseTrouble(Action action)
+        {
+            action();
+            UpdateNativeTrouble();
+        }
+
+        private string TroubleText(NativePlay.Trouble trouble)
+        {
+            string text = root.NativeMessage(trouble.Reason);
+            if (trouble.CanStartOver && !trouble.DeletionPending && root.Native == null) text = Text("ui.native.trouble.unfinished");
+            if (trouble.Copy == null) return trouble.CanStartOver || trouble.Reason == FineStoreReason.AccessDenied ||
+                trouble.Reason == FineStoreReason.InUse || trouble.Reason == FineStoreReason.DungeonRunning ||
+                trouble.Reason == RecoveryEpisode.ObsoleteDevelopmentSave ? text : text + "\n\n" + Text("ui.native.trouble.no_copy");
+            var saved = DateTimeOffset.FromUnixTimeSeconds(trouble.Copy.Receipt.Wall.Seconds);
+            var age = DateTimeOffset.UtcNow - saved;
+            return text + "\n\n" + Format("ui.native.trouble.copy", saved.LocalDateTime.ToString("g", Culture),
+                Duration(age < TimeSpan.Zero ? TimeSpan.Zero : age));
+        }
+
+        private string Duration(TimeSpan time) =>
+            time.TotalDays >= 1 ? Format("ui.native.away.days", (int)time.TotalDays, time.Hours) :
+            time.TotalHours >= 1 ? Format("ui.native.away.hours", time.Hours, time.Minutes) :
+            time.TotalMinutes >= 1 ? Format("ui.native.away.minutes", time.Minutes, time.Seconds) :
+            Format("ui.native.away.seconds", time.Seconds);
+
+        // The player wants a new dungeon although this one works.
+        private void ReviewStartOver()
+        {
+            if (!IsNative) return;
+            document.rootVisualElement.Q("displayPopover").style.display = DisplayStyle.None;
+            if (fineRoomEditor != null || NativeWaiting) { feedback = "ui.native.leave_edit"; Present(); return; }
+            ShowModal("ui.native.start_over.question", () => {
+                feedback = root.StartNewNativeDungeon() ? "ui.native.start_over.done" : null;
+                CloseSheet(); CloseReplay(); Present();
+            }, "ui.native.start_over.confirm");
+        }
+    }
+}

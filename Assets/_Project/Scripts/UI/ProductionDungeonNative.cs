@@ -96,11 +96,7 @@ namespace DungeonBuilder.M0
         {
             if (away.ClockMovedBack) return Text("ui.native.away.title") + "\n\n" + Text("ui.native.away.clock");
             var changes = away.Changes;
-            var time = TimeSpan.FromSeconds(away.Seconds);
-            string duration = time.TotalDays >= 1 ? Format("ui.native.away.days", (int)time.TotalDays, time.Hours) :
-                time.TotalHours >= 1 ? Format("ui.native.away.hours", time.Hours, time.Minutes) :
-                time.TotalMinutes >= 1 ? Format("ui.native.away.minutes", time.Minutes, time.Seconds) :
-                Format("ui.native.away.seconds", time.Seconds);
+            string duration = Duration(TimeSpan.FromSeconds(away.Seconds));
             return Text("ui.native.away.title") + "\n\n" + string.Join("\n", new[] {
                 Format("ui.native.away.time", duration),
                 Format("ui.native.away.earned", Mana(changes.ManaEarned)),

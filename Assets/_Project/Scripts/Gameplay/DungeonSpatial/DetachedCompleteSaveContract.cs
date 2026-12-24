@@ -50,7 +50,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal DiskRecordResolver FineStoreRecords { get; private set; }
 
         // Bound by the native authority from the save path and file system it owns. A context serves one save.
-        internal void BindFineStore(string savePath, ISpatialMigrationFileSystem files)
+        internal void BindFineStore(string savePath, ISpatialMigrationFileSystem files, string directory = null)
         {
             if (!IsFineNative || FineRootLimits == null) return;
             if (FineStoreRecords != null)
@@ -58,7 +58,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (FineStoreRecords.SavePath != savePath) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
                 return;
             }
-            FineStoreRecords = DiskRecordResolver.For(savePath, files, FineRootLimits.Store);
+            FineStoreRecords = DiskRecordResolver.For(savePath, files, FineRootLimits.Store, directory);
         }
         internal bool IsFineNative => FineRecoveryDigest != null;
         internal int WritableSchema => IsFineNative ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :

@@ -21,6 +21,8 @@ namespace DungeonBuilder.M0
         /// <summary>The published state of the running dungeon. <see cref="Save"/> always belongs to it.</summary>
         internal FineLiveDungeon.Picture NativePicture { get; private set; }
         internal bool IsNativePlay => SaveService?.NativePlay == true;
+        /// <summary>Why the dungeon does not play and what the player can do. The recovery screen shows it.</summary>
+        internal NativePlay.Trouble NativeTrouble { get; private set; }
         private NativePlay.Setup nativeSetup;
 #if UNITY_EDITOR
         private bool editorNativeRequested;
@@ -106,7 +108,32 @@ namespace DungeonBuilder.M0
                     Saves = TimedSaveSettingsLoader.Load(timedSaveJson?.bytes).Settings,
                     Clock = new SimulationClock(rules.tickSeconds, rules.timeRules.detectClockSkewSeconds, utc, monotonic)
                 };
-                if (!OpenNativePlay()) return false;
+                return OpenNativePlay() && ShowOpenedNativePlay();
+            }
+            catch (Exception error) { return FailNativeStart(error); }
+        }
+
+        private bool FailNativeStart(Exception error)
+        {
+            CloseNativePlay(save: false);
+            Native = null; Save = null;
+            Logger.Error("Native start failed: " + error);
+            SetBanner(NativeMessage(NativePlay.NotOpenedReason));
+            return false;
+        }
+
+        // The game follows the dungeon that was just opened: the first one of this start, or one that takes its place.
+        private bool ShowOpenedNativePlay()
+        {
+            try
+            {
+                if (Save != null)
+                {
+                    SetBanner(string.Empty);
+                    SaveService.PublishNativeRuntime(NativePicture.Runtime);
+                    ApplyNativePause();
+                    return true;
+                }
                 _offlineSummaryResolver = new OfflineSummaryResolver(new SystemTimeSource());
                 Telemetry = new TelemetryService(Logger);
                 Kpi = new KpiService();
@@ -124,37 +151,32 @@ namespace DungeonBuilder.M0
 #endif
                 return true;
             }
-            catch (Exception error)
-            {
-                CloseNativePlay(save: false);
-                Save = null;
-                Logger.Error("Native start failed: " + error);
-                SetBanner(NativeMessage(NativePlay.NotOpenedReason));
-                return false;
-            }
+            catch (Exception error) { return FailNativeStart(error); }
         }
 
         private bool OpenNativePlay()
         {
-            Native = NativePlay.Open(nativeSetup, out string reason, out string diagnostic);
-            if (Native == null)
-            {
-                Logger.Error("Native save not opened: " + reason + (diagnostic == null ? string.Empty : "\n" + diagnostic));
-                SetBanner(NativeMessage(reason));
-                return false;
-            }
+            Native = NativePlay.Open(nativeSetup, out var trouble);
+            NativeTrouble = trouble ?? Native.StartTrouble;
+            if (NativeTrouble != null)
+                Logger.Error("Native save " + (Native == null ? "not opened: " : "opened, but it does not play: ") + NativeTrouble.Reason +
+                    (NativeTrouble.Diagnostic == null ? string.Empty : "\n" + NativeTrouble.Diagnostic));
+            if (Native == null) { SetBanner(NativeMessage(NativeTrouble.Reason)); return false; }
+            if (Native.BackupDiagnostic != null) Logger.Warn("No backup of this start: " + Native.BackupDiagnostic);
             NativePicture = Native.Live.Latest;
             return true;
         }
 
         // Every reason has a text for the player: its own, that of the save checks, or the general one.
-        internal string NativeMessage(string reason) =>
-            Content.GetString(reason, null) ?? Content.GetString(Gd66MigrationReasonRegistry.PlayerLocalizationPrefix + reason, null) ??
+        internal string NativeMessage(string reason) => reason == RecoveryEpisode.ObsoleteDevelopmentSave
+            ? Content.GetString("ui.native.obsolete", "ui.native.obsolete") : Content.GetString(reason, null) ?? Content.GetString(Gd66MigrationReasonRegistry.PlayerLocalizationPrefix + reason, null) ??
             Content.GetString(NativePlay.NotOpenedMessageKey, NativePlay.NotOpenedMessageKey);
 
         private void UpdateNativePlay()
         {
             Native.Live.Watch();
+            // Retry worked, so the dungeon that had stopped at its start plays.
+            if (NativeTrouble != null && Native.Live.Status == FineLiveDungeon.State.Running) NativeTrouble = null;
             RefreshNativePicture();
         }
 
@@ -172,14 +194,43 @@ namespace DungeonBuilder.M0
         /// save is opened again from its last saved state.</summary>
         internal void RetryNativePlay()
         {
-            if (Native == null) return;
+            if (Native == null) { ReopenNativePlay(); return; }
             if (Native.Live.Stopped != FineLiveDungeon.StopReason.ThreadFailed) { Native.Live.Retry(); return; }
             var ended = Native;
             ended.Dispose();
             if (!OpenNativePlay()) { Native = ended; return; } // The screen still says that play has stopped, and Retry stays.
-            SetBanner(string.Empty);
-            SaveService.PublishNativeRuntime(NativePicture.Runtime);
-            ApplyNativePause();
+            ShowOpenedNativePlay();
+        }
+
+        /// <summary>The player chose the older copy, which <see cref="NativeTrouble"/> offers.</summary>
+        internal bool UseNativeCopy()
+        {
+            var copy = NativeTrouble?.Copy;
+            if (copy == null) return false;
+            CloseNativePlay(save: false);
+            string reason = NativePlay.UseCopy(nativeSetup, copy, out string diagnostic);
+            return ReopenNativePlay(reason, diagnostic);
+        }
+
+        /// <summary>The player confirmed that the dungeon may be deleted for a new one. A refusal keeps it.</summary>
+        internal bool StartNewNativeDungeon()
+        {
+            if (nativeSetup == null || NativeTrouble != null && !NativeTrouble.CanStartOver) return false;
+            CloseNativePlay(save: NativeTrouble == null);
+            string reason = NativePlay.StartOver(nativeSetup, out string diagnostic);
+            return ReopenNativePlay(reason, diagnostic);
+        }
+
+        // Opens what is there now. When the change before it was refused, that is still the old save.
+        private bool ReopenNativePlay(string refused = null, string diagnostic = null)
+        {
+            bool first = Save == null;
+            if (refused != null) Logger.Error("Native save not changed: " + refused + (diagnostic == null ? string.Empty : "\n" + diagnostic));
+            if (!OpenNativePlay() || !ShowOpenedNativePlay()) return false;
+            if (first) GoHomeStub();
+            // The text about the save that did not open is over now.
+            SetBanner(refused == null ? string.Empty : NativeMessage(refused));
+            return refused == null;
         }
 
         private void ApplyNativePause()

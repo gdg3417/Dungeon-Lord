@@ -96,11 +96,15 @@ An unknown root kind, codec version, record kind or record version is refused. B
 
 **Durability.** A platform whose injected file system cannot provide the H1 durability model refuses before writing any record, with a stable reason code (`fine.store.durability_unavailable`).
 
-**Folder set.** A native save is one unit: `<save>`, `<save>.fine-input.receipt`, `<save>.fine-input.pending` and `<save>.fine-input.prepare` when present, `<save>.deleting` when present, and `<save>.fine-records/` with all its contents. Copy, back up, restore, hash and retain it as a whole, with the game closed. A document with a store from another moment is refused.
+**Folder set.** A native save is one unit: `<save>`, `<save>.fine-input.receipt`, `<save>.fine-input.pending` and `<save>.fine-input.prepare` when present, `<save>.deleting` when present, the two older copies when present (`<save>.previous` with `<save>.previous.receipt`, and `<save>.opened-backup/`), and `<save>.fine-records/` with all its contents. Copy, back up, restore, hash and retain it as a whole, with the game closed. A document with a store from another moment is refused.
 
 **Session lock.** A game session holds `<save>.fine-records/.session.lock` exclusively for as long as the save is open. Open, creation, publication and deletion refuse without it (`fine.store.in_use`). While a dungeon runs on the save, or a thread of it has not ended, open, creation and deletion are refused (`fine.store.dungeon_running`), and the lock stays held even when the session has ended.
 
 **Deletion.** Only a folder set that validates completely, with no outstanding recovery obligation, can be deleted. An interrupted deletion leaves `<save>.deleting`, blocks open and creation at that path, and is finished only by the explicit delete or reset workflow.
+
+**Older copies (activation PR 2, step 6).** Every save first keeps the save that it replaces as `<save>.previous` and `<save>.previous.receipt`. Every successful open writes one complete copy to `<save>.opened-backup/`, and the copy before it stays until the new one is complete. The cleanup keeps the records of the newest and the previous save. A copy that cannot be written never stops a save; the log says so. A copy is offered only when the newest save cannot be opened, only after the full opening check, and is used only when the player chooses it. The files that did not open are first copied to `<save>.refused-<n>/` and stay there. A copy authorizes nothing: it never makes a missing or invalid save valid, and it never permits a deletion.
+
+**Reset by the player (activation PR 2, step 6).** The game can start a new dungeon only over a save that validates completely, over the rest of an interrupted deletion, or over an unfinished creation that never became a save. A save that does not open and has no good copy cannot be replaced from inside the game, and its files are kept. A save of an older schema is refused with its bytes unchanged.
 
 **Schema-24 ordering and identity rules.** `fineRoomPlacements` is ordered by floor and then by assignment id. Every `structuralInvestment` structure id must start with the id of an existing floor followed by `.`. Schema 23 is unchanged.
 

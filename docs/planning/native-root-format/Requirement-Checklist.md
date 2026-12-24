@@ -156,7 +156,7 @@ Sections 2 to 7 list 98 items: 95 done, 1 pending, 2 deferred, none missing.
 | Quarantine clearing | Rev 3, 5.3 | Superseded 2026-12-22, as above | | |
 | Storage tool: protected owner set, one retirement unit, folder-set dependency | Rev 2, 10.5 | Done | `development_storage.py` | Tool `test_native_save_retires_only_as_its_whole_folder_set`, `test_incomplete_native_set_blocks_its_target`, `test_owner_save_folder_set_is_always_protected`, `test_native_dependency_is_pinned_by_its_folder_set_identity` |
 | UAT rules for native saves | Rev 2, 10.5 | Done | UAT document | |
-| Supervisor evidence copies the whole set | Rev 2, 10.5 | Deferred to activation PR 2. The supervisor copies no save today; the UAT rules already apply | | |
+| Supervisor evidence copies the whole set | Rev 2, 10.5 | Done in activation PR 2, step 6. The supervisor checks every native save in its evidence as a whole set, and `fine_folder_set.py copy` copies a set and checks it before and after | `fine_folder_set.py`, `qualification_supervisor.py` | Tool classes `FolderSetTests`, `NativeSaveEvidenceTests` |
 | Other scripts that name the save | Rev 2, 10.5 | Done. None copies or reads a native save | | |
 | Registry and decision log | Rev 2, 12.2 | Done | Both documents | |
 
@@ -416,3 +416,17 @@ Three limits, on purpose:
 - Heat does not fall during an absence. This is the same in the current game.
 - Time beyond the lag limit while the game stays open and in front, for example when the PC sleeps, is neither played nor credited. The approved timed-save rule and the current game (`KnownForegroundStallsAndUnknownClassificationCannotBecomeAbsence`) both say so.
 - Native play cannot start research before step 7. Until then the research part is proved by tests of the shared rule only.
+
+**Progress: step 6 (2026-12-23)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| A1, rule 1: a placement may not close the way | A blocked exit and a blocked doorway trap a party, shown first in a test. Such a placement is now refused with its own text. What was closed before the change does not refuse it, so an older preview save still opens and can be cleared one item at a time | `H1FineAClosedExitOrDoorTrapsAPartyForever`, `H1FineAPlacementThatLocksAdventurersInIsRefused`, `H1FineAnOlderSaveWithAClosedWayOpensAndCanBeCleared` |
+| A2, A3, A5, A6 | Done | `H1F4RecoveryIntegrationTests.TimeAway.cs`, among them `H1FineASaveWhoseNextEventFailsOpensStopped` |
+| Previous-save fallback, with a full backup at each successful open | As in the timed-save design, 9.1. Offered only when the newest save does not open, only after the full opening check, and used only when the player chooses it. The files that did not open are kept | `H1FineTheSaveBeforeAndTheBackupOfTheStartAreCompleteAndOpen`, `H1FineADamagedSaveOffersTheNewestGoodCopyAndOnlyTheChoiceUsesIt`, `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne`, `H1FineARestoreThatIsInterruptedAnywhereCanBeRepeated`, `DamagedSaveIsReplacedByItsCopyWhenThePlayerChooses` |
+| The cleanup of a full record folder also keeps the previous save | Both cleanups keep the records of the newest and the previous save | `FineRecordStoreTests` |
+| F10, reset rules, shared recovery probe, folder-set deletion | A new dungeon replaces only a valid save, the rest of an interrupted deletion, or an unfinished creation. The player is asked first | `H1FineANewDungeonReplacesOnlyAValidSaveOrTheRestOfADeletionOrCreation`, `NewDungeonReplacesTheOldOneAfterAQuestion` |
+| Schema-23 refusal | Own text, bytes unchanged, nothing takes its place | `H1FineASaveOfAnOlderVersionIsKeptAndNothingTakesItsPlace` |
+| Supervisor evidence copies the whole set | Done, see the row above in the table of the tools | Tool classes `FolderSetTests`, `NativeSaveEvidenceTests` |
+
+One limit, on purpose: a save that does not open and has no good copy cannot be replaced from inside the game. The registry forbids deleting a save that nobody can check. Its files stay.

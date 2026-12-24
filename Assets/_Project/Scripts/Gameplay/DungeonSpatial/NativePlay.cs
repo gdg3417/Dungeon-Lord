@@ -39,6 +39,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 RemovalPolicy != null && Floors != null && Manifest != null && StoreLimits != null && Saves != null && FirstRoom != null && Clock != null;
         }
 
+        /// <summary>Why the dungeon does not play, and what the player can do about it.</summary>
+        internal sealed class Trouble
+        {
+            internal string Reason, Diagnostic;
+            /// <summary>An older copy that passed the full opening check. It is only offered, never used by itself.</summary>
+            internal FineSaveCopy Copy;
+            /// <summary>The save is valid, or there is none: only then may a new dungeon take its place.</summary>
+            internal bool CanStartOver;
+            /// <summary>The player has already decided to delete the save, and the game ended before that was finished.</summary>
+            internal bool DeletionPending;
+        }
+
         private readonly Setup setup;
         private readonly ISpatialMigrationFileSystem files;
         private readonly DetachedCurrentTargetValidationContext context;
@@ -56,6 +68,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal FineLiveDungeon Live { get; }
         internal bool IsNew { get; }
+        /// <summary>Set when the save opened, but its dungeon stopped at once.</summary>
+        internal Trouble StartTrouble { get; private set; }
+        /// <summary>Why the backup of this start could not be written. The dungeon plays all the same.</summary>
+        internal string BackupDiagnostic { get; private set; }
         internal string SavePath { get; }
         internal bool IsClosed => closed;
 
@@ -74,7 +90,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// then nothing keeps running and the save is released.</summary>
         internal static NativePlay Open(Setup setup, out string reason, out string diagnostic)
         {
-            reason = diagnostic = null;
+            var play = Open(setup, out var trouble);
+            reason = play == null ? trouble.Reason : null; diagnostic = play == null ? trouble.Diagnostic : null;
+            return play;
+        }
+
+        internal static NativePlay Open(Setup setup, out Trouble trouble)
+        {
+            trouble = null;
+            string reason = null, diagnostic = null, path = null;
+            ISpatialMigrationFileSystem files = null;
             FineStoreSession store = null;
             FineLiveDungeon live = null;
             WindowsSpatialMigrationFileSystem.Patience patience = null;
@@ -84,8 +109,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!IsAllowed(Application.productName, setup.Path)) { reason = NotAllowedReason; return null; }
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(setup.Path);
                 if (!preflight.IsSupported) { reason = preflight.Reason ?? NotOpenedReason; return null; }
-                string path = preflight.QualifiedActiveSavePath;
-                var files = preflight.FileSystem;
+                path = preflight.QualifiedActiveSavePath;
+                files = preflight.FileSystem;
                 // Timed saves have their own retries, so this ends directly before play starts.
                 patience = (files as WindowsSpatialMigrationFileSystem)?.BePatient(setup.Saves.AccessAttempts, setup.Saves.AccessRetryMilliseconds);
                 store = FineStoreSession.Acquire(path, files);
@@ -101,9 +126,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var context = NewContext(setup, path, files);
                 var opened = DetachedCanonicalWriteAuthority.OpenFineBootstrap(path, files, context, setup.Limits, store);
                 if (!opened.IsSuccess) { reason = opened.Reason ?? NotOpenedReason; return null; }
-                live = opened.Session.NativeFineContinuation.BeginLive(setup.Saves, setup.Clock, () => patience?.Dispose());
+                string backup = null;
+                Trouble stopped = null;
+                live = opened.Session.NativeFineContinuation.BeginLive(setup.Saves, setup.Clock, (dungeon, document, receipt, records) =>
+                {
+                    // A dungeon that cannot go on is no good copy. The one before it stays, and is offered instead.
+                    if (dungeon.Stopped != FineLiveDungeon.StopReason.None)
+                        stopped = new Trouble { Reason = dungeon.StopMessageKey, Diagnostic = dungeon.Diagnostic, CanStartOver = true,
+                            Copy = FindCopy(setup, path, files, document) };
+                    else backup = BackUp(setup, path, files, store, document, receipt, records);
+                    patience?.Dispose();
+                });
                 if (live == null) { reason = NotOpenedReason; return null; }
-                var play = new NativePlay(setup, path, files, context, store, live, isNew);
+                var play = new NativePlay(setup, path, files, context, store, live, isNew) { BackupDiagnostic = backup, StartTrouble = stopped };
                 live = null; store = null; // Both belong to the open save from here on.
                 return play;
             }
@@ -113,15 +148,113 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             finally
             {
                 live?.Dispose();
+                if (reason != null)
+                {
+                    Refused(patience, ref reason, ref diagnostic);
+                    trouble = new Trouble { Reason = reason, Diagnostic = diagnostic };
+                    if (store != null) Examine(trouble, setup, path, files);
+                }
                 store?.Dispose();
                 patience?.Dispose();
-                // The code below only knows that something did not work. The player can do more with the cause.
-                if (reason != null && patience?.Refusal != null)
-                {
-                    diagnostic = "Refused by Windows: " + patience.Refusal + ". First reason: " + reason + (diagnostic == null ? "" : "\n" + diagnostic);
-                    reason = FineStoreReason.AccessDenied;
-                }
             }
+        }
+
+        // The code below only knows that something did not work. The player can do more with the cause.
+        private static void Refused(WindowsSpatialMigrationFileSystem.Patience patience, ref string reason, ref string diagnostic)
+        {
+            if (patience?.Refusal == null) return;
+            diagnostic = "Refused by Windows: " + patience.Refusal + ". First reason: " + reason + (diagnostic == null ? "" : "\n" + diagnostic);
+            reason = FineStoreReason.AccessDenied;
+        }
+
+        // What the player can do about a save that does not open. When only Windows refuses it now, or when it belongs to an
+        // older version of the game, nothing is wrong with it, so nothing takes its place.
+        private static void Examine(Trouble trouble, Setup setup, string path, ISpatialMigrationFileSystem files)
+        {
+            if (trouble.Reason == FineStoreReason.AccessDenied || trouble.Reason == RecoveryEpisode.ObsoleteDevelopmentSave) return;
+            trouble.DeletionPending = trouble.Reason == FineStoreReason.DeletionPending;
+            trouble.CanStartOver = trouble.DeletionPending || ExactCompleteSaveAtomicPersistence.IsUnfinishedFineCreation(path, files,
+                setup.Limits.Canonical.Serialized.MaximumCollectionRecords);
+            if (!trouble.CanStartOver) trouble.Copy = FindCopy(setup, path, files, null);
+        }
+
+        // The save before the newest one comes first: it is seconds old. The backup is from the last start of the game.
+        private static FineSaveCopy FindCopy(Setup setup, string path, ISpatialMigrationFileSystem files, byte[] not)
+        {
+            if (!(files is IFineStoreFileSystem store)) return null;
+            foreach (var kind in new[] { FineSaveCopy.Source.Previous, FineSaveCopy.Source.OpenedBackup })
+            {
+                var copy = ExactCompleteSaveAtomicPersistence.ReadFineCopy(path, store, kind);
+                if (copy != null && (not == null || !copy.Document.AsSpan().SequenceEqual(not)) && DetachedCanonicalWriteAuthority.OpensFineCopy(
+                    NewContext(setup, path, files, copy.RecordDirectory), setup.Limits, copy)) return copy;
+            }
+            return null;
+        }
+
+        private static string BackUp(Setup setup, string path, ISpatialMigrationFileSystem files, FineStoreSession store, byte[] document,
+            FineAcceptedInputReceipt receipt, System.Collections.Generic.IReadOnlyCollection<string> records)
+        {
+            try
+            {
+                ExactCompleteSaveAtomicPersistence.KeepOpenedBackup(path, (IFineStoreFileSystem)files, store, document, receipt, records,
+                    setup.StoreLimits.StoreFiles);
+                return null;
+            }
+            // The save itself is fine, so a backup that does not work never keeps the player out.
+            catch (Exception error) { return error.ToString(); }
+        }
+
+        /// <summary>Puts the copy that the player chose in the place of the save that does not open, and keeps that save. The
+        /// copy is checked again first. Null when it worked; the dungeon is opened afterwards as usual.</summary>
+        internal static string UseCopy(Setup setup, FineSaveCopy chosen, out string diagnostic) => WhileClosed(setup, out diagnostic, (path, files, store) =>
+        {
+            var copy = ExactCompleteSaveAtomicPersistence.ReadFineCopy(path, files, chosen.Kind);
+            if (copy == null || !copy.Document.AsSpan().SequenceEqual(chosen.Document) || !DetachedCanonicalWriteAuthority.OpensFineCopy(
+                NewContext(setup, path, files, copy.RecordDirectory), setup.Limits, copy)) return NotOpenedReason;
+            ExactCompleteSaveAtomicPersistence.RestoreFineCopy(path, files, store, copy, setup.Limits.Canonical.Serialized.MaximumCollectionRecords);
+            return null;
+        });
+
+        /// <summary>Deletes the save for a new dungeon, as the player confirmed: a valid save with its older copies, the rest of
+        /// a deletion that was interrupted, or a creation that never finished. Anything else is refused and kept.</summary>
+        internal static string StartOver(Setup setup, out string diagnostic) => WhileClosed(setup, out diagnostic, (path, files, store) =>
+        {
+            int evidence = setup.Limits.Canonical.Serialized.MaximumCollectionRecords;
+            string reason = null;
+            if (files.Exists(FineStorePaths.Tombstone(path)))
+                reason = DetachedCanonicalWriteAuthority.ResumeFineFolderSetDeletion(path, files, setup.StoreLimits, setup.Limits, store);
+            else if (ExactCompleteSaveAtomicPersistence.IsUnfinishedFineCreation(path, files, evidence))
+                ExactCompleteSaveAtomicPersistence.DiscardUnfinishedFineCreation(path, files, store, evidence);
+            else reason = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, files, NewContext(setup, path, files), setup.Limits, store);
+            if (reason != null) return reason;
+            // A draft names the layout it belongs to, so one that cannot be deleted now is never applied to the new dungeon.
+            foreach (string draft in new[] { ".fine-starter-draft", ".fine-room-content-draft", ".fine-floor-layout-draft" })
+                new FileDungeonDraftStore(path + draft, files, setup.Limits, null, null).Delete(null);
+            return null;
+        });
+
+        private static string WhileClosed(Setup setup, out string diagnostic, Func<string, IFineStoreFileSystem, FineStoreSession, string> action)
+        {
+            diagnostic = null;
+            string reason;
+            WindowsSpatialMigrationFileSystem.Patience patience = null;
+            FineStoreSession store = null;
+            try
+            {
+                if (setup?.IsComplete != true) return RecoveryEpisode.ContextMismatch;
+                if (!IsAllowed(Application.productName, setup.Path)) return NotAllowedReason;
+                var preflight = SpatialMigrationFileSystemSelector.Evaluate(setup.Path);
+                if (!preflight.IsSupported) return preflight.Reason ?? NotOpenedReason;
+                if (!(preflight.FileSystem is IFineStoreFileSystem files)) return FineStoreReason.DurabilityUnavailable;
+                patience = (files as WindowsSpatialMigrationFileSystem)?.BePatient(setup.Saves.AccessAttempts, setup.Saves.AccessRetryMilliseconds);
+                store = FineStoreSession.Acquire(preflight.QualifiedActiveSavePath, files);
+                reason = action(preflight.QualifiedActiveSavePath, files, store);
+            }
+            catch (FineStoreException error) { reason = error.Reason; diagnostic = error.ToString(); }
+            catch (Exception error) { reason = NotOpenedReason; diagnostic = error.ToString(); }
+            finally { store?.Dispose(); patience?.Dispose(); }
+            if (reason != null) Refused(patience, ref reason, ref diagnostic);
+            return reason;
         }
 
         /// <summary>The fingerprints of the save that this closed save would become after so much play, for comparing one
@@ -142,7 +275,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        private static DetachedCurrentTargetValidationContext NewContext(Setup setup, string path, ISpatialMigrationFileSystem files)
+        private static DetachedCurrentTargetValidationContext NewContext(Setup setup, string path, ISpatialMigrationFileSystem files,
+            string recordDirectory = null)
         {
             var inputs = setup.Inputs;
             var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, setup.Production,
@@ -151,7 +285,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             context.BindRecoveryInputs(inputs);
             context.BindFineNative(setup.Manifest, contentPricing: setup.Acquisition, removalPolicy: setup.RemovalPolicy, floors: setup.Floors,
                 rootLimits: new FineRootLimits(setup.StoreLimits, FineCodecBounds.From(setup.StoreLimits, setup.Limits)));
-            context.BindFineStore(path, files);
+            context.BindFineStore(path, files, recordDirectory);
             return context;
         }
 

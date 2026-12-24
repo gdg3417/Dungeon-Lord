@@ -312,6 +312,7 @@ The [code review of 2026-12-22](Code-Review-Fixes-2026-12-22.md) added fixes to 
 4. **Never automatic.** The fallback is offered only when the newest save cannot be opened, and only a copy that passes the full opening check is offered: the previous save first, then the backup. The refused files are kept.
 5. **Honest message.** An older save can lack a confirmed player action. The player is told that recent play, including building, may be missing, and how old the copy is.
 6. **Names are reserved now.** PR 1 makes the folder-set tool and the deletion primitive know these names. PR 1 does not write the files.
+7. **Built in activation PR 2, step 6.** While a backup is replaced, its next files are named `document.next` and `receipt.next`. If the previous save cannot be kept, the new save still goes on, because stopping it would lose more. The files of a save that did not open are kept in `<save>.refused-<n>/`.
 
 ### 9.2 Public-release blocker, beside P2
 

@@ -346,7 +346,13 @@ namespace DungeonBuilder.M0
         public bool TryDeleteSaveFromDevPanel(out string banner)
         {
             banner = string.Empty;
-            if (SaveService == null || IsNativePlay) return false;
+            if (IsNativePlay)
+            {
+                bool started = StartNewNativeDungeon();
+                banner = BannerMessage;
+                return started;
+            }
+            if (SaveService == null) return false;
             bool quiesce = CanonicalMvpRouteProjection.IsCanonical(Save);
             bool deleted = SaveService.DeleteSave(out banner);
             if (quiesce) QuiesceAfterExplicitSaveDelete();

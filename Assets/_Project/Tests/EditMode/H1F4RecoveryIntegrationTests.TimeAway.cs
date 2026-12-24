@@ -461,7 +461,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var bench = OccupiedRootBench.Build(single: true);
             var opened = Reopen(bench);
             int told = 0;
-            var live = opened.Session.NativeFineContinuation.BeginLive(TimedSettings(interval: 60, unsaved: 120), new LiveClock(1).Clock(), () => told++);
+            var live = opened.Session.NativeFineContinuation.BeginLive(TimedSettings(interval: 60, unsaved: 120), new LiveClock(1).Clock(),
+                (dungeon, document, receipt, records) => told++);
             liveDungeons.Add(live);
             Assert.That(told, Is.EqualTo(1));
             Assert.That(live.Close(), Is.True, live.Diagnostic);
@@ -550,7 +551,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Release(bench.Path);
             string directory = Path.GetDirectoryName(bench.Path);
             var disk = DirectoryState(directory);
-            string[] held = disk.Keys.Select(name => Path.Combine(directory, name)).ToArray();
+            // The older copy and its own records are not needed to open the save.
+            var records = FineNativeBootstrap.RecordNames(File.ReadAllBytes(bench.Path), bench.NewContext());
+            bool Needed(string name) => FineStorePaths.IsDigestName(Path.GetFileName(name)) ? records.Contains(Path.GetFileName(name)) :
+                !Path.GetFileName(name).Contains(".previous");
+            string[] held = disk.Keys.Where(Needed).Select(name => Path.Combine(directory, name)).ToArray();
             Assert.That(held.Length, Is.GreaterThan(3));
             NativePlay.Setup Setup() => PreviewSetup(bench, new LiveClock(0) { WallSeconds = 5000 });
             int refused = 0;
@@ -569,9 +574,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 foreach (var pair in disk) CollectionAssert.AreEqual(pair.Value, now[pair.Key], pair.Key);
             }
             Assert.That(refused, Is.EqualTo(held.Length));
-            foreach (string file in new[] { bench.Path, held.First(name => name != bench.Path) })
+            string[] copies = disk.Keys.Where(name => !Needed(name)).Select(name => Path.Combine(directory, name)).ToArray();
+            Assert.That(copies.Length, Is.GreaterThan(1));
+            foreach (string file in copies.Append(bench.Path).Append(held.First(name => name != bench.Path)))
             {
-                var play = HeldFor(file, FileShare.None, 250, () => OpenPreview(Setup()));
+                // A held copy never keeps the player out, however long it is held.
+                var play = HeldFor(file, FileShare.None, copies.Contains(file) ? -1 : 250, () => OpenPreview(Setup()));
                 Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
                 Release(bench.Path);
                 RestoreDirectory(directory, disk);
