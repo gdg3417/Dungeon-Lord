@@ -92,6 +92,7 @@ namespace DungeonBuilder.M0
             try
             {
                 SaveService.BeginNativePlay();
+                SaveService.NativeBuilding = () => Native == null ? null : Native.Building(NativePicture);
                 var rules = recoveryRuntimeInputs.Bootstrap;
                 ITimeSource utc = new SystemTimeSource();
                 Func<double> monotonic = null;

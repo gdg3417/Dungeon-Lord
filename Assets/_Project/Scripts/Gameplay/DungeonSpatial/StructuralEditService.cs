@@ -131,7 +131,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     request.Anchor = new TileCoordinate((int)x, (int)y); result.ExaminedAnchorCount++;
                     var preview = Preview(current, request, context.Production, context.Compatibility,
-                        context.Configuration, context.Limits.Canonical);
+                        context.Configuration, context.SpatialLimits);
                     if (preview.IsValid && context.Validate(preview.DetachedCandidate)) anchors.Add(request.Anchor);
                 }
             result.ValidAnchors = anchors.ToArray(); return result;

@@ -273,9 +273,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test, Timeout(840000)]
-        public void H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave()
+        public void H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave([Values("a visit", "rooms built")] string what)
         {
             var (bench, opened, dungeon) = BeforeARunIsSaved();
+            if (what == "rooms built") dungeon = BuildOnBothFloors(bench, dungeon);
             string directory = System.IO.Path.GetDirectoryName(bench.Path);
             byte[] old = opened.Session.GetCurrentBytes();
             var before = DirectoryState(directory);
@@ -806,7 +807,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Again();
 
             // In a preview, with another preview and an action waiting behind it.
-            var broken = new FineLiveDungeon.PreviewRequest(new FineRoomContentIntent[] { null });
+            var broken = new FineLiveDungeon.PreviewRequest(new DungeonDraftCommand[] { null });
             FineLiveDungeon.PreviewRequest second;
             lock (gate)
             {

@@ -31,6 +31,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal SaveData Runtime;
             internal string Layout;
             internal IReadOnlyList<FineNativeRoomContent.Placement> Placements;
+            internal StructuralInvestmentRecord[] Investment;
             internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints;
             // The latest absence that the player is told about. A new one is a new object.
             internal AwayReport Away;
@@ -86,18 +87,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal sealed class PreviewRequest
         {
-            internal readonly FineRoomContentIntent[] Changes;
+            internal readonly DungeonDraftCommand[] Changes;
             private int done;
 
-            internal PreviewRequest(FineRoomContentIntent[] changes) { Changes = changes; }
+            internal PreviewRequest(DungeonDraftCommand[] changes) { Changes = changes; }
             internal bool Done => Volatile.Read(ref done) != 0;
             /// <summary>The dungeon after the last change, and what each change costs.</summary>
             internal FineNativeRoomContent.Effect Effect { get; private set; }
             internal Economy.StructuralEconomyPreview[] Quotes { get; private set; }
             internal string Reason { get; private set; }
+            /// <summary>What still keeps the draft from being saved, although it could be calculated.</summary>
+            internal string Obstacle { get; private set; }
 
-            internal void Answer(FineNativeRoomContent.Effect[] effects, string reason)
+            internal void Answer(FineNativeRoomContent.Effect[] effects, string reason, string obstacle = null)
             {
+                Obstacle = obstacle;
                 Effect = effects?[effects.Length - 1]; Quotes = effects?.Select(effect => effect.Quote).ToArray();
                 Reason = reason; Volatile.Write(ref done, 1);
             }
@@ -323,7 +327,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         };
 
         /// <summary>What these room changes would do now, one after another. Nothing is changed or saved.</summary>
-        internal PreviewRequest Preview(params FineRoomContentIntent[] changes)
+        internal PreviewRequest Preview(params FineRoomContentIntent[] changes) =>
+            Preview(changes?.Select((change, index) => change.Command(index + 1L)).ToArray());
+
+        /// <summary>The same for a whole draft, building included.</summary>
+        internal PreviewRequest Preview(DungeonDraftCommand[] changes)
         {
             if (changes == null || changes.Length == 0) throw new ArgumentException(TransactionalDungeonDraft.InvalidReason);
             var request = new PreviewRequest(changes.Select(change => change.Copy()).ToArray());
@@ -544,7 +552,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private void Answer(PreviewRequest request)
         {
-            try { request.Answer(running.PreviewRoomContent(request.Changes), null); }
+            try { var effects = running.PreviewDraft(request.Changes, out string obstacle); request.Answer(effects, null, obstacle); }
             catch (Exception error) when (IsRefusal(error)) { request.Answer(null, error.Message); }
         }
 
@@ -795,7 +803,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 At = running.Core.ProcessedThrough, OccupiedFloors = running.Core.ObserveOccupiedFloors(),
                 Walking = running.Core.ObserveMonstersOnTheirWay(),
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
-                Placements = before?.Placements, Footprints = before?.Footprints, Away = away
+                Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away
             };
             if (panels)
             {
@@ -810,6 +818,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 next.Layout = running.Layout();
                 next.Placements = running.Placements;
+                next.Investment = running.Investment;
                 next.Footprints = running.Footprints;
                 layoutChanged = false;
             }

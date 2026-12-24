@@ -48,7 +48,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (restored.Starter == null || Identity(restored.Template, context.Limits.Serialized) == Identity(running.Template, context.Limits.Serialized));
         }
 
-        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission, Research }
+        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission, Research, FloorClosing }
 
         // The dungeon in memory. One thread owns an instance; a copy shares nothing that either side changes.
         internal sealed class RunningDungeon
@@ -70,6 +70,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal IReadOnlyList<FineNativeRoomContent.Placement> Placements =>
                 state.Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>();
             internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints => state.Content?.Footprints;
+            internal StructuralInvestmentRecord[] Investment => state.Starter?.Investment ?? Array.Empty<StructuralInvestmentRecord>();
             internal string Layout() => LayoutIdentity(state.Primary(), context.Limits.Serialized);
 
             internal RunningDungeon Copy() => new RunningDungeon(state.Copy(), context, id);
@@ -125,6 +126,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     case PlayerActionKind.FloorLayout: state.BuildFloorLayout(journal); break;
                     case PlayerActionKind.FloorShell: state.ConstructFloorShell(); break;
                     case PlayerActionKind.FloorActivation: state.ActivateFloorTwo(); break;
+                    case PlayerActionKind.FloorClosing: state.CloseFloorTwo(); break;
                     case PlayerActionKind.ManualAdmission:
                         if (!Core.HasNativeLayout) state.EnsureNativeLayout(validated(), VisitorOrigin());
                         Core.AdmitManual(VisitorOrigin());
@@ -140,6 +142,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 var trial = state.Copy();
                 return trial.EditRoom(changes.Select(change => change.Copy()));
+            }
+
+            // What a whole draft would do now, building included. Nothing is changed.
+            internal FineNativeRoomContent.Effect[] PreviewDraft(DungeonDraftCommand[] draft, out string obstacle)
+            {
+                if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
+                return state.Copy().Edit(draft.Select(command => command.Copy()).ToArray(), out obstacle);
             }
 
             // Step 1 of a timed save (design, 3.2): encode this exact state, reload it from its bytes, require the

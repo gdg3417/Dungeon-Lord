@@ -92,7 +92,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var request = new StructuralMovementRequest { FloorInstanceId = floorInstanceId, RoomInstanceId = roomInstanceId };
             var initial = new StructuralEditPreview();
             if (!TryContext(current, request, context.Production, context.Compatibility, context.Configuration,
-                    context.Limits.Canonical, initial, out _, out var floor, out var definition,
+                    context.SpatialLimits, initial, out _, out var floor, out var definition,
                     out var workload, out var path, out int targetIndex))
             { result.Reason = initial.ReasonCodes.FirstOrDefault(); return result; }
             var bounds = definition.Bounds;
@@ -109,7 +109,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     result.ExaminedAnchorCount++;
                     request.Anchor = anchor;
                     var preview = PreviewMovement(current, request, context.Production, context.Compatibility,
-                        context.Configuration, context.Limits.Canonical);
+                        context.Configuration, context.SpatialLimits);
                     if (preview.IsValid && context.Validate(preview.DetachedCandidate)) anchors.Add(anchor);
                 }
             result.ValidAnchors = anchors.ToArray();

@@ -62,13 +62,16 @@ namespace DungeonBuilder.M0
                     feedback = "ui.dungeon.committed";
                 }
                 else { fineRoomEditor.ResumeAfterFailure(); feedback = fineRoomEditor.Reason; }
+                // The next answer tells whether the draft goes on with its rooms.
                 RebuildFloor(false); Present();
             }
             if (fineRoomEditor?.Poll() == true)
             {
                 bool review = fineReviewing;
                 fineReviewing = false;
-                if (fineRoomEditor.Reason != null) feedback = fineRoomEditor.Reason;
+                if (!fineRoomEditor.IsComplete) OpenNativeBuilding();
+                if (IsEditing) PresentBuildingAnswer();
+                else if (fineRoomEditor.Reason != null) feedback = fineRoomEditor.Reason;
                 else if (fineRoomEditor.Proposal != null)
                     feedback = fineRoomEditor.Proposal is FineRoomRosterIntent roster && roster.Purchases.Length + roster.Transfers.Length == 0
                         ? roster.Advances.Length > 0 ? "ui.dungeon.fine.upgrade_review" : RetireReviewKey : "ui.dungeon.content.preview";
@@ -76,7 +79,8 @@ namespace DungeonBuilder.M0
                 Present();
                 if (review && fineRoomEditor.Reason == null) ShowFineRoomReview();
             }
-            if (fineRoomEditor != null && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
+            if (EditsFineContents && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
+            KeepBuildingDraft();
             UpdateNativeFloors();
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
             var away = root.NativePicture?.Away;
@@ -190,7 +194,7 @@ namespace DungeonBuilder.M0
             feedback = fineRoomEditor.Reason ?? "ui.dungeon.fine.select_room";
             if (fineRoomEditor.Changes.Count > 0)
             {
-                selectedFloor = fineRoomEditor.Changes[fineRoomEditor.Changes.Count - 1].FloorInstanceId;
+                selectedFloor = fineRoomEditor.LastFloor;
                 feedback = "ui.dungeon.content.confirmed";
             }
             Present();
@@ -198,6 +202,8 @@ namespace DungeonBuilder.M0
 
         private void CloseFineRoomEditor()
         {
+            draft = null; buildingObstacle = null;
+            CloseSheet();
             ClearFineSelection();
             fineRoomEditor = null;
             fineReviewing = false;
@@ -386,7 +392,7 @@ namespace DungeonBuilder.M0
             ui.Q("editActions").style.display = DisplayStyle.Flex;
             ui.Q<Button>("discard").SetEnabled(!saving);
             ui.Q("replayRun").style.display = DisplayStyle.None;
-            ui.Q("renovateRoutes").style.display = DisplayStyle.None;
+            ui.Q<Button>("roomsCategory").EnableInClassList("selected-floor", false);
             ui.Q("roomContentPanel").style.display = DisplayStyle.Flex;
             ui.Q("contentBrowserSelector").style.display = DisplayStyle.None;
             ui.Q("contentPlacementActions").style.display = editable && (proposal != null || fineRoomEditor.Changes.Count > 0)
@@ -507,7 +513,8 @@ namespace DungeonBuilder.M0
         }
 
         private bool CanSaveFineRoom => fineRoomEditor.Changes.Count > 0 && fineRoomEditor.Proposal == null && !fineRoomEditor.Calculating &&
-            !fineRoomEditor.Unreadable && CanActNative;
+            !fineRoomEditor.Unreadable && fineRoomEditor.MayBeSaved && CanActNative &&
+            (!IsEditing || draft.Durability == DraftDurability.Acknowledged && !UnfinishedGeometry && corridorRenovationBlocker == null);
 
         // Play went on since the last quote, so the review shows what the changes cost now.
         private void ReviewFineRoomSave()
@@ -530,6 +537,7 @@ namespace DungeonBuilder.M0
         private bool CommitFineRoomEdit()
         {
             if (!CanSaveFineRoom) return false;
+            if (IsEditing) { draft = null; CloseSheet(); RebuildFloor(false); }
             var action = fineRoomEditor.Save(new GateEvaluationInput(RestrictedActionType.Purchase, root.IsOnline, root.VerificationPending));
             Present();
             return action != null && action.State != FineLiveDungeon.ActionState.Refused;
@@ -547,14 +555,13 @@ namespace DungeonBuilder.M0
         // Parts of the game that the preview does not have yet are not offered.
         private void PresentNativeLimits()
         {
-            if (!IsNative) return;
             var ui = document.rootVisualElement;
-            foreach (string name in new[] { "deactivateFloor", "renovateRoutes" })
-                ui.Q(name).style.display = DisplayStyle.None;
+            foreach (string name in new[] { "undoBuilding", "removeRoom" }) ui.Q(name).style.display = DisplayStyle.None;
+            if (!IsNative) return;
+            PresentNativeBuilding(ui);
             PresentNativeFloors(ui);
             if (nativeAction != null) ui.Q<Button>("buildFirstRoom").SetEnabled(false);
             ui.Q<Button>("edit").SetEnabled(CanActNative);
-            ui.Q("roomsCategory").style.display = DisplayStyle.None;
             bool stopped = NativeStopKey != null;
             if (stopped || NativeWaiting) status.style.display = DisplayStyle.Flex;
             ui.Q<Button>("retry").style.display = stopped ? DisplayStyle.Flex : DisplayStyle.None;

@@ -23,6 +23,8 @@ namespace DungeonBuilder.M0
             if (_canonicalSession != null) throw new InvalidOperationException(RecoveryEpisode.Invalid);
             NativePlay = true;
         }
+        /// <summary>What the building rules need to know of the running dungeon: what it owns, and which hallways were rebuilt.</summary>
+        internal Func<NativePlay.BuildingState> NativeBuilding { get; set; }
         internal void PublishNativeRuntime(SaveData runtime)
         {
             if (!NativePlay) throw new InvalidOperationException(RecoveryEpisode.Invalid);

@@ -38,6 +38,7 @@ namespace DungeonBuilder.M0
 
         public void OpenRooms()
         {
+            if (EditsFineContents && !OpenNativeBuilding()) return;
             if (!HasCanonicalRuntime() || !IsEditing) return;
             CloseSheet(); detailsCollapsed = false; feedback = NeedsStarterSetup ? "ui.dungeon.construction.starter_required" : "ui.dungeon.construction.choose_room"; Present();
         }
@@ -296,8 +297,9 @@ namespace DungeonBuilder.M0
             var availableRooms = ConstructionRooms();
             var floor = IsEditing ? DraftSelectedFloor() : null;
             bool canInsertRoom = CanAuthorRoutes && !IsAuthoringRoute && constructionRequest == null &&
-                floor?.ActivationState == FloorActivationState.Active &&
-                (floor.Layout.Rooms.Length >= 2 || draft.IsRebuildingFloor(selectedFloor));
+                // The automatic place at the end does not know hallways that were drawn, and native floors have only those.
+                (IsNative ? floor != null : floor?.ActivationState == FloorActivationState.Active &&
+                (floor.Layout.Rooms.Length >= 2 || draft.IsRebuildingFloor(selectedFloor)));
             var previewLimits = new SpatialValidationWorkloadLimits(root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles);
             var footprints = availableRooms.Select(room => room.TryResolveGrossTiles(new TileCoordinate(0,0),room.AllowedOrientations.First(),previewLimits,out var footprint)
                 ? footprint.OccupiedTiles : Array.Empty<TileCoordinate>()).ToArray();

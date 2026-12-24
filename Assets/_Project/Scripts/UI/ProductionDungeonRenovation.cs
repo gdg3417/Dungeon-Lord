@@ -44,10 +44,11 @@ namespace DungeonBuilder.M0
 
         private bool CanRelocateStructures => IsEditing && draft.Durability == DraftDurability.Acknowledged &&
             renderState?.Floors.Any(floor => floor.FloorInstanceId == selectedFloor &&
-                floor.ActivationState == FloorActivationState.Active) == true;
+                (IsNative || floor.ActivationState == FloorActivationState.Active)) == true;
 
         private void OpenRenovation()
         {
+            if (EditsFineContents && !OpenNativeBuilding()) return;
             if (!CanRelocateStructures) return;
             EnterRenovation();
             ShowRenovationMap();
@@ -120,7 +121,8 @@ namespace DungeonBuilder.M0
                     routeStart = nextNode;
             }
             feedback = command.Kind == StructuralRouteRenovationKind.MoveStructure
-                ? "ui.dungeon.route.structure_moved" : command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
+                ? "ui.dungeon.route.structure_moved" : command.Kind == StructuralRouteRenovationKind.RemoveRoom
+                ? "ui.dungeon.route.room_removed" : command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
                 ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.connection_accepted";
             RebuildFloor(false);
             Present();
@@ -198,6 +200,7 @@ namespace DungeonBuilder.M0
 
         private void ConnectSuggestedRoute(string from, string to)
         {
+            if (IsNative && !FreeForConnection(from, to)) { Present(); return; }
             var intent = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
                 FloorInstanceId = selectedFloor, SourceNodeId = from, DestinationNodeId = to };
             var geometry = root.SaveService.SuggestRenovation(root.Save, draft, intent);
@@ -339,7 +342,8 @@ namespace DungeonBuilder.M0
                 pickingMove || pickingBranch || pickingContentDestination || corridorIntent != null)
                 return false;
             var position = viewport.ScreenToWorld(point);
-            draggedMonster = world.MonsterSpriteAt(position, out var spriteAnchor);
+            var spriteAnchor = Vector2.zero;
+            draggedMonster = IsNative ? null : world.MonsterSpriteAt(position, out spriteAnchor);
             if (draggedMonster != null) grabOffset = position - spriteAnchor;
             else
             {
@@ -755,7 +759,8 @@ namespace DungeonBuilder.M0
             var original = CommittedSelectedFloor()?.Layout.Edges.SingleOrDefault(value => value.EdgeId == renovationIntent?.TargetId);
             ShowRouteAction(retireAction, original?.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
             ShowRouteAction(returnCorridorContentAction, root.SaveService.CanReturnDisplacedCorridorContent(item));
-            ShowRouteAction(moveCorridorContentAction, item != null);
+            // Native play knows places inside a tile: the item goes to storage and is placed again exactly where the player wants it.
+            ShowRouteAction(moveCorridorContentAction, item != null && !IsNative);
             ShowRouteAction(cancelCorridorDispositionAction, ActiveCorridorDisposition != null);
             ShowRouteAction(nextCorridorContentAction, displacedCorridorContents.Count(value => value.FloorInstanceId == selectedFloor) > 1);
         }

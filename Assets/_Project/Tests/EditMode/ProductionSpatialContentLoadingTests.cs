@@ -622,8 +622,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 5,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 5,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNativeBuilding.cs"] = 1, // Building rooms, approved as step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNativeFloors.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonResearch.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs"] = 6,

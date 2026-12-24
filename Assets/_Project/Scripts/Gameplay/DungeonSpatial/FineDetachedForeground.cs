@@ -1099,10 +1099,38 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (revised.Length != openFloors.Length + 1 || revised[revised.Length - 1].Floor != floor)
                     throw new InvalidOperationException(Invalid);
                 placements = InOrder(addresses);
+                int opened = openFloors.Length;
                 openFloors = openFloors.Append(revised[revised.Length - 1]).ToArray();
-                next.VacancyEpisodes = next.VacancyEpisodes.Append(0L).ToArray();
-                next.ConditionRevisions = next.ConditionRevisions.Append(0L).ToArray();
-                next.Maintained = next.Maintained.Append((-1L, -1L, -1L)).ToArray();
+                if (opened < next.VacancyEpisodes.Length)
+                    // It was open before and keeps its counters. Its monsters may need healing again.
+                    next.ConditionRevisions[opened] = checked(next.ConditionRevisions[opened] + 1);
+                else
+                {
+                    next.VacancyEpisodes = next.VacancyEpisodes.Append(0L).ToArray();
+                    next.ConditionRevisions = next.ConditionRevisions.Append(0L).ToArray();
+                    next.Maintained = next.Maintained.Append((-1L, -1L, -1L)).ToArray();
+                }
+            }
+            confirmed = next;
+        }
+
+        // The deepest open floor closes. The next party no longer goes there. A party that entered before has its own plan and
+        // goes on, also down to this floor. The counters stay for the time when the floor opens again.
+        internal void ApplyNativeFloorClosing(string floor, DetachedCanonicalSpatialSaveState spatial, Address[] addresses)
+        {
+            int ordinal = RequireNativeEdit(floor);
+            if (HasNativeLayout && (ordinal <= 0 || ordinal != openFloors.Length - 1)) throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            ReplaceNativeSpatial(next, spatial, next.Runtime.structureRuntime.ManaReserve);
+            if (HasNativeLayout)
+            {
+                // Monsters that walk back are at their posts when the floor opens again.
+                foreach (string room in RoomsWithWalkers(confirmed, openFloors[ordinal]))
+                foreach (var defender in InRoom(openFloors[ordinal], room)) next.Away.Remove(defender.Assignment);
+                var revised = CompileVisits(Capture(next.Runtime, next.Continuity), next.Runtime, addresses);
+                if (revised.Length != ordinal) throw new InvalidOperationException(Invalid);
+                placements = InOrder(addresses);
+                openFloors = openFloors.Take(ordinal).ToArray();
             }
             confirmed = next;
         }
@@ -1176,7 +1204,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private CorridorContentAuthority Corridors(State state) =>
             owned.FinePublication == null ? owned.CorridorContent : state.Runtime.corridorContent;
 
-        // One change of a draft. It touches one floor, or two when an item moves between them.
+        // One change of a draft: of contents, on one floor or on two when an item moves between them, or everything that was built.
         internal void ApplyNativeRoomContent(IReadOnlyCollection<string> floors, FineNativeRoomContent.Effect edit)
         {
             var ordinals = floors.Select(RequireNativeEdit).Where(ordinal => ordinal >= 0).ToArray();
@@ -1185,6 +1213,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var next = confirmed.Fork();
             ReplaceNativeSpatial(next, edit.Spatial, edit.Mana);
             next.Runtime.corridorContent = edit.Corridors;
+            if (edit.Knowledge != null) next.Runtime.sharedBranchKnowledge = edit.Knowledge;
             next.Apparatus = edit.Apparatus;
             next.Continuity = edit.Continuity;
             if (ordinals.Length > 0)
@@ -2270,6 +2299,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 expedition.DecisionDue = at.AddMicroseconds(1);
                 return true;
             }
+            if (!engaging) ChooseBranches(expedition);
+            string[] closed = ClosedBranches(expedition), entered = visit.Route.Forks.Select(fork => fork.OptionalBranchId).Except(closed).ToArray();
+            // How far anybody of the party has been in a branch that it wants to see to its end.
+            var wanted = visit.Route.Forks.Where(fork => entered.Contains(fork.OptionalBranchId)).Select(fork => (Branch: fork.OptionalBranchId,
+                End: fork.Tiles.Length, Seen: survivors.Max(body => expedition.BranchVisits.TryGetValue((expedition.FloorOrdinal, fork.OptionalBranchId, body.Id),
+                    out var been) ? been.Depth : 0))).Where(item => item.Seen < item.End).ToDictionary(item => item.Branch, item => item.Seen, StringComparer.Ordinal);
             var requests = new List<FineMotion.Request>();
             var entrance = visit.Entrance[0];
             int assemblyClearance = survivors.Max(body => Math.Max(
@@ -2288,10 +2323,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (!observedDefenders.TryGetValue(fact.Key, out var prior) || DefenderObservation.Supersedes(fact.Value, prior))
                         observedDefenders[fact.Key] = fact.Value;
                 var hostiles = observedDefenders.Values.Where(fact => !fact.Absent).ToArray();
-                var nodes = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment) &&
+                var nodes = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment) && !closed.Contains(node.Container) &&
                     node.Cells.Any(cell => local.Cells.Contains(cell) || expedition.Known.Contains(cell))).ToArray();
-                // Nobody goes to the exit while a loot node of a required room is known and can be reached (L3).
-                bool leavesLoot = !engaging && nodes.Any(node => visit.Route.RequiredRooms.Any(required => required.Room.RoomInstanceId == node.Container));
+                // Nobody goes to the exit while a loot node of a required room is known and can be reached (L3), or while the party
+                // wants to see a side branch to its end (L2).
+                bool leavesLoot = !engaging && (wanted.Count > 0 || nodes.Any(node => entered.Contains(node.Container) ||
+                    visit.Route.RequiredRooms.Any(required => required.Room.RoomInstanceId == node.Container)));
                 var terminalMouths = local.Openings.Concat(expedition.KnownOpenings).SelectMany(pair => new[] { pair.A, pair.B })
                     .Where(cell => floor.Region(cell) == visit.Completion).Distinct().ToArray();
                 var knownEnemies = hostiles.Where(enemy => engaging && enemy.Body.Station == expedition.Combat.Room)
@@ -2334,7 +2371,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var visited = new HashSet<FineCell> { actor.Anchor };
                 var queue = new Queue<(FineCell Anchor, FineCell First)>();
                 queue.Enqueue((actor.Anchor, default));
-                (FineCell Anchor, FineCell First)? preferred = null, exit = null, terminalAccess = null, unexplored = null, retained = null;
+                (FineCell Anchor, FineCell First)? preferred = null, exit = null, terminalAccess = null, unexplored = null, retained = null, deeper = null;
+                int depth = 0;
                 bool hasTarget = expedition.ExplorationTargets.TryGetValue(actor.Id, out var explorationTarget);
                 while (queue.Count != 0)
                 {
@@ -2346,6 +2384,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         {
                             preferred = here;
                             break;
+                        }
+                        if (!engaging && wanted.Count > 0)
+                        {
+                            var place = floor.OptionalAt(here.Anchor);
+                            if (place.Branch != null && wanted.TryGetValue(place.Branch, out int seen) && place.Depth > Math.Max(seen, depth))
+                            { deeper = here; depth = place.Depth; }
                         }
                         if (!engaging && !exit.HasValue && Parked(here.Anchor))
                         {
@@ -2374,7 +2418,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 // Revalidate routes each cut. Keep a reachable exploration
                 // destination stable while allies make independent progress.
-                var directed = preferred ?? exit ?? terminalAccess;
+                var directed = preferred ?? deeper ?? exit ?? terminalAccess;
                 var exploration = insideTerminal ? null : retained ?? unexplored;
                 var chosen = directed ?? exploration;
                 if (!directed.HasValue && exploration.HasValue)
@@ -2400,11 +2444,44 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         !expedition.Known.Contains(next) && !local.Cells.Contains(next) || occupied.Contains(next)) return false;
                     if (floor.Region(cell) == floor.Region(next)) continue;
                     var edge = cell.CompareTo(next) <= 0 ? (cell, next) : (next, cell);
-                    if (!expedition.KnownOpenings.Contains(edge) && !local.Openings.Contains(edge)) return false;
+                    if (!expedition.KnownOpenings.Contains(edge) && !local.Openings.Contains(edge) ||
+                        closed.Length > 0 && closed.Contains(floor.OptionalAt(next).Branch)) return false;
                 }
                 return true;
             }
         }
+
+        // The choice of the whole party stands beside the visits of its members, under no name: 1 for going in, 0 for passing by.
+        private const string WholeParty = "";
+
+        // Once the fight in the room is over and somebody has seen the side branch, the party decides about it with the rules of
+        // the current game (L2): what is known of its loot and danger, the health and the character of the party.
+        private void ChooseBranches(Expedition expedition)
+        {
+            int floor = expedition.FloorOrdinal;
+            foreach (var fork in expedition.Floor.Route.Forks)
+            {
+                int room = Array.FindIndex(expedition.Floor.Route.RequiredRooms, required => required.Room.RoomInstanceId == fork.RoomInstanceId);
+                if (BranchChoice(expedition, fork.OptionalBranchId).HasValue || !expedition.Rooms.ContainsKey((floor, room)) ||
+                    !expedition.Known.Any(cell => expedition.Floor.Geometry.OptionalAt(cell).Branch == fork.OptionalBranchId)) continue;
+                var known = expedition.Snapshot.Floors[floor].MaterializePlan().Forks.Single(item => item.OptionalBranchId == fork.OptionalBranchId);
+                var decision = BranchDecisionResolver.Resolve(inputs.Configuration.PhaseFiveB.BranchDecision, new BranchDecisionInput {
+                    Party = CurrentParty(expedition), FloorInstanceId = known.FloorInstanceId, OptionalBranchId = known.OptionalBranchId,
+                    Applicable = known.Applicable, Knowledge = known.Knowledge, RemainingRequiredDanger = known.RemainingRequiredDanger });
+                if (decision.Reason == BranchDecisionResolver.InvalidConfiguration) throw new InvalidOperationException(decision.Reason);
+                expedition.BranchVisits.Add((floor, fork.OptionalBranchId, WholeParty), (decision.Enter ? 1 : 0, false));
+            }
+        }
+
+        private static bool? BranchChoice(Expedition expedition, string branch)
+        {
+            if (expedition.BranchVisits.TryGetValue((expedition.FloorOrdinal, branch, WholeParty), out var choice)) return choice.Depth > 0;
+            // Somebody is inside already: a party of a save from before this choice.
+            return expedition.BranchVisits.Keys.Any(key => key.Floor == expedition.FloorOrdinal && key.Branch == branch) ? true : (bool?)null;
+        }
+
+        private static string[] ClosedBranches(Expedition expedition) => expedition.Floor.Route.Forks.Select(fork => fork.OptionalBranchId)
+            .Where(branch => BranchChoice(expedition, branch) != true).ToArray();
 
         // The party has seen every place it can walk to, and neither the exit nor loot is among them. Searching the same
         // ground again, step by step, would find nothing. What the party has not seen yet it still looks at first.
@@ -2414,7 +2491,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var visit = expedition.Floor;
             var monsters = expedition.Motion.InspectCommitted().Where(body => !body.Adventurer).ToArray();
             // The answer changes only with who is alive, where the monsters stand and which loot is left.
-            string question = string.Join("|", monsters.Select(Standing).Concat(survivors.Select(body => body.Id))
+            string[] closed = ClosedBranches(expedition);
+            string question = string.Join("|", monsters.Select(Standing).Concat(survivors.Select(body => body.Id)).Concat(closed)
                 .Prepend(expedition.Attempted.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)).Prepend(visit.Floor));
             if (expedition.Surroundings.Question != question) expedition.Surroundings = (question, Ground());
             return expedition.Surroundings.Ground?.All(cell => expedition.Known.Contains(cell) ||
@@ -2424,7 +2502,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var floor = visit.Geometry;
                 var occupied = new HashSet<FineCell>(monsters.SelectMany(monster => monster.Mask.At(monster.Anchor)));
-                var loot = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment)).ToArray();
+                var loot = visit.Loot.Where(node => !expedition.Attempted.Contains(node.Assignment) && !closed.Contains(node.Container)).ToArray();
                 var ground = new HashSet<FineCell>();
                 // Companions move on, so they are no obstacle here.
                 foreach (var actor in survivors)
@@ -2443,7 +2521,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         {
                             var next = here.Offset(direction.X, direction.Y);
                             if (visited.Contains(next) || !grid.CanStep(here, direction) || cells.Any(occupied.Contains) ||
-                                actor.Mask.At(next).Any(occupied.Contains)) continue;
+                                actor.Mask.At(next).Any(occupied.Contains) ||
+                                closed.Length > 0 && actor.Mask.At(next).Any(cell => closed.Contains(floor.OptionalAt(cell).Branch))) continue;
                             visited.Add(next);
                             queue.Enqueue(next);
                         }
@@ -2805,10 +2884,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var roster = expedition.Motion.InspectCommitted();
             var arrived = new HashSet<string>(arrivals, StringComparer.Ordinal);
             if (arrived.Count == 0) return;
+            string[] closed = ClosedBranches(expedition);
             long due = checked(expedition.Motion.Now + inputs.TwoFloor.Timing.LootInteractionUnits * 1000L);
             foreach (var node in visit.Loot)
             {
-                if (expedition.Attempted.Contains(node.Assignment)) continue;
+                if (expedition.Attempted.Contains(node.Assignment) || closed.Contains(node.Container)) continue;
                 foreach (var actor in roster)
                 {
                     if (!actor.Adventurer || !arrived.Contains(actor.Id) || expedition.Motion.Held(actor.Id) ||
@@ -3003,8 +3083,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .Select(fork => (Ordinal: ordinal, Fork: fork))).Select(item =>
             {
                 var visits = expedition.BranchVisits.Where(entry => entry.Key.Floor == item.Ordinal &&
-                    entry.Key.Branch == item.Fork.OptionalBranchId).ToArray();
-                if (visits.Length == 0) return null;
+                    entry.Key.Branch == item.Fork.OptionalBranchId && entry.Key.Actor != WholeParty).ToArray();
+                if (visits.Length == 0) return !expedition.BranchVisits.TryGetValue((item.Ordinal, item.Fork.OptionalBranchId, WholeParty), out var choice)
+                    ? null : new BranchOutcomeEvidence { Fork = item.Fork, Reason = choice.Depth > 0 ? "branch.outcome.stopped" : "branch.outcome.skipped" };
                 bool returned = visits.Any(entry => survivors.Contains(entry.Key.Actor) && entry.Value.Returned &&
                     entry.Value.Depth >= item.Fork.Tiles.Length);
                 // An interrupted or private lost observation conveys no reward

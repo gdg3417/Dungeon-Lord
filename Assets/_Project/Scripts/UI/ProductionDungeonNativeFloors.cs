@@ -41,6 +41,7 @@ namespace DungeonBuilder.M0
                 Kind = kind, RoomDefinitionId = room, Journal = journal, Asked = Live.Try(kind, journal) });
             if (root.Native.NextFloor(root.Save) != null) Ask(FineNativeBootstrap.PlayerActionKind.FloorShell);
             var floor = root.Save.validatedCanonicalSpatialState.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor);
+            if (floor?.ActivationState == FloorActivationState.Active && floor.FloorIndex > 0) Ask(FineNativeBootstrap.PlayerActionKind.FloorClosing);
             if (floor?.ActivationState != FloorActivationState.Inactive) return;
             if (floor.Layout.Rooms.Length > 0) Ask(FineNativeBootstrap.PlayerActionKind.FloorActivation);
             else foreach (var layout in root.Native.LayoutsFor(selectedFloor))
@@ -82,12 +83,15 @@ namespace DungeonBuilder.M0
                         ? "ui.dungeon.floors.permit_met" : "ui.dungeon.floors.permit_missing"));
             ui.Q<Label>("floorConstructionReason").text = Reason(shell) ?? string.Empty;
 
+            var closing = Offer(FineNativeBootstrap.PlayerActionKind.FloorClosing);
+            ui.Q("deactivateFloor").style.display = closing != null ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q<Button>("deactivateFloor").SetEnabled(Possible(closing));
             var activation = Offer(FineNativeBootstrap.PlayerActionKind.FloorActivation);
             ui.Q("activateFloor").style.display = activation != null ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("activateFloor").SetEnabled(Possible(activation));
             var choices = floorOffers.Where(offer => offer.Kind == FineNativeBootstrap.PlayerActionKind.FloorLayout).ToArray();
             ui.Q<Label>("floorLifecycleReason").text = choices.Length > 0 ? Text("ui.dungeon.floors.choose_layout") :
-                activation == null ? string.Empty : Reason(activation) ?? Text("ui.dungeon.floors.lifecycle_ready");
+                (activation ?? closing) is FloorOffer change ? Reason(change) ?? Text("ui.dungeon.floors.lifecycle_ready") : string.Empty;
             foreach (var choice in choices)
             {
                 var chosen = choice;
@@ -99,6 +103,11 @@ namespace DungeonBuilder.M0
                 string reason = Reason(chosen);
                 if (reason != null) layouts.Add(new Label(reason));
             }
+            if (choices.Length == 0) return;
+            // More than one room, or other places: the same building screens as for a floor that is open.
+            var own = new Button(PlanFloorYourself) { name = "planFloor", text = Text("ui.dungeon.floors.plan_yourself") };
+            own.SetEnabled(CanBuildNative);
+            layouts.Add(own);
         }
 
         private bool RequestFloorAction(FineNativeBootstrap.PlayerActionKind kind, byte[] journal, string doneKey)
@@ -112,6 +121,19 @@ namespace DungeonBuilder.M0
 
         private bool ConstructNativeFloor() =>
             RequestFloorAction(FineNativeBootstrap.PlayerActionKind.FloorShell, null, "ui.floor.success");
+        private void PlanFloorYourself()
+        {
+            if (!CanBuildNative) return;
+            string floor = selectedFloor;
+            EnterFineRoomEdit();
+            if (fineRoomEditor == null || fineRoomEditor.Unreadable) return;
+            // A draft that is already there may be about another floor. It holds the changes of both.
+            if (selectedFloor != floor) SelectFloor(floor);
+            if (OpenNativeBuilding()) OpenRooms();
+        }
+
+        private bool CloseNativeFloor() =>
+            RequestFloorAction(FineNativeBootstrap.PlayerActionKind.FloorClosing, null, "ui.floor.lifecycle_success");
         private bool ActivateNativeFloor() =>
             RequestFloorAction(FineNativeBootstrap.PlayerActionKind.FloorActivation, null, "ui.floor.lifecycle_success");
         private void BuildFloorLayout(FloorOffer offer) => RequestFloorAction(offer.Kind, offer.Journal, "ui.dungeon.floors.layout_built");

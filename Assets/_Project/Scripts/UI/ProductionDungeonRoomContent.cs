@@ -68,6 +68,7 @@ namespace DungeonBuilder.M0
 
         public bool OpenContentCategory(string category)
         {
+            if (IsNative && IsEditing) return CloseNativeBuilding(category);
             if (fineRoomEditor != null)
             {
                 if ((fineRoom == null && fineEdge == null) || fineRoomEditor.Saving != null ||

@@ -72,6 +72,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly double Mana;
             internal readonly StructuralEconomyPreview Quote;
             internal readonly IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints;
+            /// <summary>What visitors still know about side branches after building. Null when that did not change.</summary>
+            internal SharedBranchKnowledgeAuthority Knowledge;
 
             internal Effect(DetachedCanonicalSpatialSaveState spatial, StructuralEconomyPreview quote,
                 CorridorContentAuthority corridors, TrapApparatusState apparatus, MonsterContinuityState continuity, Placement[] placements,
@@ -287,6 +289,45 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        // The dungeon that a finished building draft leaves. Contents go with their rooms. What stood in a removed room or was
+        // taken out of a changed hallway is in storage now, and everything keeps the price that was paid for it. The room
+        // contents that follow in the same draft may still clear a way, so that is checked at the end, by Obstacle.
+        internal static Effect Build(DungeonDraftFinalState final, TrapApparatusState apparatus, IReadOnlyList<Placement> prior,
+            CompletedResearchState completed, DetachedCurrentTargetValidationContext context)
+        {
+            if (!final.Quote.IsAffordable)
+                throw new InvalidDataException(final.Quote.Reason) { Data = { [FineNativeBootstrap.CostKey] = final.Quote.Cost } };
+            var stored = final.Spatial.LifecycleAndOwnership.ReturnedContents.Select(item => item.AssignmentId).ToHashSet(StringComparer.Ordinal);
+            var standing = final.Spatial.Floors.SelectMany(floor => floor.RoomContents.Assignments).Select(item => item.AssignmentId)
+                .Concat(final.Corridor.Assignments.Select(item => item.AssignmentId)).ToHashSet(StringComparer.Ordinal);
+            var placements = prior.Where(item => stored.Contains(item.AssignmentId) || standing.Contains(item.AssignmentId))
+                .ToDictionary(item => item.AssignmentId, item => stored.Contains(item.AssignmentId) && !item.InCustody ? item.ReturnToCustody() : item,
+                    StringComparer.Ordinal);
+            var permission = context.RecoveryInputs.TrapPermission(completed);
+            if (!PhaseFiveSaveContracts.Validate(final.Corridor, final.Knowledge, final.Spatial, context.Production, context.RecoveryInputs.Configuration,
+                context.Limits.Spatial, permission)) throw new InvalidDataException(Invalid);
+            var footprints = new Dictionary<string, IReadOnlyList<FineCell>>(StringComparer.Ordinal);
+            Validate(final.Spatial, final.Corridor, permission, placements, context, footprints, lootAccess: false);
+            return new Effect(final.Spatial, final.Quote, final.Corridor, apparatus.Reconcile(final.Spatial, final.Corridor, final.Quote.TrapPayments),
+                final.Monsters, Canonical(placements.Values), footprints) { Knowledge = final.Knowledge };
+        }
+
+        /// <summary>Why adventurers could not use a changed floor: loot that nobody can reach, or a closed way. Null when they can.</summary>
+        internal static string Obstacle(DetachedCanonicalSpatialSaveState before, IReadOnlyDictionary<string, IReadOnlyList<FineCell>> beforeCells,
+            CorridorContentAuthority beforeCorridors, Effect after, IEnumerable<string> floors, CompletedResearchState completed,
+            DetachedCurrentTargetValidationContext context)
+        {
+            try
+            {
+                Validate(after.Spatial, after.Corridors, context.RecoveryInputs.TrapPermission(completed),
+                    after.Placements.ToDictionary(item => item.AssignmentId, StringComparer.Ordinal), context,
+                    new Dictionary<string, IReadOnlyList<FineCell>>(StringComparer.Ordinal));
+                foreach (string floor in floors) RequireOpenWay(before, beforeCells, beforeCorridors, after, floor, context);
+                return null;
+            }
+            catch (InvalidDataException error) { return error.Message; }
+        }
+
         private static TileCoordinate DisplayTile(FineDraftLocation location) =>
             FineProjection.StructuralTile(new FineCell(location.X, location.Y));
 
@@ -296,7 +337,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private static void Validate(DetachedCanonicalSpatialSaveState spatial, CorridorContentAuthority corridors,
             CorridorTrapPermission? permission, IReadOnlyDictionary<string, Placement> placements,
-            DetachedCurrentTargetValidationContext context, Dictionary<string, IReadOnlyList<FineCell>> footprints)
+            DetachedCurrentTargetValidationContext context, Dictionary<string, IReadOnlyList<FineCell>> footprints,
+            bool lootAccess = true)
         {
             var manifest = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(context.GetFineManifest()));
             var catalog = context.Production.Catalog;
@@ -339,9 +381,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         };
                         var shape = manifest.Rows.Single(row => row.Id == assignment.OptionId && row.Kind == category.ToString()).Values;
                         RequireInside(address.Local, shape[1], shape[2], address.Orientation, roomWidth, roomHeight);
-                        var cells = Rectangle(shape[1], shape[2]).Select(cell => FineProjection.Rotate(cell, shape[1], shape[2], address.Orientation))
-                            .Select(offset => FineProjection.ToFloor(address.Local.Offset(offset.X, offset.Y),
-                                roomWidth, roomHeight, room.Anchor, room.Orientation)).ToArray();
+                        var cells = InRoom(shape, address, footprint, room);
                         var mask = new HashSet<FineCell>(cells);
                         if (!geometry.ContainsStationBody("room:" + room.RoomInstanceId, mask) || !geometry.FitsCells(mask))
                             throw new InvalidDataException(BlockedReason);
@@ -379,7 +419,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         loot.Add(new HashSet<FineCell>(fixture.Mask.At(fixture.Address.Offset).Select(cell =>
                             projection.ToPassageCell(edge.Key, fixture.Address.Segment, cell))));
                 }
-                RequireLootAccess(floor, catalog, geometry, manifest, loot);
+                if (lootAccess) RequireLootAccess(floor, catalog, geometry, manifest, loot);
             }
         }
 
@@ -430,6 +470,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             closed.ExceptWith(Closed(before, beforeCorridors, beforeCells, floorId, context));
             if (closed.Count != 0)
                 throw new InvalidDataException(closed.Any(item => item.Monsters == false) ? WayClosedReason : RoomClosedReason);
+        }
+
+        private static FineCell[] InRoom(int[] shape, Placement address, RectangularFootprintDefinition footprint, RoomSpatialInstance room) =>
+            Rectangle(shape[1], shape[2]).Select(cell => FineProjection.Rotate(cell, shape[1], shape[2], address.Orientation))
+                .Select(offset => FineProjection.ToFloor(address.Local.Offset(offset.X, offset.Y), checked(footprint.Width * FineProjection.Scale),
+                    checked(footprint.Height * FineProjection.Scale), room.Anchor, room.Orientation)).ToArray();
+
+        /// <summary>Where the contents of the rooms stand while building is unfinished: they go with their rooms.</summary>
+        internal static IReadOnlyDictionary<string, IReadOnlyList<FineCell>> WithRooms(DetachedCanonicalSpatialSaveState spatial,
+            IEnumerable<Placement> placements, DetachedCurrentTargetValidationContext context)
+        {
+            var addresses = placements.Where(item => !item.InCustody).ToDictionary(item => item.AssignmentId, StringComparer.Ordinal);
+            var manifest = JsonUtility.FromJson<FineDetachedForeground.Manifest>(Encoding.UTF8.GetString(context.GetFineManifest()));
+            var cells = new Dictionary<string, IReadOnlyList<FineCell>>(StringComparer.Ordinal);
+            foreach (var floor in spatial.Floors)
+                foreach (var assignment in floor.RoomContents.Assignments)
+                {
+                    if (!addresses.TryGetValue(assignment.AssignmentId, out var address) || address.RoomInstanceId != assignment.RoomInstanceId) continue;
+                    var room = floor.Layout.Rooms.Single(value => value.RoomInstanceId == assignment.RoomInstanceId);
+                    cells.Add(assignment.AssignmentId, Array.AsReadOnly(InRoom(manifest.Rows.Single(row => row.Id == assignment.OptionId &&
+                        (row.Kind == nameof(FineCategory.Monster) || row.Kind == nameof(FineCategory.Trap) || row.Kind == nameof(FineCategory.Loot))).Values,
+                        address, context.Production.Catalog.Rooms.Single(value => value.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint, room)));
+                }
+            return cells;
         }
 
         // The regions of a floor that a body cannot stand in completely: because of the loot, or because of the room's monsters.

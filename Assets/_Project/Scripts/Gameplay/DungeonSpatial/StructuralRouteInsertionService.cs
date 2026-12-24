@@ -86,7 +86,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !route.Where(n => n.NodeId != node.NodeId).Select(n => n.NodeId).SequenceEqual(oldRoute.Select(n => n.NodeId)))
                 return Fail(StructuralEditService.RequiredRouteReason);
             var floorDefinition = catalog.Floors.Single(f => f.FloorDefinitionId == floor.FloorDefinitionId);
-            var workload = new SpatialValidationWorkloadLimits(context.Limits.Canonical.Spatial.MaximumMaterializedTiles);
+            var workload = new SpatialValidationWorkloadLimits(context.SpatialLimits.Spatial.MaximumMaterializedTiles);
             var layout = FloorLayoutValidator.Validate(floor.Layout, floorDefinition, catalog.Rooms, catalog.Corridors,
                 workload, floor.FixedStructures, catalog.FixedStructures, CanonicalEditFloorTarget.Mode(floor));
             var remaining = disconnectedRoomIds.Where(id => id != request.RoomInstanceId).ToArray();
@@ -136,7 +136,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var configured = catalog.Floors.Single(f => f.FloorDefinitionId == floor.FloorDefinitionId);
             var corridor = catalog.Corridors.SingleOrDefault(c => c.CorridorDefinitionId ==
                 OptionalBranchStructuralEditService.CorridorDefinitionId);
-            var limits = new SpatialValidationWorkloadLimits(context.Limits.Canonical.Spatial.MaximumMaterializedTiles);
+            var limits = new SpatialValidationWorkloadLimits(context.SpatialLimits.Spatial.MaximumMaterializedTiles);
             if (corridor?.Category != CorridorSpatialCategory.Orthogonal || !configured.Bounds.IsValid ||
                 !limits.Allows(corridor.MaximumLength) || !configured.AllowedCorridorDefinitionIds.Contains(corridor.CorridorDefinitionId))
                 return null;
@@ -195,7 +195,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var configuration = catalog.Floors.Single(value => value.FloorDefinitionId == floor.FloorDefinitionId);
             var corridor = catalog.Corridors.SingleOrDefault(value =>
                 value.CorridorDefinitionId == OptionalBranchStructuralEditService.CorridorDefinitionId);
-            var limits = new SpatialValidationWorkloadLimits(context.Limits.Canonical.Spatial.MaximumMaterializedTiles);
+            var limits = new SpatialValidationWorkloadLimits(context.SpatialLimits.Spatial.MaximumMaterializedTiles);
             if (corridor == null || !limits.Allows(corridor.MaximumLength) ||
                 !TryOccupiedTiles(floor, catalog, limits, ignoredEdge, null, out var occupied)) return null;
 
@@ -235,7 +235,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var configured = catalog.Floors.Single(f => f.FloorDefinitionId == floor.FloorDefinitionId);
             var corridor = catalog.Corridors.SingleOrDefault(c =>
                 c.CorridorDefinitionId == OptionalBranchStructuralEditService.CorridorDefinitionId);
-            var limits = new SpatialValidationWorkloadLimits(context.Limits.Canonical.Spatial.MaximumMaterializedTiles);
+            var limits = new SpatialValidationWorkloadLimits(context.SpatialLimits.Spatial.MaximumMaterializedTiles);
             if (corridor?.Category != CorridorSpatialCategory.Orthogonal || !limits.Allows(corridor.MaximumLength) ||
                 !configured.AllowedCorridorDefinitionIds.Contains(corridor.CorridorDefinitionId) ||
                 !corridor.CompatibleSocketTypeIds.Contains(from.SocketTypeId) ||

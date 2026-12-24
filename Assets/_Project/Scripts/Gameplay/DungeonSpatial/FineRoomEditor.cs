@@ -17,7 +17,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly SaveSpatialMigrationLimitsProfile limits;
         private readonly ISpatialMigrationFileSystem files;
         private readonly string path;
-        private readonly List<FineRoomContentIntent> changes = new List<FineRoomContentIntent>();
+        private readonly List<DungeonDraftCommand> changes = new List<DungeonDraftCommand>();
         private FileDungeonDraftStore store;
         private DungeonDraftJournal journal;
         private byte[] acknowledged;
@@ -152,7 +152,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal string RemovalIdentity => FineNativeRoomContent.RemovalIdentity(context.FineRemovalPolicy);
         /// <summary>The changes in the draft, in their order.</summary>
-        internal IReadOnlyList<FineRoomContentIntent> Changes => changes;
+        internal IReadOnlyList<DungeonDraftCommand> Changes => changes;
+        /// <summary>The building steps of the draft, as the building rules read them.</summary>
+        internal DungeonDraftCommand[] BuildingSteps => changes.Where(change => change.Kind == DungeonDraftCommandKind.FineBuilding)
+            .Select(change => change.FineBuilding.Step()).ToArray();
+        /// <summary>The floor of the last change, or null.</summary>
+        internal string LastFloor => changes.Count == 0 ? null : FloorOf(changes[changes.Count - 1]);
+        private static string FloorOf(DungeonDraftCommand change) => change.FineRoomContent?.FloorInstanceId ?? change.FineBuilding.FloorInstanceId;
+        /// <summary>What still keeps the whole draft from being saved: a hallway is missing, or adventurers could not pass.</summary>
+        internal string Obstacle { get; private set; }
+        /// <summary>The draft as a whole can be shown and saved with its contents. False while something that was built is unfinished.</summary>
+        internal bool IsComplete => BuildingSteps.Length == 0 || drafted != null;
+        /// <summary>Nothing but mana can still keep the draft from being saved. Mana is asked again in the review before a save.</summary>
+        internal bool MayBeSaved => Obstacle == null || Obstacle == MonsterRecoveryRules.Insufficient || Obstacle == Economy.StructuralEconomyService.InsufficientReason;
+        /// <summary>Where the contents of rooms stand in a layout that is still being built.</summary>
+        internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> FootprintsIn(DetachedCanonicalSpatialSaveState layout) =>
+            FineNativeRoomContent.WithRooms(layout, live.Latest.Placements, context);
         /// <summary>The dungeon with the draft, and the change that is only tried out, if any.</summary>
         internal FineNativeRoomContent.Effect Candidate { get; private set; }
         internal Economy.StructuralEconomyPreview Quote { get; private set; }
@@ -180,7 +195,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // What is on disk is the truth: after a failed or uncertain write the draft is read again.
         private void Load()
         {
-            changes.Clear(); journal = null; acknowledged = null; drafted = null; draftedQuote = null; Candidate = null; Quote = null; Proposal = null;
+            changes.Clear(); journal = null; acknowledged = null; drafted = null; draftedQuote = null; Candidate = null; Quote = null; Proposal = null; Obstacle = null;
             Unreadable = false; Reason = null; asked = null;
             store = Open();
             try
@@ -188,8 +203,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 acknowledged = store.Read();
                 if (acknowledged == null) return;
                 journal = DungeonDraftFormat.Parse(acknowledged);
-                if (journal.Commands.Any(command => command.Kind != DungeonDraftCommandKind.FineRoomContent)) throw new IOException();
-                changes.AddRange(journal.Commands.Select(command => command.FineRoomContent.Copy()));
+                if (journal.Commands.Any(command => command.Kind != DungeonDraftCommandKind.FineRoomContent &&
+                    command.Kind != DungeonDraftCommandKind.FineBuilding)) throw new IOException();
+                changes.AddRange(journal.Commands.Select(command => command.Copy()));
                 Ask(null);
             }
             catch (Exception error) when (error is IOException || error is ArgumentException)
@@ -203,9 +219,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             Proposal = proposal?.Copy();
             Candidate = null; Quote = null;
-            var all = proposal == null ? changes.ToArray() : changes.Append(proposal).ToArray();
+            var all = proposal == null ? changes.ToArray() : changes.Append(Proposal.Command(changes.Count + 1L)).ToArray();
             asked = all.Length == 0 ? null : live.Preview(all);
-            if (all.Length == 0) { drafted = null; draftedQuote = null; }
+            if (all.Length == 0) { drafted = null; draftedQuote = null; Obstacle = null; }
         }
 
         /// <summary>Takes finished answers of the running dungeon. True when something to show changed.</summary>
@@ -218,7 +234,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Candidate = answer.Effect;
             Quote = Economy.StructuralEconomyService.Combine(answer.Quotes);
             ProposalRefund = Proposal == null ? 0 : answer.Quotes?[answer.Quotes.Length - 1].Refund ?? 0;
-            if (Proposal == null && answer.Effect != null) { drafted = answer.Effect; draftedQuote = Quote; }
+            if (Proposal != null) return true;
+            Obstacle = answer.Reason ?? answer.Obstacle;
+            if (answer.Effect != null) { drafted = answer.Effect; draftedQuote = Quote; }
+            else if (BuildingSteps.Length > 0) { drafted = null; draftedQuote = null; }
             return true;
         }
 
@@ -254,12 +273,42 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (Saving != null || asked != null || Candidate == null || Proposal == null) return false;
             var accepted = Candidate;
-            if (!Write(changes.Append(Proposal).ToArray())) return false;
-            changes.Add(Proposal); Proposal = null; drafted = accepted; draftedQuote = Quote; Reason = null;
+            var change = Proposal.Command(changes.Count + 1L);
+            if (!Write(changes.Append(change).ToArray())) return false;
+            changes.Add(change); Proposal = null; drafted = accepted; draftedQuote = Quote; Reason = null;
+            // A change of contents can clear a way that building had closed.
+            if (Obstacle != null) Ask(null);
             return true;
         }
 
-        private bool Write(FineRoomContentIntent[] next)
+        /// <summary>Puts a step of building into the draft that the building rules have accepted. True when it is on disk. What
+        /// the whole draft does then follows through <see cref="Poll"/>.</summary>
+        internal bool Build(DungeonDraftCommand step)
+        {
+            if (Saving != null || Unreadable) return false;
+            Forget();
+            var change = FineBuildingIntent.From(step).Command(changes.Count + 1L);
+            if (!Write(changes.Append(change).ToArray())) return false;
+            changes.Add(change); Reason = null;
+            Ask(null);
+            return true;
+        }
+
+        /// <summary>Lets the building draft of the current game write its steps into this draft.</summary>
+        internal IDungeonDraftStore BuildingStore() => new Steps(this);
+
+        private sealed class Steps : IDungeonDraftStore
+        {
+            private readonly FineRoomEditor editor;
+            internal Steps(FineRoomEditor editor) { this.editor = editor; }
+            public bool OutcomeUnknown => false;
+            // Read and deleted only as a part of the whole draft.
+            public byte[] Read() => null;
+            public bool Delete(byte[] expected) => false;
+            public bool Write(byte[] expected, byte[] next) => editor.Build(DungeonDraftFormat.Parse(next).Commands.Last());
+        }
+
+        private bool Write(DungeonDraftCommand[] next)
         {
             if (journal == null)
             {
@@ -274,12 +323,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var longer = new DungeonDraftJournal { FormatVersion = journal.FormatVersion, DraftId = journal.DraftId,
                     BaselineFingerprint = journal.BaselineFingerprint, RuleIdentity = journal.RuleIdentity, PrefixSequence = count,
-                    Commands = next.Take(count).Select((change, index) => change.Copy().Command(index + 1L)).ToArray() };
+                    Commands = next.Take(count).Select((change, index) => Numbered(change, index + 1L)).ToArray() };
                 byte[] bytes = DungeonDraftFormat.Encode(longer);
                 if (!store.Write(acknowledged, bytes)) return Failed(TransactionalDungeonDraft.PendingReason);
                 journal = longer; acknowledged = bytes;
             }
             return true;
+        }
+
+        private static DungeonDraftCommand Numbered(DungeonDraftCommand change, long sequence)
+        {
+            var copy = change.Copy();
+            copy.Sequence = sequence;
+            return copy;
         }
 
         private bool Failed(string reason) { Load(); Reason = reason; return false; }

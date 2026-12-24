@@ -304,6 +304,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long HeldBack(SaveData runtime) => MonsterContinuity.RequiredReserve(runtime.validatedCanonicalSpatialState,
             context.MonsterRecovery, runtime.monsterContinuity);
 
+        internal sealed class BuildingState
+        {
+            internal readonly DetachedCompleteSaveValidationResult Owner;
+            internal readonly Func<SavedSpatialFloor, FloorRouteEdge, CorridorContentAssignment, bool> Rebuilt;
+            internal BuildingState(FineLiveDungeon.Picture shown, DetachedCurrentTargetValidationContext context)
+            {
+                Owner = FineNativeBootstrap.OwnerOf(shown.Runtime, shown.Investment, context);
+                Rebuilt = FineNativeBootstrap.Rebuilt(shown.Placements, context);
+            }
+        }
+
+        /// <summary>The dungeon as it is shown, for the building rules that both games share.</summary>
+        internal BuildingState Building(FineLiveDungeon.Picture shown) => new BuildingState(shown, context);
+
         internal FineRoomEditor OpenRoomEditor() => new FineRoomEditor(SavePath, files, Live, context, setup.Limits);
 
         /// <summary>Builds the first room of an empty dungeon. It is free, and needs no draft.</summary>

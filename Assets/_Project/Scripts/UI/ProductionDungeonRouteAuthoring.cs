@@ -84,8 +84,10 @@ namespace DungeonBuilder.M0
             }
             string roomId = constructionPreview.TargetRoomInstanceId;
             ClearConstructionSelection();
+            if (IsNative) draft.FlushNext(); // The hallways are only offered for a room that is in the draft on disk.
             RebuildFloor(false);
-            if (draft.IsRebuildingFloor(selectedFloor) ||
+            // In native play every hallway can be connected anew, so the player only taps the rooms in their order.
+            if (IsNative || draft.IsRebuildingFloor(selectedFloor) ||
                 root.SaveService.EligibleRouteInsertions(root.Save, draft, selectedFloor).Length == 0)
                 OpenRenovation();
             else OpenRouteAuthoring(roomId);
@@ -435,7 +437,7 @@ namespace DungeonBuilder.M0
             var cell = new TileCoordinate(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
             if (!IsAuthoringRoute)
             {
-                if (!IsEditing) return false;
+                if (!IsEditing || IsNative) return false;
                 var roomId = world.SelectRoom(cell, false);
                 if (roomId == null || !draft.RouteAuthoringRoomIds.Contains(roomId)) return false;
                 OpenRouteAuthoring(roomId);

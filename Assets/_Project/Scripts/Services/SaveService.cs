@@ -156,7 +156,7 @@ namespace DungeonBuilder.M0
         internal MonsterRecoveryRules MonsterRules => _validationContext?.MonsterRecovery;
         public DungeonDraftContext DungeonDraftContext => _canonicalConfigured && _limits != null
             ? new DungeonDraftContext(_production, _legacyGameplayConfiguration, _roomContentOccupancy, _limits, _compatibility, _removalPolicy) {
-                MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest
+                MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest, Native = NativePlay
             }
             : null;
         public bool TryRoomConstructionBaseCost(string definitionId, out double cost)
@@ -171,12 +171,12 @@ namespace DungeonBuilder.M0
             DetachedCanonicalSpatialSaveState proposed = null)
         {
             if (draft == null || proposed == null && !draft.HasStructuralIntent && !draft.HasContentIntent && !draft.HasChanges ||
-                !draft.IsStructurallyValid && !draft.CanPriceReconstruction || _canonicalSession == null ||
+                !draft.IsStructurallyValid && !draft.CanPriceReconstruction || _canonicalSession == null && !NativePlay ||
                 !draft.MatchesRuleContext(DungeonDraftContext) ||
                 draft.BaselineFingerprint != DungeonDraftContext?.Fingerprint(current?.validatedCanonicalSpatialState)) return null;
             if (proposed != null && !DungeonDraftContext.Validate(proposed)) return null;
-            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(_canonicalSession.GetCurrentBytes(), _validationContext);
-            if (!owned.IsValid) return null;
+            var owned = BuildingOwner();
+            if (owned?.IsValid != true) return null;
             if (!draft.VerifyInsertionRetirements(owned)) return null;
             return QuoteDungeonDraft(current, draft, owned, proposed ?? draft.ReadModel);
         }
@@ -455,7 +455,11 @@ namespace DungeonBuilder.M0
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation[] dispositions, CorridorContentAuthority corridor = null) =>
             CorridorRenovationConsequences.Project(owner, candidate, dispositions, _production,
                 _legacyGameplayConfiguration, _removalPolicy, _limits.Canonical.Spatial,
-                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), corridor);
+                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), corridor,
+                NativePlay ? NativeBuilding().Rebuilt : null);
+
+        private DetachedCompleteSaveValidationResult BuildingOwner() => NativePlay ? NativeBuilding?.Invoke()?.Owner :
+            DetachedCompleteSaveContract.ParseValidateAndRoundTrip(_canonicalSession.GetCurrentBytes(), _validationContext);
 
         private string ValidateCorridorDisposition(DetachedCompleteSaveValidationResult owner, TransactionalDungeonDraft draft,
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation intent)
@@ -500,12 +504,12 @@ namespace DungeonBuilder.M0
 
         private DetachedCompleteSaveValidationResult ValidateRouteDraftBaseline(SaveData current, TransactionalDungeonDraft draft)
         {
-            if (draft == null || draft.IsClosed || _canonicalSession == null) return null;
+            if (draft == null || draft.IsClosed || _canonicalSession == null && !NativePlay) return null;
             var context = DungeonDraftContext;
             if (context == null || !draft.MatchesRuleContext(context) ||
                 draft.BaselineFingerprint != context.Fingerprint(current?.validatedCanonicalSpatialState)) return null;
-            var owner = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(_canonicalSession.GetCurrentBytes(), _validationContext);
-            return owner.IsValid && owner.CurrentTargetValidated &&
+            var owner = BuildingOwner();
+            return owner?.IsValid == true && owner.CurrentTargetValidated &&
                 draft.BaselineFingerprint == context.Fingerprint(owner.State) ? owner : null;
         }
 

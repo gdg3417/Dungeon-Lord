@@ -167,6 +167,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return route;
         }
 
+        /// <summary>What a place in a hallway is bound to. Null when the hallway has no exact way of its own.</summary>
+        internal static string LineageOf(SavedSpatialFloor floor, FloorRouteEdge edge, SpatialContentCatalog catalog) =>
+            edge?.AuthoredGeometry == null || !edge.AuthoredGeometry.TryResolve(floor, edge, catalog, out var source, out var destination, out var path)
+                ? null : Lineage(floor.FloorInstanceId, edge, path, source, destination,
+                    floor.Layout.Nodes.Single(node => node.NodeId == edge.DestinationNodeId).Kind == FloorRouteNodeKind.DeadEnd);
+
         private static string Lineage(string floorId, FloorRouteEdge edge, TileCoordinate[] path,
             RouteOpening source, RouteOpening destination, bool cap)
         {

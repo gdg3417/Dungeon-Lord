@@ -33,10 +33,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
             "monsterLevel=5 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:8\n" +
-            "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout\n";
+            "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage excluded (step 10), with room for a run result at half its own limit.
-        // An empty floor with three rooms and full 80 tiles measured 5,540 bytes of structure.
+        // An empty floor with three rooms and full 80 tiles measured 5,540 bytes of structure. Since step 9 players build floors
+        // themselves: H1FineTheFullestFloorFitsWhatTheLimitsCount looks for the largest floor and checks it against this number.
         const int PrimaryFixedBytes = 8 * 1024, PrimaryFloorStructureBytes = 8 * 1024, RuntimeFixedBytes = 2 * 1024;
         // The most items that fit on one full floor of 80 tiles, with every room and every corridor filled.
         const int ActiveOnOneFloor = 36;
