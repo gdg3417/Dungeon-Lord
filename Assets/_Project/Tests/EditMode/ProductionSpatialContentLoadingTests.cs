@@ -619,11 +619,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["BeginLive|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 1,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 3,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 5,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 5,
-                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 12,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNativeFloors.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonResearch.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs"] = 6,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 7,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 7,
@@ -657,7 +659,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 3,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 3,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 4,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/MvpDungeonPlacements/CanonicalMvpRouteProjection.cs"] = 1,
@@ -734,6 +736,26 @@ namespace DungeonBuilder.M0.Tests.EditMode
             StringAssert.Contains("private bool StartsNative =>\n#if " + symbol + "\n            true;\n#elif UNITY_EDITOR\n" +
                 "            editorNativeRequested;\n#else\n            false;\n#endif", start);
             Assert.That(File.ReadAllText("ProjectSettings/ProjectSettings.asset"), Does.Not.Contain(symbol));
+
+            // The test unlock (owner decision 2026-12-23): every line of play that uses it is left out of a release build.
+            const string testBuilds = "#if UNITY_EDITOR || DEVELOPMENT_BUILD || " + symbol + "\n";
+            int uses = 0;
+            foreach (string source in new[] { entry, start })
+            {
+                bool inTestBuild = false;
+                foreach (string line in source.Split('\n'))
+                {
+                    if (line.TrimStart().StartsWith("#if")) inTestBuild = line.Trim() + "\n" == testBuilds;
+                    else if (line.TrimStart().StartsWith("#e")) inTestBuild = false; // #else, #elif, #endif
+                    if (!line.Contains("UnlockedResearch")) continue;
+                    Assert.That(inTestBuild, Is.True, line);
+                    uses++;
+                }
+            }
+            Assert.That(uses, Is.GreaterThan(0));
+            foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => File.ReadAllText(path).Contains("UnlockedResearch")))
+                Assert.That(Path.GetFileName(file), Is.EqualTo("NativePlay.cs").Or.EqualTo("GameRoot.Native.cs").Or.EqualTo("NativePreviewSettings.cs"));
+            CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs",
                     "Assets/_Project/Scripts/Core/GameRoot.Native.cs", "Assets/_Project/Scripts/Core/NativePreviewQuit.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs",

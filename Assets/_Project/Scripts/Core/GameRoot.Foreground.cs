@@ -17,8 +17,13 @@ namespace DungeonBuilder.M0
             TimeService?.ForegroundPresentationActive == true;
 
         // A read-only view for Research. Never capture a writer token or advance the scheduler here.
+        internal int ResearchUnitsPerSecond => IsNativePlay ? recoveryRuntimeInputs.TwoFloor.UnitsPerSecond :
+            SaveService.ForegroundConfiguration?.UnitsPerSecond ?? 0;
+
         internal long? ReadResearchPresentationHorizon()
         {
+            if (IsNativePlay)
+                return Native?.Live.Status == FineLiveDungeon.State.Running ? NativePicture?.At.Milliseconds : null;
             var scheduler = Save?.livingDungeon?.Scheduler;
             if (_explicitSaveDeleteQuiesced || bootRecoveryPending || foregroundFailure != null || foregroundRetryPending ||
                 TimeService?.HasForegroundClock != true || TimeService.RecoveryClockActive || TimeService.HasDeferredRecovery ||

@@ -48,7 +48,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (restored.Starter == null || Identity(restored.Template, context.Limits.Serialized) == Identity(running.Template, context.Limits.Serialized));
         }
 
-        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission }
+        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission, Research }
 
         // The dungeon in memory. One thread owns an instance; a copy shares nothing that either side changes.
         internal sealed class RunningDungeon
@@ -114,7 +114,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             // One player action at the current moment. A refusal throws a stable reason and may leave this copy
             // unusable, so the caller applies it to a copy of its own.
-            internal void Apply(PlayerActionKind kind, byte[] journal, Func<DetachedCompleteSaveValidationResult> validated)
+            internal void Apply(PlayerActionKind kind, byte[] journal, Func<DetachedCompleteSaveValidationResult> validated,
+                Func<SaveData, PlayerResearchActionResult> research = null)
             {
                 if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 switch (kind)
@@ -128,6 +129,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (!Core.HasNativeLayout) state.EnsureNativeLayout(validated(), VisitorOrigin());
                         Core.AdmitManual(VisitorOrigin());
                         break;
+                    case PlayerActionKind.Research: Core.ApplyNativeResearch(research); break;
                     default: throw new InvalidDataException(Invalid);
                 }
             }
@@ -137,7 +139,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (!Core.ProcessedThrough.Equals(Core.AcceptedThrough)) throw new InvalidDataException(TransactionalDungeonDraft.PendingReason);
                 var trial = state.Copy();
-                return changes.Select(change => trial.EditRoom(change.Copy())).ToArray();
+                return trial.EditRoom(changes.Select(change => change.Copy()));
             }
 
             // Step 1 of a timed save (design, 3.2): encode this exact state, reload it from its bytes, require the

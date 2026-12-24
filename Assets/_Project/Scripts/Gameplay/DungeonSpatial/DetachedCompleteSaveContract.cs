@@ -320,7 +320,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                  result.TimeProvenance.Episode?.Phase == RecoveryEpisode.ResidualPending && !result.LivingDungeon.IsClosed)) return Failure();
             if (CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)) {
                 string researchReason = CurrentResearchReason(result, context.RecoveryInputs,
-                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schemaVersion));
+                    CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schemaVersion),
+                    schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction);
                 if (researchReason != null) return new DetachedCompleteSaveValidationResult(null, researchReason);
             } else if (schemaVersion == CanonicalSaveSchemaVersions.AtomicRecoveryIntroduction &&
                 !ResearchStateValid(result, context.RecoveryInputs)) return Failure();
@@ -343,6 +344,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             FineSavePublicationBinding publication = null;
             if (fine && !(reconstruction == null ? FineNativeBootstrap.TryValidate(bytes, context, result, out publication) :
                 reconstruction.TryBind(bytes, context, result, out publication))) return Failure();
+            // Schema 24 keeps its time in its own root, so its research is judged once that root is bound.
+            if (fine)
+            {
+                string researchReason = CurrentResearchReason(result, context.RecoveryInputs, true, false,
+                    publication.Reference.ProcessedThrough.Milliseconds);
+                if (researchReason != null) return new DetachedCompleteSaveValidationResult(null, researchReason);
+            }
             // TryBind compares the bytes with an already restored reconstruction; on its own it never proves the
             // records on disk. Every bound document ends with the disk closure check (revision 3, section 4).
             if (fine && reconstruction != null && recordsOnDisk && !FineNativeBootstrap.DiskClosure(bytes, context)) return Failure();
@@ -367,7 +375,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private static string CurrentResearchReason(DetachedCompleteSaveValidationResult result, RecoveryRuntimeInputs inputs,
-            bool hasIndependentResearch)
+            bool hasIndependentResearch, bool timeFollows = false, long? closed = null)
         {
             try {
                 var save = UnityEngine.JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(result.GetBytes())).primary;
@@ -377,8 +385,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!result.BlueprintResearchActive) save.researchBlueprint = null;
                 if (!hasIndependentResearch && save.researchProgress?.UsesOfflineTiming == true)
                     return ResearchTimingRules.StateInvalid;
-                return inputs.ValidateCurrentResearch(save, result.ResearchProgressWire, result.LivingDungeon) ??
-                    inputs.ValidateBlueprintResearch(save, result.BlueprintResearchWire, result.LivingDungeon);
+                if (timeFollows) return null;
+                closed ??= result.LivingDungeon?.Scheduler?.ClosedThrough;
+                return inputs.ValidateCurrentResearch(save, result.ResearchProgressWire, closed) ??
+                    inputs.ValidateBlueprintResearch(save, result.BlueprintResearchWire, closed);
             } catch { return ResearchTimingRules.StateInvalid; }
         }
 

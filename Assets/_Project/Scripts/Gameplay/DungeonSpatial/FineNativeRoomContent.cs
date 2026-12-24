@@ -86,7 +86,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static Effect Apply(DetachedCanonicalSpatialSaveState before, StructuralInvestmentRecord[] investment,
             CorridorContentAuthority corridors, SharedBranchKnowledgeAuthority knowledge, TrapApparatusState apparatus,
             MonsterContinuityState monsters, IReadOnlyList<Placement> priorPlacements, SaveData runtime,
-            FineRoomContentIntent intent, DetachedCurrentTargetValidationContext context)
+            FineRoomContentIntent intent, DetachedCurrentTargetValidationContext context, ISet<string> drafted = null,
+            Func<string, bool> mayStillMeet = null)
         {
             var pricing = context.FineContentPricing;
             if (pricing == null || pricing.Identity != intent.PriceIdentity || !intent.HasExactPayload ||
@@ -98,17 +99,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var permission = inputs.TrapPermission(runtime.completedResearch);
             var placements = priorPlacements.ToDictionary(item => item.AssignmentId, StringComparer.Ordinal);
             var custody = intent as FineRoomCustodyIntent;
-            if (custody?.Returns.Length > 0 && RemovalIdentity(context.FineRemovalPolicy) != custody.RemovalIdentity)
+            var roster = intent as FineRoomRosterIntent;
+            var monsterChanges = new List<MonsterDraftIntent>();
+            var trapRetirements = new List<string>();
+            if ((custody?.Returns.Length > 0 || roster?.Transfers.Length > 0) && RemovalIdentity(context.FineRemovalPolicy) != custody.RemovalIdentity)
                 throw new InvalidDataException(StructuralContentRemovalPolicyAuthority.MissingOrUnresolvedReason);
 
-            foreach (var returned in custody?.Returns ?? Array.Empty<string>())
+            foreach (var retired in roster?.Retirements ?? Array.Empty<FineRetirement>()) Retire(retired);
+            foreach (var returned in custody?.Returns ?? Array.Empty<string>()) Return(returned, intent.FloorInstanceId);
+            // Moving to another floor is one action of the player: out of the one floor and into this one.
+            foreach (var transfer in roster?.Transfers ?? Array.Empty<FineRoomTransfer>())
             {
-                if (!placements.TryGetValue(returned, out var prior) || prior.InCustody || prior.FloorInstanceId != intent.FloorInstanceId)
-                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
-                if (prior.Segment.HasValue)
-                    Require(CorridorContentMutationService.Unassign(candidate, workingCorridor, returned, context.FineRemovalPolicy));
-                else ApplyMutation(DetachedCanonicalMutationRequest.Unassign(returned, intent.FloorInstanceId));
-                placements[returned] = prior.ReturnToCustody();
+                Return(transfer.AssignmentId, transfer.SourceFloorInstanceId);
+                Redeploy(transfer.AssignmentId, transfer.Location);
             }
 
             foreach (var edit in intent.Moves)
@@ -133,22 +136,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 placements[prior.AssignmentId] = new Placement(prior.AssignmentId, prior.FloorInstanceId, edit.Destination, prior.PaidMana);
             }
             foreach (var redeployed in custody?.Redeployments ?? Array.Empty<FineRoomRedeployment>())
+                Redeploy(redeployed.AssignmentId, redeployed.Location);
+            for (int index = 0; index < intent.Purchases.Length; index++)
             {
-                if (!placements.TryGetValue(redeployed.AssignmentId, out var prior) || !prior.InCustody)
-                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
-                var location = redeployed.Location;
-                if (location.Segment >= 0)
-                {
-                    var destination = ResolveDestination(location);
-                    Require(CorridorContentMutationService.Redeploy(candidate, workingCorridor, redeployed.AssignmentId,
-                        intent.FloorInstanceId, destination.Key, destination.Tile, context.Production, permission));
-                }
-                else ApplyMutation(DetachedCanonicalMutationRequest.Redeploy(redeployed.AssignmentId, location.RoomInstanceId,
-                    intent.FloorInstanceId, DisplayTile(location)));
-                placements[prior.AssignmentId] = new Placement(prior.AssignmentId, intent.FloorInstanceId, location, prior.PaidMana);
-            }
-            foreach (var purchase in intent.Purchases)
-            {
+                var purchase = intent.Purchases[index];
                 var floor = candidate.Floors.Single(value => value.FloorInstanceId == intent.FloorInstanceId);
                 if (!pricing.TryPrice(purchase.CategoryId, purchase.OptionId, out double paid) ||
                     purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId &&
@@ -172,6 +163,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         .RoomContents.Assignments.Single(value => value.Sequence == sequence).AssignmentId;
                 }
                 placements.Add(assignmentId, new Placement(assignmentId, intent.FloorInstanceId, purchase.Location, paid));
+                if (roster?.PurchaseLevels.Length > 0 && roster.PurchaseLevels[index] > 0)
+                    monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Recruit, FloorId = intent.FloorInstanceId,
+                        RoomId = purchase.Location.RoomInstanceId, NewOptionId = purchase.OptionId, AcquiredId = assignmentId,
+                        TargetLevel = roster.PurchaseLevels[index], Position = DisplayTile(purchase.Location) });
+            }
+            foreach (var advance in roster?.Advances ?? Array.Empty<FineMonsterAdvance>())
+            {
+                if (!placements.TryGetValue(advance.AssignmentId, out var prior) || !prior.InCustody && prior.FloorInstanceId != intent.FloorInstanceId)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, AssignmentId = advance.AssignmentId,
+                    ExpectedOptionId = advance.OptionId, ExpectedLevel = advance.Level, TargetLevel = advance.TargetLevel });
             }
             workingCorridor = PhaseFiveSaveContracts.Canonicalize(workingCorridor);
             if (!PhaseFiveSaveContracts.Validate(workingCorridor, knowledge, candidate, context.Production, inputs.Configuration,
@@ -180,11 +182,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Validate(candidate, workingCorridor, permission, placements, context, footprints);
             var quote = StructuralEconomyService.PreviewFinalContentDraft(before, candidate, investment,
                 Array.Empty<string>(), runtime.structureRuntime.ManaReserve, inputs.Economy, pricing,
+                trapRetirements: trapRetirements.Count == 0 ? null : trapRetirements.ToArray(), apparatus: apparatus,
                 existingCorridor: corridors, finalCorridor: workingCorridor);
-            if (!quote.IsAffordable) throw new InvalidDataException(quote.Reason);
-            string reason = MonsterDraftEconomy.Apply(before, monsters, candidate, Array.Empty<MonsterDraftIntent>(),
-                inputs.Monsters, pricing, _ => false, out var continuity, out var progression, out var retirement);
-            if (reason != null || progression != 0 || retirement != 0) throw new InvalidDataException(reason ?? Invalid);
+            if (!quote.IsAffordable && quote.Reason != StructuralEconomyService.InsufficientReason) throw new InvalidDataException(quote.Reason);
+            string reason = MonsterDraftEconomy.Apply(before, monsters, candidate, monsterChanges, inputs.Monsters, pricing,
+                id => !placements[id].InCustody && mayStillMeet?.Invoke(placements[id].FloorInstanceId) == true,
+                out var continuity, out var progression, out var retirement);
+            if (reason != null) throw new InvalidDataException(reason);
+            // What was bought in this draft and is given up in it was never paid for, so all of it comes back.
+            foreach (var retired in monsterChanges.Where(item => item.Operation == MonsterDraftOperation.Retire && drafted?.Contains(item.AssignmentId) == true))
+            {
+                var record = monsters.Records.Single(item => item.AssignmentId == retired.AssignmentId);
+                if (!record.Investment.TryPaidAmounts(record.Level, out decimal acquired, out decimal advanced)) throw new InvalidDataException(Invalid);
+                retirement += (double)(acquired + advanced) - inputs.Progression.RetirementRefund(record.Investment);
+            }
+            quote.MonsterProgressionCost = progression;
+            quote.MonsterRetirementCredit = retirement;
+            quote.Cost += progression; quote.GrossCost += progression; quote.Refund += retirement;
+            quote.UsesNetSettlement |= retirement > 0;
             quote.RequiredReserveBefore = MonsterContinuity.RequiredReserve(before, inputs.Monsters, monsters);
             quote.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, inputs.Monsters, continuity);
             StructuralEconomyService.RefreshBalance(quote, runtime.structureRuntime.ManaReserve, inputs.Economy);
@@ -202,6 +217,57 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (address.Lineage != placement.EdgeLineage) throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
                 return (edge.Classification == RouteClassification.Optional ? edge.OptionalBranchId : edge.EdgeId,
                     projection.SegmentTile(address));
+            }
+
+            void Return(string assignment, string floorId)
+            {
+                if (!placements.TryGetValue(assignment, out var prior) || prior.InCustody || prior.FloorInstanceId != floorId)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                if (prior.Segment.HasValue)
+                    Require(CorridorContentMutationService.Unassign(candidate, workingCorridor, assignment, context.FineRemovalPolicy));
+                else ApplyMutation(DetachedCanonicalMutationRequest.Unassign(assignment, floorId));
+                placements[assignment] = prior.ReturnToCustody();
+            }
+
+            void Redeploy(string assignment, FineDraftLocation location)
+            {
+                if (!placements.TryGetValue(assignment, out var prior) || !prior.InCustody)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                if (location.Segment >= 0)
+                {
+                    var destination = ResolveDestination(location);
+                    Require(CorridorContentMutationService.Redeploy(candidate, workingCorridor, assignment,
+                        intent.FloorInstanceId, destination.Key, destination.Tile, context.Production, permission));
+                }
+                else ApplyMutation(DetachedCanonicalMutationRequest.Redeploy(assignment, location.RoomInstanceId,
+                    intent.FloorInstanceId, DisplayTile(location)));
+                placements[assignment] = new Placement(assignment, intent.FloorInstanceId, location, prior.PaidMana);
+            }
+
+            // Monsters and traps can be given up from their place or from storage. Loot is only stored, as in the current game.
+            void Retire(FineRetirement retired)
+            {
+                if (!placements.TryGetValue(retired.AssignmentId, out var prior) || !prior.InCustody && prior.FloorInstanceId != intent.FloorInstanceId)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                var floor = candidate.Floors.Single(item => item.FloorInstanceId == prior.FloorInstanceId);
+                var contents = candidate.LifecycleAndOwnership.ReturnedContents;
+                var (category, option) = prior.InCustody
+                    ? contents.Where(item => item.AssignmentId == retired.AssignmentId).Select(item => (item.CategoryId, item.OptionId)).Single()
+                    : prior.Segment.HasValue
+                        ? workingCorridor.Assignments.Where(item => item.AssignmentId == retired.AssignmentId).Select(item => (item.CategoryId, item.OptionId)).Single()
+                        : floor.RoomContents.Assignments.Where(item => item.AssignmentId == retired.AssignmentId).Select(item => (item.CategoryId, item.OptionId)).Single();
+                bool monster = category == MvpDungeonPlacementIds.MonsterCategoryId;
+                if (option != retired.OptionId || !monster && category != MvpDungeonPlacementIds.TrapCategoryId || monster != retired.Level > 0)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                if (prior.InCustody)
+                    candidate.LifecycleAndOwnership.ReturnedContents = contents.Where(item => item.AssignmentId != retired.AssignmentId).ToArray();
+                else if (prior.Segment.HasValue)
+                    workingCorridor.Assignments = workingCorridor.Assignments.Where(item => item.AssignmentId != retired.AssignmentId).ToArray();
+                else floor.RoomContents.Assignments = floor.RoomContents.Assignments.Where(item => item.AssignmentId != retired.AssignmentId).ToArray();
+                placements.Remove(retired.AssignmentId);
+                if (monster) monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Retire,
+                    AssignmentId = retired.AssignmentId, ExpectedOptionId = option, ExpectedLevel = retired.Level });
+                else trapRetirements.Add(retired.AssignmentId);
             }
 
             void Require(string reason)

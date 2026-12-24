@@ -421,7 +421,7 @@ Three limits, on purpose:
 
 | Row | Result | Proof |
 | --- | --- | --- |
-| A1, rule 1: a placement may not close the way | A blocked exit and a blocked doorway trap a party, shown first in a test. Such a placement is now refused with its own text. What was closed before the change does not refuse it, so an older preview save still opens and can be cleared one item at a time | `H1FineAClosedExitOrDoorTrapsAPartyForever`, `H1FineAPlacementThatLocksAdventurersInIsRefused`, `H1FineAnOlderSaveWithAClosedWayOpensAndCanBeCleared` |
+| A1, rule 1: a placement may not close the way | A blocked exit and a blocked doorway trap a party, shown first in a test. Such a placement is now refused with its own text. What was closed before the change does not refuse it, so an older preview save still opens and can be cleared one item at a time | `H1FineAClosedExitOrDoorTrapsAPartyForever` (commit `4766b96a`; since step 7 `H1FineAVisitEndsWhenTheExitOrTheDoorIsClosed`), `H1FineAPlacementThatLocksAdventurersInIsRefused`, `H1FineAnOlderSaveWithAClosedWayOpensAndCanBeCleared` |
 | A2, A3, A5, A6 | Done | `H1F4RecoveryIntegrationTests.TimeAway.cs`, among them `H1FineASaveWhoseNextEventFailsOpensStopped` |
 | Previous-save fallback, with a full backup at each successful open | As in the timed-save design, 9.1. Offered only when the newest save does not open, only after the full opening check, and used only when the player chooses it. The files that did not open are kept | `H1FineTheSaveBeforeAndTheBackupOfTheStartAreCompleteAndOpen`, `H1FineADamagedSaveOffersTheNewestGoodCopyAndOnlyTheChoiceUsesIt`, `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne`, `H1FineARestoreThatIsInterruptedAnywhereCanBeRepeated`, `DamagedSaveIsReplacedByItsCopyWhenThePlayerChooses` |
 | The cleanup of a full record folder also keeps the previous save | Both cleanups keep the records of the newest and the previous save | `FineRecordStoreTests` |
@@ -430,3 +430,22 @@ Three limits, on purpose:
 | Supervisor evidence copies the whole set | Done, see the row above in the table of the tools | Tool classes `FolderSetTests`, `NativeSaveEvidenceTests` |
 
 One limit, on purpose: a save that does not open and has no good copy cannot be replaced from inside the game. The registry forbids deleting a save that nobody can check. Its files stay.
+
+**Progress: step 7 (2026-12-23)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| A1, rule 2, and L12: every visit ends | A party that has seen every place it can walk to, and found neither the exit nor loot there, turns back. So does one whose fight reaches its limit of rounds, and one that stood still in an older save. If it cannot even get back to the entrance, it leaves from where it stands. A party that finds no room on the next floor goes home. None of these visits is a success. A monster that nobody can reach is passed without credit | `H1FineAVisitEndsWhenTheExitOrTheDoorIsClosed`, `H1FineAVisitEndsWhenAFightReachesItsRoundLimit`, `H1FineAPartyThatStoodStillInAnOlderSaveLeaves`, `H1FineAVisitEndsWhenThePartyCannotLandOnTheNextFloor`, `H1FineAMonsterThatNobodyCanReachIsPassedWithoutCredit` |
+| L5, L6, L7, L14, L15: the results of a visit | The same visit gives the same Heat, loot, casualties, attraction, interest, demand and effects as in the current game. The chance and its parts stay empty (L13) | `H1FineTheSameVisitGivesTheSameHeatAndResultsAsInTheCurrentGame` |
+| Heat tiers | Each tier changes the mana and the time to the next visitors as in the current game | `H1FineEachHeatTierChangesManaAndVisitorsAsInTheCurrentGame` |
+| Research: start, change, claim | The rules of the current game decide. The dungeon applies the change itself and saves it like every other action. A claim also updates the first-session goal | `ResearchIsStartedContinuedAndClaimed`, `H1FineResearchThatIsRefusedChangesNothing` |
+| Levels, upgrades, retirement | A monster can be bought at a higher level, raised, and given up. Traps can be given up. Prices and refunds are those of the current game. A replacement gives the refund too | `H1FineLevelsAndRefundsFollowTheCurrentRules`, `MonsterIsBoughtWithLevelsUpgradedAndRetired` |
+| C3, and the test of C10 | A monster that a party inside may still meet cannot be raised, dead or alive (`combat.monsterology.captured_obligation`) | `H1FineAMonsterThatAPartyMayStillMeetIsNotRaised` |
+| Second floor | Buying it, one of two first layouts, and opening it | `SecondFloorIsBuiltLaidOutOpenedAndFilled`, `H1FineEveryOfferedLayoutOfTheSecondFloorWorks` |
+| Moving content to another floor is one action, and one save holds both floors | Done | `H1FineOneDraftMovesItemsBetweenFloorsAndChangesBoth` |
+| Test unlock for `ac_100` and `ac_300` | Only in the Editor, development builds and the preview. A test reads the sources and proves that a release build does not contain it | `NativeStartIsOnlyPossibleInThePreview` |
+| The older screen's information | It opens in development builds for reading. Its old buttons do not exist in native play | `OlderScreenInformsAboutANewDungeonAndChangesNothing` |
+
+**Draft files.** A change with levels, moves between floors, upgrades or retirements is written as its own kind of room change, with its own exact form. Drafts without them keep their exact old bytes, so the draft format number stays. A draft that an older build cannot read is refused and not repaired. Proof: `H1FineDraftsWithLevelsTransfersAndRetirementsHaveOneExactForm`.
+
+Until step 8, a floor can be changed only while no adventurers are on it (`fine.foreground.construction_occupied`).

@@ -50,19 +50,62 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool IsAffordable => Total >= Price && (Price <= 0 && Added <= 0 || Total - Price >= Held + Added);
         }
 
+        /// <summary>A new monster at a level: its price and the price of the levels.</summary>
+        internal bool TryPrice(string category, string option, int level, out double mana)
+        {
+            if (!TryPrice(category, option, out mana)) return false;
+            if (level > 1) mana += context.MonsterRecovery.Progression.ProgressionMana(1, level);
+            return true;
+        }
+
+        /// <summary>One more level for a monster that the player owns.</summary>
+        internal static Affordability AffordUpgrade(MonsterRecoveryRules rules, DetachedCanonicalSpatialSaveState spatial,
+            MonsterContinuityRecord monster, double total, long held)
+        {
+            string option = MonsterContinuity.Owned(spatial).Single(item => item.Id == monster.AssignmentId).Option;
+            bool active = spatial.Floors.Any(floor => floor.ActivationState == FloorActivationState.Active &&
+                floor.RoomContents.Assignments.Any(item => item.AssignmentId == monster.AssignmentId));
+            return new Affordability(rules.Progression.ProgressionMana(monster.Level, monster.Level + 1),
+                active ? MonsterContinuity.RequiredReserve(option, rules, monster.Level + 1) - MonsterContinuity.RequiredReserve(option, rules, monster.Level) : 0,
+                total, held);
+        }
+        internal Affordability AffordUpgrade(string assignment) =>
+            AffordUpgrade(context.MonsterRecovery, Spatial, Continuity(assignment), ManaAfterDraft, HeldBack);
+        /// <summary>The level of a monster as the draft leaves it, or zero.</summary>
+        internal int Level(string assignment) => Continuity(assignment)?.Level ?? 0;
+        /// <summary>The mana that comes back when a monster or trap leaves for good: all of it while it is only in the draft.</summary>
+        internal double Refund(string assignment)
+        {
+            var placed = Placement(assignment);
+            var monster = Continuity(assignment);
+            bool owned = live.Latest.Placements?.Any(item => item.AssignmentId == assignment) == true;
+            if (monster?.Investment != null)
+                return !owned && monster.Investment.TryPaidAmounts(monster.Level, out decimal bought, out decimal raised) ? (double)(bought + raised) :
+                    context.MonsterRecovery.Progression.RetirementRefund(monster.Investment);
+            var traps = live.Latest.Runtime.trapApparatus;
+            return owned ? traps?.Contains(assignment) == true ? traps.RefundBasis(assignment) : 0 : placed?.PaidMana ?? 0;
+        }
+        internal int MaximumLevel => context.MonsterRecovery.Progression.MaximumLevel;
+        /// <summary>What comes back for the change that is tried out.</summary>
+        internal double ProposalRefund { get; private set; }
+
         /// <summary>A new item, or with a price of zero one that comes back from storage. The replaced item leaves the floor.</summary>
         internal Affordability Afford(string floor, string category, string option, double price, string assignment = null,
-            string replaced = null)
+            string replaced = null, int level = 0)
         {
             // Only monsters on an open floor need mana to be held back.
             bool monster = category == MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId &&
                 Spatial.Floors.Any(item => item.FloorInstanceId == floor && item.ActivationState == FloorActivationState.Active);
-            long added = monster ? MonsterContinuity.RequiredReserve(option, context.MonsterRecovery, Continuity(assignment)) : 0;
+            // A monster from another open floor has its mana held back already.
+            bool held = monster && assignment != null && Spatial.Floors.Any(item => item.ActivationState == FloorActivationState.Active &&
+                item.RoomContents.Assignments.Any(value => value.AssignmentId == assignment));
+            long added = !monster || held ? 0 : level > 0 ? MonsterContinuity.RequiredReserve(option, context.MonsterRecovery, level) :
+                MonsterContinuity.RequiredReserve(option, context.MonsterRecovery, Continuity(assignment));
             var leaving = monster ? Continuity(replaced) : null;
             if (leaving != null)
                 added -= MonsterContinuity.RequiredReserve(MonsterContinuity.Owned(Spatial).Single(item => item.Id == replaced).Option,
                     context.MonsterRecovery, leaving);
-            return new Affordability(price, added, ManaAfterDraft, HeldBack);
+            return new Affordability(replaced == null ? price : price - Refund(replaced), added, ManaAfterDraft, HeldBack);
         }
 
         /// <summary>The mana of the running dungeon after the changes in the draft.</summary>
@@ -81,8 +124,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (Reason != MonsterRecoveryRules.Insufficient && Reason != Economy.StructuralEconomyService.InsufficientReason) return null;
             var purchase = Proposal?.Purchases.FirstOrDefault();
             var custody = Proposal as FineRoomCustodyIntent;
-            if (purchase != null && TryPrice(purchase.CategoryId, purchase.OptionId, out double price))
-                return Afford(Proposal.FloorInstanceId, purchase.CategoryId, purchase.OptionId, price, replaced: custody?.Returns.FirstOrDefault());
+            var roster = Proposal as FineRoomRosterIntent;
+            int level = roster?.PurchaseLevels.FirstOrDefault() ?? 0;
+            if (purchase != null && TryPrice(purchase.CategoryId, purchase.OptionId, level, out double price))
+                return Afford(Proposal.FloorInstanceId, purchase.CategoryId, purchase.OptionId, price,
+                    replaced: roster?.Retirements.FirstOrDefault()?.AssignmentId ?? custody?.Returns.FirstOrDefault(),
+                    level: level);
+            if (roster?.Advances.Length > 0) return AffordUpgrade(roster.Advances[0].AssignmentId);
+            if (roster?.Transfers.Length > 0)
+            {
+                string moved = roster.Transfers[0].AssignmentId;
+                return Afford(Proposal.FloorInstanceId, MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId,
+                    MonsterContinuity.Owned(Spatial).Single(item => item.Id == moved).Option, 0, moved);
+            }
             string back = custody?.Redeployments.FirstOrDefault()?.AssignmentId;
             if (back != null)
             {
@@ -163,6 +217,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Reason = answer.Reason;
             Candidate = answer.Effect;
             Quote = Economy.StructuralEconomyService.Combine(answer.Quotes);
+            ProposalRefund = Proposal == null ? 0 : answer.Quotes?[answer.Quotes.Length - 1].Refund ?? 0;
             if (Proposal == null && answer.Effect != null) { drafted = answer.Effect; draftedQuote = Quote; }
             return true;
         }

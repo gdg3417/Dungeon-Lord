@@ -47,7 +47,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly FineNativeBootstrap.PlayerActionKind Kind;
             internal readonly byte[] Journal;
             internal readonly FileDungeonDraftStore Draft;
+            // A start or a claim of research: the rules that change the dungeon, and what they answered.
+            internal Func<SaveData, PlayerResearchActionResult> Research;
+            internal PlayerResearchActionResult ResearchResult { get; private set; }
             private int state, shown;
+
+            internal PlayerResearchActionResult StageResearch(SaveData runtime) => ResearchResult = Research(runtime);
 
             internal PlayerAction(FineNativeBootstrap.PlayerActionKind kind, byte[] journal, FileDungeonDraftStore draft)
             { Kind = kind; Journal = journal; Draft = draft; }
@@ -96,6 +101,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        /// <summary>What another action would do now. The rules of the action itself answer, on a copy that is thrown away.</summary>
+        internal sealed class TrialRequest
+        {
+            internal readonly FineNativeBootstrap.PlayerActionKind Kind;
+            internal readonly byte[] Journal;
+            private int done;
+
+            internal TrialRequest(FineNativeBootstrap.PlayerActionKind kind, byte[] journal) { Kind = kind; Journal = journal; }
+            internal bool Done => Volatile.Read(ref done) != 0;
+            internal double Cost { get; private set; }
+            /// <summary>Null when the action is possible.</summary>
+            internal string Reason { get; private set; }
+
+            internal void Answer(double cost, string reason) { Cost = cost; Reason = reason; Volatile.Write(ref done, 1); }
+        }
+
         private sealed class SaveJob
         {
             internal FineNativeBootstrap.RunningDungeon Copy;
@@ -124,6 +145,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly object gate = new object();
         private readonly List<PlayerAction> actions = new List<PlayerAction>();
         private readonly List<PreviewRequest> previews = new List<PreviewRequest>();
+        private readonly List<TrialRequest> trials = new List<TrialRequest>();
         private SaveJob job;
         private bool closing, quitting, pauseWanted, flushWanted, flushed, retryWanted;
         private volatile Picture picture;
@@ -274,9 +296,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>Asks for a player action. It goes ahead of an automatic save, and its state becomes Done only after
         /// the save that contains it is on disk. An action that buys something needs the purchase permission.</summary>
         internal PlayerAction Request(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null, FileDungeonDraftStore draft = null,
-            GateEvaluationInput? permission = null)
+            GateEvaluationInput? permission = null, Func<SaveData, PlayerResearchActionResult> research = null)
         {
-            var action = new PlayerAction(kind, (byte[])journal?.Clone(), draft) { RequestedAt = Now() };
+            var action = new PlayerAction(kind, (byte[])journal?.Clone(), draft) { RequestedAt = Now(), Research = research };
             string refusal = DetachedCanonicalWriteAuthority.FineActionRefusal(kind, journal, permission);
             if (refusal != null) { action.Answer(ActionState.Refused, Now(), refusal); return action; }
             lock (gate)
@@ -307,6 +329,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (closing) request.Answer(null, FineLiveReason.Stopped);
                 else { previews.Add(request); Monitor.PulseAll(gate); }
+            }
+            return request;
+        }
+
+        /// <summary>Whether an action is possible now, and what it costs. Nothing is changed or saved.</summary>
+        internal TrialRequest Try(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null)
+        {
+            var request = new TrialRequest(kind, (byte[])journal?.Clone());
+            lock (gate)
+            {
+                if (closing) request.Answer(0, FineLiveReason.Stopped);
+                else { trials.Add(request); Monitor.PulseAll(gate); }
             }
             return request;
         }
@@ -383,6 +417,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     List<PlayerAction> batch = null;
                     List<PreviewRequest> asked = null;
+                    List<TrialRequest> tried = null;
                     try
                     {
                         Interlocked.Increment(ref dungeonBeats);
@@ -392,6 +427,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             if (closing) break;
                             if (actions.Count > 0) { batch = new List<PlayerAction>(actions); actions.Clear(); }
                             if (previews.Count > 0) { asked = new List<PreviewRequest>(previews); previews.Clear(); }
+                            if (trials.Count > 0) { tried = new List<TrialRequest>(trials); trials.Clear(); }
                             pause = pauseWanted; flush = flushWanted; retry = retryWanted; retryWanted = false;
                             quit = flush && quitting;
                         }
@@ -403,6 +439,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             // Whoever asked before play stopped gets an answer first. What they saw may change now.
                             batch?.ForEach(Refuse);
                             asked?.ForEach(request => request.Answer(null, FineLiveReason.Stopped));
+                            tried?.ForEach(request => request.Answer(0, FineLiveReason.Stopped));
                             try { TryAgain(); }
                             finally { if (quit) Flushed(Stopped == StopReason.None); }
                             last = Now();
@@ -415,6 +452,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             Publish(now, true);
                         }
                         asked?.ForEach(Answer);
+                        tried?.ForEach(Answer);
                         if (Stopped != StopReason.None)
                         {
                             batch?.ForEach(Refuse);
@@ -462,6 +500,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         // Something no rule expects. Play stops, everyone who waits gets an answer, and Retry still works.
                         Stop(StopReason.EventFailed, error.ToString());
                         Abandon(batch, asked);
+                        tried?.ForEach(request => { if (!request.Done) request.Answer(0, FineLiveReason.Stopped); });
                         panelsStale = true;
                         Rest(20);
                     }
@@ -474,6 +513,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     actions.ForEach(Refuse); actions.Clear();
                     previews.ForEach(request => request.Answer(null, FineLiveReason.Stopped)); previews.Clear();
+                    trials.ForEach(request => request.Answer(0, FineLiveReason.Stopped)); trials.Clear();
                 }
             }
         }
@@ -492,7 +532,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void Rest(int milliseconds)
         {
             lock (gate)
-                if (!closing && actions.Count == 0 && previews.Count == 0 && !retryWanted && !flushWanted) Monitor.Wait(gate, milliseconds);
+                if (!closing && actions.Count == 0 && previews.Count == 0 && trials.Count == 0 && !retryWanted && !flushWanted) Monitor.Wait(gate, milliseconds);
         }
 
         private DetachedCompleteSaveValidationResult ValidateNow() => Validate(running);
@@ -504,6 +544,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             try { request.Answer(running.PreviewRoomContent(request.Changes), null); }
             catch (Exception error) when (IsRefusal(error)) { request.Answer(null, error.Message); }
+        }
+
+        private void Answer(TrialRequest request)
+        {
+            try
+            {
+                var trial = running.Copy();
+                double Mana() => trial.Core.CaptureNativeRuntime().structureRuntime.ManaReserve;
+                double before = Mana();
+                trial.Apply(request.Kind, request.Journal, () => Validate(running));
+                request.Answer(before - Mana(), null);
+            }
+            catch (Exception error) when (IsRefusal(error))
+            { request.Answer(error.Data[FineNativeBootstrap.CostKey] as double? ?? 0, error.Message); }
         }
 
         private static bool IsRefusal(Exception error) => error is InvalidDataException || error is InvalidOperationException ||
@@ -524,7 +578,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var trial = before.Copy();
                 try
                 {
-                    trial.Apply(action.Kind, action.Journal, () => Validate(before));
+                    trial.Apply(action.Kind, action.Journal, () => Validate(before), action.Research == null ? null : action.StageResearch);
                     action.AppliedAt = trial.PlayedThrough;
                     action.AppliedAfter = head.Candidate;
                     next = trial;

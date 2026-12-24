@@ -28,6 +28,7 @@ namespace DungeonBuilder.M0
             if (MonsterProgression == null || level < 1 || level > MonsterProgression.MaximumLevel) return;
             monsterRecruitmentLevel = level;
             contentEconomyCandidate = null;
+            fineRoomEditor?.Forget();
             Present();
         }
 
@@ -84,6 +85,7 @@ namespace DungeonBuilder.M0
             if (MonsterProgression == null) return;
             var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance);
             if (intent == null) return;
+            if (IsNative) { ReviewNativeAdvancement(intent); return; }
             if (!IsEditing)
             {
                 ReviewImmediateAdvancement(intent);
@@ -161,19 +163,7 @@ namespace DungeonBuilder.M0
             bool choosing = managing && contentCategory == MvpDungeonPlacementIds.MonsterCategoryId &&
                 MonsterProgression != null && !contentBrowserOwned && reassigning == null &&
                 (contentIntent == null || contentIntent.Operation == DungeonDraftContentOperation.Acquire);
-            ui.Q("monsterRecruitmentLevel").style.display = choosing ? DisplayStyle.Flex : DisplayStyle.None;
-            if (choosing)
-            {
-                var lower = ui.Q<Button>("lowerMonsterLevel");
-                lower.text = Text("ui.dungeon.monster.lower_level");
-                lower.SetEnabled(monsterRecruitmentLevel > 1);
-                var higher = ui.Q<Button>("raiseMonsterLevel");
-                higher.text = Text("ui.dungeon.monster.raise_level");
-                higher.SetEnabled(monsterRecruitmentLevel < MonsterProgression.MaximumLevel);
-                string label = Format("ui.dungeon.monster.recruitment_level", monsterRecruitmentLevel, MonsterProgression.MaximumLevel);
-                if (replacingMonster != null) label += "\n" + Format("ui.dungeon.monster.replacement_refund", RetirementValue(replacingMonster.AssignmentId));
-                ui.Q<Label>("monsterRecruitmentLabel").text = label;
-            }
+            PresentRecruitmentLevel(ui, choosing, replacingMonster?.AssignmentId);
 
             var (id, option, _, room) = MonsterSelection();
             var record = MonsterProgression == null || id == null ? null : MonsterInspectionState()?.Records.SingleOrDefault(value => value.AssignmentId == id);
@@ -194,7 +184,8 @@ namespace DungeonBuilder.M0
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
             if (IsNative)
             {
-                advance.style.display = replace.style.display = retire.style.display = cancel.style.display = DisplayStyle.None;
+                replace.style.display = retire.style.display = cancel.style.display = DisplayStyle.None;
+                PresentNativeAdvancement(ui, advance, id, option, record.Level);
                 return;
             }
             bool confirming = confirmingMonsterRetirement == record.AssignmentId;
@@ -231,6 +222,21 @@ namespace DungeonBuilder.M0
                 advance.SetEnabled(false);
             }
             ui.Q<Label>("monsterAdvanceInfo").text = information;
+        }
+
+        private void PresentRecruitmentLevel(VisualElement ui, bool choosing, string replaced)
+        {
+            ui.Q("monsterRecruitmentLevel").style.display = choosing ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!choosing) return;
+            var lower = ui.Q<Button>("lowerMonsterLevel");
+            lower.text = Text("ui.dungeon.monster.lower_level");
+            lower.SetEnabled(monsterRecruitmentLevel > 1);
+            var higher = ui.Q<Button>("raiseMonsterLevel");
+            higher.text = Text("ui.dungeon.monster.raise_level");
+            higher.SetEnabled(monsterRecruitmentLevel < MonsterProgression.MaximumLevel);
+            string label = Format("ui.dungeon.monster.recruitment_level", monsterRecruitmentLevel, MonsterProgression.MaximumLevel);
+            if (replaced != null) label += "\n" + Format("ui.dungeon.monster.replacement_refund", RetirementValue(replaced));
+            ui.Q<Label>("monsterRecruitmentLabel").text = label;
         }
 
         private double RetirementValue(string id)

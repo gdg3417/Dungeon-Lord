@@ -1,0 +1,173 @@
+{
+  "Schema": "fine_floor_layouts",
+  "SchemaVersion": 1,
+  "Layouts": [
+    {
+      "Room": {
+        "FloorInstanceId": "canonical.floor.01",
+        "RoomDefinitionId": "spatial.room.basic",
+        "Anchor": {
+          "X": 4,
+          "Y": 6
+        },
+        "Orientation": 0
+      },
+      "ExpectedRoomId": "canonical.floor.01.room.player.0000",
+      "Route": [
+        {
+          "Kind": 4,
+          "FloorInstanceId": "canonical.floor.01",
+          "TargetId": "canonical.floor.01.fixed.entrance",
+          "Anchor": {
+            "X": 4,
+            "Y": 3
+          }
+        },
+        {
+          "Kind": 4,
+          "FloorInstanceId": "canonical.floor.01",
+          "TargetId": "canonical.floor.01.fixed.completion",
+          "Anchor": {
+            "X": 5,
+            "Y": 10
+          }
+        },
+        {
+          "Kind": 3,
+          "FloorInstanceId": "canonical.floor.01",
+          "SourceNodeId": "canonical.floor.01.node.entrance",
+          "DestinationNodeId": "canonical.floor.01.room.player.0000.node",
+          "Connections": [
+            {
+              "SourcePointId": "route",
+              "DestinationPointId": "south",
+              "Passage": [
+                {
+                  "X": 5,
+                  "Y": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "Kind": 3,
+          "FloorInstanceId": "canonical.floor.01",
+          "SourceNodeId": "canonical.floor.01.room.player.0000.node",
+          "DestinationNodeId": "canonical.floor.01.node.completion",
+          "Connections": [
+            {
+              "SourcePointId": "north",
+              "DestinationPointId": "route",
+              "Passage": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Room": {
+        "FloorInstanceId": "canonical.floor.01",
+        "RoomDefinitionId": "spatial.room.large_chamber",
+        "Anchor": {
+          "X": 4,
+          "Y": 3
+        },
+        "Orientation": 0
+      },
+      "ExpectedRoomId": "canonical.floor.01.room.player.0000",
+      "Route": [
+        {
+          "Kind": 4,
+          "FloorInstanceId": "canonical.floor.01",
+          "TargetId": "canonical.floor.01.fixed.entrance",
+          "Anchor": {
+            "X": 0,
+            "Y": 0
+          }
+        },
+        {
+          "Kind": 4,
+          "FloorInstanceId": "canonical.floor.01",
+          "TargetId": "canonical.floor.01.fixed.completion",
+          "Anchor": {
+            "X": 10,
+            "Y": 10
+          }
+        },
+        {
+          "Kind": 3,
+          "FloorInstanceId": "canonical.floor.01",
+          "SourceNodeId": "canonical.floor.01.node.entrance",
+          "DestinationNodeId": "canonical.floor.01.room.player.0000.node",
+          "Connections": [
+            {
+              "SourcePointId": "route",
+              "DestinationPointId": "south",
+              "Passage": [
+                {
+                  "X": 1,
+                  "Y": 2
+                },
+                {
+                  "X": 2,
+                  "Y": 2
+                },
+                {
+                  "X": 3,
+                  "Y": 2
+                },
+                {
+                  "X": 4,
+                  "Y": 2
+                },
+                {
+                  "X": 5,
+                  "Y": 2
+                },
+                {
+                  "X": 6,
+                  "Y": 2
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "Kind": 3,
+          "FloorInstanceId": "canonical.floor.01",
+          "SourceNodeId": "canonical.floor.01.room.player.0000.node",
+          "DestinationNodeId": "canonical.floor.01.node.completion",
+          "Connections": [
+            {
+              "SourcePointId": "north",
+              "DestinationPointId": "route",
+              "Passage": [
+                {
+                  "X": 6,
+                  "Y": 9
+                },
+                {
+                  "X": 7,
+                  "Y": 9
+                },
+                {
+                  "X": 8,
+                  "Y": 9
+                },
+                {
+                  "X": 9,
+                  "Y": 9
+                },
+                {
+                  "X": 10,
+                  "Y": 9
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

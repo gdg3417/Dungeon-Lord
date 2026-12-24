@@ -1,0 +1,157 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using UnityEngine.UIElements;
+
+namespace DungeonBuilder.M0
+{
+    // Building outside the room editor in native play: a new floor, its first layout, opening it, and one more level for a
+    // monster. The running dungeon says whether an action is possible and what it costs, by trying it on a copy.
+    public sealed partial class ProductionDungeonController
+    {
+        private sealed class FloorOffer
+        {
+            internal FineNativeBootstrap.PlayerActionKind Kind;
+            internal string RoomDefinitionId;
+            internal byte[] Journal;
+            internal FineLiveDungeon.TrialRequest Asked;
+            internal bool Shown;
+        }
+
+        private readonly List<FloorOffer> floorOffers = new List<FloorOffer>();
+        private string floorOffersFor;
+
+        private bool CanBuildNative => CanActNative && fineRoomEditor == null && modal.style.display != DisplayStyle.Flex;
+        private string NativeText(string key) => NativeRefusal(key) ?? Text(ConstructionReason(key));
+        private GateEvaluationInput NativePurchase() => new GateEvaluationInput(RestrictedActionType.Purchase, root.IsOnline, root.VerificationPending);
+
+        // Everything that can change an answer. While it stays the same, nothing is asked again.
+        private string FloorSituation() => string.Join("|", root.NativePicture?.Layout, selectedFloor, Mana(root.Save.structureRuntime.ManaReserve),
+            root.Native.HeldBack(root.Save), string.Join(",", root.NativePicture?.OccupiedFloors?.Keys.OrderBy(id => id, StringComparer.Ordinal) ??
+                Enumerable.Empty<string>()), root.Save.completedResearch?.ProjectIds?.Length);
+
+        private void AskAboutFloors()
+        {
+            string situation = FloorSituation();
+            if (floorOffersFor == situation || floorOffers.Any(offer => offer.Asked?.Done == false)) return;
+            floorOffersFor = situation;
+            floorOffers.Clear();
+            void Ask(FineNativeBootstrap.PlayerActionKind kind, string room = null, byte[] journal = null) => floorOffers.Add(new FloorOffer {
+                Kind = kind, RoomDefinitionId = room, Journal = journal, Asked = Live.Try(kind, journal) });
+            if (root.Native.NextFloor(root.Save) != null) Ask(FineNativeBootstrap.PlayerActionKind.FloorShell);
+            var floor = root.Save.validatedCanonicalSpatialState.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor);
+            if (floor?.ActivationState != FloorActivationState.Inactive) return;
+            if (floor.Layout.Rooms.Length > 0) Ask(FineNativeBootstrap.PlayerActionKind.FloorActivation);
+            else foreach (var layout in root.Native.LayoutsFor(selectedFloor))
+                Ask(FineNativeBootstrap.PlayerActionKind.FloorLayout, layout.Room.RoomDefinitionId, root.Native.Action(layout));
+        }
+
+        private void UpdateNativeFloors()
+        {
+            if (!floorManagementOpen || fineRoomEditor != null || Live.Status != FineLiveDungeon.State.Running || NativeWaiting) return;
+            AskAboutFloors();
+            var answered = floorOffers.Where(offer => offer.Asked.Done && !offer.Shown).ToArray();
+            if (answered.Length == 0) return;
+            foreach (var offer in answered) offer.Shown = true;
+            Present();
+        }
+
+        private void PresentNativeFloors(VisualElement ui)
+        {
+            bool offered = !NeedsFirstRoom && fineRoomEditor == null;
+            ui.Q("manageFloors").style.display = offered ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q<Button>("manageFloors").SetEnabled(offered);
+            bool open = offered && floorManagementOpen;
+            ui.Q("floorManagement").style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
+            var layouts = ui.Q("floorLayouts");
+            layouts.Clear();
+            if (!open) { floorOffersFor = null; floorOffers.Clear(); return; }
+
+            FloorOffer Offer(FineNativeBootstrap.PlayerActionKind kind) => floorOffers.SingleOrDefault(offer => offer.Kind == kind);
+            bool Possible(FloorOffer offer) => offer?.Asked.Done == true && offer.Asked.Reason == null && CanBuildNative;
+            string Reason(FloorOffer offer) => offer?.Asked.Done != true || offer.Asked.Reason == null ? null : NativeText(offer.Asked.Reason);
+
+            var next = root.Native.NextFloor(root.Save);
+            var shell = Offer(FineNativeBootstrap.PlayerActionKind.FloorShell);
+            ui.Q("constructFloor").style.display = next != null ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q<Button>("constructFloor").SetEnabled(Possible(shell));
+            ui.Q<Label>("floorConstructionInfo").text = next == null ? Text("ui.dungeon.floors.no_opportunity") :
+                Format("ui.dungeon.floors.opportunity", Format("ui.dungeon.floor", next.FloorIndex + 1), Mana(next.ConstructionMana),
+                    Text(CompletedResearchStateResolver.HasCompletedProject(root.Save.completedResearch, next.RequiredResearchId)
+                        ? "ui.dungeon.floors.permit_met" : "ui.dungeon.floors.permit_missing"));
+            ui.Q<Label>("floorConstructionReason").text = Reason(shell) ?? string.Empty;
+
+            var activation = Offer(FineNativeBootstrap.PlayerActionKind.FloorActivation);
+            ui.Q("activateFloor").style.display = activation != null ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q<Button>("activateFloor").SetEnabled(Possible(activation));
+            var choices = floorOffers.Where(offer => offer.Kind == FineNativeBootstrap.PlayerActionKind.FloorLayout).ToArray();
+            ui.Q<Label>("floorLifecycleReason").text = choices.Length > 0 ? Text("ui.dungeon.floors.choose_layout") :
+                activation == null ? string.Empty : Reason(activation) ?? Text("ui.dungeon.floors.lifecycle_ready");
+            foreach (var choice in choices)
+            {
+                var chosen = choice;
+                string room = RoomName(draftContext.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == chosen.RoomDefinitionId));
+                var button = new Button(() => BuildFloorLayout(chosen)) { name = "buildFloorLayout", userData = chosen.RoomDefinitionId,
+                    text = chosen.Asked.Cost > 0 ? Format("ui.dungeon.floors.layout_offer", room, Mana(chosen.Asked.Cost)) : room };
+                button.SetEnabled(Possible(chosen));
+                layouts.Add(button);
+                string reason = Reason(chosen);
+                if (reason != null) layouts.Add(new Label(reason));
+            }
+        }
+
+        private bool RequestFloorAction(FineNativeBootstrap.PlayerActionKind kind, byte[] journal, string doneKey)
+        {
+            if (!CanBuildNative) return false;
+            // The draft of the room editor belongs to the dungeon as it is now.
+            if (root.Native.HasDraft) { feedback = "ui.dungeon.monster.finish_edit"; Present(); return false; }
+            Begin(Live.Request(kind, journal, permission: NativePurchase()), doneKey, "manageFloors", "manageFloors");
+            return true;
+        }
+
+        private bool ConstructNativeFloor() =>
+            RequestFloorAction(FineNativeBootstrap.PlayerActionKind.FloorShell, null, "ui.floor.success");
+        private bool ActivateNativeFloor() =>
+            RequestFloorAction(FineNativeBootstrap.PlayerActionKind.FloorActivation, null, "ui.floor.lifecycle_success");
+        private void BuildFloorLayout(FloorOffer offer) => RequestFloorAction(offer.Kind, offer.Journal, "ui.dungeon.floors.layout_built");
+
+        private string NativeAdvancementBlocker => root.Native.HasDraft ? "ui.dungeon.monster.finish_edit" :
+            root.DungeonDraftPurchaseEligibility() is var purchase && !purchase.Allowed ? purchase.MessageKey : null;
+
+        private void PresentNativeAdvancement(VisualElement ui, Button advance, string id, string option, int level)
+        {
+            var mana = root.Native.AffordUpgrade(root.Save, id);
+            advance.style.display = mana.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
+            advance.text = Text("ui.dungeon.monster.advance");
+            string information = Text(MonsterProgressionRules.LevelCap);
+            string blocker = NativeAdvancementBlocker;
+            if (mana is FineRoomEditor.Affordability price && MonsterProgression.TryGetStats(option, level + 1, out var next))
+                information = Format("ui.dungeon.monster.next_level", level + 1, price.Price) + "\n" +
+                    ProductionDungeonPresenter.MonsterStats(next, Text, Culture) + "\n" +
+                    (blocker != null ? Text(blocker) : price.IsAffordable ? Format("ui.dungeon.monster.purchase_wallet", price.Total - price.Price,
+                        price.Held + price.Added) : ShortageText(price));
+            advance.SetEnabled(mana?.IsAffordable == true && blocker == null && CanActNative && fineRoomEditor == null);
+            ui.Q<Label>("monsterAdvanceInfo").text = information;
+        }
+
+        private void ReviewNativeAdvancement(MonsterDraftIntent intent)
+        {
+            if (!CanBuildNative || !(root.Native.AffordUpgrade(root.Save, intent.AssignmentId) is FineRoomEditor.Affordability mana)) return;
+            feedback = NativeAdvancementBlocker;
+            if (feedback != null) { Present(); return; }
+            ShowModal("ui.dungeon.monster.purchase_review", () =>
+            {
+                if (!CanActNative || NativeAdvancementBlocker != null) { feedback = NativeAdvancementBlocker; Present(); return; }
+                byte[] journal = root.Native.Action(new FineRoomRosterIntent { FloorInstanceId = intent.FloorId, Advances = new[] {
+                    new FineMonsterAdvance { AssignmentId = intent.AssignmentId, OptionId = intent.ExpectedOptionId, Level = intent.ExpectedLevel,
+                        TargetLevel = intent.TargetLevel } } });
+                Begin(Live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, journal, permission: NativePurchase()),
+                    "ui.dungeon.monster.advance_purchased", "advanceMonster", "advanceMonster");
+            }, "ui.dungeon.monster.confirm_advancement");
+            document.rootVisualElement.Q<Label>("modalText").text += "\n" +
+                Format("ui.dungeon.monster.next_level", intent.TargetLevel, mana.Price) + "\n" +
+                Format("ui.dungeon.monster.purchase_wallet", mana.Total - mana.Price, mana.Held + mana.Added);
+        }
+    }
+}

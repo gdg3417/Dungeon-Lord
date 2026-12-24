@@ -508,7 +508,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool buys = kind == FineNativeBootstrap.PlayerActionKind.FloorShell || kind == FineNativeBootstrap.PlayerActionKind.FloorLayout;
             if (kind == FineNativeBootstrap.PlayerActionKind.RoomContent)
             {
-                try { buys = DungeonDraftFormat.Parse(journal).Commands.Any(command => command.FineRoomContent?.Purchases.Length > 0); }
+                try { buys = DungeonDraftFormat.Parse(journal).Commands.Any(command => command.FineRoomContent?.Purchases.Length > 0 ||
+                    (command.FineRoomContent as FineRoomRosterIntent)?.Advances.Length > 0); }
                 catch (Exception error) when (error is ArgumentException || error is IOException || error is InvalidOperationException ||
                     error is System.IO.InvalidDataException || error is NullReferenceException) { return TransactionalDungeonDraft.InvalidReason; }
             }

@@ -77,6 +77,7 @@
                     <ui:Label name="floorConstructionInfo" />
                     <ui:Label name="floorConstructionReason" />
                     <ui:Button name="constructFloor" tooltip="ui.floor.construct" />
+                    <ui:VisualElement name="floorLayouts" />
             </ui:VisualElement>
             <ui:Label name="replayAvailability" />
             <ui:Label name="economics" />

@@ -16,9 +16,10 @@ namespace DungeonBuilder.M0
         private string fineRoom, fineEdge, fineCategory, fineOption, fineAssignment;
         private int fineQuarterTurns;
         private bool fineReplacing, fineReviewing;
+        private string nativeDoneKey, nativeDoneFocus, nativeFailedFocus;
         private NativePlay presentedNative;
         private FineLiveDungeon.AwayReport presentedAway;
-        private FineLiveDungeon.PlayerAction firstRoomAction;
+        private FineLiveDungeon.PlayerAction nativeAction;
         private FineLiveDungeon.State presentedNativeStatus;
         private string presentedNativeLayout;
         private SaveData presentedFineRuntime;
@@ -29,7 +30,7 @@ namespace DungeonBuilder.M0
         private bool IsNative => root.IsNativePlay;
         private FineLiveDungeon Live => root.Native?.Live;
         private string NativeStopKey => IsNative ? Live?.StopMessageKey : null;
-        private bool NativeWaiting => firstRoomAction != null || fineRoomEditor?.Saving != null;
+        private bool NativeWaiting => nativeAction != null || fineRoomEditor?.Saving != null;
         private bool CanActNative => Live?.Status == FineLiveDungeon.State.Running && !NativeWaiting;
 
         private void UpdateNative()
@@ -40,17 +41,17 @@ namespace DungeonBuilder.M0
                 // The save was opened again after a failure. The editor belonged to the dungeon that ended.
                 bool reopened = presentedNative != null;
                 presentedNative = root.Native;
-                if (reopened) { firstRoomAction = null; CloseFineRoomEditor(); Present(); }
+                if (reopened) { nativeAction = null; CloseFineRoomEditor(); Present(); }
             }
-            if (firstRoomAction != null && Live.Settled(firstRoomAction))
+            if (nativeAction != null && Live.Settled(nativeAction))
             {
-                var action = firstRoomAction;
-                firstRoomAction = null;
+                var action = nativeAction;
+                nativeAction = null;
                 bool done = action.State == FineLiveDungeon.ActionState.Done;
                 root.RefreshNativePicture();
-                feedback = done ? null : ActionMessage(action);
+                feedback = done ? nativeDoneKey : ActionMessage(action);
                 Present();
-                document.rootVisualElement.Q<Button>(done ? "edit" : "buildFirstRoom").Focus();
+                document.rootVisualElement.Q<Button>(done ? nativeDoneFocus : nativeFailedFocus).Focus();
             }
             if (fineRoomEditor?.Saving != null && Live.Settled(fineRoomEditor.Saving))
             {
@@ -68,12 +69,15 @@ namespace DungeonBuilder.M0
                 bool review = fineReviewing;
                 fineReviewing = false;
                 if (fineRoomEditor.Reason != null) feedback = fineRoomEditor.Reason;
-                else if (fineRoomEditor.Proposal != null) feedback = "ui.dungeon.content.preview";
+                else if (fineRoomEditor.Proposal != null)
+                    feedback = fineRoomEditor.Proposal is FineRoomRosterIntent roster && roster.Purchases.Length + roster.Transfers.Length == 0
+                        ? roster.Advances.Length > 0 ? "ui.dungeon.fine.upgrade_review" : RetireReviewKey : "ui.dungeon.content.preview";
                 if (fineRoomEditor.Proposal == null) RebuildFloor(false);
                 Present();
                 if (review && fineRoomEditor.Reason == null) ShowFineRoomReview();
             }
             if (fineRoomEditor != null && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
+            UpdateNativeFloors();
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
             var away = root.NativePicture?.Away;
             // Another question on the screen is answered first.
@@ -116,6 +120,7 @@ namespace DungeonBuilder.M0
         private string NativeRefusal(string key)
         {
             if (!IsNative || key == null) return null;
+            if (key == RetireReviewKey) return Format(key, Mana(fineRoomEditor?.ProposalRefund ?? 0));
             var shortage = key == fineRoomEditor?.Reason ? fineRoomEditor.Shortage() : null;
             if (shortage.HasValue) return ShortageText(shortage.Value);
             return root.Content.GetString(ConstructionReason(key), null) == null ? Format("ui.dungeon.fine.refused", key) : null;
@@ -161,7 +166,13 @@ namespace DungeonBuilder.M0
         private void BuildNativeFirstRoom()
         {
             if (!CanActNative) return;
-            firstRoomAction = root.Native.BuildFirstRoom();
+            Begin(root.Native.BuildFirstRoom(), null, "edit", "buildFirstRoom");
+        }
+
+        // An action outside the editor. The screen waits for its save and then goes on.
+        private void Begin(FineLiveDungeon.PlayerAction action, string doneKey, string doneFocus, string failedFocus)
+        {
+            nativeAction = action; nativeDoneKey = doneKey; nativeDoneFocus = doneFocus; nativeFailedFocus = failedFocus;
             feedback = null;
             Present();
         }
@@ -210,6 +221,13 @@ namespace DungeonBuilder.M0
             var floor = renderState.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor);
             if (floor == null) return;
             string target = world.SelectContentRoom(cell);
+            if (fineAssignment != null && fineRoom == null && fineEdge == null)
+            {
+                // It comes along from another floor, so this tap chooses its new room or corridor as well.
+                fineRoom = target;
+                fineEdge = target == null && fineCategory != MvpDungeonPlacementIds.MonsterCategoryId ? world.SelectCorridor(cell) : null;
+                if (fineRoom == null && fineEdge == null) { RefuseOutsideSite(); return; }
+            }
             if (fineOption == null && fineAssignment == null)
             {
                 fineRoom = target;
@@ -242,10 +260,20 @@ namespace DungeonBuilder.M0
             FineRoomContentIntent intent;
             var existing = fineAssignment == null ? null : fineRoomEditor.Placement(fineAssignment);
             if (existing == null)
-                intent = new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } };
+                intent = WithLevel(new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } });
             else if (existing.InCustody)
                 intent = new FineRoomCustodyIntent { Redeployments = new[] { new FineRoomRedeployment {
                     AssignmentId = fineAssignment, Location = destination } } };
+            else if (fineReplacing && fineCategory != MvpDungeonPlacementIds.LootNodeCategoryId)
+            {
+                // As today, a replaced monster or trap leaves for good and gives mana back. Loot goes into storage.
+                var replacement = FineRoomRosterIntent.From(WithLevel(new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } }));
+                replacement.Retirements = new[] { Retirement(fineAssignment) };
+                intent = replacement;
+            }
+            else if (existing.FloorInstanceId != selectedFloor)
+                intent = new FineRoomRosterIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity, Transfers = new[] { new FineRoomTransfer {
+                    AssignmentId = fineAssignment, SourceFloorInstanceId = existing.FloorInstanceId, Location = destination } } };
             else if (fineReplacing)
                 intent = new FineRoomCustodyIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity,
                     Returns = new[] { fineAssignment }, Purchases = new[] { NewFinePurchase(destination) } };
@@ -262,6 +290,39 @@ namespace DungeonBuilder.M0
                         X = existing.Local.X, Y = existing.Local.Y, QuarterTurns = (int)existing.Orientation },
                     Destination = destination } } };
             PreviewFineRoomIntent(intent);
+        }
+
+        // A monster above the first level is bought together with its levels.
+        private FineRoomContentIntent WithLevel(FineRoomContentIntent intent)
+        {
+            if (fineCategory != MvpDungeonPlacementIds.MonsterCategoryId || monsterRecruitmentLevel == recoveryPresentationRules.InitialLevel) return intent;
+            var roster = FineRoomRosterIntent.From(intent);
+            roster.PurchaseLevels = new[] { monsterRecruitmentLevel };
+            return roster;
+        }
+
+        private FineRetirement Retirement(string id) => new FineRetirement { AssignmentId = id, OptionId = FineOptionOf(id), Level = fineRoomEditor.Level(id) };
+
+        private string FineOptionOf(string id) => fineRoomEditor.Spatial.Floors.SelectMany(floor => floor.RoomContents.Assignments)
+            .Where(item => item.AssignmentId == id).Select(item => item.OptionId)
+            .Concat(fineRoomEditor.Spatial.LifecycleAndOwnership.ReturnedContents.Where(item => item.AssignmentId == id).Select(item => item.OptionId))
+            .Concat(fineRoomEditor.Corridors?.Assignments.Where(item => item.AssignmentId == id).Select(item => item.OptionId) ?? Array.Empty<string>())
+            .First();
+
+        // Something that was chosen to be moved stays chosen while the player looks for its new floor.
+        private string ReleaseFineSelection(out string category, out int turns)
+        {
+            category = fineCategory; turns = fineQuarterTurns;
+            string carried = fineReplacing ? null : fineAssignment;
+            ClearFineSelection();
+            return carried;
+        }
+
+        private void CarryFineSelection(string assignment, string category, int turns)
+        {
+            if (assignment == null) return;
+            fineAssignment = assignment; fineCategory = category; fineQuarterTurns = turns;
+            feedback = "ui.dungeon.fine.move_floor";
         }
 
         private void RefuseOutsideSite()
@@ -331,6 +392,8 @@ namespace DungeonBuilder.M0
             ui.Q("contentPlacementActions").style.display = editable && (proposal != null || fineRoomEditor.Changes.Count > 0)
                 ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("confirmContent").SetEnabled(editable && proposal != null && fineRoomEditor.Candidate != null);
+            bool placing = !(proposal is FineRoomRosterIntent change) || change.Purchases.Length + change.Transfers.Length > 0;
+            ui.Q<Button>("confirmContent").text = Text(placing ? "ui.dungeon.construction.confirm" : "ui.dungeon.fine.add_to_draft");
             ui.Q<Button>("cancelContent").text = Text(proposal != null ? "ui.dungeon.construction.cancel" : "ui.dungeon.fine.undo");
             bool selectedSite = fineRoom != null || fineEdge != null;
             // Corridors hold traps and loot. Monsters live in rooms.
@@ -349,6 +412,8 @@ namespace DungeonBuilder.M0
             if (fineRoom != null) world.PresentFineRoomPlacementGrid(fineRoom);
             else if (fineEdge != null) world.PresentFineCorridorPlacementGrid(fineEdge);
             string category = fineCategory;
+            PresentRecruitmentLevel(ui, editable && selectedSite && category == MvpDungeonPlacementIds.MonsterCategoryId &&
+                (fineAssignment == null || fineReplacing), null);
             if (editable && selectedSite && category != null)
             {
                 if (fineOption != null || fineAssignment != null)
@@ -358,13 +423,14 @@ namespace DungeonBuilder.M0
                     .OrderBy(item => item.OptionId, StringComparer.Ordinal))
                 {
                     string optionId = option.OptionId;
-                    if (!fineRoomEditor.TryPrice(category, optionId, out double mana)) continue;
+                    int level = category == MvpDungeonPlacementIds.MonsterCategoryId ? monsterRecruitmentLevel : 0;
+                    if (!fineRoomEditor.TryPrice(category, optionId, level, out double mana)) continue;
                     string replaced = fineReplacing ? fineAssignment : null;
                     OfferFine(choices, () => {
                         fineOption = optionId; if (!fineReplacing) fineAssignment = null;
                         fineRoomEditor.Forget(); feedback = "ui.dungeon.content.position_hint"; Present();
                     }, Format("ui.dungeon.fine.buy_item", ContentName(optionId), Mana(mana)),
-                        () => fineRoomEditor.Afford(selectedFloor, category, optionId, mana, replaced: replaced));
+                        () => fineRoomEditor.Afford(selectedFloor, category, optionId, mana, replaced: replaced, level: level));
                 }
                 var floor = renderState.Floors.Single(item => item.FloorInstanceId == selectedFloor);
                 var placed = fineRoom != null
@@ -375,32 +441,60 @@ namespace DungeonBuilder.M0
                 foreach (var item in placed)
                 {
                     string id = item.AssignmentId;
-                    string name = ContentName(item.OptionId);
+                    string name = FineName(item.OptionId, id);
+                    OfferUpgrade(choices, id, item.OptionId, name);
                     choices.Add(new Button(() => SelectExistingFineContent(id, replace: false)) { text = Format("ui.dungeon.fine.move_item", name) });
                     choices.Add(new Button(() => SelectExistingFineContent(id, replace: true)) { text = Format("ui.dungeon.fine.replace_item", name) });
                     choices.Add(new Button(() => PreviewFineRoomIntent(new FineRoomCustodyIntent {
                         RemovalIdentity = fineRoomEditor.RemovalIdentity, Returns = new[] { id }
                     })) { text = Format("ui.dungeon.fine.return_item", name) });
+                    if (category != MvpDungeonPlacementIds.LootNodeCategoryId) OfferRetirement(choices, id, name);
                 }
                 foreach (var item in renderState.LifecycleAndOwnership.ReturnedContents.Where(item => item.CategoryId == category))
                 {
                     string id = item.AssignmentId;
                     OfferFine(choices, () => SelectExistingFineContent(id, replace: false),
-                        Format("ui.dungeon.fine.redeploy_item", ContentName(item.OptionId)),
+                        Format("ui.dungeon.fine.redeploy_item", FineName(item.OptionId, id)),
                         () => fineRoomEditor.Afford(selectedFloor, category, item.OptionId, 0, id));
+                    OfferUpgrade(choices, id, item.OptionId, FineName(item.OptionId, id));
+                    if (category != MvpDungeonPlacementIds.LootNodeCategoryId) OfferRetirement(choices, id, FineName(item.OptionId, id));
                 }
             }
             PresentFineMana();
 
             var candidate = fineRoomEditor.Candidate;
             string target = proposal?.Moves.FirstOrDefault()?.AssignmentId ??
-                (proposal as FineRoomCustodyIntent)?.Redeployments.FirstOrDefault()?.AssignmentId;
+                (proposal as FineRoomCustodyIntent)?.Redeployments.FirstOrDefault()?.AssignmentId ??
+                (proposal as FineRoomRosterIntent)?.Transfers.FirstOrDefault()?.AssignmentId;
             if (target == null && proposal?.Purchases.Length > 0 && candidate != null)
                 target = candidate.Placements.LastOrDefault(item => fineRoomEditor.Placement(item.AssignmentId) == null)?.AssignmentId;
             IReadOnlyList<FineCell> cells = null;
             if (target != null) candidate?.Footprints?.TryGetValue(target, out cells);
             world.PresentFinePlacementPreview(proposal?.FloorInstanceId, cells);
         }
+
+        private const string RetireReviewKey = "ui.dungeon.fine.retire_review";
+
+        private string FineName(string option, string id)
+        {
+            int level = fineRoomEditor.Level(id);
+            return level <= recoveryPresentationRules.InitialLevel ? ContentName(option) : Format("ui.dungeon.fine.with_level", ContentName(option), level);
+        }
+
+        private void OfferUpgrade(VisualElement choices, string id, string option, string name)
+        {
+            int level = fineRoomEditor.Level(id);
+            if (level == 0) return;
+            if (level >= fineRoomEditor.MaximumLevel) { choices.Add(new Label(Format("ui.dungeon.fine.top_level", name))); return; }
+            OfferFine(choices, () => PreviewFineRoomIntent(new FineRoomRosterIntent { Advances = new[] { new FineMonsterAdvance {
+                AssignmentId = id, OptionId = option, Level = level, TargetLevel = level + 1 } } }),
+                Format("ui.dungeon.fine.upgrade_item", name, level + 1, Mana(MonsterProgression.ProgressionMana(level, level + 1))),
+                () => fineRoomEditor.AffordUpgrade(id));
+        }
+
+        // The mana that comes back is shown before the player confirms it.
+        private void OfferRetirement(VisualElement choices, string id, string name) => choices.Add(new Button(() =>
+            PreviewFineRoomIntent(new FineRoomRosterIntent { Retirements = new[] { Retirement(id) } })) { text = Format("ui.dungeon.fine.retire_item", name) });
 
         private void SelectExistingFineContent(string id, bool replace)
         {
@@ -455,9 +549,10 @@ namespace DungeonBuilder.M0
         {
             if (!IsNative) return;
             var ui = document.rootVisualElement;
-            foreach (string name in new[] { "manageFloors", "floorManagement", "renovateRoutes", "legacy", "openResearch" })
+            foreach (string name in new[] { "deactivateFloor", "renovateRoutes" })
                 ui.Q(name).style.display = DisplayStyle.None;
-            if (firstRoomAction != null) ui.Q<Button>("buildFirstRoom").SetEnabled(false);
+            PresentNativeFloors(ui);
+            if (nativeAction != null) ui.Q<Button>("buildFirstRoom").SetEnabled(false);
             ui.Q<Button>("edit").SetEnabled(CanActNative);
             ui.Q("roomsCategory").style.display = DisplayStyle.None;
             bool stopped = NativeStopKey != null;

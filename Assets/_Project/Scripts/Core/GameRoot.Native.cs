@@ -14,6 +14,7 @@ namespace DungeonBuilder.M0
         public TextAsset nativePreviewJson;
         public TextAsset fineGeometryManifestJson;
         public TextAsset fineFirstRoomJson;
+        public TextAsset fineFloorLayoutsJson;
         public TextAsset fineStoreLimitsJson;
         public TextAsset timedSaveJson;
 
@@ -72,6 +73,7 @@ namespace DungeonBuilder.M0
             fineGeometryManifestJson = EnsureEditorFallbackAsset(fineGeometryManifestJson, nameof(fineGeometryManifestJson),
                 "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json", assigned);
             fineFirstRoomJson = EnsureEditorFallbackAsset(fineFirstRoomJson, nameof(fineFirstRoomJson), FineFirstRoom.ProductionPath, assigned);
+            fineFloorLayoutsJson = EnsureEditorFallbackAsset(fineFloorLayoutsJson, nameof(fineFloorLayoutsJson), FineFloorLayouts.ProductionPath, assigned);
             fineStoreLimitsJson = EnsureEditorFallbackAsset(fineStoreLimitsJson, nameof(fineStoreLimitsJson),
                 "Assets/_Project/Data/Production/Save/fine_store_limits.json", assigned);
             timedSaveJson = EnsureEditorFallbackAsset(timedSaveJson, nameof(timedSaveJson),
@@ -96,15 +98,20 @@ namespace DungeonBuilder.M0
 #if UNITY_EDITOR
                 if (editorRecoveryClockInjected) { utc = editorRecoveryUtc; monotonic = editorRecoveryMonotonic; }
 #endif
+                var preview = NativePreviewSettings.Load(nativePreviewJson) ??
+                    throw new System.IO.InvalidDataException(NativePreviewSettings.InvalidReason);
                 nativeSetup = new NativePlay.Setup {
                     Path = SaveService.SavePath, Inputs = recoveryRuntimeInputs, Production = Content.ProductionSpatialContent,
                     Limits = SaveSpatialMigrationLimits, Acquisition = acquisition, RemovalPolicy = removalPolicy,
                     Floors = new FineFloorConstructionRules(floorProfiles?.bytes, architectureResearchNodesJson?.bytes,
                         architectureResearchTablesJson?.bytes, Content.ProductionSpatialContent, SaveSpatialMigrationLimits.Canonical),
                     Manifest = fineGeometryManifestJson?.bytes, FirstRoom = FineFirstRoom.Load(fineFirstRoomJson?.bytes),
+                    FloorLayouts = FineFloorLayouts.Load(fineFloorLayoutsJson?.bytes),
                     StoreLimits = FineStoreLimitsLoader.Load(fineStoreLimitsJson?.bytes).Limits,
-                    StartingMana = (NativePreviewSettings.Load(nativePreviewJson) ??
-                        throw new System.IO.InvalidDataException(NativePreviewSettings.InvalidReason)).StartingMana,
+                    StartingMana = preview.StartingMana,
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
+                    UnlockedResearch = preview.UnlockedResearch,
+#endif
                     Saves = TimedSaveSettingsLoader.Load(timedSaveJson?.bytes).Settings,
                     Clock = new SimulationClock(rules.tickSeconds, rules.timeRules.detectClockSkewSeconds, utc, monotonic)
                 };
@@ -189,6 +196,21 @@ namespace DungeonBuilder.M0
             NativePicture = latest;
             if (panels) SaveService.PublishNativeRuntime(latest.Runtime);
         }
+
+        /// <summary>A start or a claim of research that the dungeon has not finished saving yet, or the last one.</summary>
+        internal FineLiveDungeon.PlayerAction NativeResearch { get; private set; }
+
+        // The dungeon starts and claims research itself. The answer follows when it is saved.
+        private PlayerResearchActionResult RequestNativeResearch(Func<SaveData, PlayerResearchActionResult> stage)
+        {
+            if (Native == null || Native.IsClosed || NativeResearch != null && !Native.Live.Settled(NativeResearch))
+                return new PlayerResearchActionResult { FeedbackLocalizationKey = NativeResearch?.MessageKey ?? FineLiveReason.Stopped };
+            NativeResearch = Native.Live.Request(FineNativeBootstrap.PlayerActionKind.Research, research: stage);
+            return new PlayerResearchActionResult { FeedbackLocalizationKey = NativeResearch.Reason ?? NativeResearch.MessageKey };
+        }
+
+        /// <summary>Whether research may start or be claimed now. The dungeon asks it again when it does so.</summary>
+        private bool CanResearchNatively => Native != null && !Native.IsClosed && Native.Live.Stopped == FineLiveDungeon.StopReason.None;
 
         /// <summary>Continues after the dungeon has stopped. A background thread that failed cannot go on, so then the
         /// save is opened again from its last saved state.</summary>

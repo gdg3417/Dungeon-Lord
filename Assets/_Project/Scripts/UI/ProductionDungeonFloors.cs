@@ -22,8 +22,8 @@ namespace DungeonBuilder.M0
         private void InitializeFloorManagement()
         {
             Button("manageFloors", () => { floorManagementOpen = !floorManagementOpen; floorPreviewSession = null; Present(); });
-            Button("constructFloor", () => ConstructFloor());
-            Button("activateFloor", () => ChangeFloorLifecycle(FloorLifecycleAction.Activate));
+            Button("constructFloor", () => { if (IsNative) ConstructNativeFloor(); else ConstructFloor(); });
+            Button("activateFloor", () => { if (IsNative) ActivateNativeFloor(); else ChangeFloorLifecycle(FloorLifecycleAction.Activate); });
             Button("deactivateFloor", () => ChangeFloorLifecycle(FloorLifecycleAction.Deactivate));
         }
 

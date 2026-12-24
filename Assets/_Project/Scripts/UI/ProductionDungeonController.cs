@@ -192,7 +192,7 @@ namespace DungeonBuilder.M0
             ui.Q<ScrollView>("contextDetails").verticalScrollerVisibility = ScrollerVisibility.Auto;
             ui.Q<ScrollView>("analysisScroll").verticalScrollerVisibility = ScrollerVisibility.Auto;
             ui.Q<Button>("legacy").style.display = DevelopmentDiagnosticsPolicy.AreDiagnosticsEnabled(
-                DevelopmentDiagnosticsPolicy.IsCurrentBuildDevelopment(), root.DevPanelEnabled) && !IsNative ? DisplayStyle.Flex : DisplayStyle.None;
+                DevelopmentDiagnosticsPolicy.IsCurrentBuildDevelopment(), root.DevPanelEnabled) ? DisplayStyle.Flex : DisplayStyle.None;
             SetLegacy(false);
             renderState = draftContext.Copy(root.Save.validatedCanonicalSpatialState);
             selectedFloor = renderState.Floors.FirstOrDefault()?.FloorInstanceId;
@@ -548,11 +548,13 @@ namespace DungeonBuilder.M0
         public void SelectFloor(string id)
         {
             if (!HasCanonicalRuntime() || !renderState.Floors.Any(f => f.FloorInstanceId == id)) return;
-            if (fineRoomEditor != null) ClearFineSelection();
+            string carried = null, carriedCategory = null; int carriedTurns = 0;
+            if (fineRoomEditor != null) carried = ReleaseFineSelection(out carriedCategory, out carriedTurns);
             var movingTrap = corridorIntent?.IsMove == true ? corridorIntent : null;
             selectedFloor = id; ClearConstructionSelection(); CloseSheet();
             corridorIntent = movingTrap;
             if (movingTrap != null) feedback = "ui.dungeon.trap.move_tile";
+            CarryFineSelection(carried, carriedCategory, carriedTurns);
             RebuildFloor(true); Present(); Layout();
         }
         private void Present()

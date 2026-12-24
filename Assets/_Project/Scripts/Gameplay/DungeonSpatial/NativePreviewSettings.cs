@@ -34,6 +34,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int SchemaVersion;
             public string ProductName, SaveFileName;
             public double StartingMana = double.NaN; // Not a number until the file gives one.
+            public string[] UnlockedResearch;
             public SpeedCheckSettings SpeedCheck;
         }
 
@@ -42,6 +43,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string SaveFileName { get; private set; }
         /// <summary>The mana of a new dungeon in the preview. The normal game keeps the value of the shared price file.</summary>
         internal double StartingMana { get; private set; }
+        /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
+        /// only: a release build does not contain the code that uses it.</summary>
+        internal string[] UnlockedResearch { get; private set; }
 
         internal static NativePreviewSettings Load(TextAsset asset)
         {
@@ -51,13 +55,39 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (record == null || record.Schema != "native_preview" || record.SchemaVersion != 1 ||
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
                 !Economy.StructuralEconomySnapshot.Nonnegative(record.StartingMana) ||
+                record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
+                record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                StartingMana = record.StartingMana, SpeedCheck = record.SpeedCheck };
+                StartingMana = record.StartingMana, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck };
         }
 
         internal static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && Path.GetFileName(name) == name &&
             name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.EndsWith(".json", StringComparison.Ordinal);
+    }
+
+    /// <summary>The first layouts that the player can choose for a new floor (fine_floor_layouts.json): one room and its
+    /// route. The building rules check a layout again when the player looks at it and when it is built.</summary>
+    internal static class FineFloorLayouts
+    {
+        internal const string ProductionPath = "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_floor_layouts.json";
+
+        [Serializable]
+        private sealed class Record
+        {
+            public string Schema;
+            public int SchemaVersion;
+            public FineFloorLayoutIntent[] Layouts;
+        }
+
+        internal static FineFloorLayoutIntent[] Load(byte[] bytes)
+        {
+            Record record;
+            try { record = bytes == null ? null : JsonUtility.FromJson<Record>(new UTF8Encoding(false, true).GetString(bytes)); }
+            catch (ArgumentException) { record = null; }
+            return record?.Schema == "fine_floor_layouts" && record.SchemaVersion == 1 && record.Layouts?.Length > 0 &&
+                record.Layouts.All(layout => layout?.HasExactPayload == true) ? record.Layouts : null;
+        }
     }
 
     /// <summary>Where the first room of a new native dungeon and its connections are built (fine_first_room.json). The

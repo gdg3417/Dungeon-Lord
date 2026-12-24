@@ -32,9 +32,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal FineStoreLimits StoreLimits;
             internal TimedSaveSettings Saves;
             internal FineStarterIntent FirstRoom;
+            /// <summary>The first layouts to choose from for a new floor. Without them no floor can be laid out.</summary>
+            internal FineFloorLayoutIntent[] FloorLayouts;
             internal SimulationClock Clock;
             /// <summary>The mana of a new dungeon. Without a value it is the one of the shared price file.</summary>
             internal double? StartingMana;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
+            /// <summary>The test unlock: permits that a new dungeon has from the start. A release build does not contain it.</summary>
+            internal string[] UnlockedResearch;
+#endif
             internal bool IsComplete => Path != null && Inputs != null && Production != null && Limits != null && Acquisition != null &&
                 RemovalPolicy != null && Floors != null && Manifest != null && StoreLimits != null && Saves != null && FirstRoom != null && Clock != null;
         }
@@ -118,7 +124,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     setup.Limits.Canonical.Serialized.MaximumCollectionRecords);
                 if (isNew)
                 {
-                    var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, store, new SaveData(), setup.Production,
+                    var initial = new SaveData();
+#if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
+                    if (setup.UnlockedResearch?.Length > 0)
+                        initial.completedResearch = new CompletedResearchState { ProjectIds = (string[])setup.UnlockedResearch.Clone() };
+#endif
+                    var created = NativeCanonicalSaveCreator.CreateFinePrecise(path, files, store, initial, setup.Production,
                         setup.Limits, setup.Acquisition, setup.Inputs, setup.Clock.CaptureUtc(), setup.Manifest, setup.Floors,
                         setup.StartingMana);
                     if (!created.IsSuccess) { reason = created.Reason ?? NotOpenedReason; return null; }
@@ -289,15 +300,52 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return context;
         }
 
+        /// <summary>The mana that research may not spend, because monsters need it to heal.</summary>
+        internal long HeldBack(SaveData runtime) => MonsterContinuity.RequiredReserve(runtime.validatedCanonicalSpatialState,
+            context.MonsterRecovery, runtime.monsterContinuity);
+
         internal FineRoomEditor OpenRoomEditor() => new FineRoomEditor(SavePath, files, Live, context, setup.Limits);
 
         /// <summary>Builds the first room of an empty dungeon. It is free, and needs no draft.</summary>
         internal FineLiveDungeon.PlayerAction BuildFirstRoom()
         {
-            var journal = new DungeonDraftJournal { FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                BaselineFingerprint = Live.Latest.Layout, RuleIdentity = context.FineRecoveryDigest, PrefixSequence = 1,
-                Commands = new[] { FineStarterDraftJournal.Command(firstRoom.Copy(), 1) } };
-            return Live.Request(FineNativeBootstrap.PlayerActionKind.Starter, DungeonDraftFormat.Encode(journal));
+            return Live.Request(FineNativeBootstrap.PlayerActionKind.Starter, Action(FineStarterDraftJournal.Command(firstRoom.Copy(), 1)));
+        }
+
+        /// <summary>The first layouts that the player can choose for this floor.</summary>
+        internal FineFloorLayoutIntent[] LayoutsFor(string floor) => setup.FloorLayouts?.Where(layout => layout.Room.FloorInstanceId == floor)
+            .Select(layout => layout.Copy()).ToArray() ?? Array.Empty<FineFloorLayoutIntent>();
+
+        /// <summary>The bytes of an action on the dungeon as it is shown now: a new floor's layout, or one change to its content.</summary>
+        internal byte[] Action(FineFloorLayoutIntent layout) => Action(layout.Copy().Command(1));
+        internal byte[] Action(FineRoomContentIntent change)
+        {
+            change = change.Copy();
+            change.PriceIdentity = context.FineContentPricing?.Identity;
+            return Action(change.Command(1));
+        }
+
+        private byte[] Action(DungeonDraftCommand command) => DungeonDraftFormat.Encode(new DungeonDraftJournal {
+            FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"), BaselineFingerprint = Live.Latest.Layout,
+            RuleIdentity = context.FineRecoveryDigest, PrefixSequence = 1, Commands = new[] { command } });
+
+        /// <summary>A draft that is not saved yet. It belongs to the dungeon as it is, so nothing else is built meanwhile.</summary>
+        internal bool HasDraft => files.Exists(SavePath + ".fine-room-content-draft");
+
+        /// <summary>The next floor that can be built, or null when there is none.</summary>
+        internal FloorConstructionProfile NextFloor(SaveData runtime)
+        {
+            var built = runtime.validatedCanonicalSpatialState?.Floors;
+            return built?.Length > 0 && setup.Floors.Profiles.TryResolve(built.Max(floor => floor.FloorIndex) + 1, out var profile) ? profile : null;
+        }
+
+        /// <summary>One more level for a monster, bought outside the editor. Null when it has no further level.</summary>
+        internal FineRoomEditor.Affordability? AffordUpgrade(SaveData runtime, string assignment)
+        {
+            var monster = runtime.monsterContinuity?.Records.SingleOrDefault(record => record.AssignmentId == assignment);
+            return monster == null || monster.Level >= context.MonsterRecovery.Progression.MaximumLevel ? (FineRoomEditor.Affordability?)null :
+                FineRoomEditor.AffordUpgrade(context.MonsterRecovery, runtime.validatedCanonicalSpatialState, monster,
+                    runtime.structureRuntime.ManaReserve, HeldBack(runtime));
         }
 
         /// <summary>Saves, ends the dungeon and then releases the save. True when everything is saved.</summary>

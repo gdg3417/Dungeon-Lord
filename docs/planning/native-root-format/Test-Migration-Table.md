@@ -1,6 +1,6 @@
 # Old tests and the native system (activation PR 2)
 
-Owner correction 2 of 2026-12-23: before step 13 every test that depends on the old save system or the old screens is listed here as still valid, moved, or replaced by a named test. No test is deleted or skipped silently. This file grows with steps 3, 5, 7 and 9. **It is not complete yet.** The rows below cover steps 3 and 5.
+Owner correction 2 of 2026-12-23: before step 13 every test that depends on the old save system or the old screens is listed here as still valid, moved, or replaced by a named test. No test is deleted or skipped silently. This file grows with steps 3, 5, 7 and 9. **It is not complete yet.** The rows below cover steps 3, 5 and 7.
 
 Until the switch-over (step 13) the normal game keeps the old system, so every old test below still runs and stays valid.
 
@@ -38,3 +38,19 @@ New tests: `H1F4RecoveryIntegrationTests.TimeAway.cs`, and four in `NativePrevie
 | `PauseQuitAndFrameDelaysPreserveUnfinishedCommittedPrefix` | Quitting | `H1FineClosingAfterAStopFinishesTheSaveOrSaysThatItCouldNot` | Closing a Windows build with the X (step 12) |
 
 `H1FineStartingTheDungeonEndsEveryOtherWriterAtOnce` used the old native editor, which no longer exists. It now proves the same rule for the draft store, the quote and both kinds of save.
+
+**Step 7: research, levels, refunds, the second floor, visits that end, results.** The old tests stay valid for the normal game until step 13.
+
+New tests: `H1F4RecoveryIntegrationTests.VisitsEnd.cs` and `H1F4RecoveryIntegrationTests.Progress.cs`, and four in `NativePreviewSceneTests`: `SecondFloorIsBuiltLaidOutOpenedAndFilled`, `MonsterIsBoughtWithLevelsUpgradedAndRetired`, `ResearchIsStartedContinuedAndClaimed`, `OlderScreenInformsAboutANewDungeonAndChangesNothing`.
+
+| Old test | What it checks | Native test | Still missing for native play |
+| --- | --- | --- | --- |
+| `R0ResearchPrerequisiteNativeShellBlocksWithoutResearchWrite`, `R0ResearchPrerequisiteRequiresAutomaticTerminalSettlement` | Research needs a finished visit | `ResearchIsStartedContinuedAndClaimed` | Nothing |
+| `R0ResearchStartProgressClaimAndReopenUseCommittedPublication`, `R1ResearchProductionEntryReflectsPaidForegroundLifecycle` | Start, progress, claim, there after reopening | `ResearchIsStartedContinuedAndClaimed` | Nothing |
+| `R0ResearchStartProvenRollback`, `R0ResearchClaimProvenRollback`, `R0ResearchStartUncertainRecovery`, `R0ResearchClaimUncertainRecovery`, `R0ResearchForegroundRollbackBlocksAction` | Research when saving fails | The general tests of a stopped dungeon and of a crash at every step of a save. Research is an action like every other | Nothing |
+| `GraphicalFloorsConstructionRequirementsBlockersRefreshAndReopen`, `GraphicalFloorsConfirmationCancellationAndChangedSelectionAreSafe` | Building a floor, its price and permit | `SecondFloorIsBuiltLaidOutOpenedAndFilled`, `H1FineEveryOfferedLayoutOfTheSecondFloorWorks` | Several rooms in the first layout (step 9) |
+| `GraphicalFloorsLifecycleUsesProductionSelectionAndRefreshesInPlace` | Opening, closing and reopening a floor | `SecondFloorIsBuiltLaidOutOpenedAndFilled` (opening) | Closing and reopening (step 9) |
+| `RoomContentMapReassignmentCategories`, `RoomContentMapReassignmentCapacity` | Moving content to another floor | `SecondFloorIsBuiltLaidOutOpenedAndFilled`, `H1FineOneDraftMovesItemsBetweenFloorsAndChangesBoth` | Another room on the same floor (step 9) |
+| Monster levels, upgrades and retirement in the Monsterology tests | Prices, limits, refunds | `H1FineLevelsAndRefundsFollowTheCurrentRules`, `H1FineAMonsterThatAPartyMayStillMeetIsNotRaised`, `MonsterIsBoughtWithLevelsUpgradedAndRetired` | Nothing |
+| `RunHeatDelta`, `LootExtraction` and attraction rules | The results of a visit | `H1FineTheSameVisitGivesTheSameHeatAndResultsAsInTheCurrentGame`, `H1FineEachHeatTierChangesManaAndVisitorsAsInTheCurrentGame` | Long play in both systems (step 11) |
+| `GraphicalFloorsControlsRemainReachableAtSupportedSizes`, `R1ResearchExpandedProjectTitleFitsSupportedPhoneTextSizes` and the other layout tests | Screen sizes and large text | The screens are the same ones, so these tests stay valid. The new native buttons are clicked only when they are visible and enabled | Phone sizes of the native editor. The owner redoes that screen later, so this is checked in step 11 |

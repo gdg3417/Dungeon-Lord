@@ -42,7 +42,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     }
 
     [Serializable]
-    internal sealed class FineRoomCustodyIntent : FineRoomContentIntent
+    internal class FineRoomCustodyIntent : FineRoomContentIntent
     {
         public string RemovalIdentity;
         public string[] Returns = Array.Empty<string>();
@@ -55,6 +55,120 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.AssignmentId));
 
         internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(this));
+    }
+
+    [Serializable]
+    internal sealed class FineRoomTransfer
+    {
+        public string AssignmentId, SourceFloorInstanceId;
+        public FineDraftLocation Location;
+    }
+
+    [Serializable]
+    internal sealed class FineMonsterAdvance
+    {
+        public string AssignmentId, OptionId;
+        public int Level, TargetLevel;
+    }
+
+    // Level is that of a monster, and zero for a trap.
+    [Serializable]
+    internal sealed class FineRetirement
+    {
+        public string AssignmentId, OptionId;
+        public int Level;
+    }
+
+    // A change that also moves items here from another floor, chooses the level of recruits, raises monsters, or gives
+    // monsters and traps up for good. `PurchaseLevels` has one entry for each purchase; zero means that the item has none.
+    [Serializable]
+    internal sealed class FineRoomRosterIntent : FineRoomCustodyIntent
+    {
+        public int[] PurchaseLevels = Array.Empty<int>();
+        public FineRoomTransfer[] Transfers = Array.Empty<FineRoomTransfer>();
+        public FineMonsterAdvance[] Advances = Array.Empty<FineMonsterAdvance>();
+        public FineRetirement[] Retirements = Array.Empty<FineRetirement>();
+
+        internal bool HasRosterWork => PurchaseLevels?.Length + Transfers?.Length + Advances?.Length + Retirements?.Length > 0;
+
+        internal override bool HasExactPayload => HasValidPlacements && HasRosterWork && Returns != null && Redeployments != null &&
+            (Returns.Length + Transfers.Length == 0 ? string.IsNullOrEmpty(RemovalIdentity) : RemovalIdentity?.Length == 64) &&
+            Returns.All(id => !string.IsNullOrEmpty(id)) &&
+            Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.AssignmentId)) &&
+            (PurchaseLevels.Length == 0 || PurchaseLevels.Length == Purchases.Length && PurchaseLevels.Any(level => level > 0) &&
+                PurchaseLevels.Select((level, index) => level > 0 ==
+                    (Purchases[index].CategoryId == MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId)).All(valid => valid)) &&
+            Transfers.All(item => item?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(item.AssignmentId) &&
+                !string.IsNullOrEmpty(item.SourceFloorInstanceId) && item.SourceFloorInstanceId != FloorInstanceId) &&
+            Advances.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) &&
+                item.Level > 0 && item.TargetLevel > item.Level) &&
+            Retirements.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) && item.Level >= 0);
+
+        internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomRosterIntent>(JsonUtility.ToJson(this));
+
+        internal static FineRoomRosterIntent From(FineRoomContentIntent change) =>
+            JsonUtility.FromJson<FineRoomRosterIntent>(JsonUtility.ToJson(change));
+
+        // The plainest kind that holds this change, so that every change has one encoding.
+        internal FineRoomContentIntent Plain() => HasRosterWork ? this :
+            Returns?.Length + Redeployments?.Length > 0 || !string.IsNullOrEmpty(RemovalIdentity)
+                ? JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(this))
+                : JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
+    }
+
+    // One or more changes of which at least one holds roster work. Drafts without it keep their published bytes.
+    [Serializable]
+    internal sealed class FineRoomRosterJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineRoomRosterIntent[] RosterChanges;
+
+        internal static bool Holds(DungeonDraftCommand[] commands) => commands.Any(command => command?.FineRoomContent is FineRoomRosterIntent);
+
+        internal static FineRoomRosterJournal From(DungeonDraftJournal value) => new FineRoomRosterJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence,
+            RosterChanges = value.Commands.Select(command => FineRoomRosterIntent.From(command.FineRoomContent)).ToArray()
+        };
+
+        internal DungeonDraftJournal Expand()
+        {
+            if (RosterChanges?.Any(change => change?.HasRosterWork == true) != true) throw new ArgumentException();
+            return new DungeonDraftJournal {
+                FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint, RuleIdentity = RuleIdentity,
+                PrefixSequence = PrefixSequence, Commands = RosterChanges.Select((change, index) => change?.Plain().Command(index + 1L)).ToArray()
+            };
+        }
+    }
+
+    [Serializable]
+    internal sealed class FineRoomRosterCandidate
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineRoomRosterIntent Roster;
+
+        internal static FineRoomRosterCandidate From(DungeonDraftCandidate value, FineRoomRosterIntent roster) => new FineRoomRosterCandidate {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, Roster = roster
+        };
+
+        internal DungeonDraftCandidate Expand()
+        {
+            if (Roster?.HasRosterWork != true) throw new ArgumentException();
+            return new DungeonDraftCandidate {
+                Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence,
+                PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
+                Commands = new[] { Roster.Command(Sequence) }
+            };
+        }
     }
 
     // A separate typed variant preserves the already-published acquisition and move bytes.

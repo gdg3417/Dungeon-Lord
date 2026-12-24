@@ -261,6 +261,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (TryExact<FineRoomCustodyJournal>(bytes, out var custody)) return custody.Expand();
                 if (TryExact<FineRoomContentJournal>(bytes, out var content)) return content.Expand();
                 if (TryExact<FineRoomChangesJournal>(bytes, out var changes)) return changes.Expand();
+                if (TryExact<FineRoomRosterJournal>(bytes, out var roster)) return roster.Expand();
                 return Exact<FineDraftJournalRecord>(bytes).Expand();
             }
             if (version?.FormatVersion == 2)
@@ -294,6 +295,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var command = journal.Commands.Length == 1 ? journal.Commands[0] : null;
             if (command?.Kind == DungeonDraftCommandKind.FineFloorLayout) return Bytes(FineFloorLayoutJournal.From(journal));
             if (command?.Kind == DungeonDraftCommandKind.FineStarter) return Bytes(FineStarterDraftJournal.From(journal));
+            if (FineRoomRosterJournal.Holds(journal.Commands)) return Bytes(FineRoomRosterJournal.From(journal));
             if (command?.FineRoomContent is FineRoomCustodyIntent custody) return Bytes(FineRoomCustodyJournal.From(journal, custody));
             if (command?.Kind == DungeonDraftCommandKind.FineRoomContent) return Bytes(FineRoomContentJournal.From(journal));
             if (journal.Commands.Length > 1 && journal.Commands[0]?.Kind == DungeonDraftCommandKind.FineRoomContent)

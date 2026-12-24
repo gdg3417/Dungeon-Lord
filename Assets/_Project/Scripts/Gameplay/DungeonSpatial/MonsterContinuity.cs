@@ -302,6 +302,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return checked((long)rules.ReadinessForMaximum(maximum) * rules.ManaPerHealth);
         }
 
+        internal static long RequiredReserve(string option, MonsterRecoveryRules rules, int level) =>
+            rules.Progression.TryGetStats(option, level, out var stats)
+                ? checked((long)rules.ReadinessForMaximum(stats.MaxHealth) * rules.ManaPerHealth)
+                : throw new ArgumentOutOfRangeException(nameof(level));
+
         // The caller supplies vacancy and owns the final atomic publication.
         internal static DungeonRestorationResult RestoreVacant(MonsterContinuityState value,
             DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules, double wallet, ISet<string> occupiedFloors,

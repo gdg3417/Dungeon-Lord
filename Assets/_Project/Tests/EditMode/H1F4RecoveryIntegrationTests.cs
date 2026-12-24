@@ -3232,8 +3232,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reopened.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
             Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(save.Path, save.Files,
                 save.Fixture.Profile.Canonical.Serialized.MaximumCollectionRecords), Is.Empty);
-            Assert.That(DirectoryState(save.Directory).Keys, Is.EquivalentTo(new[] { "save.json", "save.json.fine-input.receipt" }),
-                "Without a room a save has no records.");
+            Assert.That(DirectoryState(save.Directory).Keys, Is.EquivalentTo(new[] { "save.json", "save.json.fine-input.receipt",
+                "save.json.previous", "save.json.previous.receipt" }), "Without a room a save has no records. The save before it is kept.");
         }
 
 

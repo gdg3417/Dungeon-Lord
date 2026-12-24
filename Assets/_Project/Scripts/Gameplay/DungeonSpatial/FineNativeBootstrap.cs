@@ -13,6 +13,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // from one. A save holds the finished state. Nothing replays recorded play (timed saves, 2026-12-22).
     internal static partial class FineNativeBootstrap
     {
+        /// <summary>A refusal for too little mana carries the price, so that the player can be told it.</summary>
+        internal const string CostKey = "mana";
+
         internal const string Owner = "fineForeground";
         private const string Invalid = "save.fine_bootstrap_invalid";
         internal const string EmptyRootKind = "fine.root.empty.v1";
@@ -271,23 +274,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             internal void EditRoom(byte[] bytes)
             {
-                foreach (var command in ReadCommands(bytes, DungeonDraftCommandKind.FineRoomContent)) EditRoom(command.FineRoomContent);
+                EditRoom(ReadCommands(bytes, DungeonDraftCommandKind.FineRoomContent).Select(command => command.FineRoomContent));
             }
 
-            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent)
+            // The changes of one draft, each on top of the one before.
+            internal FineNativeRoomContent.Effect[] EditRoom(IEnumerable<FineRoomContentIntent> changes)
+            {
+                var owned = Coordinator.NativeContinuity.Records.Select(record => record.AssignmentId).ToHashSet(StringComparer.Ordinal);
+                return changes.Select(change => EditRoom(change, Coordinator.NativeContinuity.Records.Select(record => record.AssignmentId)
+                    .Where(id => !owned.Contains(id)).ToHashSet(StringComparer.Ordinal))).ToArray();
+            }
+
+            private FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent, ISet<string> drafted)
             {
                 if (Starter == null || intent?.HasExactPayload != true) throw new InvalidDataException(Invalid);
-                Coordinator.RequireNativeVacantEdit(intent.FloorInstanceId);
+                var floors = new[] { intent.FloorInstanceId }.Concat((intent as FineRoomRosterIntent)?.Transfers
+                    .Select(item => item.SourceFloorInstanceId) ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+                foreach (string floor in floors) Coordinator.RequireNativeVacantEdit(floor);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
-                    runtime, intent, context);
+                    runtime, intent, context, drafted, Coordinator.MayStillMeet);
                 FineNativeRoomContent.RequireOpenWay(runtime.validatedCanonicalSpatialState, Content?.Footprints, runtime.corridorContent,
                     edited, intent.FloorInstanceId, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
-                Coordinator.ApplyNativeRoomContent(intent.FloorInstanceId, edited);
+                Coordinator.ApplyNativeRoomContent(floors, edited);
                 Starter = new StarterEffect(serialized.Value, edited.Investment);
                 Content = new PlacedContent(edited.Placements, edited.Footprints);
                 return edited;
@@ -348,7 +361,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 price.RequiredReserveBefore = MonsterContinuity.RequiredReserve(baseline, context.MonsterRecovery, Coordinator.NativeContinuity);
                 price.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery, Coordinator.NativeContinuity);
                 StructuralEconomyService.RefreshBalance(price, runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy);
-                if (!price.IsAffordable) throw new InvalidDataException(price.Reason);
+                if (!price.IsAffordable) throw new InvalidDataException(price.Reason) { Data = { [CostKey] = price.Cost } };
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
                 Coordinator.ApplyNativeFloorLayout(shell.FloorInstanceId, candidate, price.ResultingMana);

@@ -2671,8 +2671,9 @@ namespace DungeonBuilder.M0
             {
                 TimingRules = SaveService?.ResearchTiming,
                 Project = project,
-                PaidStartAllowed = () => SaveService?.CanStagePaidResearch == true,
-                ProtectedResearchReserve = candidate => SaveService.ResearchProtectedReserve(candidate),
+                PaidStartAllowed = () => IsNativePlay ? CanResearchNatively : SaveService?.CanStagePaidResearch == true,
+                ProtectedResearchReserve = candidate => IsNativePlay ? Native.HeldBack(candidate) :
+                    SaveService.ResearchProtectedReserve(candidate),
                 AllowLocalMvpActions = true
             };
         }
@@ -2681,13 +2682,14 @@ namespace DungeonBuilder.M0
         {
             if (_explicitSaveDeleteQuiesced || SaveService == null)
                 return PlayerResearchActionHandler.PersistenceFailure(DetachedCanonicalSpatialMutation.ValidationFailedReason);
-            return SaveService.CommitPlayerResearchTransition(Save, candidate =>
+            Func<SaveData, PlayerResearchActionResult> change = candidate =>
             {
                 var action = stage(candidate);
                 if (action.Succeeded && action.StateChanged)
                     MvpFirstSessionObjectiveCompletionApplier.ApplyIfComplete(candidate, RunSimulationConfig, Content?.ProductionSpatialContent);
                 return action;
-            }, paidStart);
+            };
+            return IsNativePlay ? RequestNativeResearch(change) : SaveService.CommitPlayerResearchTransition(Save, change, paidStart);
         }
 
         private bool HasValidAdventurerRun()
