@@ -460,6 +460,7 @@ Until step 8, a floor can be changed only while no adventurers are on it (`fine.
 | The empty mana store. The preview of step 7 ran all night: 585 visits took 1,000 mana to almost none, the monsters and the trap could no longer be restored, and the last ten parties won without a death. Compare several hours of unattended play in the current game and in native play: when the mana runs out, whether the dungeon can recover by itself, and options | Step 11, owner decides |
 | Fewer visitors in higher Heat tiers. After a successful visit the time between two parties is the shortest one (30 seconds) in every tier that the preview can reach, because the score is above its highest step. Both systems use the same rule. With L4 more visits succeed, so the player sees this effect less often. Numbers, and options | Step 11, owner decides |
 | The 300 compared visits of step 7 used the fights of the current game. Also compare Heat, deaths and loot from real native fights | Step 11 |
+| **Visitors avoid a well defended second floor** (owner, 2026-12-24). In the owner's Preview 2b save the last ten parties all left after floor 1: floor 2 had a known danger of 12, and `DangerReference` is 9. More loot cannot outweigh the survival check, and the monster level does not count as danger. Measure in both systems how often parties go down with few, some and many monsters and with several rooms, and show options. Change nothing before that | Step 11 |
 
 **Progress: step 8 (2026-12-24)**
 
@@ -473,3 +474,19 @@ Until step 8, a floor can be changed only while no adventurers are on it (`fine.
 | Preview 2b | Built from `cb62fc3d`, started through the desktop shortcut and closed normally | Prepared dungeon with both floors open |
 
 **Moved to step 9:** the test of a room that is renovated while a monster walks back (B4, B9). It needs renovation.
+
+**Progress: step 9 (2026-12-24)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| Rooms and hallways in one draft, on both floors, with contents | The screens, steps, rules and prices of the current game work on the running dungeon. The commit of the current game and the native draft use the same calculation (`DungeonDraftFinalState`). A draft with unfinished rooms stays a draft and says what is missing. The save format did not change | `H1FineRoomsAreAddedMovedTurnedAndRemovedAtTodaysPrices`, `H1FineOneDraftBuildsOnBothFloors`, `H1FineRoomsBuiltAtRandomLoseNothing` (108 rebuilds, all with visitors inside), `RoomsAreBuiltMovedAndRemovedOnTheScreens` |
+| Contents of removed rooms and hallways | They go to storage with the rules and prices of today. A trap keeps its place in a hallway only while the hallway still leads from and to the same places | `H1FineAHallwayThatLeadsElsewhereGivesItsTrapBack`, `SideBranchIsDrawnFilledAndTakenAway` |
+| A1 for every renovation | The placement check runs on the final floor of the whole draft | `H1FineRoomsAreAddedMovedTurnedAndRemovedAtTodaysPrices` and the A1 test in `H1F4RecoveryIntegrationTests.Renovation.cs` |
+| Several rooms in the first layout of floor 2 | "Plan this floor yourself" opens the same building screen | `H1FineTheSecondFloorStartsWithSeveralRooms`, `SecondFloorIsPlannedClosedAndOpenedAgain` |
+| Undo steps while drafting | Every step can be taken back, also after leaving the game. The 30-second undo stays on the developer screen (D4) | `RoomsAreBuiltMovedAndRemovedOnTheScreens` |
+| L2. Side branches are a choice | The rule of the current game decides, once the fight in the room is over and somebody has seen the branch. In 42 compared visits parties entered 24 times and passed by 18 times | `H1FineAPartyDecidesWhetherItEntersASideBranch` |
+| C10: closing and reopening | The next party no longer goes down. A party inside, or on its way down, finishes its visit. A closed floor does not heal, and its counters continue when it opens again | `H1FineTheSecondFloorClosesAndOpensAgain` (four cases), `SecondFloorIsPlannedClosedAndOpenedAgain` |
+| Section 4.4: the view of a party's own floor | While a party is inside a changed floor, the view shows the floor as that party has it, with the text that changes are for the next visitors. The editor shows the new floor | `H1FineAPartyKeepsItsFloorWhileRoomsAreRebuilt`, `SecondFloorIsPlannedClosedAndOpenedAgain` |
+| L16 and L17: why a party left, and the mana of a visit | Found missing and restored | The same two tests |
+| B4, B9: a room is renovated while a monster walks back | It goes to its new place, or to storage with its room | `H1FineARoomIsRenovatedWhileItsMonsterWalksBack` (six cases) |
+| Crash at every step of a save with rebuilt rooms | Always exactly the old or the new save (65 stages) | `H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave("rooms built")` |
