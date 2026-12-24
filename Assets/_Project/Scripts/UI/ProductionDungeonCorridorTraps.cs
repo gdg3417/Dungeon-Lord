@@ -54,7 +54,7 @@ namespace DungeonBuilder.M0
                 else if (draft.HasTrapMovement) renderState = projectedLayout;
             }
             else corridorContents = committed;
-            if (showMarkers) world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
+            if (showMarkers) world.PresentCorridorContents(ShowsEnteredFloor ? entered.Corridors : corridorContents, root.Save.trapApparatus);
         }
 
         private void BeginCorridorTrap(CorridorTrapOperation operation)

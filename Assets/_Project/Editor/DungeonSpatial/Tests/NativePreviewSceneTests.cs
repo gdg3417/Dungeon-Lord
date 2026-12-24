@@ -1119,7 +1119,8 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.NativePicture.Placements.Count(item => item.InCustody), Is.EqualTo(1));
         }
 
-        // The second floor is planned by the player, with two rooms at once. It is opened, closed and opened again.
+        // The second floor is planned by the player, with two rooms at once. It is opened, closed and opened again. And while a
+        // party is inside, the view shows the floor as the party has it.
         [UnityTest, Timeout(840000)]
         public IEnumerator SecondFloorIsPlannedClosedAndOpenedAgain()
         {
@@ -1196,6 +1197,42 @@ namespace DungeonBuilder.M0.Tests
             Click("activateFloor");
             yield return Settled("the floor that is open again");
             Assert.That(SelectedFloor.ActivationState, Is.EqualTo(FloorActivationState.Active), Shown());
+
+            // A party is on the first floor. The player moves the exit there: the view still shows the floor of the party.
+            Click("manageFloors");
+            controller.SelectFloor(first);
+            var old = SelectedFloor.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.CompletionTerminal);
+            yield return Until(() => Root.NativePicture.OccupiedFloors?.ContainsKey(first) == true, "a party", 240);
+            yield return Edit();
+            Click("renovateRoutes");
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal); Click("moveStructure"); controller.TapWorld(new TileCoordinate(0, 10));
+            yield return Answered("exit moved");
+            TapRoom(Drafted.Layout.Rooms.Single().RoomInstanceId); TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            yield return Answered("connected");
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            yield return SaveDraft();
+            yield return null; yield return null;
+            Assert.That(Root.NativePicture.OccupiedFloors.TryGetValue(first, out var party) && party.ChangedSince, Is.True, "The party is still there.");
+            Assert.That(SelectedFloor.FixedStructures.Single(item => item.FixedStructureInstanceId == old.FixedStructureInstanceId).Anchor, Is.EqualTo(new TileCoordinate(0, 10)));
+            Rect Exit() { Assert.That(controller.World.TryRouteLocationBounds(old.FixedStructureInstanceId, out var bounds), Is.True); return new Rect(bounds.min, bounds.size); }
+            Assert.That(Exit().center.x, Is.EqualTo(old.Anchor.X + 1f).Within(.01f), "The floor of the party.");
+            StringAssert.Contains(Message("ui.living.fine.changed_since"), ((Label)Field("foregroundActivityLabel")).text);
+            controller.TapWorld(old.Anchor);
+            Assert.That(Shown(), Is.EqualTo(Message("ui.living.fine.changed_since")));
+            // The editor shows the new floor.
+            yield return Edit(); yield return null;
+            Assert.That(Exit().center.x, Is.EqualTo(1f).Within(.01f));
+            Click("discard"); yield return null; yield return null;
+            string seen = Root.Save.runHistory.LatestOutcome?.RunId;
+            yield return Until(() => Root.NativePicture.OccupiedFloors?.ContainsKey(first) != true && Exit().center.x < 1.5f, "the new floor", 240);
+            yield return FinishedVisit(seen);
+            // Why the party left stands in the result.
+            controller.SelectFloor(first); yield return null; yield return null;
+            var latest = Root.Save.runHistory.LatestOutcome;
+            string result = ((Label)Field("foregroundActivityLabel")).text;
+            TestContext.WriteLine(result);
+            if (latest.FloorTransitions?.LastOrDefault() is { Descend: false } left) StringAssert.Contains(Message(left.Reason), result);
+            else Assert.That(latest.SurvivalSummary.SurvivorCount == 0 || latest.ReasonKey.Contains("ineffective") || latest.ReasonKey.Contains("retreat"), Is.True, latest.ReasonKey);
         }
         private RoomSpatialInstance RoomInDraft(string room) => (controller.IsEditing ? Drafted : Editor.Spatial.Floors.Single(
             floor => floor.FloorInstanceId == (string)Field("selectedFloor"))).Layout.Rooms.Single(item => item.RoomInstanceId == room);

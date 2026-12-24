@@ -807,7 +807,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             };
             if (panels)
             {
-                next.Runtime = running.Core.CaptureNativeRuntime();
+                next.Runtime = running.Core.DescribeNativeVisits(running.Core.CaptureNativeRuntime());
                 // The screens read monster health and trap condition where every save shows them.
                 next.Runtime.monsterContinuity = running.Core.NativeContinuity;
                 next.Runtime.trapApparatus = running.Core.NativeApparatus;

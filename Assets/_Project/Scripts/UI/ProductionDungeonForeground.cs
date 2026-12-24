@@ -2,6 +2,7 @@ using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using UnityEngine;
 using UnityEngine.UIElements;
 using System.Linq;
+using System.Collections.Generic;
 
 namespace DungeonBuilder.M0
 {
@@ -49,6 +50,23 @@ namespace DungeonBuilder.M0
             }
         }
 
+        // While a party is inside, the view shows the floor as that party has it (owner decision, design section 4.4).
+        private (string Floor, int Sequence)? enteredBy;
+        private (SavedSpatialFloor Floor, CorridorContentAssignment[] Corridors, IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints) entered;
+        private bool ShowsEnteredFloor => enteredBy.HasValue && enteredBy.Value.Floor == selectedFloor && fineRoomEditor == null && !IsEditing;
+
+        private void ShowFloorOf(FineDetachedForeground.FloorObservation party)
+        {
+            var wanted = party?.ChangedSince == true ? (selectedFloor, party.Sequence) : ((string, int)?)null;
+            if (wanted == enteredBy) return;
+            if (wanted.HasValue) entered = party.AsEntered();
+            enteredBy = wanted;
+            // The editor shows the new floor by itself.
+            if (fineRoomEditor != null || IsEditing) return;
+            CloseSheet();
+            RebuildFloor(false);
+        }
+
         private void PresentForegroundActivity()
         {
             bool fine = IsNative;
@@ -56,6 +74,7 @@ namespace DungeonBuilder.M0
             bool hide = IsEditing || fineRoomEditor != null || legacy || observingReplay || !root.ForegroundPresentationActive;
             FineDetachedForeground.FloorObservation fineView = null;
             if (fine && !hide && selectedFloor != null) root.Native?.Live.Latest.OccupiedFloors.TryGetValue(selectedFloor, out fineView);
+            if (fine) ShowFloorOf(fineView);
             var view = fine ? null : root?.ForegroundActivity?.ForFloor(selectedFloor);
             bool activityAvailable = fine ? !hide : view != null;
             bool compact = safe.ClassListContains("compact-hud");
@@ -96,7 +115,10 @@ namespace DungeonBuilder.M0
                         }
                         else if (hide) label.text = string.Empty;
                         else if (latest?.SurvivalSummary?.RuleResolved == true)
+                        {
                             label.text = ProductionDungeonPresenter.ForegroundOutcome(latest, Text, Culture, ContentName);
+                            if (latest.FloorTransitions?.LastOrDefault() is { Descend: false } left) label.text += "\n" + Text(left.Reason);
+                        }
                         else label.text = Text(NeedsFirstRoom ? "ui.living.not_eligible" : "ui.living.awaiting");
                     }
                     else if (view != null) {

@@ -494,7 +494,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     build = new Builder(bench);
                     build.Remove(added); build.ExitBehind(room, 0, 5);
                     Build(bench, build.Steps); rebuilt++;
-                    Assert.That(bench.Dungeon.Core.ObserveOccupiedFloors()[bench.First].ChangedSince, Is.True);
+                    var view = bench.Dungeon.Core.ObserveOccupiedFloors()[bench.First];
+                    Assert.That(view.ChangedSince, Is.True);
+                    // The view shows the floor as the party has it, also after the dungeon was opened again.
+                    foreach (var shown in new[] { view.AsEntered(), bench.Twin().Dungeon.Core.ObserveOccupiedFloors()[bench.First].AsEntered() })
+                    {
+                        Assert.That(shown.Floor.Layout.Rooms.Select(item => item.RoomInstanceId), Is.EquivalentTo(new[] { room, added }));
+                        Assert.That(shown.Footprints.Keys, Is.EquivalentTo(shown.Floor.RoomContents.Assignments.Select(item => item.AssignmentId)));
+                        Assert.That(shown.Footprints[skeleton].Min(cell => cell.X), Is.EqualTo(plain.Dungeon.Footprints[skeleton].Min(cell => cell.X)));
+                    }
                     Spend(bench, 900);
                 }
                 if (seconds == 6) // And the room below, before the party comes down.
@@ -517,6 +525,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             TestContext.WriteLine($"rebuilt {rebuilt} times, deepest floor {floors}");
             Assert.That(rebuilt, Is.EqualTo(3));
+            // What the screens tell about the visit: why the party went on or left, and what it earned.
+            RunOutcomeRecord Told(OccupiedRootBench of) => of.Dungeon.Core.DescribeNativeVisits(of.Dungeon.Core.CaptureNativeRuntime()).runHistory.LatestOutcome;
+            var told = Told(plain);
+            Assert.That(told.FloorTransitions.Length, Is.EqualTo(floors + 1).Or.EqualTo(floors), told.ReasonKey);
+            foreach (var decision in told.FloorTransitions) { TestContext.WriteLine(decision.Reason); AssertPlayerText(decision.Reason); }
+            // The mana is still known after the dungeon was opened again. The reason is not, as in the current game.
+            Assert.That(told.ActiveMana, Is.Not.Null);
+            Assert.That(JsonUtility.ToJson(Told(bench).ActiveMana), Is.EqualTo(JsonUtility.ToJson(told.ActiveMana)));
             string Outcome(OccupiedRootBench of) => JsonUtility.ToJson(OccupiedRootBench.RuntimeOf(of.Dungeon.Core).runHistory.RecentOutcomes
                 .Single(item => item.RunId == Gameplay.RunSimulation.RunSimulationService.RunId(run)));
             TestContext.WriteLine(Outcome(bench));

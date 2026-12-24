@@ -273,6 +273,8 @@ namespace DungeonBuilder.M0
         {
             var cell = new TileCoordinate(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
             if (!initialized || !HasCanonicalRuntime() || legacy || IsAnalysis || IsResearch || modal.style.display == DisplayStyle.Flex) return;
+            // What the view shows may be gone already. The player changes the new floor in the editor.
+            if (ShowsEnteredFloor) { feedback = "ui.living.fine.changed_since"; Present(); return; }
             if (EditsFineContents) { TapFineRoom(point, cell); return; }
             if (IsEditing && corridorIntent != null) { PreviewCorridorTrap(cell); return; }
             if (IsEditing && reassigning != null) { SelectContentDestinationAt(cell); return; }
@@ -535,11 +537,11 @@ namespace DungeonBuilder.M0
             RefreshCorridorContent(showMarkers: false);
             var selectedValue = renderState.Floors.SingleOrDefault(f => f.FloorInstanceId == selectedFloor);
             if (selectedValue == null) { selectedValue = renderState.Floors.FirstOrDefault(); selectedFloor = selectedValue?.FloorInstanceId; }
-            world.Render(selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
+            world.Render(ShowsEnteredFloor ? entered.Floor : selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
                 root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles, floorPresentationLimits.MaximumMaterializedTiles, IsEditing);
             world.PresentFineContents(IsNative && IsEditing && !finished ? fineRoomEditor.FootprintsIn(renderState) :
-                fineRoomEditor?.Footprints ?? root.NativePicture?.Footprints);
-            world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
+                ShowsEnteredFloor ? entered.Footprints : fineRoomEditor?.Footprints ?? root.NativePicture?.Footprints);
+            world.PresentCorridorContents(ShowsEnteredFloor ? entered.Corridors : corridorContents, root.Save.trapApparatus);
             world.PresentRoomIntents(draft?.InvalidMovements);
             world.PresentConstructionIntents(draft?.InvalidConstructions);
             RefreshRouteProposal();

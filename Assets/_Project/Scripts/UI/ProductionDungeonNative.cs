@@ -184,6 +184,7 @@ namespace DungeonBuilder.M0
         private void EnterFineRoomEdit()
         {
             if (!CanActNative) return;
+            bool older = ShowsEnteredFloor;
             fineRoomEditor = root.Native.OpenRoomEditor();
             string retainedRoom = ContextRoomId, retainedEdge = selectedEdgeId;
             CloseReplay();
@@ -197,6 +198,8 @@ namespace DungeonBuilder.M0
                 selectedFloor = fineRoomEditor.LastFloor;
                 feedback = "ui.dungeon.content.confirmed";
             }
+            // The view showed the floor of the party inside. The editor shows the floor as it is now.
+            if (older) RebuildFloor(false);
             Present();
         }
 

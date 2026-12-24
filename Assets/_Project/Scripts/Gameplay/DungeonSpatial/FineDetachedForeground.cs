@@ -114,6 +114,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly IReadOnlyList<(string Floor, string Next, bool Descend)> Transitions;
             internal readonly IReadOnlyList<(string Branch, bool Traversed, bool Returned)> Branches;
             internal readonly IReadOnlyList<string> ActivatedTrapAssignments;
+            // Why the party went on or left. The screens tell it until the game is closed, as in the current game.
+            internal readonly FloorTransitionEvidence[] Decisions = Array.Empty<FloorTransitionEvidence>();
             private readonly string evidenceIdentity;
             internal readonly IReadOnlyList<(string Id, int Level, bool Elite, int MaxHealth, int Health)> Roster;
 
@@ -123,6 +125,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 At = at;
                 RunId = outcome.RunId;
                 Reason = outcome.ReasonKey;
+                Decisions = outcome.FloorTransitions;
                 Mana = mana;
                 ActivatedTrapAssignments = Array.AsReadOnly(activatedTraps.ToArray());
                 Success = outcome.Success;
@@ -718,10 +721,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool ChangedSince { get; }
             // The kind of each monster that the party can meet here, by the name of its body.
             internal IReadOnlyDictionary<string, string> Monsters { get; }
+            private readonly byte[] admission;
+            private readonly Visit plan;
+
+            // The floor as this party has it, for a view that shows it: its rooms and hallways, and where everything stood.
+            internal (SavedSpatialFloor Floor, CorridorContentAssignment[] Corridors, IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints) AsEntered()
+            {
+                var runtime = ReadRuntime(admission);
+                var stood = plan.Defenders.ToDictionary(item => item.Assignment, item => (IReadOnlyList<FineCell>)item.Mask.At(item.Anchor).ToArray(), StringComparer.Ordinal);
+                foreach (var item in plan.Loot) stood.Add(item.Assignment, item.Cells.ToArray());
+                foreach (var item in plan.Deployments) stood.Add(item.Trigger.AssignmentId, item.Trigger.Cells);
+                return (runtime.validatedCanonicalSpatialState.Floors.Single(item => item.FloorInstanceId == plan.Floor),
+                    runtime.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>(), stood);
+            }
 
             private FloorObservation(FineOuterTime processedAt, Expedition party, bool changedSince)
             {
                 ChangedSince = changedSince;
+                admission = party.AdmissionRuntime; plan = party.Floor;
                 string run = RunSimulationService.RunId(party.Sequence) + "/";
                 Monsters = party.Floor.Defenders.ToDictionary(defender => run + defender.Assignment, defender => defender.Option, StringComparer.Ordinal);
                 ProcessedAt = processedAt;
@@ -1057,6 +1074,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (owner != null) throw new InvalidOperationException(Invalid);
             RequireIdle();
             return CopyRuntime(confirmed.Runtime);
+        }
+
+        // For the screens: what the last visits earned, and why each party went on or left. The saved history does not hold it.
+        internal SaveData DescribeNativeVisits(SaveData runtime)
+        {
+            var receipts = confirmed.Expeditions.Values.Where(party => party.CompletedRun != null).ToDictionary(party => party.CompletedRun.RunId,
+                party => party.CompletedRun, StringComparer.Ordinal);
+            foreach (var outcome in (runtime.runHistory?.RecentOutcomes ?? Array.Empty<RunOutcomeRecord>()).Append(runtime.runHistory?.LatestOutcome))
+            {
+                if (outcome == null || !receipts.TryGetValue(outcome.RunId, out var receipt)) continue;
+                outcome.FloorTransitions = receipt.Decisions; outcome.ActiveMana = receipt.Mana;
+                outcome.CombatExecutable = ActualLevelCombatRules.Executable;
+            }
+            return runtime;
         }
 
         internal int NativeFloorCount => confirmed.Runtime.spatialFloors.Length;
