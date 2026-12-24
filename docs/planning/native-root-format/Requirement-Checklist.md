@@ -449,3 +449,5 @@ One limit, on purpose: a save that does not open and has no good copy cannot be 
 **Draft files.** A change with levels, moves between floors, upgrades or retirements is written as its own kind of room change, with its own exact form. Drafts without them keep their exact old bytes, so the draft format number stays. A draft that an older build cannot read is refused and not repaired. Proof: `H1FineDraftsWithLevelsTransfersAndRetirementsHaveOneExactForm`.
 
 Until step 8, a floor can be changed only while no adventurers are on it (`fine.foreground.construction_occupied`).
+
+**Screen tests of the normal game.** Step 7 changed screen code that both games use, so all 124 cases of `PhaseSevenA4ProductionScene` belong to its selection. All 124 passed: 76 in the quick runner, 32 in the official runner (campaign `1a5c114c3dd343abbf5ac82f5cc92346`) and 16 in a second official run (campaign `30c042064fe943929f4df0fd0bad2c07`). These 16 had failed in the first official run while another program was in front of the Unity window. They passed on the same code (`343eb065`) while nobody used the PC. The verdict of the first campaign stays as it is.
