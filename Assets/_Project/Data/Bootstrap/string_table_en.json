@@ -337,6 +337,7 @@
     {"key": "ui.dungeon.focus_room", "text": "Focus Room"},
     {"key": "ui.dungeon.floor_summary", "text": "Floor Summary"},
     {"key": "ui.dungeon.floors.collapse", "text": "Hide floors"},
+    {"key": "ui.dungeon.floors.empty_floor", "text": "Open Manage floors and choose the first room of this floor."},
     {"key": "ui.dungeon.floors.expand", "text": "Show floors"},
     {"key": "ui.dungeon.floors.compact", "text": "Show"},
     {"key": "ui.dungeon.layout.ready", "text": "Valid"},

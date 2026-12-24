@@ -836,6 +836,13 @@ namespace DungeonBuilder.M0.Tests
             yield return Until(() => Ui.Q("floorLayouts").Query<Button>().ToList().Count == Root.Native.LayoutsFor(second).Length &&
                 Ui.Q("floorLayouts").Query<Button>().ToList().All(item => item.enabledSelf), "the layouts to choose from");
             Assert.That(Shown("activateFloor"), Is.False, "An empty floor cannot be opened.");
+            string information = Ui.Q<Label>("floorInfo").text;
+            StringAssert.DoesNotContain(Message("ui.dungeon.construction.empty_floor"), information, "The first room is not chosen in the editor.");
+            Click("manageFloors"); yield return null;
+            StringAssert.Contains(Message("ui.dungeon.floors.empty_floor"), Ui.Q<Label>("floorInfo").text);
+            Click("manageFloors");
+            yield return Until(() => Ui.Q("floorLayouts").Query<Button>().ToList().Count == Root.Native.LayoutsFor(second).Length &&
+                Ui.Q("floorLayouts").Query<Button>().ToList().All(item => item.enabledSelf), "the layouts again");
             Click(Ui.Q("floorLayouts").Query<Button>().ToList().First(item => (string)item.userData == "spatial.room.basic"));
             yield return Settled("the layout");
             Assert.That(SelectedFloor.Layout.Rooms.Length, Is.EqualTo(1), Shown());
