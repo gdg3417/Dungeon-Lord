@@ -117,6 +117,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 return reason;
             }
             internal FloorRouteEdge Branch => Now.Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional);
+            internal void Reset() => Must(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Reset });
             internal void Retire(string edge) => Must(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Retire, TargetId = edge });
             internal void Return(string item) => Must(new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.ReturnCorridorContent, TargetId = item });
 
@@ -1096,6 +1097,54 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Blocked(bench, build.Steps), Is.Null);
             Build(bench, build.Steps);
             Assert.That(bench.Dungeon.Placements.Single(item => item.AssignmentId == trap).InCustody, Is.True);
+        }
+
+        // "Reset hallways" clears every hallway of a floor in one step. Rooms and what they hold stay, and the player draws the hallways anew.
+        [Test, Timeout(600000)]
+        public void H1FineAllHallwaysOfAFloorAreClearedAndDrawnAnew([Values("same way", "other way")] string how)
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            Spend(bench, 1000);
+            string room = FirstRoom(bench), added = SecondRoom(bench, out var build);
+            Build(bench, build.Steps);
+            Spend(bench, 1000);
+            string hall = new Builder(bench).Edge(room, added).EdgeId;
+            Change(bench, BuyItems(bench, bench.First, Purchase(room, MonsterCategory, Goblin, 7, 8), Purchase(added, LootCategory, Cache, 0, 0)),
+                BuyItems(bench, bench.First, InHall(bench, bench.First, hall, 0, TrapCategory, MvpDungeonPlacementIds.SpikeTrapOptionId)));
+            string trap = bench.Dungeon.Placements.Single(item => item.Segment.HasValue).AssignmentId;
+            string[] owned = Owned(bench), rooms = FloorNow(bench).Layout.Rooms.Select(item => item.RoomInstanceId).ToArray();
+            Assert.That(bench.Admit(), Is.True);
+            for (int second = 0; second < 10; second++) bench.Observe();
+
+            Spend(bench, 900);
+            build = new Builder(bench);
+            build.Reset();
+            Assert.That(build.Now.Layout.Edges, Is.Empty);
+            Assert.That(Blocked(bench, build.Steps), Is.EqualTo(StructuralEditService.RequiredRouteReason));
+            if (how == "same way") build.Connect("entrance", room, added, "exit");
+            else { build.Connect("entrance", added, room); build.ExitBehind(room, 6, 11); }
+            string reason = Blocked(bench, build.Steps);
+            TestContext.WriteLine($"{how}: {reason ?? "ready"}, tiles {build.Tiles}");
+            if (how == "other way") Assert.That(reason, Is.EqualTo(CorridorRenovationConsequences.UnresolvedReason));
+            if (reason != null) build.Return(trap);
+            var quotes = bench.Dungeon.PreviewDraft(build.Steps, out string obstacle).Select(effect => effect.Quote).ToArray();
+            Assert.That(obstacle, Is.Null);
+            double before = WalletOf(bench);
+            Build(bench, build.Steps);
+            Assert.That(before - WalletOf(bench), Is.EqualTo(quotes.Sum(quote => quote.Cost - quote.Refund)).Within(1e-9));
+            if (reason == null) Assert.That(before - WalletOf(bench), Is.Zero, "The same hallways cost nothing.");
+            Assert.That(Owned(bench), Is.EqualTo(owned), "Nothing is lost or doubled.");
+            Assert.That(bench.Dungeon.Placements.Single(item => item.AssignmentId == trap).InCustody, Is.EqualTo(reason != null));
+            CollectionAssert.AreEquivalent(rooms, FloorNow(bench).Layout.Rooms.Select(item => item.RoomInstanceId));
+            bench.Save();
+            var twin = bench.Twin();
+            bench.AssertSameExecution(twin);
+            for (int second = 0; second < 90; second++)
+            {
+                if (second % 30 == 0) Assert.That(twin.Admit(), Is.EqualTo(bench.Admit()));
+                bench.Observe(); twin.Observe();
+            }
+            bench.AssertSameExecution(twin);
         }
 
         static StructuralRouteRenovation Door(Builder build, string from, string to, string opening, string there) => new StructuralRouteRenovation {
