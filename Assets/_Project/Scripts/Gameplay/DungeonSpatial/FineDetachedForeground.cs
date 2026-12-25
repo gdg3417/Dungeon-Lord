@@ -116,12 +116,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly IReadOnlyList<string> ActivatedTrapAssignments;
             // Why the party went on or left. The screens tell it until the game is closed, as in the current game.
             internal readonly FloorTransitionEvidence[] Decisions = Array.Empty<FloorTransitionEvidence>();
+            internal readonly RunTrapResult[] Traps = Array.Empty<RunTrapResult>(); // The same for what each trap did.
             private readonly string evidenceIdentity;
             internal readonly IReadOnlyList<(string Id, int Level, bool Elite, int MaxHealth, int Health)> Roster;
 
             internal TerminalReceipt(FineOuterTime at, RunOutcomeRecord outcome, RunActiveManaReport mana,
-                IEnumerable<string> activatedTraps)
+                IEnumerable<string> activatedTraps, RunTrapResult[] traps)
             {
+                Traps = traps;
                 At = at;
                 RunId = outcome.RunId;
                 Reason = outcome.ReasonKey;
@@ -470,6 +472,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 new Dictionary<(int, string, string), (int, bool)>();
             internal List<FloorTransitionEvidence> Transitions = new List<FloorTransitionEvidence>();
             internal FloorTransitionEvidence PendingTransition;
+            // One result for each trap this party met, for the screens. Nothing in play reads it and no save holds it.
+            // The list is replaced as a whole, never changed.
+            internal RunTrapResult[] TrapResults = Array.Empty<RunTrapResult>();
+
+            // Every member meets a trap for itself. The party is told once: what the trap did, or else why it did nothing.
+            internal void NoteTrap(Deployment trap, TrapAuthorization result, int healthLost = 0, bool casualty = false)
+            {
+                int known = Array.FindIndex(TrapResults, item => item.AssignmentId == trap.Owner.AssignmentId);
+                if (known >= 0 && (TrapResults[known].Activated || result != TrapAuthorization.Activated)) return;
+                var note = new RunTrapResult(trap.Owner.AssignmentId, trap.Owner.OptionId, result, healthLost, casualty);
+                TrapResults = TrapResults.Where((_, index) => index != known).Append(note).ToArray();
+            }
 
             internal Expedition Fork()
             {
@@ -1084,7 +1098,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var outcome in (runtime.runHistory?.RecentOutcomes ?? Array.Empty<RunOutcomeRecord>()).Append(runtime.runHistory?.LatestOutcome))
             {
                 if (outcome == null || !receipts.TryGetValue(outcome.RunId, out var receipt)) continue;
-                outcome.FloorTransitions = receipt.Decisions; outcome.ActiveMana = receipt.Mana;
+                outcome.FloorTransitions = receipt.Decisions; outcome.ActiveMana = receipt.Mana; outcome.TrapResults = receipt.Traps;
                 outcome.CombatExecutable = ActualLevelCombatRules.Executable;
             }
             return runtime;
@@ -2172,6 +2186,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var arrivals = party.Motion.CompleteTransitionsAt(cut.At.ElapsedSince(party.AdmittedAt));
                     party.Withdrawal?.RecordArrivals(arrivals);
                     RecordTraversedOpenings(party, arrivals);
+                    NotePassedTraps(state, party, arrivals);
                     RecordRouteEvidence(state, party, arrivals);
                     if (arrivals.Any(arrival => arrival.Adventurer)) party.ActiveAt = cut.At;
                     MarkDecision(party, cut.At);
@@ -2205,6 +2220,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         throw new InvalidOperationException(Invalid);
                     var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state));
                     var outcome = party.Motion.ResolveTrapContact(contact, decision);
+                    if (outcome.Reason != FineTrapResolution.RecipientDefeated)
+                        party.NoteTrap(deployed, outcome.Reason == FineTrapResolution.AlreadyActivated ? TrapAuthorization.AlreadyActivated : decision,
+                            outcome.AppliedDamage, outcome.AppliedDamage > 0 && outcome.HealthAfter == 0);
                     if (outcome.Reason == FineTrapResolution.Activated)
                     {
                         party.ReachedAssignments.Add(deployed.Owner.AssignmentId);
@@ -2218,6 +2236,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return true;
         }
 
+        // A trap that is gone holds nobody up, but the player is told that the party would have met it.
+        private void NotePassedTraps(State state, Expedition party, IEnumerable<FineMotion.Arrival> arrivals)
+        {
+            var gone = party.Motion.IgnoredTraps.ToHashSet(StringComparer.Ordinal);
+            if (gone.Count == 0) return;
+            foreach (var trap in party.Floor.Deployments.Where(trap => gone.Contains(trap.Owner.AssignmentId) &&
+                party.TrapResults.All(item => item.AssignmentId != trap.Owner.AssignmentId)))
+                if (arrivals.Any(arrival => arrival.Adventurer && Swept(arrival).Overlaps(trap.Trigger.Cells)))
+                    party.NoteTrap(trap, state.Apparatus.Authorize(trap.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state)));
+        }
+
+        private static HashSet<FineCell> Swept(FineMotion.Arrival arrival) => arrival.Turn == null
+            ? FineTranslation.ExposedCells(arrival.BeforeMask, arrival.Before,
+                arrival.After.X - arrival.Before.X, arrival.After.Y - arrival.Before.Y)
+            : new HashSet<FineCell>(arrival.Turn.Exposure.At(arrival.Before));
+
         private void RecordTraversedOpenings(Expedition expedition, IEnumerable<FineMotion.Arrival> arrivals)
         {
             if (expedition.Withdrawal != null) return; // The way back has its own map.
@@ -2226,10 +2260,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (!arrival.Adventurer) continue;
                 var observer = expedition.ObserveAs(arrival.Id);
-                var exposed = arrival.Turn == null
-                    ? FineTranslation.ExposedCells(arrival.BeforeMask, arrival.Before,
-                        arrival.After.X - arrival.Before.X, arrival.After.Y - arrival.Before.Y)
-                    : new HashSet<FineCell>(arrival.Turn.Exposure.At(arrival.Before));
+                var exposed = Swept(arrival);
                 foreach (var point in exposed)
                 foreach (var direction in Cardinal)
                 {
@@ -3225,7 +3256,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (state.Runtime.structureRuntime.ManaReserve != before)
                 state.FundingRevision = checked(state.FundingRevision + 1);
             LeaveMonsters(state, expedition, cut.At);
-            expedition.CompletedRun = new TerminalReceipt(cut.At, outcome, credit, activatedTraps.Select(trap => trap.Owner.AssignmentId));
+            expedition.CompletedRun = new TerminalReceipt(cut.At, outcome, credit, activatedTraps.Select(trap => trap.Owner.AssignmentId),
+                expedition.TrapResults);
             expedition.RetiredAt = cut.At;
             expedition.FinalBodies = expedition.Motion.InspectCommitted();
             expedition.Motion = null;
@@ -3239,6 +3271,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Floors = null;
             expedition.Admitted = null;
             expedition.Roster = null;
+            expedition.TrapResults = Array.Empty<RunTrapResult>();
             expedition.Transitions.Clear();
             expedition.Rooms.Clear();
             expedition.BranchVisits.Clear();

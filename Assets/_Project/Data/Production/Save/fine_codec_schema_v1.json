@@ -215,6 +215,7 @@
 {"Name":"<DepthObjective>k__BackingField","Encoding":"excluded"},
 {"Name":"<SpatialEvents>k__BackingField","Encoding":"excluded"},
 {"Name":"<PresentationSteps>k__BackingField","Encoding":"excluded"},
+{"Name":"<TrapResults>k__BackingField","Encoding":"excluded"},
 {"Name":"<PresentationLayoutFingerprint>k__BackingField","Encoding":"excluded"},
 {"Name":"<PresentationCorridorFingerprint>k__BackingField","Encoding":"excluded"},
 {"Name":"RunId","Encoding":"string","StringBound":"save.raw.string","Source":"generated-identifier"},

@@ -174,6 +174,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             if (what == "retired") Change(bench, GiveUp(bench, bench.First, left, MvpDungeonPlacementIds.SpikeTrapOptionId, 0),
                 GiveUp(bench, bench.First, right, MvpDungeonPlacementIds.SpikeTrapOptionId, 0));
             bool gone = what != "stays" && what != "inside its tile", held = false, used = false;
+            // The same visit without closing the game: only then the screens know what each trap did, as in the current game.
+            var open = bench.Twin();
+            open.Saves = false;
+            for (int second = 0; Inside(open, run); second++) { Assert.That(second, Is.LessThan(300)); open.Observe(); }
             for (int second = 0; Inside(bench, run); second++)
             {
                 Assert.That(second, Is.LessThan(300));
@@ -185,7 +189,53 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var outcome = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory.LatestOutcome;
             TestContext.WriteLine($"{what}: held={held} used={used} cleared={outcome.ClearedRoomCount} {JsonUtility.ToJson(outcome.RoomResolutions)}");
             Assert.That(held, Is.EqualTo(!gone)); Assert.That(used, Is.EqualTo(!gone));
+            Assert.That(JsonUtility.ToJson(OccupiedRootBench.RuntimeOf(open.Dungeon.Core).runHistory.LatestOutcome), Is.EqualTo(JsonUtility.ToJson(outcome)));
+            var lines = TrapLines(open);
+            lines.ForEach(line => TestContext.WriteLine(line));
+            Assert.That(lines.Count, Is.EqualTo(1), "The party passes one of the two traps, and there is one line for each trap it meets.");
+            Assert.That(lines.All(line => System.Text.RegularExpressions.Regex.IsMatch(line, gone
+                ? "^Spike Trap passed without activation . apparatus (moved|removed)$" : "^Spike Trap: [1-9][0-9]* party HP lost\\. ")), Is.True);
+            Assert.That(TrapLines(bench), Is.Empty);
             if (gone) Assert.That(outcome.ClearedRoomCount, Is.EqualTo(1), "The room counts as cleared.");
+        }
+
+        // What the result of the last visit says about traps, word for word.
+        private static List<string> TrapLines(OccupiedRootBench bench)
+        {
+            var texts = File.ReadAllText("Assets/_Project/Data/Bootstrap/string_table_en.json");
+            string Text(string key)
+            {
+                var found = System.Text.RegularExpressions.Regex.Match(texts, "\"key\"\\s*:\\s*\"" +
+                    System.Text.RegularExpressions.Regex.Escape(key) + "\"\\s*,\\s*\"text\"\\s*:\\s*\"([^\"]+)\"");
+                Assert.That(found.Success, Is.True, key);
+                return found.Groups[1].Value;
+            }
+            var told = bench.Dungeon.Core.DescribeNativeVisits(bench.Dungeon.Core.CaptureNativeRuntime()).runHistory.LatestOutcome;
+            return DungeonBuilder.M0.ProductionDungeonPresenter.ForegroundOutcome(told, Text, System.Globalization.CultureInfo.InvariantCulture,
+                option => option == MvpDungeonPlacementIds.SpikeTrapOptionId ? "Spike Trap" : option).Split('\n').Where(line => line.StartsWith("Spike Trap", StringComparison.Ordinal)).ToList();
+        }
+
+        // A trap that is not restored yet does nothing, and the player is told why.
+        [Test, Timeout(600000)]
+        public void H1FineTheResultTellsWhyAUsedTrapDidNothing()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            Spend(bench, 900);
+            bench.Saves = false;
+            Change(bench, BuyItems(bench, bench.First, Purchase(FirstRoom(bench), TrapCategory, MvpDungeonPlacementIds.SpikeTrapOptionId, 5, 5),
+                Purchase(FirstRoom(bench), LootCategory, Cache, 16, 16)));
+            string trap = At(bench, bench.First, 5, 5);
+            for (int visit = 0; visit < 2; visit++)
+            {
+                void Next() { OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).structureRuntime.ManaReserve = 0; bench.Observe(); } // Nothing to restore it with.
+                for (int second = 0; !bench.Admit(); second++) { Assert.That(second, Is.LessThan(600)); Next(); }
+                int run = RunOf(OnlyParty(bench));
+                Assert.That(bench.Dungeon.Core.Ready(trap), Is.EqualTo(visit == 0));
+                for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(300)); Next(); }
+                string line = TrapLines(bench).Single();
+                TestContext.WriteLine(line);
+                Assert.That(line, visit == 0 ? (NUnit.Framework.Constraints.IResolveConstraint)Does.StartWith("Spike Trap: ") : Does.EndWith("unready"));
+            }
         }
 
         // A monster is not raised while a party still meets it, wherever the player has put it since (review 1, C3).

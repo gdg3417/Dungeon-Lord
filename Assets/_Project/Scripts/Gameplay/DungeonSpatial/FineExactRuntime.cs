@@ -73,6 +73,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 [(typeof(RunOutcomeRecord), Backing(nameof(RunOutcomeRecord.DepthObjective)))] = TransientOutcome,
                 [(typeof(RunOutcomeRecord), Backing(nameof(RunOutcomeRecord.SpatialEvents)))] = TransientOutcome,
                 [(typeof(RunOutcomeRecord), Backing(nameof(RunOutcomeRecord.PresentationSteps)))] = TransientOutcome,
+                [(typeof(RunOutcomeRecord), Backing(nameof(RunOutcomeRecord.TrapResults)))] = TransientOutcome,
                 [(typeof(RunOutcomeRecord), Backing(nameof(RunOutcomeRecord.PresentationLayoutFingerprint)))] = TransientOutcome,
                 [(typeof(RunOutcomeRecord), Backing(nameof(RunOutcomeRecord.PresentationCorridorFingerprint)))] = TransientOutcome,
             };
