@@ -512,6 +512,19 @@ Until step 8, a floor can be changed only while no adventurers are on it (`fine.
 
 The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor`. The screen (`ProductionDungeonNativePlacing`) only turns taps and drags into questions.
 
+**Progress: step 10 (2026-12-25)**
+
+| Part | Result |
+| --- | --- |
+| Number form of its own for every decimal number of a native save | Done, `a571902c`. The current game writes the same bytes as before (test) |
+| Limits for the largest visit result, and every size of the calculation measured or calculated again | Done, `fc2217aa`. The largest dungeon is a test |
+| Editor against the Windows build after 600 seconds | The same bytes in every file: a copy of the owner's dungeon (49 files) and both floors full (48 files). Each program opens the save of the other |
+| Measurements on Preview 3b | Done for a new dungeon, the owner's dungeon and both floors full. The proposed limits wait for the owner's approval and are not tests yet |
+| The program ends after a click on the X and after Alt+F4 | Done, `1ae8f98d`. Before it, 1 of 70 clicks on the X still left the program waiting. Now Windows ends it 3 seconds after the save is complete. 20 of 20 programs frozen on purpose and 60 of 60 normal closings went away with a complete save. The normal game gets the correction with the switch-over (step 13) |
+| Tests that only the official runner can run | Done on `fc2217aa`: 124 of 124 screen tests of the normal game and 3 of 3 others |
+
+Correction: during step 10 it was said that a player action builds and checks the complete save twice. The measurement shows one complete save for each action. Its largest part is reading the finished save back in.
+
 **Kept for later versions (owner, 2026-12-25)**
 
 | Item | Needed for |

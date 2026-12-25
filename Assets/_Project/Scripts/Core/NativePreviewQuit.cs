@@ -39,7 +39,7 @@ namespace DungeonBuilder.M0
         }
 
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        // A timer calls (parameter, true) and TerminateProcess takes (program, exit code): this program, and code 1.
+        // A timer calls (parameter, true) and TerminateProcess takes (program, exit code). The exit code has no meaning here.
         [DllImport("kernel32", SetLastError = true)]
         private static extern bool CreateTimerQueueTimer(out IntPtr timer, IntPtr queue, IntPtr call, IntPtr parameter, uint due, uint period, uint flags);
         [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string name);
