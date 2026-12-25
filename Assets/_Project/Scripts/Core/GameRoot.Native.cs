@@ -267,9 +267,12 @@ namespace DungeonBuilder.M0
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
         /// <summary>Closes the dungeon and plays on from its save, or from a copy of another one, in memory only:
         /// see <see cref="NativePlay.PlayAhead"/>.</summary>
+        internal double NativeCloseMs { get; private set; }
         internal string[] CloseAndPlayAhead(double seconds, string copy = null)
         {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             CloseNativePlay(save: true);
+            NativeCloseMs = watch.Elapsed.TotalMilliseconds;
             nativeSetup.Path = copy ?? nativeSetup.Path;
             return NativePlay.PlayAhead(nativeSetup, seconds);
         }

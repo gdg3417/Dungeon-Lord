@@ -18,9 +18,20 @@ namespace DungeonBuilder.M0
     {
         internal const string Argument = "-speedCheck";
 
+        /// <summary>One saved change: how long the player waits, and how long the picture stands still at most.</summary>
+        [Serializable]
+        internal sealed class SavedChange
+        {
+            public bool Building, WithParty;
+            public double WaitMs, LongestFrameMs;
+        }
+
         [Serializable]
         internal sealed class Report
         {
+            // From the start of the program until the dungeon plays, and from the wish to leave until everything is saved.
+            public double OpeningMs, ClosingMs;
+            public SavedChange[] SavedChanges;
             public string Result, Processor, Graphics, Resolution;
             public int DisplayHertz, VSync, Frames, LongFrames, AutomaticSaves, FinishedRuns, ActionsRefused;
             public double MeasuredSeconds, PausedSeconds, FramesPerSecond, MedianFrameMs, LongestFrameMs, LongestFrameAtSeconds;
@@ -36,6 +47,8 @@ namespace DungeonBuilder.M0
         private NativePreviewSettings.SpeedCheckSettings settings;
         private GameRoot root;
         private bool measuring;
+        private readonly List<SavedChange> changes = new List<SavedChange>();
+        private double opening, slowest;
         private const double GiveUpFactor = 3d; // A check that hangs still ends and reports.
         private double started, paused, total, longest, longestAt;
         private double visited, empty, longestEmpty;
@@ -44,6 +57,7 @@ namespace DungeonBuilder.M0
         internal void Begin(GameRoot owner, NativePreviewSettings.SpeedCheckSettings check)
         {
             root = owner; settings = check;
+            using (var self = System.Diagnostics.Process.GetCurrentProcess()) opening = (DateTime.Now - self.StartTime).TotalMilliseconds;
             StartCoroutine(Check());
         }
 
@@ -54,6 +68,7 @@ namespace DungeonBuilder.M0
             if (!measuring) return;
             if (Time.realtimeSinceStartupAsDouble - started > settings.Seconds * GiveUpFactor) { Finish("not finished in time"); return; }
             double frame = Time.unscaledDeltaTime;
+            slowest = Math.Max(slowest, frame);
             if (Live.Status != FineLiveDungeon.State.Running) { paused += frame; return; }
             if (frame > longest) { longest = frame; longestAt = total; }
             total += frame;
@@ -81,6 +96,8 @@ namespace DungeonBuilder.M0
             while (failure == null && Time.realtimeSinceStartupAsDouble - started < settings.Seconds)
             {
                 yield return new WaitForSecondsRealtime((float)settings.SecondsBetweenActions);
+                yield return Rebuild();
+                yield return new WaitForSecondsRealtime((float)settings.SecondsBetweenActions);
                 var item = moved == null ? Live.Latest.Placements.Last() : Live.Latest.Placements.Single(value => value.AssignmentId == moved);
                 moved = item.AssignmentId;
                 FineDraftLocation At(int x, int y) => new FineDraftLocation { RoomInstanceId = item.RoomInstanceId, Segment = -1, X = x, Y = y };
@@ -96,6 +113,36 @@ namespace DungeonBuilder.M0
             }
             Finish(failure);
         }
+
+        // A building change: the last hallway of a floor is taken away and drawn again in one draft. It costs nothing, so it can
+        // be repeated, and a party that is inside keeps its own floor.
+        private IEnumerator Rebuild()
+        {
+            var state = Live.Latest.Runtime.validatedCanonicalSpatialState;
+            // First where somebody is inside. That is the longest work.
+            var floor = state.Floors.OrderByDescending(item => Live.Latest.OccupiedFloors?.ContainsKey(item.FloorInstanceId) == true).First();
+            var last = floor.Layout.Edges.Where(item => item.Classification == RouteClassification.Required && item.AuthoredGeometry != null)
+                .FirstOrDefault(item => item.CorridorTiles.Length > 0 && Live.Latest.Placements.All(content => content.EdgeId != item.EdgeId));
+            if (last == null) yield break;
+            DungeonDraftCommand Step(StructuralRouteRenovation step, long number) => new DungeonDraftCommand { Sequence = number,
+                Kind = DungeonDraftCommandKind.RouteRenovation, RouteRenovations = new[] { step } };
+            var editor = root.Native.OpenRoomEditor();
+            var context = root.SaveService.DungeonDraftContext;
+            var take = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Disconnect, FloorInstanceId = floor.FloorInstanceId, TargetId = last.EdgeId };
+            var draw = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect, FloorInstanceId = floor.FloorInstanceId,
+                SourceNodeId = last.SourceNodeId, DestinationNodeId = last.DestinationNodeId, Connections = new[] { last.AuthoredGeometry } };
+            var preview = TransactionalDungeonDraft.Replay(Array.Empty<DungeonDraftCommand>(), state, context).PreviewRenovation(take);
+            take.ExpectedConnectionId = preview.ConnectionId;
+            if (preview.IsValid) preview = TransactionalDungeonDraft.Replay(new[] { Step(take, 1) }, state, context).PreviewRenovation(draw);
+            draw.ExpectedConnectionId = preview.ConnectionId;
+            if (!preview.IsValid) { editor.Discard(); Refused(preview.Reason); yield break; }
+            bool built = editor.Build(Step(take, 1), Step(draw, 2));
+            while (editor.Calculating) { yield return null; editor.Poll(); }
+            if (!built || editor.Obstacle != null) { string reason = editor.Obstacle ?? editor.Reason; editor.Discard(); Refused(reason); yield break; }
+            yield return Save(editor, floor.FloorInstanceId, true, Refused);
+        }
+
+        private void Refused(string reason) => refusals[reason ?? "unknown"] = refusals.TryGetValue(reason ?? "unknown", out int count) ? count + 1 : 1;
 
         private void Finish(string failure)
         {
@@ -124,10 +171,22 @@ namespace DungeonBuilder.M0
                 while (editor.Calculating) { yield return null; editor.Poll(); }
                 if (!asked || !editor.Accept()) { string reason = editor.Reason; editor.Discard(); notDone(reason ?? "not accepted"); yield break; }
             }
+            yield return Save(editor, floor, false, notDone);
+        }
+
+        private IEnumerator Save(FineRoomEditor editor, string floor, bool building, Action<string> notDone)
+        {
             string refusal = null;
+            bool inside = Live.Latest.OccupiedFloors?.ContainsKey(floor) == true;
+            slowest = 0;
             yield return Act(() => editor.Save(new GateEvaluationInput(RestrictedActionType.Purchase, root.IsOnline, root.VerificationPending)),
                 action => refusal = action.Reason ?? action.State.ToString());
-            if (refusal == null) yield break;
+            yield return null; // The frame that shows the result belongs to the pause.
+            if (refusal == null)
+            {
+                changes.Add(new SavedChange { Building = building, WithParty = inside, WaitMs = waits[waits.Count - 1], LongestFrameMs = slowest * 1000d });
+                yield break;
+            }
             editor.ResumeAfterFailure(); editor.Discard();
             notDone(refusal);
         }
@@ -148,7 +207,9 @@ namespace DungeonBuilder.M0
             };
             report.PlayAheadSeconds = settings.PlayAheadSeconds;
             string folder = Path.GetDirectoryName(root.Native.SavePath);
+            report.OpeningMs = opening; report.SavedChanges = changes.ToArray();
             report.PlayAhead = root.CloseAndPlayAhead(settings.PlayAheadSeconds);
+            report.ClosingMs = root.NativeCloseMs;
             File.WriteAllText(Path.Combine(folder, settings.ReportFileName), JsonUtility.ToJson(report, true));
         }
     }
