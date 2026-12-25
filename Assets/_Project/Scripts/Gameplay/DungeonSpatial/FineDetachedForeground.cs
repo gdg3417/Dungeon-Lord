@@ -2379,6 +2379,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool Collects(LootNode node, FineCell anchor) => FinePlacement.HasCardinalAccess(floor, actor.Mask.At(anchor), node.Cells);
                 if (insideTerminal && Parked(actor.Anchor)) continue;
                 long AdvanceScore(FineCell anchor) => Math.Abs((long)anchor.X - entrance.X) + Math.Abs((long)anchor.Y - entrance.Y);
+                // Who sees a way on takes it. First a part of the floor where this body has not been, then the part where it is,
+                // then the rest. The distance from the entrance decides only within these: a hallway may lead back toward it.
+                var been = new HashSet<string>(expedition.Explored.Where(place => place.Actor == actor.Id)
+                    .Select(place => floor.Region(place.Anchor)).Where(region => region != null), StringComparer.Ordinal);
+                string within = floor.Region(actor.Anchor);
+                int Novelty(FineCell anchor)
+                {
+                    string region = floor.Region(anchor);
+                    return region != null && !been.Contains(region) && floor.OptionalAt(anchor).Branch == null ? 2 : region == within ? 1 : 0;
+                }
+                int novelty = -1;
 
                 var knownBodies = survivors.Where(other => other.Id != actor.Id)
                     .Select(other => (Body: other, Profile: expedition.Roster.Members.Single(member => member.Id == other.Id).ClassId))
@@ -2432,8 +2443,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (!insideTerminal && !expedition.Explored.Contains((actor.Id, here.Anchor)))
                         {
                             if (hasTarget && here.Anchor.Equals(explorationTarget)) retained = here;
-                            if (!unexplored.HasValue || AdvanceScore(here.Anchor) > AdvanceScore(unexplored.Value.Anchor))
-                                unexplored = here;
+                            int rank = Novelty(here.Anchor);
+                            if (rank > novelty || rank == novelty && AdvanceScore(here.Anchor) > AdvanceScore(unexplored.Value.Anchor))
+                            { unexplored = here; novelty = rank; }
                         }
                     }
                     foreach (var direction in Cardinal)
@@ -2450,6 +2462,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 // Revalidate routes each cut. Keep a reachable exploration
                 // destination stable while allies make independent progress.
                 var directed = preferred ?? deeper ?? exit ?? terminalAccess;
+                if (retained.HasValue && Novelty(retained.Value.Anchor) < novelty) retained = null;
                 var exploration = insideTerminal ? null : retained ?? unexplored;
                 var chosen = directed ?? exploration;
                 if (!directed.HasValue && exploration.HasValue)
