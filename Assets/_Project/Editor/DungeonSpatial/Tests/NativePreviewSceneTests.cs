@@ -21,7 +21,7 @@ namespace DungeonBuilder.M0.Tests
     // contents, visitors, pause, leaving and coming back, and every start or stop that goes wrong.
     // These tests only run in an isolated product, whose folder holds test saves only. They delete nothing: their small
     // saves stay in that folder and go with it when the isolated product is cleaned up.
-    public sealed class NativePreviewSceneTests
+    public sealed partial class NativePreviewSceneTests
     {
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
         private const string CheapLoot = "placement.option.loot_node.hidden_cache";
@@ -927,6 +927,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(controller.IsEditing, Is.True, Dock);
             Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(1));
             Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, Rectangle)));
+            Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
             controller.TapWorld(new TileCoordinate(0, 4));
             yield return Answered("placed");
             Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(2), Dock);
@@ -941,6 +942,7 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Ui.Q<Button>("save").enabledSelf, Is.True);
             Click("roomsCategory");
             Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, Rectangle)));
+            Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
             controller.TapWorld(new TileCoordinate(0, 4));
             yield return Answered("placed again");
             string added = Drafted.Layout.Rooms.Single(item => item.RoomInstanceId != first).RoomInstanceId;
@@ -1165,6 +1167,7 @@ namespace DungeonBuilder.M0.Tests
                 Click("cancelRoute");
                 Click("roomsCategory");
                 Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, "spatial.room.basic")));
+                Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
                 controller.TapWorld(place);
                 yield return Answered("room " + rooms.Count);
                 Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(rooms.Count + 1), Dock);

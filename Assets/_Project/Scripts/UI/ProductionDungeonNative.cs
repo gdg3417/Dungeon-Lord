@@ -4,6 +4,7 @@ using System.Linq;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace DungeonBuilder.M0
@@ -33,9 +34,27 @@ namespace DungeonBuilder.M0
         private bool NativeWaiting => nativeAction != null || fineRoomEditor?.Saving != null;
         private bool CanActNative => Live?.Status == FineLiveDungeon.State.Running && !NativeWaiting;
 
+        // Showing something builds the lists anew, and the running dungeon has news several times a second. A button that disappears
+        // under a finger never hears that the finger left. One that disappears while it leaves swallows the next touch. So the
+        // screen waits until the frame after.
+        private bool presentWaits;
+        private bool HoldsButton()
+        {
+            if (!IsNative) return false;
+            var mouse = Mouse.current;
+            if (mouse != null && (mouse.leftButton.isPressed || mouse.leftButton.wasReleasedThisFrame) &&
+                IsChrome(mouse.position.ReadValue(), mouse.deviceId)) return true;
+            if (Touchscreen.current != null)
+                foreach (var touch in Touchscreen.current.touches)
+                    if ((touch.press.isPressed || touch.press.wasReleasedThisFrame) && IsChrome(touch.position.ReadValue(), touch.touchId.ReadValue())) return true;
+            return false;
+        }
+
         private void UpdateNative()
         {
-            if (!IsNative || Live == null) return;
+            if (!IsNative) return;
+            if (presentWaits) Present();
+            if (Live == null) return;
             if (!ReferenceEquals(presentedNative, root.Native))
             {
                 // The save was opened again after a failure. The editor belonged to the dungeon that ended.
@@ -65,12 +84,14 @@ namespace DungeonBuilder.M0
                 // The next answer tells whether the draft goes on with its rooms.
                 RebuildFloor(false); Present();
             }
-            if (fineRoomEditor?.Poll() == true)
+            if ((fineDrag != null || !HoldsButton()) && fineRoomEditor?.Poll() == true && !AnswerFineDrag())
             {
                 bool review = fineReviewing;
                 fineReviewing = false;
                 if (!fineRoomEditor.IsComplete) OpenNativeBuilding();
-                if (IsEditing) PresentBuildingAnswer();
+                if (fineDropped && fineRoomEditor.Proposal != null) FinishFineDrop();
+                else if (IsEditing && fineRoomEditor.Proposal != null) FinishTrapMove();
+                else if (IsEditing) PresentBuildingAnswer();
                 else if (fineRoomEditor.Reason != null) feedback = fineRoomEditor.Reason;
                 else if (fineRoomEditor.Proposal != null)
                     feedback = fineRoomEditor.Proposal is FineRoomRosterIntent roster && roster.Purchases.Length + roster.Transfers.Length == 0
@@ -219,7 +240,7 @@ namespace DungeonBuilder.M0
             if (!keepRoom) { fineRoom = null; fineEdge = null; }
             fineCategory = fineOption = fineAssignment = null;
             fineQuarterTurns = 0;
-            fineReplacing = fineReviewing = false;
+            fineReplacing = fineReviewing = fineDropped = false;
             fineRoomEditor?.Forget();
             world?.ClearPreview();
         }
@@ -247,57 +268,37 @@ namespace DungeonBuilder.M0
                 return;
             }
             var floorCell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
-            FineDraftLocation destination;
-            if (fineEdge != null)
+            // Something the player owns may go to another room or hallway of the floor with the same tap.
+            if (fineAssignment != null && !fineReplacing)
             {
-                var projection = new FineFloorProjection(floor, draftContext.Production.Catalog,
-                    new SpatialValidationWorkloadLimits(draftContext.SpatialLimits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
-                if (!projection.TryPassageAddress(fineEdge, floorCell, out var address)) { RefuseOutsideSite(); return; }
-                destination = new FineDraftLocation { EdgeId = address.EdgeId, EdgeLineage = address.Lineage,
-                    Segment = address.Segment, X = address.Offset.X, Y = address.Offset.Y, QuarterTurns = fineQuarterTurns };
+                string site = target == null && fineCategory != MvpDungeonPlacementIds.MonsterCategoryId ? world.SelectCorridor(cell) : null;
+                if (target == null && site == null) { RefuseOutsideSite(); return; }
+                fineRoom = target; fineEdge = site;
             }
-            else
-            {
-                if (target == null || target != fineRoom) { RefuseOutsideSite(); return; }
-                var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == fineRoom);
-                var bounds = draftContext.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
-                var local = FineProjection.FromFloor(floorCell, bounds.Width * FineProjection.Scale, bounds.Height * FineProjection.Scale,
-                    room.Anchor, room.Orientation);
-                destination = new FineDraftLocation { RoomInstanceId = fineRoom, Segment = -1, X = local.X, Y = local.Y,
-                    QuarterTurns = fineQuarterTurns };
-            }
+            var destination = fineEdge == null && (target == null || target != fineRoom) ? null : FineDraftActions.Locate(floor,
+                draftContext.Production.Catalog, FineWorkload, fineEdge == null ? fineRoom : null, fineEdge, floorCell, fineQuarterTurns);
+            if (destination == null) { RefuseOutsideSite(); return; }
             FineRoomContentIntent intent;
             var existing = fineAssignment == null ? null : fineRoomEditor.Placement(fineAssignment);
             if (existing == null)
                 intent = WithLevel(new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } });
-            else if (existing.InCustody)
-                intent = new FineRoomCustodyIntent { Redeployments = new[] { new FineRoomRedeployment {
-                    AssignmentId = fineAssignment, Location = destination } } };
-            else if (fineReplacing && fineCategory != MvpDungeonPlacementIds.LootNodeCategoryId)
+            else if (fineReplacing && !existing.InCustody && fineCategory != MvpDungeonPlacementIds.LootNodeCategoryId)
             {
                 // As today, a replaced monster or trap leaves for good and gives mana back. Loot goes into storage.
                 var replacement = FineRoomRosterIntent.From(WithLevel(new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } }));
                 replacement.Retirements = new[] { Retirement(fineAssignment) };
                 intent = replacement;
             }
-            else if (existing.FloorInstanceId != selectedFloor)
-                intent = new FineRoomRosterIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity, Transfers = new[] { new FineRoomTransfer {
-                    AssignmentId = fineAssignment, SourceFloorInstanceId = existing.FloorInstanceId, Location = destination } } };
-            else if (fineReplacing)
+            else if (fineReplacing && !existing.InCustody)
                 intent = new FineRoomCustodyIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity,
                     Returns = new[] { fineAssignment }, Purchases = new[] { NewFinePurchase(destination) } };
-            else if (existing.Matches(destination))
+            else
             {
-                // It is already there.
-                fineRoomEditor.Forget(); feedback = "ui.dungeon.content.position_hint"; Present();
+                if (!fineRoomEditor.PreviewMove(fineAssignment, selectedFloor, destination))
+                    feedback = fineRoomEditor.Reason ?? "ui.dungeon.content.position_hint"; // It may be there already.
+                Present();
                 return;
             }
-            else
-                intent = new FineRoomContentIntent { Moves = new[] { new FineDraftReposition { FloorInstanceId = selectedFloor,
-                    AssignmentId = fineAssignment, Source = new FineDraftLocation { RoomInstanceId = existing.RoomInstanceId,
-                        EdgeId = existing.EdgeId, EdgeLineage = existing.EdgeLineage, Segment = existing.Segment ?? -1,
-                        X = existing.Local.X, Y = existing.Local.Y, QuarterTurns = (int)existing.Orientation },
-                    Destination = destination } } };
             PreviewFineRoomIntent(intent);
         }
 
@@ -344,6 +345,7 @@ namespace DungeonBuilder.M0
 
         private void PreviewFineRoomIntent(FineRoomContentIntent intent)
         {
+            fineDropped = false;
             intent.FloorInstanceId = selectedFloor;
             intent.PriceIdentity = fineRoomEditor.PriceIdentity;
             // The answer of the running dungeon arrives within a few frames.

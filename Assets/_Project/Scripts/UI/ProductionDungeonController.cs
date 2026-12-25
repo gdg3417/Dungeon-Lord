@@ -568,6 +568,8 @@ namespace DungeonBuilder.M0
         }
         private void Present()
         {
+            if (HoldsButton()) { presentWaits = true; return; }
+            presentWaits = false;
             using var measurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.Present);
             if (!initialized || !HasCanonicalRuntime()) return;
             var ui = document.rootVisualElement;

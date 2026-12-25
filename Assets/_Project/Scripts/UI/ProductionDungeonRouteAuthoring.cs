@@ -862,10 +862,10 @@ namespace DungeonBuilder.M0
 
         private bool TryBeginIndependentPlacementDrag(Vector2 point, int pointerId)
         {
-            if (!independentRoomPlacement || constructionPreview == null || IsChrome(point, pointerId) ||
+            if (!independentRoomPlacement || constructionPreview == null && automaticRoom?.IsValid != true || IsChrome(point, pointerId) ||
                 !viewport.ScreenRect.Contains(point)) return false;
             var cell = ScreenCell(point);
-            if (!constructionPreview.OccupiedTiles.Contains(cell)) return false;
+            if (!(PlacesRoomAutomatically ? automaticTiles.Contains(cell) : constructionPreview.OccupiedTiles.Contains(cell))) return false;
             dragAnchorOffset = new TileCoordinate(constructionRequest.Anchor.X - cell.X, constructionRequest.Anchor.Y - cell.Y);
             placementDragPoint = point;
             draggingIndependentPlacement = true;

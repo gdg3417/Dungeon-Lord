@@ -18,6 +18,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly ISpatialMigrationFileSystem files;
         private readonly string path;
         private readonly List<DungeonDraftCommand> changes = new List<DungeonDraftCommand>();
+        // The changes that belong to the one before them: one step back takes the whole action back.
+        private readonly HashSet<int> joined = new HashSet<int>();
+        private DungeonDraftCommand proposedStep;
+        // Building steps that only the question holds, so that one item of several can be tried out alone.
+        private DungeonDraftCommand[] assumed = Array.Empty<DungeonDraftCommand>();
         private FileDungeonDraftStore store;
         private DungeonDraftJournal journal;
         private byte[] acknowledged;
@@ -195,7 +200,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // What is on disk is the truth: after a failed or uncertain write the draft is read again.
         private void Load()
         {
-            changes.Clear(); journal = null; acknowledged = null; drafted = null; draftedQuote = null; Candidate = null; Quote = null; Proposal = null; Obstacle = null;
+            changes.Clear(); joined.Clear(); proposedStep = null;
+            journal = null; acknowledged = null; drafted = null; draftedQuote = null; Candidate = null; Quote = null; Proposal = null; Obstacle = null;
             Unreadable = false; Reason = null; asked = null;
             store = Open();
             try
@@ -206,6 +212,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (journal.Commands.Any(command => command.Kind != DungeonDraftCommandKind.FineRoomContent &&
                     command.Kind != DungeonDraftCommandKind.FineBuilding)) throw new IOException();
                 changes.AddRange(journal.Commands.Select(command => command.Copy()));
+                joined.UnionWith(FineDraftActions.Joined(changes));
                 Ask(null);
             }
             catch (Exception error) when (error is IOException || error is ArgumentException)
@@ -215,13 +222,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        private void Ask(FineRoomContentIntent proposal)
+        private void Ask(FineRoomContentIntent proposal, DungeonDraftCommand step = null, DungeonDraftCommand[] with = null)
         {
             Proposal = proposal?.Copy();
+            proposedStep = step;
+            assumed = with ?? Array.Empty<DungeonDraftCommand>();
             Candidate = null; Quote = null;
-            var all = proposal == null ? changes.ToArray() : changes.Append(Proposal.Command(changes.Count + 1L)).ToArray();
+            var all = changes.Concat(assumed).Concat(Proposed()).Select((change, index) => Numbered(change, index + 1L)).ToArray();
             asked = all.Length == 0 ? null : live.Preview(all);
             if (all.Length == 0) { drafted = null; draftedQuote = null; Obstacle = null; }
+        }
+
+        // The change that is tried out, and before it the building step that makes it possible, if any.
+        private IEnumerable<DungeonDraftCommand> Proposed()
+        {
+            long sequence = changes.Count;
+            if (proposedStep != null) yield return FineBuildingIntent.From(proposedStep).Command(++sequence);
+            if (Proposal != null) yield return Proposal.Command(++sequence);
         }
 
         /// <summary>Takes finished answers of the running dungeon. True when something to show changed.</summary>
@@ -250,11 +267,46 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return true;
         }
 
+        /// <summary>
+        /// Tries out moving something the player owns to an exact place, wherever it is now. <paramref name="displaced"/> are the
+        /// items that the building of this draft left without a hallway. One of them can be moved directly, in the same way.
+        /// </summary>
+        internal bool PreviewMove(string assignment, string floorId, FineDraftLocation destination, IReadOnlyCollection<string> displaced = null)
+        {
+            var item = Placement(assignment);
+            if (Unreadable || Saving != null || item == null || destination == null) { Reason = TransactionalDungeonDraft.InvalidReason; return false; }
+            var waiting = (displaced ?? Array.Empty<string>()).Where(id => !Released(id)).ToArray();
+            bool placed = changes.Any(value => (value.FineRoomContent as FineRoomCustodyIntent)?.Redeployments.Any(one => one.AssignmentId == assignment) == true);
+            // Its new place is only known once every hallway and everything in them is settled.
+            if (placed && drafted == null) { Reason = FineNativeBootstrap.ChangeWithoutPlaceReason; return false; }
+            bool homeless = !placed && !item.InCustody && (Released(assignment) || waiting.Contains(assignment));
+            var change = homeless ? new FineRoomCustodyIntent { Redeployments = new[] {
+                new FineRoomRedeployment { AssignmentId = assignment, Location = destination } } } :
+                FineDraftActions.Move(item, floorId, destination, RemovalIdentity);
+            Forget();
+            if (change == null) return false;
+            change.FloorInstanceId = floorId; change.PriceIdentity = PriceIdentity;
+            if (!change.HasExactPayload) { Reason = TransactionalDungeonDraft.InvalidReason; return false; }
+            Reason = null;
+            DungeonDraftCommand Release(string id) => FineDraftActions.Release(Placement(id).FloorInstanceId, id);
+            Ask(change, waiting.Contains(assignment) ? Release(assignment) : null, waiting.Where(id => id != assignment)
+                .Select(id => FineBuildingIntent.From(Release(id)).Command(1)).ToArray());
+            return true;
+        }
+
+        private bool Released(string assignment) => BuildingSteps.Any(step => step.RouteRenovation?.Kind ==
+            StructuralRouteRenovationKind.ReturnCorridorContent && step.RouteRenovation.TargetId == assignment);
+
+        /// <summary>The steps that add a room to the building draft automatically. Places where adventurers can pass the contents come first.</summary>
+        internal AutomaticRoomPlan PlanRoom(TransactionalDungeonDraft building, AutomaticRoomRequest request) => building.PlanRoom(request, candidate =>
+            FineNativeRoomContent.KeepsWay(live.Latest.Runtime.validatedCanonicalSpatialState, candidate, live.Latest.Placements,
+                request.FloorInstanceId, context));
+
         /// <summary>Drops the change that is only tried out.</summary>
         internal void Forget()
         {
             if (Saving != null || Unreadable || Proposal == null) return;
-            Reason = null; Proposal = null; asked = null;
+            Reason = null; Proposal = null; proposedStep = null; asked = null;
             Candidate = drafted; Quote = draftedQuote;
             if (drafted == null) Ask(null);
         }
@@ -273,23 +325,40 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (Saving != null || asked != null || Candidate == null || Proposal == null) return false;
             var accepted = Candidate;
-            var change = Proposal.Command(changes.Count + 1L);
-            if (!Write(changes.Append(change).ToArray())) return false;
-            changes.Add(change); Proposal = null; drafted = accepted; draftedQuote = Quote; Reason = null;
+            bool built = proposedStep != null || assumed.Length > 0;
+            if (!Add(Proposed().ToArray())) return false;
+            assumed = Array.Empty<DungeonDraftCommand>();
+            Proposal = null; proposedStep = null; drafted = accepted; draftedQuote = Quote; Reason = null;
             // A change of contents can clear a way that building had closed.
-            if (Obstacle != null) Ask(null);
+            if (Obstacle != null || built) Ask(null);
             return true;
         }
 
-        /// <summary>Puts a step of building into the draft that the building rules have accepted. True when it is on disk. What
-        /// the whole draft does then follows through <see cref="Poll"/>.</summary>
-        internal bool Build(DungeonDraftCommand step)
+        // One action of the player: everything of it is on disk, or nothing.
+        private bool Add(DungeonDraftCommand[] action)
         {
-            if (Saving != null || Unreadable) return false;
+            int before = changes.Count;
+            if (!Write(changes.Concat(action).ToArray()))
+            {
+                // What could be written of it goes again. The reason of the failure stays.
+                string reason = Reason;
+                if (!Unreadable && changes.Count > before) Keep(before);
+                Reason = reason;
+                return false;
+            }
+            changes.AddRange(action);
+            joined.UnionWith(Enumerable.Range(before + 1, action.Length - 1));
+            return true;
+        }
+
+        /// <summary>Puts building that the building rules have accepted into the draft, as one action. True when it is on disk.
+        /// What the whole draft does then follows through <see cref="Poll"/>.</summary>
+        internal bool Build(params DungeonDraftCommand[] steps)
+        {
+            if (Saving != null || Unreadable || steps.Length == 0) return false;
             Forget();
-            var change = FineBuildingIntent.From(step).Command(changes.Count + 1L);
-            if (!Write(changes.Append(change).ToArray())) return false;
-            changes.Add(change); Reason = null;
+            if (!Add(steps.Select((step, index) => FineBuildingIntent.From(step).Command(changes.Count + index + 1L)).ToArray())) return false;
+            Reason = null;
             Ask(null);
             return true;
         }
@@ -340,15 +409,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private bool Failed(string reason) { Load(); Reason = reason; return false; }
 
-        /// <summary>Takes the last change out of the draft.</summary>
+        /// <summary>Takes the last action out of the draft, with every change that belongs to it.</summary>
         internal bool Undo()
         {
             if (Saving != null || Unreadable || changes.Count == 0) return false;
-            var kept = changes.Take(changes.Count - 1).ToArray();
+            int count = changes.Count - 1;
+            while (count > 0 && joined.Contains(count)) count--;
+            return Keep(count);
+        }
+
+        private bool Keep(int count)
+        {
+            var kept = changes.Take(count).ToArray();
             if (!store.Delete(acknowledged)) return Failed(TransactionalDungeonDraft.DeleteFailedReason);
             journal = null; acknowledged = null; changes.Clear(); drafted = null; draftedQuote = null;
             if (kept.Length > 0 && !Write(kept)) return false;
             changes.AddRange(kept);
+            joined.RemoveWhere(index => index >= count);
             Reason = null;
             Ask(null);
             return true;

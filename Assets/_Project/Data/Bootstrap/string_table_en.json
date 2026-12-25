@@ -3673,6 +3673,58 @@
       "text": "Tap a legal destination or drag the room into position."
     },
     {
+      "key": "ui.dungeon.automatic.no_place",
+      "text": "There is no free place for this room there. Try another room or another gap, or place it yourself."
+    },
+    {
+      "key": "ui.dungeon.automatic.unfinished",
+      "text": "Connect the rooms on this floor first. Then a room can be added automatically."
+    },
+    {
+      "key": "ui.dungeon.automatic.at_end",
+      "text": "At the end"
+    },
+    {
+      "key": "ui.dungeon.automatic.between",
+      "text": "Between two rooms"
+    },
+    {
+      "key": "ui.dungeon.automatic.free",
+      "text": "Place it myself"
+    },
+    {
+      "key": "ui.dungeon.automatic.pick_gap",
+      "text": "Tap the hallway where the room goes, or choose it below."
+    },
+    {
+      "key": "ui.dungeon.automatic.gap",
+      "text": "Between {0} and {1}"
+    },
+    {
+      "key": "ui.dungeon.automatic.preview",
+      "text": "This is where the room and its hallways go. Tap another place, turn the room, or add it."
+    },
+    {
+      "key": "ui.dungeon.automatic.add",
+      "text": "Add room"
+    },
+    {
+      "key": "ui.dungeon.automatic.added",
+      "text": "The room is in the draft and connected. You can still change its hallways."
+    },
+    {
+      "key": "ui.dungeon.automatic.trap_after_hallways",
+      "text": "Connect the rooms first. Then you can move this directly."
+    },
+    {
+      "key": "ui.dungeon.automatic.trap_destination",
+      "text": "Tap its new place in a room or hallway."
+    },
+    {
+      "key": "ui.dungeon.automatic.trap_moved",
+      "text": "Moved to its new place. Undo takes it back."
+    },
+    {
       "key": "ui.dungeon.route.place_preview",
       "text": "Place the room, then connect it to the route."
     },

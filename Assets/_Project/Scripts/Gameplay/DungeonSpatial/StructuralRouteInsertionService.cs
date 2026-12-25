@@ -336,7 +336,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        private static bool TryOccupiedTiles(SavedSpatialFloor floor, SpatialContentCatalog catalog,
+        internal static bool TryOccupiedTiles(SavedSpatialFloor floor, SpatialContentCatalog catalog,
             SpatialValidationWorkloadLimits limits, string exceptIncoming, string exceptOutgoing,
             out HashSet<TileCoordinate> occupied)
         {

@@ -472,6 +472,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidDataException(closed.Any(item => item.Monsters == false) ? WayClosedReason : RoomClosedReason);
         }
 
+        /// <summary>Whether a layout keeps every way open that was open before, as far as the contents of rooms tell. Traps and loot
+        /// in hallways are left to the full check.</summary>
+        internal static bool KeepsWay(DetachedCanonicalSpatialSaveState before, DetachedCanonicalSpatialSaveState after,
+            IReadOnlyCollection<Placement> placements, string floorId, DetachedCurrentTargetValidationContext context)
+        {
+            var closed = Closed(after, null, WithRooms(after, placements, context), floorId, context);
+            if (closed.Count > 0) closed.ExceptWith(Closed(before, null, WithRooms(before, placements, context), floorId, context));
+            return closed.Count == 0;
+        }
+
         private static FineCell[] InRoom(int[] shape, Placement address, RectangularFootprintDefinition footprint, RoomSpatialInstance room) =>
             Rectangle(shape[1], shape[2]).Select(cell => FineProjection.Rotate(cell, shape[1], shape[2], address.Orientation))
                 .Select(offset => FineProjection.ToFloor(address.Local.Offset(offset.X, offset.Y), checked(footprint.Width * FineProjection.Scale),

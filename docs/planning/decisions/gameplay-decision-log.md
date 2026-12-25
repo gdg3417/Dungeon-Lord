@@ -137,6 +137,12 @@ The full regular suite replaced the separate impacted stage for the final tests 
    - Raids and higher tiers stay later work.
 8. **The mana balance** is decided in step 11, after monsters fight back and before the switch-over.
 9. **Still open:** loot without loot nodes (step 11), and a PC clock that was wrong (A4 of Review 2, before step 13).
+10. **Three building functions of the current game come back in native play (owner, 2026-12-24).** Step 9 had left them out. The owner calls them key features that will be important for mobile. They are built as step 9b, before step 10:
+    - **Automatic room placement (L19).** The player adds a room at the end or between two others, and the game places and connects it. The hallways it makes are ordinary drawn hallways that can be changed afterwards.
+    - **Moving a trap directly (L20)** from a changed hallway to another allowed place, without going through storage.
+    - **Dragging a monster to its new place (L21).** Selecting it and tapping the new place keeps working too.
+
+    All three work by touch: no right click, no hovering and no keyboard. Dragging an item does not move the map, and a cancelled drag changes nothing. They use the rules, prices and undo steps of the current game, and they work while a party is inside. The logic stays separate from the screen, because a new screen and a mobile version are planned.
 
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 

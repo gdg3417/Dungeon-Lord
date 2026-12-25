@@ -369,6 +369,10 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | L13. Heat, a crisis and mana decide whether a room is cleared | **Not carried over** (owner, 2026-12-23) |
 | L14. Reached loot adds its Heat | Step 7, with L5 |
 | L15. The report holds the effects of the planned and of the cleared rooms | Step 7, with L7 |
+| **L19. A room is added automatically,** at the end or between two others (owner, 2026-12-24) | Step 9b |
+| **L20. A trap goes directly from a changed hallway to another allowed place** (owner, 2026-12-24) | Step 9b |
+| **L21. A monster is dragged to its new place.** Selecting it and tapping the place keeps working (owner, 2026-12-24) | Step 9b |
+| **L22. Adventurers who see the way on take it,** also when the hallway leads back toward the entrance (found in step 9b) | Step 9b |
 | A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
 | The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |
 
@@ -493,3 +497,15 @@ Until step 8, a floor can be changed only while no adventurers are on it (`fine.
 | "Reset hallways" | Clears every hallway of a floor in one step. Rooms and contents stay. The same hallways drawn again cost nothing | `H1FineAllHallwaysOfAFloorAreClearedAndDrawnAnew` (two cases) |
 
 **Final checks of step 9:** the 124 screen tests of the normal game and the 3 tests that need the official runner passed there. 43 of the 45 two-floor tests passed in the quick runner; the other two are among those 3. Both long play tests passed. There was no new "Access is denied" failure.
+
+**Progress: step 9b (2026-12-24 and 2026-12-25)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| L19: a room is added automatically | At the end or between two others, on both floors, with the rules, limits and prices of the current game. The game chooses the place and draws the hallways. They are ordinary drawn hallways. The player can tap another place or turn the room first. If no place exists, the draft stays as it was and the text says why. The placement check A1 runs on the whole draft | `H1FineARoomIsPlacedAndConnectedAutomatically` (three room kinds, parties inside), `H1FineRoomsAreAddedAutomaticallyUntilTheFloorIsFull`, `H1FineAnAutomaticRoomGoesWhereThePlayerPointsOrSaysWhyNot`, `H1FineOneActionIsOneStepBack`, `RoomsAreAddedAutomaticallyWithOneFinger` |
+| L20: a trap goes directly to a new place | From a changed hallway to any allowed place, without storage. One undo step | `H1FineSomethingOwnedMovesToAnyExactPlaceInOneChange`, `TrapGoesFromAChangedHallwayStraightToItsNewPlace` |
+| L21: a monster is dragged | Also traps and loot. The map stays still during the drag, and a cancelled drag changes nothing. Selecting and tapping still works | `MonsterIsDraggedToItsNewPlace` |
+| L22: adventurers who see the way on take it | Found by the tests of L19. A visit through a hallway that leads back took about 195 seconds and now takes 34 to 47. The pinned text of the test save changed with it. With only the old search rule put back, the old text came back exactly, so the save format is the same | `H1FineAdventurersWalkOnThroughANewHallwayInAnyDirection`, `H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned` |
+| Lost taps | A button that disappeared while the finger left it could swallow the next tap. The screen now waits one frame. This was a fault of native play only | The three touch tests, which send simulated touches |
+
+The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor`. The screen (`ProductionDungeonNativePlacing`) only turns taps and drags into questions.
