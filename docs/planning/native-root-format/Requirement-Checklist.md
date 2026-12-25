@@ -525,6 +525,15 @@ The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor
 
 Correction: during step 10 it was said that a player action builds and checks the complete save twice. The measurement shows one complete save for each action. Its largest part is reading the finished save back in.
 
+**Progress: step 11 (2026-12-25)**
+
+| Part | Result |
+| --- | --- |
+| L18: the line for each trap in the result of a visit | Done, without the replay. The lines are not saved, as in the current game, so the save format is the same. 231 of 231 affected tests passed |
+| The current game calculates as before with the shared number form | Proven by `TheCurrentGameCalculatesAsBefore`: every number of the game data and 600,000 random amounts with up to three decimals give the same result. Amounts with four or more decimals can differ in the last digit, because the old text misread them. No price or setting of the game has such an amount |
+| All tests that depend on the old save system or the old screens | [Test-Migration-Table.md](Test-Migration-Table.md), last part. 101 screen tests still need a native dungeon behind the screen before the switch-over |
+| What happens to the old code | [Old-Code-Table.md](Old-Code-Table.md) |
+
 **Kept for later versions (owner, 2026-12-25)**
 
 | Item | Needed for |
