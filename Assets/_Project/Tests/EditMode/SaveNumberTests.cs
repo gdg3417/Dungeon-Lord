@@ -174,6 +174,76 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine($"UNITY other digits: {digits}, .NET R other digits: {r}, of {total}");
         }
 
+        // The two calculations that both games share read decimal amounts through the own text since 2026-12-25. This is
+        // how they read them before.
+        private static bool AmountBefore(double value, out decimal amount) =>
+            decimal.TryParse(value.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out amount) &&
+            amount >= 0 && (double)amount == value && (value != 0 || BitConverter.DoubleToInt64Bits(value) == 0);
+
+        private static decimal? CombatBefore(double value, decimal min, decimal max)
+        {
+            if (!double.IsFinite(value) || value < (double)min || value > (double)max) return null;
+            decimal result = decimal.Parse(value.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture);
+            return decimal.Round(result, 6) != result ? (decimal?)null : result;
+        }
+
+        [Test]
+        public void TheCurrentGameCalculatesAsBefore()
+        {
+            string Compare(double value)
+            {
+                bool before = AmountBefore(value, out decimal old), now = MonsterInvestment.TryAmount(value, out decimal amount);
+                return before != now ? before ? "refused now" : "accepted now" : before && (old != amount || (double)old != (double)amount) ? "other amount" : null;
+            }
+            // Every number of the settings, whole or not.
+            var numbers = Regex.Matches(string.Join("\n", Directory.GetFiles("Assets/_Project/Resources", "*.json", SearchOption.AllDirectories)
+                .Concat(Directory.GetFiles("Assets/_Project/Data", "*.json", SearchOption.AllDirectories)).Select(File.ReadAllText)), @"(?<=[\[,:]\s*)-?\d+(\.\d+)?([eE][-+]?\d+)?(?=\s*[,\]}])")
+                .Cast<Match>().Select(m => double.Parse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture)).Distinct().ToArray();
+            var other = numbers.Where(n => Compare(n) != null).ToArray();
+            TestContext.WriteLine($"SHARED settings {numbers.Length} different numbers, {numbers.Count(n => n != Math.Floor(n))} not whole, other result {other.Length}: {string.Join(" ", other.Take(20).Select(SaveNumber.Write))}");
+            Assert.That(numbers.Length, Is.GreaterThan(200));
+            Assert.That(other, Is.Empty);
+            // Every price of the current game is a whole number, so every payment and refund before its last division is one too.
+            for (int i = 0; i <= 1000000; i++) if (Compare(i) != null) Assert.Fail(i.ToString(CultureInfo.InvariantCulture));
+            var random = new System.Random(20261225);
+            var examples = new List<string>();
+            foreach (int decimals in new[] { 1, 2, 3, 4, 5, 6 })
+                foreach (double most in new[] { 1000d, 1000000d })
+                {
+                    var kinds = new Dictionary<string, int>();
+                    double unit = Math.Pow(10, decimals);
+                    for (int i = 0; i < 100000; i++)
+                    {
+                        double value = Math.Floor(random.NextDouble() * most * unit) / unit;
+                        string kind = Compare(value);
+                        if (kind == null) continue;
+                        kinds[kind] = kinds.TryGetValue(kind, out int n) ? n + 1 : 1;
+                        if (examples.Count < 8) { AmountBefore(value, out decimal old); examples.Add(SaveNumber.Write(value) + " was " + old + " " + kind); }
+                    }
+                    // From four decimals on, the text of .NET sometimes missed the last digit. No amount is refused that was accepted.
+                    if (decimals <= 3) Assert.That(kinds, Is.Empty, decimals.ToString(CultureInfo.InvariantCulture));
+                    Assert.That(kinds.ContainsKey("refused now"), Is.False);
+                    TestContext.WriteLine($"SHARED {decimals} decimals up to {most}: {string.Join(", ", kinds.Select(k => k.Value + " " + k.Key))}");
+                }
+            var free = new Dictionary<string, int>();
+            for (int i = 0; i < 100000; i++) { string kind = Compare(random.NextDouble() * 1000); if (kind != null) free[kind] = free.TryGetValue(kind, out int n) ? n + 1 : 1; }
+            Assert.That(free.ContainsKey("refused now"), Is.False);
+            TestContext.WriteLine($"SHARED any amount up to 1000: {string.Join(", ", free.Select(k => k.Value + " " + k.Key))}");
+            TestContext.WriteLine("SHARED " + string.Join(" | ", examples));
+
+            // The fight values: the private reader itself, with every number of its file and with random ones.
+            var reader = typeof(DungeonBuilder.M0.Gameplay.RunSimulation.ActualLevelCombatRules).GetMethod("Number", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            decimal? Combat(double value, decimal min, decimal max)
+            { try { return (decimal)reader.Invoke(null, new object[] { value, min, max }); } catch (System.Reflection.TargetInvocationException) { return null; } }
+            var fight = Regex.Matches(File.ReadAllText("Assets/_Project/Resources/actual_level_combat.json"), @"(?<=[\[,:]\s*)-?\d+(\.\d+)?(?=\s*[,\]}])")
+                .Cast<Match>().Select(m => double.Parse(m.Value, NumberStyles.Float, CultureInfo.InvariantCulture)).Distinct().ToArray();
+            Assert.That(fight.Length, Is.GreaterThan(100));
+            foreach (double value in fight) Assert.That(Combat(value, -1, 500), Is.EqualTo(CombatBefore(value, -1, 500)), SaveNumber.Write(value));
+            int combat = 0;
+            for (int i = 0; i < 100000; i++) { double value = Math.Floor(random.NextDouble() * 5e8) / 1e6; if (Combat(value, 0, 500) != CombatBefore(value, 0, 500)) combat++; }
+            TestContext.WriteLine($"SHARED random fight values with six decimals: other result {combat} of 100000");
+        }
+
         // Prices and combat values become exact decimal amounts through the own text, in both games. Every value that
         // was accepted as a payment still is, and an amount with up to six decimals is exactly that amount. The text of .NET missed that for
         // some amounts, because Mono does not read every number back exactly: 91092.728744 became 91092.728743999993.
