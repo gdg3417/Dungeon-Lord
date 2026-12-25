@@ -17,6 +17,16 @@ namespace DungeonBuilder.M0
     internal sealed class NativePreviewSpeedCheck : MonoBehaviour
     {
         internal const string Argument = "-speedCheck";
+        /// <summary>Followed by a number of seconds. Memory growth needs a longer check than the other limits.</summary>
+        internal const string SecondsArgument = "-speedCheckSeconds";
+
+        /// <summary>The length of this check: from the command line, or from the settings.</summary>
+        internal static double Length(string[] arguments, double normal)
+        {
+            int at = Array.IndexOf(arguments, SecondsArgument);
+            return at >= 0 && at + 1 < arguments.Length && double.TryParse(arguments[at + 1], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out double seconds) && seconds > 0 ? seconds : normal;
+        }
 
         /// <summary>One saved change: how long the player waits, and how long the picture stands still at most.</summary>
         [Serializable]
@@ -57,6 +67,7 @@ namespace DungeonBuilder.M0
         internal void Begin(GameRoot owner, NativePreviewSettings.SpeedCheckSettings check)
         {
             root = owner; settings = check;
+            settings.Seconds = Length(Environment.GetCommandLineArgs(), settings.Seconds);
             using (var self = System.Diagnostics.Process.GetCurrentProcess()) opening = (DateTime.Now - self.StartTime).TotalMilliseconds;
             StartCoroutine(Check());
         }

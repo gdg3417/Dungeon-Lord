@@ -263,6 +263,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test]
+        public void H1FineTheLengthOfTheSpeedCheckComesFromTheCommandLineOrTheSettings()
+        {
+            double Length(params string[] arguments) => NativePreviewSpeedCheck.Length(arguments, 90);
+            Assert.That(Length("game.exe", NativePreviewSpeedCheck.Argument), Is.EqualTo(90));
+            Assert.That(Length("game.exe", NativePreviewSpeedCheck.SecondsArgument, "2160"), Is.EqualTo(2160));
+            foreach (string wrong in new[] { "", "0", "-5", "soon" }) Assert.That(Length("game.exe", NativePreviewSpeedCheck.SecondsArgument, wrong), Is.EqualTo(90), wrong);
+            Assert.That(Length("game.exe", NativePreviewSpeedCheck.SecondsArgument), Is.EqualTo(90));
+        }
+
+        [Test]
         public void H1FinePreviewSettingsAreRefusedWhenIncomplete()
         {
             Assert.That(NativePreviewSettings.Load(null), Is.Null);
