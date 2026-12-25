@@ -22,7 +22,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
-            policy == null ? null : SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(JsonUtility.ToJson(policy.Value)));
+            policy == null ? null : SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(SaveJson.Write(policy.Value)));
 
         internal sealed class Placement
         {
@@ -639,9 +639,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!ContractJson.Int(item.Fields[at].Value, out location.X) ||
                     !ContractJson.Int(item.Fields[at + 1].Value, out location.Y) ||
                     !ContractJson.Int(item.Fields[at + 2].Value, out location.QuarterTurns) ||
-                    !location.HasExactPayload || item.Fields[at + 3].Value.Kind != ContractJsonKind.Number ||
-                    !double.TryParse(item.Fields[at + 3].Value.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double paid) ||
-                    double.IsNaN(paid) || double.IsInfinity(paid) || BitConverter.DoubleToInt64Bits(paid) < 0 ||
+                    !location.HasExactPayload || !ContractJson.Double(item.Fields[at + 3].Value, out double paid) || BitConverter.DoubleToInt64Bits(paid) < 0 ||
                     custody && (item.Fields[at + 4].Value.Kind != ContractJsonKind.Boolean || item.Fields[at + 4].Value.Text != "true") ||
                     index > 0 && Compare(placements[index - 1].FloorInstanceId, placements[index - 1].AssignmentId,
                         floor, assignment) >= 0)
@@ -681,7 +679,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Token(",\"X\":"); writer.Token(item.Local.X.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"Y\":"); writer.Token(item.Local.Y.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"QuarterTurns\":"); writer.Token(((int)item.Orientation).ToString(CultureInfo.InvariantCulture));
-                writer.Token(",\"PaidMana\":"); writer.Token(item.PaidMana.ToString("R", CultureInfo.InvariantCulture));
+                writer.Token(",\"PaidMana\":"); writer.Number(item.PaidMana);
                 if (item.InCustody) { writer.Token(",\"InCustody\":"); writer.Node(); writer.Token("true"); }
                 writer.Token("}");
             }

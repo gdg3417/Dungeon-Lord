@@ -21,8 +21,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal const string Owner = "fineForeground";
         private const string Invalid = "save.fine_bootstrap_invalid";
-        internal const string EmptyRootKind = "fine.root.empty.v1";
-        internal const string OccupiedRootKind = "fine.root.occupied.v3";
+        internal const string EmptyRootKind = "fine.root.empty.v2";
+        internal const string OccupiedRootKind = "fine.root.occupied.v4";
         internal const string RootUnsupported = "fine.root.unsupported";
 
         internal static byte[] Initial(byte[] common, DetachedCurrentTargetValidationContext context)
@@ -636,7 +636,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineReferenceRootTransition(manifest.Input.PriorRoot, manifest.Input.PriorTranscript);
         }
 
-        // The exact manifest bytes of a fine.root.occupied.v3 root primary: {"Kind":...,"Manifest":"<base64>"}.
+        // The exact manifest bytes of a fine.root.occupied.v4 root primary: {"Kind":...,"Manifest":"<base64>"}.
         private static byte[] ReadManifestBytes(ContractJsonNode root, DetachedCurrentTargetValidationContext context)
         {
             var limits = context.Limits.Serialized;
@@ -792,7 +792,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
             if (!ContractJson.ValidateShape(root, new[] { "Kind", "Primary", "PriorRoot", "PriorTranscript", "Funding" }, issues) ||
-                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != "fine.root.empty.v1" ||
+                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != EmptyRootKind ||
                 !ContractJson.String(root.Fields[2].Value, out string priorRoot) ||
                 !ContractJson.String(root.Fields[3].Value, out string priorTranscript) ||
                 !RecoveryEpisode.TryInteger(root.Fields[4].Value, out funding))
@@ -805,7 +805,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             long funding, SpatialSerializedInputLimits limits)
         {
             var writer = new ContractJsonWriter(limits);
-            writer.Node(); writer.Token("{\"Kind\":\"fine.root.empty.v1\",\"Primary\":");
+            writer.Node(); writer.Token("{\"Kind\":"); writer.String(EmptyRootKind); writer.Token(",\"Primary\":");
             DetachedCompleteSaveContract.WriteCanonicalNode(writer, primary);
             writer.Token(",\"PriorRoot\":"); writer.String(previous.PriorRoot);
             writer.Token(",\"PriorTranscript\":"); writer.String(previous.PriorTranscript);

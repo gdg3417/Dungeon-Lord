@@ -8,7 +8,7 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    // fine.root.occupied.v3 coordinator manifest and records (root format revision 2, as amended by
+    // fine.root.occupied.v4 coordinator manifest and records (root format revision 2, as amended by
     // revision 3). It captures the complete detached coordinator at a confirmed boundary, restores it
     // strictly from records resolved through the given source, and compares two of them. It never restores a live foreground capability: owner, time and
     // lease stay absent.
@@ -39,7 +39,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long Closed;
         }
 
-        // A fine.root.occupied.v3 manifest with every record it references resolved, decoded and proved.
+        // A fine.root.occupied.v4 manifest with every record it references resolved, decoded and proved.
         internal sealed class RootManifest
         {
             internal byte[] Bytes;
@@ -160,7 +160,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private FineRootLimits RootLimits => validationContext.FineRootLimits ?? throw new InvalidOperationException(StoreLimitsMissing);
 
-        // Capture the complete detached coordinator at a confirmed boundary as a fine.root.occupied.v3
+        // Capture the complete detached coordinator at a confirmed boundary as a fine.root.occupied.v4
         // manifest. Every record it references is added to the candidate resolver; the manifest bytes are
         // returned. Every irreducible fact is written exactly; derived state is omitted.
         internal byte[] CaptureOccupiedRoot(RootManifestInput input, CandidateRecordResolver records)
@@ -1054,7 +1054,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(party.Snapshot.HasTrapInputs);
                 if (party.Snapshot.HasTrapInputs) party.Snapshot.WriteTraps(writer);
                 RunCheckpointCodec.Text(writer, party.Snapshot.ActiveManaRuleReference);
-                RunCheckpointCodec.Text(writer, JsonUtility.ToJson(party.Snapshot.CombatRules));
+                RunCheckpointCodec.Text(writer, SaveJson.Write(party.Snapshot.CombatRules));
                 var starts = party.Snapshot.MonsterStarts;
                 writer.Write(starts != null);
                 if (starts != null) RunCheckpointCodec.Blob(writer, ContinuityBytes(starts));

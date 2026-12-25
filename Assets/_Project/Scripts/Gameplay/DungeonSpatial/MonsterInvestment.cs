@@ -48,9 +48,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch (OverflowException) { return false; }
         }
 
-        internal static bool TryAmount(double value, out decimal amount) =>
-            decimal.TryParse(value.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out amount) && amount >= 0 && (double)amount == value &&
-            (value != 0 || BitConverter.DoubleToInt64Bits(value) == 0);
+        internal static bool TryAmount(double value, out decimal amount)
+        {
+            amount = 0;
+            return double.IsFinite(value) && decimal.TryParse(SaveNumber.Write(value), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out amount) && amount >= 0 &&
+                SaveNumber.TryRead(amount.ToString(CultureInfo.InvariantCulture), out double again) && again == value &&
+                (value != 0 || BitConverter.DoubleToInt64Bits(value) == 0);
+        }
     }
 }

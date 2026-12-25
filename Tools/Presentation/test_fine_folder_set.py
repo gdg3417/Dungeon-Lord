@@ -240,7 +240,7 @@ class FolderSetTests(unittest.TestCase):
         manifest = lambda data: {"Kind": tool.MANIFEST, "Manifest": base64.b64encode(data).decode()}
         cases = {
             "StoreReferences is not empty": {"StoreReferences": "AA=="},
-            "unsupported root kind": {"RootPrimary": {"Kind": "fine.root.occupied.v2"}},
+            "unsupported root kind": {"RootPrimary": {"Kind": "fine.root.occupied.v3"}},
             "unknown codec": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, codec=2))},
             "unexpected kind or version": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, version=1))},
             "trailing bytes": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references) + b"\0")},

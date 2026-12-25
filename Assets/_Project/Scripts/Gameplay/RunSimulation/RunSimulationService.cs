@@ -840,7 +840,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 : new RunHeatDeltaSummary { RuleResolved = true, DeterministicErrorCode = (int)RunHeatDeltaSummaryErrorCode.None, DeterministicSeed = seed };
             if (encounter) ApplyCasualtyPressureToHeatDeltaSummary(heat, survival);
             // The tags describe the dungeon after the visit, like the Heat that the player then sees.
-            var after = UnityEngine.JsonUtility.FromJson<StructureRuntimeState>(UnityEngine.JsonUtility.ToJson(initial));
+            var after = DungeonSpatial.SaveJson.Copy(initial); // Only native play composes a visit here.
             var applied = RunHeatStateApplyResolver.Resolve(_config, initial.Heat, heat);
             if (applied.RuleResolved) after.Heat = applied.HeatAfter;
             string reason = party.IsWiped ? PartyWipedReasonKey : couldNotGoOn ? CouldNotGoOnReasonKey : retreated ? IneffectiveCombatReasonKey :

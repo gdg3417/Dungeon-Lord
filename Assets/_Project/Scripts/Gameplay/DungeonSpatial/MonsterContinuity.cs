@@ -208,13 +208,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (value.HasInvestment)
                 {
                     w.Token(",\"VerifiedBaseMana\":");
-                    w.Token(r.Investment.BaseMana?.ToString("R", CultureInfo.InvariantCulture) ?? "null");
+                    if (r.Investment.BaseMana.HasValue) w.Number(r.Investment.BaseMana.Value); else w.Token("null");
                     w.Token(",\"ProvenFromLevel\":"); w.Token(r.Investment.ProvenFromLevel.ToString(CultureInfo.InvariantCulture));
                     w.Token(",\"MarginalMana\":["); w.Node();
                     for (int i = 0; i < r.Investment.MarginalMana.Count; i++)
                     {
                         if (i != 0) w.Token(",");
-                        w.Token(r.Investment.MarginalMana[i].ToString("R", CultureInfo.InvariantCulture));
+                        w.Number(r.Investment.MarginalMana[i]);
                     }
                     w.Token("]");
                 }
@@ -276,10 +276,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static bool TryReadMana(ContractJsonNode node, out double value)
         {
             value = 0;
-            return node.Kind == ContractJsonKind.Number &&
-                double.TryParse(node.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
-                Economy.StructuralEconomySnapshot.Nonnegative(value) && !node.Text.StartsWith("-", StringComparison.Ordinal) &&
-                node.Text == value.ToString("R", CultureInfo.InvariantCulture);
+            return ContractJson.Double(node, out value) && Economy.StructuralEconomySnapshot.Nonnegative(value) && !node.Text.StartsWith("-", StringComparison.Ordinal) &&
+                node.Text == ContractJson.NumberText(value, node.ExactNumbers);
         }
 
         internal static long RequiredReserve(DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules,

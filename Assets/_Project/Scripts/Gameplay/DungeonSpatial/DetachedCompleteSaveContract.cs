@@ -73,6 +73,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (IsFineNative || RecoveryContext == null || RecoveryInputs?.Monsters.HasRevivalRestoration != true)
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             FineFloorRules = floors;
+            Limits = Limits.WithExactNumbers();
             FineRecoveryDigest = RecoveryContext.FineSuccessorDigest(manifest, floors);
             fineManifest = (byte[])manifest.Clone();
             FineObservationOwner = observationOwner;
@@ -107,7 +108,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal SpatialLayoutCompatibilitySnapshot Compatibility { get; }
         internal ProductionSpatialContentSnapshot Production { get; }
         internal RoomContentSpatialOccupancySnapshot RoomContentOccupancy { get; }
-        public CanonicalSpatialSerializationLimits Limits { get; }
+        public CanonicalSpatialSerializationLimits Limits { get; private set; }
         internal RunSimulationConfig Configuration
         { get { try { return LegacyGameplayConfigurationContract.Parse(legacyConfiguration); }
                 catch { return null; } } }
@@ -321,7 +322,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (CanonicalSaveSchemaVersions.HasResearchTiming(schemaVersion)) {
                 string researchReason = CurrentResearchReason(result, context.RecoveryInputs,
                     CanonicalSaveSchemaVersions.HasIndependentResearchSlots(schemaVersion),
-                    schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction);
+                    schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction, exactNumbers: limits.Serialized.ExactNumbers);
                 if (researchReason != null) return new DetachedCompleteSaveValidationResult(null, researchReason);
             } else if (schemaVersion == CanonicalSaveSchemaVersions.AtomicRecoveryIntroduction &&
                 !ResearchStateValid(result, context.RecoveryInputs)) return Failure();
@@ -348,7 +349,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (fine)
             {
                 string researchReason = CurrentResearchReason(result, context.RecoveryInputs, true, false,
-                    publication.Reference.ProcessedThrough.Milliseconds);
+                    publication.Reference.ProcessedThrough.Milliseconds, limits.Serialized.ExactNumbers);
                 if (researchReason != null) return new DetachedCompleteSaveValidationResult(null, researchReason);
             }
             // TryBind compares the bytes with an already restored reconstruction; on its own it never proves the
@@ -375,10 +376,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private static string CurrentResearchReason(DetachedCompleteSaveValidationResult result, RecoveryRuntimeInputs inputs,
-            bool hasIndependentResearch, bool timeFollows = false, long? closed = null)
+            bool hasIndependentResearch, bool timeFollows = false, long? closed = null, bool exactNumbers = false)
         {
             try {
-                var save = UnityEngine.JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(result.GetBytes())).primary;
+                string text = System.Text.Encoding.UTF8.GetString(result.GetBytes());
+                var save = (exactNumbers ? SaveJson.Read<SaveRoot>(text) : UnityEngine.JsonUtility.FromJson<SaveRoot>(text)).primary;
                 result.CompletedResearch = save.completedResearch;
                 if (result.ResearchPendingExplicitNull) save.researchPending = null;
                 if (result.ResearchProgressExplicitNull) save.researchProgress = null;
@@ -395,7 +397,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static bool ResearchStateValid(DetachedCompleteSaveValidationResult result, RecoveryRuntimeInputs inputs)
         {
             try {
-                var save = UnityEngine.JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(result.GetBytes())).primary;
+                string text = System.Text.Encoding.UTF8.GetString(result.GetBytes());
+                var save = (result.FinePublication != null ? SaveJson.Read<SaveRoot>(text) : UnityEngine.JsonUtility.FromJson<SaveRoot>(text)).primary;
                 if (result.ResearchPendingExplicitNull) save.researchPending = null;
                 if (result.ResearchProgressExplicitNull) save.researchProgress = null;
                 return inputs.ResearchValid(save);
@@ -823,8 +826,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Node();
             if (node.Kind == ContractJsonKind.Null) { writer.Token("null"); return; }
             if (node.Kind == ContractJsonKind.String) { writer.String(node.Text); return; }
-            if (node.Kind == ContractJsonKind.Number || node.Kind == ContractJsonKind.Boolean)
-            { writer.Token(node.Text); return; }
+            if (node.Kind == ContractJsonKind.Number) { writer.NumberToken(node.Text); return; }
+            if (node.Kind == ContractJsonKind.Boolean) { writer.Token(node.Text); return; }
             if (node.Kind == ContractJsonKind.Array)
             {
                 writer.Token("["); for (int index = 0; index < node.Items.Count; index++)

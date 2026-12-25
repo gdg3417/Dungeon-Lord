@@ -483,7 +483,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var frame = sink.Read(reference).Bytes;
             Assert.Throws<FineCodecException>(() => FineCodecFrame.Read(frame, FineRecordKind.Runtime, (ushort)(FineRecordKind.Version + 1),
                 limits.Store.RuntimeBytes, FineRecordKind.MaximumReferences(FineRecordKind.Runtime, limits.Store)));
-            Assert.That(FineNativeBootstrap.OccupiedRootKind, Is.EqualTo("fine.root.occupied.v3"));
+            Assert.That(FineNativeBootstrap.OccupiedRootKind, Is.EqualTo("fine.root.occupied.v4"));
         }
     }
 }

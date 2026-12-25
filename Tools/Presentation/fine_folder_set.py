@@ -28,8 +28,8 @@ import sys
 LIMITS = Path(__file__).resolve().parents[2] / "Assets/_Project/Data/Production/Save/fine_store_limits.json"
 SCHEMA, OWNER = 24, "fineForeground"
 OWNER_FIELDS = ["SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference", "StoreReferences"]
-MANIFEST, EMPTY_ROOT = "fine.root.occupied.v3", "fine.root.empty.v1"
-MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 2, 64
+MANIFEST, EMPTY_ROOT = "fine.root.occupied.v4", "fine.root.empty.v2"
+MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 3, 64
 RECEIPT_TAG = "fine.h1.accepted-input.v1"
 TRANSITION_TAG = "fine.h1.accepted-input.root-transition.v1"
 SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v5", 1024

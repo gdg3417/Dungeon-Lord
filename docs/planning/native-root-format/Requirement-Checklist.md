@@ -299,8 +299,9 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | --- | --- | --- | --- |
 | `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` | Not recorded by the test | 2026-12-23, PlayMode run of step 3 | Passed twice |
 | `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle` | `source.tmp` to `destination.tmp`, `WindowsSpatialMigrationFileSystem.Move` | 2026-12-23 16:02:48 UTC, full EditMode run | Its class passed five times out of five |
+| `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne` | The safety copy in the folder `.opened-backup`, its document or its receipt (the test did not record which of the two), `WindowsSpatialMigrationFileSystem.Move`, replace | 2026-12-25, between 12:40:31 and 12:40:44 UTC, PlayMode run `s10play` of the number form | See the number form in step 10 |
 
-None happened in the tests of steps 3b to 8. The new test `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` causes this refusal on purpose, with a file that it holds itself. Those are not failures and are not listed.
+None happened in the tests of steps 3b to 9b. The third one happened in step 10: the game tries such a refused replacement again (`NativePlay`, `AccessAttempts`), this test does not. The new test `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` causes this refusal on purpose, with a file that it holds itself. Those are not failures and are not listed.
 
 One related refusal of another kind, a sharing violation (Windows error 32), happened on 2026-12-23 at 21:28:50 UTC in the first version of that same test. The file was `active.json` in the test's own folder, just written. Another program had it open when the test itself wanted to hold it. The game code was not involved. The test now waits for the file.
 

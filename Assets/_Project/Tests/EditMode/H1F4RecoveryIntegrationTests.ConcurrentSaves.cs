@@ -122,7 +122,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(WouldBeWritten(Manifest(candidate, payload => ReplaceAscii(payload, head.Transcript, new string('f', 64))), records),
                 Is.False, "A self-consistent root bound to another predecessor is refused.");
             Assert.That(Refused(Forge(candidate, bench.Context, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
-                "fine.root.occupied.v4")), records), Is.True, "Unknown root kinds fail closed.");
+                "fine.root.occupied.v5")), records), Is.True, "Unknown root kinds fail closed.");
+            Assert.That(Refused(Forge(candidate, bench.Context, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
+                "fine.root.occupied.v3")), records), Is.True, "The retired v3 root is refused, never migrated.");
             Assert.That(Refused(Forge(candidate, bench.Context, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,
                 "fine.root.occupied.v2")), records), Is.True, "The retired v2 root is refused, never migrated.");
             Assert.That(Refused(Forge(candidate, bench.Context, text => text.Replace(FineNativeBootstrap.OccupiedRootKind,

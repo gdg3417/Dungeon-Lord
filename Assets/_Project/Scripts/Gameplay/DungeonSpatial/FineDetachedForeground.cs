@@ -1864,7 +1864,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
                     MatchesConfirmed = source.Matches(expected, replay.confirmed);
                     ProjectionBytes = expected.Expeditions.Values.Sum(p => p.Motion?.CanonicalProjection().Length ?? 0) +
-                        source.ApparatusBytes(expected.Apparatus).Length + Encoding.UTF8.GetByteCount(JsonUtility.ToJson(expected.Runtime));
+                        source.ApparatusBytes(expected.Apparatus).Length + Encoding.UTF8.GetByteCount(SaveJson.Write(expected.Runtime));
                     Complete = true;
                 }
                 return Complete;
@@ -2963,11 +2963,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private bool Matches(State expected, State actual) => MatchesOwners(expected, actual) &&
-            JsonUtility.ToJson(expected.Runtime.sharedBranchKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedBranchKnowledge) &&
-            JsonUtility.ToJson(expected.Runtime.sharedFloorKnowledge) == JsonUtility.ToJson(actual.Runtime.sharedFloorKnowledge) &&
-            JsonUtility.ToJson(expected.Runtime) == JsonUtility.ToJson(actual.Runtime) &&
+            SaveJson.Write(expected.Runtime.sharedBranchKnowledge) == SaveJson.Write(actual.Runtime.sharedBranchKnowledge) &&
+            SaveJson.Write(expected.Runtime.sharedFloorKnowledge) == SaveJson.Write(actual.Runtime.sharedFloorKnowledge) &&
+            SaveJson.Write(expected.Runtime) == SaveJson.Write(actual.Runtime) &&
             SameSpatialView(expected.Runtime, actual.Runtime) &&
-            JsonUtility.ToJson(expected.Runtime.corridorContent) == JsonUtility.ToJson(actual.Runtime.corridorContent);
+            SaveJson.Write(expected.Runtime.corridorContent) == SaveJson.Write(actual.Runtime.corridorContent);
 
         // Everything a state holds outside its runtime.
         private bool MatchesOwners(State expected, State actual) =>
@@ -3009,7 +3009,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             actual.validatedCanonicalSpatialState != null &&
             ReferenceEquals(actual.canonicalSpatialAuthority, actual.validatedCanonicalSpatialState.Authority) &&
             ReferenceEquals(actual.spatialFloors, actual.validatedCanonicalSpatialState.Floors) &&
-            JsonUtility.ToJson(expected.validatedCanonicalSpatialState) == JsonUtility.ToJson(actual.validatedCanonicalSpatialState);
+            SaveJson.Write(expected.validatedCanonicalSpatialState) == SaveJson.Write(actual.validatedCanonicalSpatialState);
 
         private void CreditTick(State state, FineForegroundClock.Cut cut)
         {

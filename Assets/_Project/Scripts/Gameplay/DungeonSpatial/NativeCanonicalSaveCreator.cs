@@ -73,6 +73,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             int schema = fine ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
                 recoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
                     CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
+            var canonical = fine ? limits.Canonical.WithExactNumbers() : limits.Canonical;
             bool precise = CanonicalSaveSchemaVersions.HasPreciseTime(schema);
             if (precise && (recoveryInputs == null || creation == null || creation.Seconds <= 0) ||
                 !precise && recoveryInputs != null) return Failure(RecoveryEpisode.Invalid);
@@ -83,7 +84,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool progressAbsent = recognizedState.researchProgress == null;
                 bool blueprintAbsent = recognizedState.researchBlueprint == null;
                 bool summaryAbsent = recognizedState.lastOfflineSummary == null;
-                recognizedState = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(recognizedState));
+                recognizedState = fine ? SaveJson.Copy(recognizedState) : JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(recognizedState));
                 if (precise) {
                     recognizedState.lastSavedUtcUnix = creation.Seconds;
                     if (pendingAbsent) recognizedState.researchPending = null;
@@ -111,14 +112,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Array.Empty<SavedSpatialFloor>())
                 };
                 SpatialContractResult<CanonicalSpatialSaveSerializer.SerializedMembers> spatial =
-                    CanonicalSpatialSaveSerializer.SerializeMembers(state, limits.Canonical);
+                    CanonicalSpatialSaveSerializer.SerializeMembers(state, canonical);
                 if (!spatial.IsValid) return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
-                byte[] sourceBytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(recognizedState));
-                var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
-                if (!ContractJson.TryParse(sourceBytes, limits.Canonical.Serialized, issues,
+                byte[] sourceBytes = Encoding.UTF8.GetBytes(fine ? SaveJson.Write(recognizedState) : JsonUtility.ToJson(recognizedState));
+                var issues = new SpatialIssueCollector(canonical.Serialized.MaximumDiagnostics);
+                if (!ContractJson.TryParse(sourceBytes, canonical.Serialized, issues,
                     out ContractJsonNode source) || source.Kind != ContractJsonKind.Object)
                     return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
-                var writer = new ContractJsonWriter(limits.Canonical.Serialized);
+                var writer = new ContractJsonWriter(canonical.Serialized);
                 writer.Node(); writer.Token("{\"schema\":\"save_root\",\"schemaVersion\":");
                 writer.Token(schema.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"primary\":{");
