@@ -1,4 +1,6 @@
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace DungeonBuilder.M0
@@ -22,6 +24,28 @@ namespace DungeonBuilder.M0
 
         /// <summary>Ends the program with a result, for the speed check.</summary>
         internal static void End(int result) { code = result; Application.Quit(result); }
+
+        /// <summary>Everything is saved and the program is ending. In 1 of 70 closings with the X, Unity still waited forever
+        /// after its own scripts had ended. So Windows itself ends the program when it is still there after this time. The
+        /// timer calls Windows directly, because no script runs any more at that point.</summary>
+        internal static void EndWithin(double seconds)
+        {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+            const uint onlyOnce = 0x8, inTimerThread = 0x20;
+            var end = GetProcAddress(GetModuleHandleW("kernel32.dll"), "TerminateProcess");
+            if (end != IntPtr.Zero)
+                CreateTimerQueueTimer(out _, IntPtr.Zero, end, GetCurrentProcess(), (uint)Math.Ceiling(seconds * 1000d), 0, onlyOnce | inTimerThread);
+#endif
+        }
+
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        // A timer calls (parameter, true) and TerminateProcess takes (program, exit code): this program, and code 1.
+        [DllImport("kernel32", SetLastError = true)]
+        private static extern bool CreateTimerQueueTimer(out IntPtr timer, IntPtr queue, IntPtr call, IntPtr parameter, uint due, uint period, uint flags);
+        [DllImport("kernel32", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string name);
+        [DllImport("kernel32", CharSet = CharSet.Ansi)] private static extern IntPtr GetProcAddress(IntPtr module, string name);
+        [DllImport("kernel32")] private static extern IntPtr GetCurrentProcess();
+#endif
 
         private static bool Allow()
         {

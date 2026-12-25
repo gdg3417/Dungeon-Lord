@@ -273,7 +273,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(NativePreviewSettings.Load(new TextAsset(valid)), Is.Not.Null);
             foreach (var (from, to) in new[] { ("\"SpeedCheck\"", "\"Other\""), ("\"preview_speed_check.json\"", "\"preview_save.json\""),
                 ("\"Seconds\": 90", "\"Seconds\": 0"),
-                ("\"StartingMana\": 300", "\"StartingMana\": -1"), ("\"StartingMana\"", "\"Other\""), ("\"placement.option.monster.goblin\"", "\"\"") })
+                ("\"StartingMana\": 300", "\"StartingMana\": -1"), ("\"StartingMana\"", "\"Other\""),
+                ("\"EndAfterSavedSeconds\": 3", "\"EndAfterSavedSeconds\": 0"), ("\"EndAfterSavedSeconds\"", "\"Other\""), ("\"placement.option.monster.goblin\"", "\"\"") })
             {
                 StringAssert.Contains(from, valid);
                 Assert.That(NativePreviewSettings.Load(new TextAsset(valid.Replace(from, to))), Is.Null, to);

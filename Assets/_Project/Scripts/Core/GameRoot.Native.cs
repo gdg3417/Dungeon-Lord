@@ -287,6 +287,15 @@ namespace DungeonBuilder.M0
             else if (!Native.Close()) Logger?.Warn("The last moments of native play were not saved.");
         }
 
+        private void QuitNativePlay()
+        {
+            CloseNativePlay(save: true);
+#if DUNGEON_LORD_NATIVE_PREVIEW
+            var preview = NativePreviewSettings.Load(nativePreviewJson);
+            if (preview != null) NativePreviewQuit.EndWithin(preview.EndAfterSavedSeconds);
+#endif
+        }
+
         private void OnDestroy() => CloseNativePlay(save: true);
     }
 }

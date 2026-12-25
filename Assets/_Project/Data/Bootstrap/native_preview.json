@@ -4,6 +4,7 @@
   "ProductName": "Dungeon Lord Preview",
   "SaveFileName": "preview_save.json",
   "StartingMana": 300,
+  "EndAfterSavedSeconds": 3,
   "UnlockedResearch": [ "ac_100", "ac_300" ],
   "SpeedCheck": {
     "SaveFileName": "preview_speed_check.json",

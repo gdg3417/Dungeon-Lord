@@ -333,7 +333,7 @@ namespace DungeonBuilder.M0
 
         public void ApplyApplicationQuit()
         {
-            if (IsNativePlay) { CloseNativePlay(save: true); return; }
+            if (IsNativePlay) { QuitNativePlay(); return; }
             if (_explicitSaveDeleteQuiesced || SaveService == null || Save == null)
             {
                 return;

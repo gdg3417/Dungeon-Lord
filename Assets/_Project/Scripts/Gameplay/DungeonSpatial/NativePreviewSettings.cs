@@ -34,6 +34,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int SchemaVersion;
             public string ProductName, SaveFileName;
             public double StartingMana = double.NaN; // Not a number until the file gives one.
+            public double EndAfterSavedSeconds;
             public string[] UnlockedResearch;
             public SpeedCheckSettings SpeedCheck;
         }
@@ -43,6 +44,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string SaveFileName { get; private set; }
         /// <summary>The mana of a new dungeon in the preview. The normal game keeps the value of the shared price file.</summary>
         internal double StartingMana { get; private set; }
+        /// <summary>How long the program may still need to go away after everything is saved, before Windows ends it.</summary>
+        internal double EndAfterSavedSeconds { get; private set; }
         /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
         /// only: a release build does not contain the code that uses it.</summary>
         internal string[] UnlockedResearch { get; private set; }
@@ -55,11 +58,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (record == null || record.Schema != "native_preview" || record.SchemaVersion != 1 ||
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
                 !Economy.StructuralEconomySnapshot.Nonnegative(record.StartingMana) ||
+                !(record.EndAfterSavedSeconds >= 1 && record.EndAfterSavedSeconds <= 60) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                StartingMana = record.StartingMana, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck };
+                StartingMana = record.StartingMana, EndAfterSavedSeconds = record.EndAfterSavedSeconds, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck };
         }
 
         internal static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && Path.GetFileName(name) == name &&
