@@ -299,9 +299,9 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | --- | --- | --- | --- |
 | `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` | Not recorded by the test | 2026-12-23, PlayMode run of step 3 | Passed twice |
 | `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle` | `source.tmp` to `destination.tmp`, `WindowsSpatialMigrationFileSystem.Move` | 2026-12-23 16:02:48 UTC, full EditMode run | Its class passed five times out of five |
-| `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne` | The safety copy in the folder `.opened-backup`, its document or its receipt (the test did not record which of the two), `WindowsSpatialMigrationFileSystem.Move`, replace | 2026-12-25, between 12:40:31 and 12:40:44 UTC, PlayMode run `s10play` of the number form | See the number form in step 10 |
+| `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne` | The safety copy in the folder `.opened-backup`, its document or its receipt (the test did not record which of the two), `WindowsSpatialMigrationFileSystem.Move`, replace | 2026-12-25, between 12:40:31 and 12:40:44 UTC, PlayMode run `s10play` of the number form | Passed on both reruns. The game tries such a refusal again, also for the safety copy. The test did not, and now works like the game |
 
-None happened in the tests of steps 3b to 9b. The third one happened in step 10: the game tries such a refused replacement again (`NativePlay`, `AccessAttempts`), this test does not. The new test `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` causes this refusal on purpose, with a file that it holds itself. Those are not failures and are not listed.
+None happened in the tests of steps 3b to 9b. The third one happened in step 10. In the game the retry of step 5 covers the safety copy too: `NativePlay` switches it on before the copy is made (`AccessAttempts`), and a copy that stays refused only leaves a line in the log. The test called the copy directly, without the retry. `H1FineARefusedBackupNeverHarmsTheSaveOrStopsTheDungeon` now proves it with files that Windows really holds: after a moment the copy is made, and if it never ends the dungeon plays and saves on, the older copy still opens and the next start makes the copy. The new test `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` causes this refusal on purpose, with a file that it holds itself. Those are not failures and are not listed.
 
 One related refusal of another kind, a sharing violation (Windows error 32), happened on 2026-12-23 at 21:28:50 UTC in the first version of that same test. The file was `active.json` in the test's own folder, just written. Another program had it open when the test itself wanted to hold it. The game code was not involved. The test now waits for the file.
 
@@ -374,6 +374,7 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | **L20. A trap goes directly from a changed hallway to another allowed place** (owner, 2026-12-24) | Step 9b |
 | **L21. A monster is dragged to its new place.** Selecting it and tapping the place keeps working (owner, 2026-12-24) | Step 9b |
 | **L22. Adventurers who see the way on take it,** also when the hallway leads back toward the entrance (found in step 9b) | Step 9b |
+| **L23. The result of a visit always fits its record** (found in step 10). With both floors full the largest result was bigger than its limit, and the save would have been refused | Step 10, limits raised (owner, 2026-12-25) |
 | A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
 | The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |
 
@@ -510,3 +511,11 @@ Until step 8, a floor can be changed only while no adventurers are on it (`fine.
 | Lost taps | A button that disappeared while the finger left it could swallow the next tap. The screen now waits one frame. This was a fault of native play only | The three touch tests, which send simulated touches |
 
 The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor`. The screen (`ProductionDungeonNativePlacing`) only turns taps and drags into questions.
+
+**Kept for later versions (owner, 2026-12-25)**
+
+| Item | Needed for |
+| --- | --- |
+| **Write each thing only once in the result of a visit.** Today a result names every room and every thing on the way up to five times. The two copies of a result in the save hold the same facts | The save format version that splits the save by floor. **Needed before five floors:** with today's form the results of a dungeon with five floors do not fit |
+| Compare the save bytes of the Editor with an IL2CPP build | The phone version. IL2CPP is what Android uses. Its C++ tools are not installed on the reference PC, and nothing was installed for it |
+| The current game stores the same results in one document with a limit of 10,256 values and 5,392 list entries. With both floors full the calculation passes both. Not observed and not changed | Only if the current game stays in use. After the switch-over the native limits apply |

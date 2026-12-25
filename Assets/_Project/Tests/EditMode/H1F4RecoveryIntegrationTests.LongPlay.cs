@@ -36,6 +36,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Timed?.Invoke(operation, path, false); AfterMutation?.Invoke(operation, path);
             }
             internal RecordingFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
+            // The retries that the game asks for while it opens a save and makes its safety copy.
+            internal IDisposable Patient() => ((WindowsSpatialMigrationFileSystem)inner).BePatient(20, 50);
 
             // The record store's directory operations, delegated to the real file system (test wrapper only).
             IFineStoreFileSystem Store => inner as IFineStoreFileSystem ?? throw new IOException("The wrapped file system has no record store support.");

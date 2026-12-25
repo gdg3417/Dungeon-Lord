@@ -18,12 +18,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         const BindingFlags TimedAny = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 
         static TimedSaveSettings TimedSettings(int interval = 5, int step = 33, int lag = 2000, int retry = 1, int unsaved = 30,
-            int attempts = 3, int stall = 10, int quit = 60)
+            int attempts = 3, int stall = 10, int quit = 60, int access = 10)
         {
             string json = "{\"Schema\":\"timed_save\",\"SchemaVersion\":1,\"SaveIntervals\":[{\"MinimumActiveFloors\":1,\"Seconds\":" + interval +
                 "}],\"StepMilliseconds\":" + step + ",\"PanelRefreshMilliseconds\":250,\"MaximumLagMilliseconds\":" + lag + ",\"SaveRetrySeconds\":" + retry +
                 ",\"MaximumUnsavedSeconds\":" + unsaved + ",\"ActionSaveAttempts\":" + attempts + ",\"ActionRetryMilliseconds\":20,\"ThreadStallSeconds\":" +
-                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000,\"AwayMessageSeconds\":60,\"AccessAttempts\":10,\"AccessRetryMilliseconds\":50}\n";
+                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000,\"AwayMessageSeconds\":60,\"AccessAttempts\":" + access + ",\"AccessRetryMilliseconds\":50}\n";
             var loaded = TimedSaveSettingsLoader.Load(System.Text.Encoding.UTF8.GetBytes(json));
             Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
             return loaded.Settings;

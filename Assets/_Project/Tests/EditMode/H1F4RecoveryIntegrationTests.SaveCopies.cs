@@ -197,6 +197,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var before = DirectoryState(directory);
             void BackUp(IFineStoreFileSystem files)
             {
+                // As in the game: a file that Windows refuses for a moment, for example because a scanner reads it, is tried again.
+                using var patience = bench.Files.Patient();
                 try { ExactCompleteSaveAtomicPersistence.KeepOpenedBackup(path, files, Held(path, files), document, receipt, records, 512); }
                 finally { Release(path); }
             }
@@ -243,6 +245,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(play.BackupDiagnostic, Is.Not.Null, "The dungeon plays without a new backup.");
             Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
             TestContext.WriteLine($"BACKUP crashPoints={crash} old={olds} new={news}");
+        }
+
+        // Windows really holds a file of the backup while the game opens a save: a moment is waited out. When it does not end, the
+        // game goes on without a new backup, the old one still opens, and the save is not touched.
+        [Test, Timeout(900000)]
+        public void H1FineARefusedBackupNeverHarmsTheSaveOrStopsTheDungeon()
+        {
+            var bench = Protected(out byte[] started);
+            string path = bench.Path, directory = Path.GetDirectoryName(path), backup = FineStorePaths.OpenedBackup(path);
+            var before = DirectoryState(directory);
+            byte[] document = File.ReadAllBytes(path);
+            var used = FineNativeBootstrap.RecordNames(document, bench.NewContext());
+            string old = Directory.GetFiles(backup).First(file => FineStorePaths.IsDigestName(Path.GetFileName(file)) && !used.Contains(Path.GetFileName(file)));
+            int retried = 0;
+            foreach (string file in new[] { Path.Combine(backup, FineStorePaths.BackupDocument), Path.Combine(backup, FineStorePaths.BackupReceipt), old })
+                foreach (bool forever in new[] { false, true })
+                {
+                    string what = Path.GetFileName(file) + (forever ? " held to the end" : " held for a moment");
+                    RestoreDirectory(directory, before);
+                    var setup = PreviewSetup(bench, new LiveClock(2), TimedSettings(interval: 1, access: forever ? 4 : 50));
+                    var play = HeldFor(file, FileShare.Read, forever ? -1 : 2500, () => OpenPreview(setup));
+                    if (forever) Assert.That(play.BackupDiagnostic, Is.Not.Null, what);
+                    else { Assert.That(play.BackupDiagnostic, Is.Null, what); retried++; }
+                    Assert.That(play.StartTrouble, Is.Null, what);
+                    var copy = Copy(bench, FineSaveCopy.Source.OpenedBackup);
+                    Assert.That(copy != null && Opens(bench, copy), Is.True, what + ": a complete backup is there.");
+                    Assert.That(copy.Document.AsSpan().SequenceEqual(document) || copy.Document.AsSpan().SequenceEqual(started), Is.True, what);
+                    long from = play.Live.Latest.At.Milliseconds;
+                    Until(play.Live, () => play.Live.Latest.At.Milliseconds >= from + 2000, what + ": the dungeon plays");
+                    Assert.That(play.Close(), Is.True, what + ": " + play.Live.Diagnostic);
+                    CollectionAssert.AreNotEqual(document, File.ReadAllBytes(path), what + ": it saved.");
+                    // The next start makes the backup that was refused.
+                    byte[] saved = File.ReadAllBytes(path);
+                    play = OpenPreview(PreviewSetup(bench, new LiveClock(1)));
+                    Assert.That(play.BackupDiagnostic, Is.Null, what);
+                    CollectionAssert.AreEqual(saved, Copy(bench, FineSaveCopy.Source.OpenedBackup).Document, what);
+                    Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
+                }
+            TestContext.WriteLine($"BACKUP held for a moment {retried} times");
         }
 
         [Test, Timeout(900000)]

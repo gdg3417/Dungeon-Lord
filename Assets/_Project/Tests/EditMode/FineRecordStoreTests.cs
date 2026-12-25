@@ -38,7 +38,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }.Select(name => "\"" + name + "\":" + record)) +
                 ",\"MaximumHistoryReferences\":100,\"MaximumExpeditionReferences\":32,\"MaximumFloorPageReferences\":8," +
                 "\"MaximumFloorPageEntries\":64,\"MaximumClosureBytes\":" + closure + ",\"MaximumStoreFiles\":" + storeFiles +
-                ",\"MaximumListEntries\":256}\n";
+                ",\"MaximumListEntries\":256,\"MaximumDocumentNodes\":10256,\"MaximumDocumentRecords\":5392}\n";
             FineStoreLimitsLoadResult result = FineStoreLimitsLoader.Load(json);
             Assert.That(result.IsSuccess, result.Reason);
             return result.Limits;

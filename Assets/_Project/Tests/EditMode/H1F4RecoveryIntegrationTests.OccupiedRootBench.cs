@@ -61,7 +61,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
                 var b = new OccupiedRootBench();
-                var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+                var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile
+                    .ForNative(FineRootTestLimits.Production.Store);
                 b.Fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true, workloadProfile: profile);
                 b.Inputs = WithActiveMana(b.Fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
                 const string research = "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/";

@@ -1025,6 +1025,157 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(most.Values.Max(), Is.LessThan(50));
         }
 
+        // Both floors as full as a player can make them, and nothing recovers, as after a night without mana. No visit may leave a larger
+        // result than FineLargestVisit calculates, and no record may pass half of its limit. The sizes that this test prints are the
+        // measured ones in FineRootLimitDerivationTests.
+        [Test, Timeout(1500000)]
+        public void H1FineTheLargestVisitResultFitsItsRecord()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            Spend(bench, 1000);
+            string first = FirstRoom(bench);
+            Change(bench, BuyItems(bench, bench.First, Purchase(first, MonsterCategory, Goblin, 0, 0), Purchase(first, LootCategory, Cache, 16, 16)));
+            Learn(bench, "ac_100", BasicBranchingResearchAuthority.ResearchId);
+            Spend(bench, 1000);
+            Act(bench, FineNativeBootstrap.PlayerActionKind.FloorShell);
+            var random = new System.Random(5);
+            int things = 0;
+            foreach (string floor in new[] { bench.First, bench.Second })
+            {
+                Spend(bench, 1000);
+                Builder best = null;
+                int most = -1;
+                int possible = FineLargestVisit.Production.Rooms[floor == bench.First ? 0 : 1];
+                for (var watch = System.Diagnostics.Stopwatch.StartNew(); most < possible && watch.Elapsed.TotalSeconds < 180;)
+                {
+                    var build = new Builder(bench, floor);
+                    bool upper = floor == bench.First;
+                    if (upper) { build.Cut("entrance", first); build.Cut(first, "exit"); }
+                    if (build.TryMove(build.Fixed(FixedSpatialStructureKind.Entrance), random.Next(0, 12), random.Next(0, 13), CardinalOrientation.Zero) != null ||
+                        build.TryMove(build.Fixed(FixedSpatialStructureKind.CompletionTerminal), random.Next(0, 13), random.Next(0, 13), CardinalOrientation.Zero) != null) continue;
+                    var rooms = new List<string>();
+                    if (upper) rooms.Add(first);
+                    for (int attempt = 0; attempt < 60 && rooms.Count < 5; attempt++)
+                        if (build.TryPlace(Rectangle, random.Next(0, 12), random.Next(0, 12),
+                            random.Next(2) == 0 ? CardinalOrientation.Ninety : CardinalOrientation.Zero, out string added)) rooms.Add(added);
+                    string at = "entrance";
+                    bool whole = rooms.Count > 1;
+                    foreach (string next in rooms.Append("exit")) { whole = whole && build.TryConnect(at, next); at = next; }
+                    if (!whole || rooms.Count <= most || Blocked(bench, build.Steps) != null) continue;
+                    most = rooms.Count; best = build;
+                }
+                Assert.That(best, Is.Not.Null);
+                Build(bench, best.Steps);
+                TestContext.WriteLine($"LAYOUT {floor} " + JsonUtility.ToJson(FloorNow(bench, floor).Layout));
+                if (floor == bench.Second) Act(bench, FineNativeBootstrap.PlayerActionKind.FloorActivation);
+                foreach (var room in FloorNow(bench, floor).Layout.Rooms)
+                    foreach (var (category, option) in Enumerable.Repeat((MonsterCategory, Goblin), 3).Concat(Enumerable.Repeat((LootCategory, Cache), 2))
+                        .Concat(Enumerable.Repeat((TrapCategory, MvpDungeonPlacementIds.SpikeTrapOptionId), 2)))
+                    {
+                        Spend(bench, 1000);
+                        for (int attempt = 0; attempt < 60; attempt++)
+                        {
+                            var buy = BuyItems(bench, floor, Purchase(room.RoomInstanceId, category, option, random.Next(0, 20), random.Next(0, 20)));
+                            if (Refused(bench, buy) != null) continue;
+                            Change(bench, buy); things++;
+                            break;
+                        }
+                    }
+                TestContext.WriteLine($"RESULT floor {floor}: {most} rooms, {things} things so far");
+            }
+            Assert.That(things, Is.GreaterThan(30));
+
+            // It saves only when it measures. Other tests save every second.
+            bench.Saves = false;
+            // Longer play for a new measurement: DUNGEON_LIMIT_SECONDS.
+            int seconds = int.TryParse(Environment.GetEnvironmentVariable("DUNGEON_LIMIT_SECONDS"), out int asked) ? asked : 300;
+            var limits = bench.Context.FineRootLimits.Store;
+            var sizes = new SortedDictionary<string, long>(StringComparer.Ordinal);
+            void Saw(string what, long value) { if (!sizes.TryGetValue(what, out long had) || value > had) sizes[what] = value; }
+            var seen = new HashSet<string>();
+            for (int second = 0; second < seconds; second++)
+            {
+                OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).structureRuntime.ManaReserve = 0;
+                bench.Admit(); bench.Observe();
+                var history = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory;
+                foreach (var outcome in history.RecentOutcomes.Where(outcome => seen.Add(outcome.RunId)))
+                {
+                    string json = SaveJson.Write(outcome);
+                    Saw("visit", json.Length);
+                    TestContext.WriteLine($"RESULT second {second} {outcome.RunId}: {json.Length} bytes, rooms {outcome.ReachedRoomCount}/{outcome.ConfiguredRoomCount}, " +
+                        $"listed {outcome.ConfiguredRoutePlacementEffects?.ContributingOptionIds.Length}/{outcome.ReachedRoutePlacementEffects?.ContributingOptionIds.Length}, {outcome.ReasonKey}");
+                    foreach (string text in System.Text.RegularExpressions.Regex.Matches(json, "\"([^\"]*)\"").Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value))
+                        if (!text.StartsWith("ui.mvp_placement_effects.explanation.", StringComparison.Ordinal))
+                            Assert.That(text.Length, Is.LessThanOrEqualTo(FineLargestVisit.LongestText), text);
+                }
+                foreach (object party in OccupiedRootBench.ConfirmedExpeditions(bench.Dungeon.Core).Values)
+                {
+                    var (motion, map, admission, other) = PartySize(bench.Dungeon.Core, party);
+                    if (PartyField<object>(party, "Snapshot") == null) { Saw("party.finished", motion + map + admission + other); continue; }
+                    Saw("party.motion", motion); Saw("party.map", map); Saw("party.admission", admission); Saw("party.other", other);
+                }
+                if (second % 5 != 0) continue;
+                bench.Save();
+                var store = bench.Store();
+                Saw("save.closure", store.Bytes);
+                foreach (var record in store.Records.Values) Saw(record.Kind, record.Bytes);
+                byte[] document = bench.Live.Session.GetCurrentBytes();
+                Saw("save.manifest", Convert.FromBase64String(System.Text.RegularExpressions.Regex.Match(System.Text.Encoding.UTF8.GetString(document),
+                    "\"Manifest\":\"([A-Za-z0-9+/=]+)\"").Groups[1].Value).Length);
+                var (nodes, records, characters) = FineLargestVisit.Count(document);
+                var visits = history.RecentOutcomes.Append(history.LatestOutcome).Where(outcome => outcome != null).Select(outcome =>
+                    System.Text.Encoding.UTF8.GetBytes(SaveJson.Write(outcome))).Select(bytes => (Bytes: bytes.Length, Count: FineLargestVisit.Count(bytes))).ToArray();
+                Saw("document.bytes", document.Length); Saw("document.nodes", nodes); Saw("document.records", records); Saw("document.characters", characters);
+                Saw("document.without_visits", document.Length - visits.Sum(visit => visit.Bytes));
+                Saw("document.nodes_without_visits", nodes - visits.Sum(visit => visit.Count.Nodes));
+                Saw("document.records_without_visits", records - visits.Sum(visit => visit.Count.Records));
+                Saw("primary.without_visit", store.Records.Values.Where(record => record.Kind == FineRecordKind.Primary).Max(record => record.Bytes) -
+                    (history.LatestOutcome == null ? 0 : SaveJson.Write(history.LatestOutcome).Length));
+            }
+            TestContext.WriteLine($"RESULT {things} things, {seconds} seconds, {seen.Count} visits\n" + string.Join("\n", sizes.Select(pair => $"SIZE {pair.Key} {pair.Value}")));
+            Assert.That(seen.Count, Is.GreaterThan(2));
+            Assert.That(sizes["visit"], Is.LessThanOrEqualTo(FineLargestVisit.Production.Json), "The calculation of the largest visit is too small.");
+            foreach (string kind in sizes.Keys.Where(key => key.StartsWith("fine.record.", StringComparison.Ordinal)))
+                Assert.That(sizes[kind] * 2, Is.LessThanOrEqualTo(FineRecordKind.MaximumBytes(kind, limits)), kind);
+            Assert.That(sizes["save.manifest"], Is.InRange(1, limits.ManifestBytes / 2));
+            Assert.That(sizes["party.motion"], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.ExpeditionMotionBytes));
+            Assert.That(sizes["party.other"], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.ExpeditionOtherBytes));
+            Assert.That(sizes["party.finished"], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.FinishedPartyBytes));
+            Assert.That(sizes[FineRecordKind.Runtime], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.RuntimeFixedBytes));
+            Assert.That(sizes[FineRecordKind.RuntimeFloor], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.RuntimeFloorBytes));
+            Assert.That(sizes["document.without_visits"], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.DocumentBytes));
+            Assert.That(sizes["document.nodes_without_visits"], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.DocumentNodes));
+            Assert.That(sizes["document.records_without_visits"], Is.LessThanOrEqualTo(FineRootLimitDerivationTests.DocumentRecords));
+            Assert.That(things, Is.GreaterThanOrEqualTo(FineRootLimitDerivationTests.DocumentThings));
+        }
+
+        // The parts of a party's record that the limits count: its movement, its map, what it was given on arrival, and the rest.
+        static (int Motion, int Map, int Admission, int Other) PartySize(FineDetachedForeground core, object party)
+        {
+            byte[] Written(Action<System.IO.BinaryWriter> write)
+            {
+                using var stream = new System.IO.MemoryStream();
+                using var writer = new System.IO.BinaryWriter(stream);
+                write(writer); writer.Flush();
+                return stream.ToArray();
+            }
+            int whole = Written(writer => typeof(FineDetachedForeground).GetMethod("WriteRootExpedition", TimedAny).Invoke(core, new[] { writer, party })).Length;
+            int motion = PartyField<FineMotion>(party, "Motion")?.CanonicalProjection().Length ?? 0;
+            int admission = PartyField<byte[]>(party, "AdmissionContinuity")?.Length ?? 0;
+            // The same party without its map. It is a copy of nothing: the map is put back.
+            string[] names = { "Known", "KnownOpenings", "KnownCorpses", "KnownDefenders", "Observations", "Explored", "ExplorationTargets" };
+            var fields = names.Select(name => party.GetType().GetField(name, TimedAny)).ToArray();
+            var kept = fields.Select(field => field.GetValue(party)).ToArray();
+            int bare;
+            try
+            {
+                foreach (var field in fields) field.SetValue(party, Activator.CreateInstance(field.FieldType));
+                bare = Written(writer => typeof(FineDetachedForeground).GetMethod("WriteRootExpedition", TimedAny).Invoke(core, new[] { writer, party })).Length;
+            }
+            finally { for (int i = 0; i < fields.Length; i++) fields[i].SetValue(party, kept[i]); }
+            return (motion, whole - bare, admission, bare - motion - admission);
+        }
+
         // Rooms on both floors and something for storage in one draft.
         static FineNativeBootstrap.RunningDungeon BuildOnBothFloors(OccupiedRootBench bench, FineNativeBootstrap.RunningDungeon dungeon)
         {

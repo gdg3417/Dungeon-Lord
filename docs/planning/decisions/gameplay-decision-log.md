@@ -146,6 +146,8 @@ The full regular suite replaced the separate impacted stage for the final tests 
 
 11. **Native saves write decimal numbers in the game's own form (owner, 2026-12-25).** The Editor and the Windows build wrote different digits for the same number. The game now has its own way to write and read decimal numbers, with fixed rules that do not depend on Unity, .NET, the platform or the language of the PC. Reading a number back always gives exactly the same number. It applies to every decimal number in the native save and to everything that is compared or hashed. The current game (schema 23) keeps writing exactly the same bytes. The save format gets a new version for this and changes in no other way, and no limit changes. The rules are in the [native registry](phase-8-fine-native-registry.md#own-number-form).
 
+12. **The limits for visit results are raised (owner, 2026-12-25).** With both floors full, the result of one visit could be larger than its limit, and the save would have been refused. Seven limits of the native save were raised, each to at least twice its calculated worst case, and the whole save stays below 8 MB. Normal saves do not get bigger, the format does not change, and the current game keeps its limits. Writing each thing only once in a result comes later, together with the save format version that splits the save by floor. It is needed before five floors.
+
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
 ## Active milestone dispositions (2026-11-27)

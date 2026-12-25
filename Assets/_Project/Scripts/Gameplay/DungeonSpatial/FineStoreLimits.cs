@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ApparatusBytes = values[9]; ContinuityBytes = values[10]; ManifestBytes = values[11];
             HistoryReferences = values[12]; ExpeditionReferences = values[13]; FloorPageReferences = values[14];
             FloorPageEntries = values[15]; ClosureBytes = values[16]; StoreFiles = values[17];
-            ListEntries = values[18];
+            ListEntries = values[18]; DocumentNodes = values[19]; DocumentRecords = values[20];
         }
 
         public int TemplateBytes { get; }
@@ -41,6 +41,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int ClosureBytes { get; }
         public int StoreFiles { get; }
         public int ListEntries { get; }
+        // The save document itself: how many values and how many list entries a reader accepts. A native document holds eleven
+        // visit results of a dungeon that the player built, so it needs more than the saves of the current game.
+        public int DocumentNodes { get; }
+        public int DocumentRecords { get; }
 
         internal int LargestRecordBytes => Math.Max(Math.Max(Math.Max(TemplateBytes, PrimaryBytes),
             Math.Max(PrimaryFloorBytes, PrimaryHistoryBytes)), Math.Max(Math.Max(Math.Max(RuntimeBytes, RuntimeFloorBytes),
@@ -75,7 +79,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             "MaximumFloorPageBytes", "MaximumExpeditionBytes", "MaximumApparatusBytes", "MaximumContinuityBytes",
             "MaximumManifestBytes", "MaximumHistoryReferences", "MaximumExpeditionReferences",
             "MaximumFloorPageReferences", "MaximumFloorPageEntries", "MaximumClosureBytes", "MaximumStoreFiles",
-            "MaximumListEntries"
+            "MaximumListEntries", "MaximumDocumentNodes", "MaximumDocumentRecords"
         };
 
         private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);

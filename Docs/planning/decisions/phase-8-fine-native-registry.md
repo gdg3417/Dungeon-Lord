@@ -94,6 +94,8 @@ Owner decisions of 2026-12-18 on an independent design review and check. The [de
 - The current game (schema 23) keeps its exact bytes. `TheCurrentGameKeepsItsBytes` pins them, with digests taken from the code before this change.
 - The structure of the text (members, order, empty values) still comes from `JsonUtility`, so the rule stays: an engine upgrade that changes the pinned canonical text is a root format change.
 
+**Limits raised on 2026-12-25** (owner decision, step 10). The largest result of a visit did not fit its record, and the document could pass its limits of values and list entries. Seven limits changed: `primary-history` 40,960 to 102,400 bytes, `history` 40,960 to 81,920, `primary` 196,608 to 262,144, `runtime` 81,920 to 147,456, the whole save 4,194,304 to 6,815,744, and for native saves only, the values of the document from 10,256 to 49,152 and its list entries from 5,392 to 24,576. The [derivation](../native-root-format/List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives every worst case. The format did not change. The version that splits the save by floor must also write each thing only once in the result of a visit; that is needed before five floors.
+
 **Allocations.** All were version 1 except the root kind.
 
 - `fine.root.occupied.v4` (`v2` until 2026-12-24, `v3` until 2026-12-25): the root manifest. It is a small codec frame inside the save document that references its records. It accepts at most two floors, checked at capture and at restore.

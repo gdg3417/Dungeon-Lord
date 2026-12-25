@@ -46,7 +46,8 @@ public static class NativePreviewBuild
             PlayerSettings.productName = settings.ProductName;
             var build = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = scenes, locationPathName = Path.Combine(directory, program), target = BuildTarget.StandaloneWindows64,
-                options = BuildOptions.Development, extraScriptingDefines = new[] { Symbol }
+                // Not a development build: only that opens a network port, and Windows then asks about the network.
+                options = BuildOptions.None, extraScriptingDefines = new[] { Symbol }
             });
             File.WriteAllText(Path.Combine(directory, "build-report.json"), JsonUtility.ToJson(new Report {
                 Product = settings.ProductName, SaveFile = settings.SaveFileName, Program = program,
