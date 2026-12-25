@@ -490,3 +490,6 @@ Until step 8, a floor can be changed only while no adventurers are on it (`fine.
 | L16 and L17: why a party left, and the mana of a visit | Found missing and restored | The same two tests |
 | B4, B9: a room is renovated while a monster walks back | It goes to its new place, or to storage with its room | `H1FineARoomIsRenovatedWhileItsMonsterWalksBack` (six cases) |
 | Crash at every step of a save with rebuilt rooms | Always exactly the old or the new save (65 stages) | `H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave("rooms built")` |
+| "Reset hallways" | Clears every hallway of a floor in one step. Rooms and contents stay. The same hallways drawn again cost nothing | `H1FineAllHallwaysOfAFloorAreClearedAndDrawnAnew` (two cases) |
+
+**Final checks of step 9:** the 124 screen tests of the normal game and the 3 tests that need the official runner passed there. 43 of the 45 two-floor tests passed in the quick runner; the other two are among those 3. Both long play tests passed. There was no new "Access is denied" failure.
