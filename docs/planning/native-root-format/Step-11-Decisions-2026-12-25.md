@@ -1,5 +1,22 @@
 # Step 11: the decisions for the owner
 
+## Correction of 2026-12-26: read this first
+
+The owner asked whether later milestones change mana, so that tuning it now is pointless. The check says yes. The list below did not take these approved texts into account:
+
+- **Balance waits.** The owner accepted the negative mana as temporary balance debt on 2026-11-30, to be measured again after Monsterology, Architecture and Core, and once more at MVP completion ([decision log](../decisions/gameplay-decision-log.md), "Trapcraft economy acceptance"). Before the full calibration, only corrections "needed for functional development" are made ([roadmap](../phase-8-dependency-roadmap.md#integrated-calibration-and-product-completion)).
+- **Decision 2 B** contradicts the retained two stages of loot cooling (M6-FU0, kept on 2026-12-10).
+- **Decision 4 B** contradicts DL-GAME-037: nobody is forced to come when nobody wants to.
+- **Decisions 3, 5, 6 and 7** change rules that natural arrivals and adventurer knowledge will replace (DL-GAME-037 and 038).
+- **Decision 11:** the text below says that nobody approved the reach. 20 feet is approved (combat lock, "ranged 4"), and new movement must not change it. 15 feet is the deviation.
+- **Decision 12:** the workshop text of 2026-12-10 also keeps shots through allies. Another sentence of the same text wants free flight for projectiles.
+
+**New recommendation:** decisions 1 to 7 are not built in this PR. The numbers below stay as the baseline for the later check. Decisions 11 and 12 become B, as in the current game.
+
+**A player cannot get stuck for good in the tested cases** (temporary test, `step-11/ZZStuck.cs.txt` and `stuck.txt` in the evidence). With an empty mana store, moving the monsters to storage costs nothing, and mana comes back at about 180 in an hour. No visitors come in that time. A dungeon that nobody visited after five or six deaths, at a Heat of 29 or 49, had visitors again 60 to 90 seconds after its loot node was replaced by a Glittering Hoard for 25 mana.
+
+**New question:** a new dungeon in the normal game starts with 40 mana. The approved successor design says 300, which only the preview uses today.
+
 Date: 2026-12-25. Nothing of this is built. All options were tried with temporary code on test dungeons, and that code is removed again.
 
 **How it was measured.** Every number comes from the real game code, without player actions, starting with 300 mana. "Today" is the current game. "New" is the new system with its real fights. Eleven test dungeons were played:
