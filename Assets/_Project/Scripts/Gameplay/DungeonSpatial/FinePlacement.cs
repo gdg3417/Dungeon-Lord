@@ -53,6 +53,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return false;
         }
 
+        /// <summary>The regions in which the body can never stand completely when it starts at the entry and walks past what is occupied.</summary>
+        internal static HashSet<string> FindUnenterable(FineFloorGeometry floor, FineMask body, FineCell entry, ISet<FineCell> occupied,
+            IEnumerable<string> regions, int maximumExpansions)
+        {
+            if (maximumExpansions <= 0) throw new ArgumentOutOfRangeException(nameof(maximumExpansions));
+            var missing = new HashSet<string>(regions, StringComparer.Ordinal);
+            if (!floor.Fits(body, entry) || body.At(entry).Any(occupied.Contains)) return missing;
+            var seen = new HashSet<FineCell> { entry };
+            var frontier = new Queue<FineCell>();
+            frontier.Enqueue(entry);
+            while (frontier.Count > 0 && missing.Count > 0)
+            {
+                if (maximumExpansions-- == 0) break;
+                var anchor = frontier.Dequeue();
+                string region = floor.Region(anchor.Offset(body.Offsets[0].X, body.Offsets[0].Y));
+                if (missing.Contains(region) && body.At(anchor).All(cell => floor.Region(cell) == region)) missing.Remove(region);
+                foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+                {
+                    var next = anchor.Offset(dx, dy);
+                    if (seen.Contains(next) || !floor.CanStep(body, anchor, dx, dy) || body.At(next).Any(occupied.Contains)) continue;
+                    seen.Add(next);
+                    frontier.Enqueue(next);
+                }
+            }
+            return missing;
+        }
+
         // The supplied mask is already oriented. The entry pose and every intervening
         // whole-body placement are checked. The budget is computation, not a route limit.
         internal static FineAccess FindAccess(FineFloorGeometry floor, FineMask collector,

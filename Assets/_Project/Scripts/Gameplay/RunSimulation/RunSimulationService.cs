@@ -402,6 +402,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public const string RouteStoppedRoomTwoKey = "run.route.outcome.stopped_room_two";
         public const string RouteWipedKey = "run.route.outcome.wiped";
         internal const string IneffectiveCombatReasonKey = "run.reason.ineffective_combat_withdrawal";
+        internal const string CouldNotGoOnReasonKey = "run.reason.could_not_go_on";
         public const string RouteRetreatedKey = "run.route.outcome.retreated";
         public const string RouteNoEncounterKey = "run.route.outcome.no_encounter";
         public const string PartyWipedReasonKey = "run.reason.party_wiped";
@@ -769,7 +770,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         internal RunOutcomeRecord ComposeFineTerminal(ActiveFloorRunSnapshot snapshot, RunParty party,
-            int sequence, IEnumerable<MvpDungeonPlacementEntry> activated, IEnumerable<RunLootSummary> collected, bool retreated,
+            int sequence, IEnumerable<MvpDungeonPlacementEntry> reachedOutside, IEnumerable<MvpDungeonPlacementEntry> carried, IEnumerable<RunLootSummary> collected, bool retreated, bool couldNotGoOn,
             RunRoomResolutionSummary[] rooms, FloorTransitionEvidence[] transitions, BranchOutcomeEvidence[] branches,
             TransientDepthObjective objective, bool deliberateExit, bool completedRoute)
         {
@@ -777,12 +778,44 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var initial = snapshot.InitialRuntime;
             var posture = RunPostureResolver.Resolve(_config, snapshot.PostureId);
             int seed = ComputeResolverSeed(sequence, snapshot.TickStarted);
-            var reached = MvpPlacementEffectsResolver.ResolvePlacements(activated.ToArray(), _config);
+            // The same three sums as in `ExecuteOnce`: everything in the dungeon, what the party reached, and what gave it a
+            // reward. `reachedOutside` is what it reached in hallways and side branches, `carried` the loot it took outside
+            // the cleared rooms.
+            var configured = EmptyPlacementEffects();
+            foreach (var floor in snapshot.Floors)
+                foreach (var room in floor.MaterializePlan().RequiredRooms)
+                    AddPlacementEffects(configured, MvpPlacementEffectsResolver.ResolvePlacements(room.Room.ToOrderedPlacements(), _config));
+            var reached = EmptyPlacementEffects();
+            var rewarded = EmptyPlacementEffects();
+            double pressure = 0;
+            foreach (var room in rooms)
+            {
+                AddPlacementEffects(reached, room.LocalPlacementEffects);
+                if (room.Cleared && !party.IsWiped && Encountered(room.LocalPlacementEffects)) AddPlacementEffects(rewarded, room.LocalPlacementEffects);
+                var local = BuildCompositionOutcomeSummary(room.LocalPlacementEffects, initial.ManaReserve);
+                room.RuleSourceId = local.RuleSourceId;
+                room.LocalHeatPressureDelta = local.HeatDeltaOffset; room.ManaPressureCost = local.ManaReservePressureCost;
+                room.CasualtyPressure = ResolveCasualtyPressure(local, posture);
+                room.CasualtyPressureHeatDelta = Math.Max(0d, room.Deaths * _config.CasualtyHeatDeltaPerCasualty);
+                room.CasualtyLootExtractionPenalty = Math.Max(0d, room.Deaths * _config.CasualtyLootExtractionPenaltyPerCasualty);
+                pressure = Math.Max(pressure, room.CasualtyPressure);
+            }
+            var outside = MvpPlacementEffectsResolver.ResolvePlacements(reachedOutside.ToArray(), _config);
+            AddPlacementEffects(reached, outside);
+            var taken = carried.ToArray();
+            if (taken.Length != 0) AddPlacementEffects(rewarded, MvpPlacementEffectsResolver.ResolvePlacements(taken, _config));
+            // A visit that met nothing changes no Heat (`BuildNoEncounterRouteOutcome`).
+            bool encounter = Encountered(reached);
             var composition = BuildCompositionOutcomeSummary(reached, initial.ManaReserve);
             int configuredRooms = snapshot.Floors.Sum(floor => floor.MaterializePlan().RequiredRooms.Length);
             bool success = !party.IsWiped && !retreated && !deliberateExit && completedRoute &&
                 rooms.Length == configuredRooms && rooms.All(room => room.Cleared);
-            var survival = party.DeriveSurvival(success);
+            // Leaving by choice after a cleared floor is not a failure of the party.
+            var survival = party.DeriveSurvival(success || deliberateExit && !retreated);
+            ApplyCasualtyEvidence(survival, Math.Max(pressure,
+                ResolveCasualtyPressure(BuildCompositionOutcomeSummary(outside, initial.ManaReserve), posture)));
+            survival.CasualtyLootExtractionPenalty = Math.Min(1d, survival.CasualtyLootExtractionPenalty);
+            if (!encounter) survival.CasualtyPressure = 0d;
             var rewards = collected.ToArray();
             var loot = new RunLootSummary {
                 LootTableId = _lootTableId, ResolverSeed = seed, ResolverSuccess = true,
@@ -793,11 +826,24 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 TotalGeneratedReserveCost = rewards.Sum(reward => reward.TotalGeneratedReserveCost),
                 TotalGeneratedTradeableWorldValue = rewards.Sum(reward => reward.TotalGeneratedTradeableWorldValue)
             };
-            var extraction = ApplyPostureToExtractionSummary(LootExtractionResolver.Resolve(_lootConfig, loot,
-                survival, seed, _config.LootExtractionRoundingPolicyId, _config.LootExtractionRuleSourceId), loot, posture);
-            var heat = ApplyCompositionToHeatDeltaSummary(ApplyPostureToHeatDeltaSummary(
-                RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed), posture), composition);
-            string reason = party.IsWiped ? PartyWipedReasonKey : retreated ? IneffectiveCombatReasonKey :
+            var extraction = ApplyCompositionToExtractionSummary(ApplyPostureToExtractionSummary(LootExtractionResolver.Resolve(_lootConfig, loot,
+                survival, seed, _config.LootExtractionRoundingPolicyId, _config.LootExtractionRuleSourceId), loot, posture), loot,
+                BuildCompositionOutcomeSummary(rewarded, initial.ManaReserve));
+            ApplyCasualtyPressureToExtractionSummary(extraction, loot, survival);
+            // Nothing was met, so nobody has anything to tell: no loot rule, attraction, interest or demand, as in the current game.
+            if (!encounter) extraction = new RunLootExtractionSummary { RuleResolved = true, DeterministicErrorCode = (int)RunLootExtractionSummaryErrorCode.None,
+                DeterministicSeed = seed, ExtractedItemIds = Array.Empty<string>(), LostItemIds = Array.Empty<string>() };
+            var attraction = !encounter ? null : ApplyCompositionToAttractionSummary(AdventurerAttractionResolver.Resolve(_config, extraction, seed), composition);
+            var forecast = !encounter ? null : AdventurerInterestForecastResolver.Resolve(_config, attraction, seed);
+            var heat = encounter ? ApplyCompositionToHeatDeltaSummary(ApplyPostureToHeatDeltaSummary(
+                    RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed), posture), composition)
+                : new RunHeatDeltaSummary { RuleResolved = true, DeterministicErrorCode = (int)RunHeatDeltaSummaryErrorCode.None, DeterministicSeed = seed };
+            if (encounter) ApplyCasualtyPressureToHeatDeltaSummary(heat, survival);
+            // The tags describe the dungeon after the visit, like the Heat that the player then sees.
+            var after = DungeonSpatial.SaveJson.Copy(initial); // Only native play composes a visit here.
+            var applied = RunHeatStateApplyResolver.Resolve(_config, initial.Heat, heat);
+            if (applied.RuleResolved) after.Heat = applied.HeatAfter;
+            string reason = party.IsWiped ? PartyWipedReasonKey : couldNotGoOn ? CouldNotGoOnReasonKey : retreated ? IneffectiveCombatReasonKey :
                 success ? "run.reason.success" : deliberateExit ? "run.reason.floor_exit" : "run.reason.failed_threshold";
             return new RunOutcomeRecord {
                 Party = party, RunId = party.RunId, TickStarted = snapshot.TickStarted, Success = success,
@@ -813,9 +859,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 CrisisActiveAtStart = initial.IsHeatCrisisActive, LootSummary = loot, SurvivalSummary = survival,
                 LootExtractionSummary = extraction, RunHeatDeltaSummary = heat, CompositionOutcomeSummary = composition,
                 LootBreakdown = RunLootBreakdownResolver.Resolve(_lootConfig, extraction),
-                ReachedRoutePlacementEffects = reached
+                AdventurerAttractionSummary = attraction, AdventurerInterestForecastSummary = forecast,
+                AdventurerDemandBudgetSummary = !encounter ? null : AdventurerDemandBudgetResolver.Resolve(_config, forecast, seed),
+                FeedbackTagKeys = BuildFeedbackTagKeys(after, success || deliberateExit, composition),
+                ConfiguredRoutePlacementEffects = configured, ReachedRoutePlacementEffects = reached,
+                ClearedRewardPlacementEffects = rewarded
             };
         }
+
+        // Something other than the room itself: a monster, a trap or loot.
+        private static bool Encountered(MvpPlacementEffectsSummary effects) => effects.ContributingOptionIds.Any(id =>
+            MvpDungeonPlacementIds.TryGetCategoryForOption(id, out string category) && category != MvpDungeonPlacementIds.RoomCategoryId);
 
         internal double FineTrapSeverity(ActiveFloorRunSnapshot snapshot, string option)
         {

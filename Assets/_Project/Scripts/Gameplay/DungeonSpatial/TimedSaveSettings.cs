@@ -18,6 +18,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             SaveRetrySeconds = values[3]; MaximumUnsavedSeconds = values[4]; ActionSaveAttempts = values[5];
             ActionRetryMilliseconds = values[6]; ThreadStallSeconds = values[7]; PauseWaitSeconds = values[8];
             QuitWaitSeconds = values[9]; ThreadEndWaitMilliseconds = values[10];
+            AwayMessageSeconds = values[11]; AccessAttempts = values[12]; AccessRetryMilliseconds = values[13];
         }
 
         public int StepMilliseconds { get; }
@@ -31,6 +32,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int PauseWaitSeconds { get; }
         public int QuitWaitSeconds { get; }
         public int ThreadEndWaitMilliseconds { get; }
+        /// <summary>From how long an absence the player is told what happened meanwhile.</summary>
+        public int AwayMessageSeconds { get; }
+        /// <summary>How often the game tries to change a file that Windows does not release, while a save is opened.</summary>
+        public int AccessAttempts { get; }
+        public int AccessRetryMilliseconds { get; }
 
         /// <summary>The seconds between automatic saves for a dungeon with this many active floors.</summary>
         public int SaveIntervalSeconds(int activeFloors)
@@ -64,7 +70,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ("StepMilliseconds", 16, 250), ("PanelRefreshMilliseconds", 33, 2000), ("MaximumLagMilliseconds", 250, 10000),
             ("SaveRetrySeconds", 1, 60), ("MaximumUnsavedSeconds", 10, 300), ("ActionSaveAttempts", 1, 5),
             ("ActionRetryMilliseconds", 10, 1000), ("ThreadStallSeconds", 2, 120), ("PauseWaitSeconds", 1, 30),
-            ("QuitWaitSeconds", 2, 60), ("ThreadEndWaitMilliseconds", 100, 10000)
+            ("QuitWaitSeconds", 2, 60), ("ThreadEndWaitMilliseconds", 100, 10000),
+            ("AwayMessageSeconds", 1, 86400), ("AccessAttempts", 1, 50), ("AccessRetryMilliseconds", 10, 1000)
         };
 
         public static TimedSaveSettingsLoadResult Load(TextAsset asset) => asset == null ? Failure(MissingReason) : Load(asset.bytes);

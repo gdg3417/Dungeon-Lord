@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
-    "Version": 4,
-    "SourceSha256": "ebd800d5ce9a3450c72434857f493bd311916c8cc26694c28e974fea20da61b3",
+    "Version": 5,
+    "SourceSha256": "b9694c2f875bb4c95315b2ac6e7ce584795d927f0ba8760875cde5b3ce0a8340",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -214,6 +214,39 @@
             ]
         },
         {
+            "Id": "monster.return",
+            "Kind": "MonsterReturn",
+            "ProfileId": "",
+            "Values": [
+                3,
+                1000
+            ]
+        },
+        {
+            "Id": "placement.option.monster.goblin",
+            "Kind": "Notice",
+            "ProfileId": "",
+            "Values": [
+                60
+            ]
+        },
+        {
+            "Id": "placement.option.monster.skeleton",
+            "Kind": "Notice",
+            "ProfileId": "",
+            "Values": [
+                60
+            ]
+        },
+        {
+            "Id": "party.patience",
+            "Kind": "PartyPatience",
+            "ProfileId": "",
+            "Values": [
+                10000
+            ]
+        },
+        {
             "Id": "adventurer.class.ranger",
             "Kind": "Projectile",
             "ProfileId": "ordinary",
@@ -259,6 +292,14 @@
                 6,
                 1,
                 2
+            ]
+        },
+        {
+            "Id": "adventurer.sight",
+            "Kind": "Sight",
+            "ProfileId": "",
+            "Values": [
+                60
             ]
         },
         {

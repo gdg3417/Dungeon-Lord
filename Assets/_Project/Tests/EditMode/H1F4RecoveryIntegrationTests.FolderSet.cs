@@ -324,8 +324,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             File.Delete(path + ".fine-input.pending");
 
             // Owner decision 3: an invalid folder set (one corrupt record) is never deleted here; every byte stays.
+            var needed = FineNativeBootstrap.RecordNames(File.ReadAllBytes(path), bench.NewContext());
             string corrupt = System.IO.Path.Combine(directory, records.OrderBy(key => key, StringComparer.Ordinal)
-                .First(key => FineStorePaths.IsDigestName(System.IO.Path.GetFileName(key))).Replace('/', System.IO.Path.DirectorySeparatorChar));
+                .First(key => needed.Contains(System.IO.Path.GetFileName(key))).Replace('/', System.IO.Path.DirectorySeparatorChar));
             byte[] original = File.ReadAllBytes(corrupt), damaged = (byte[])original.Clone();
             damaged[damaged.Length / 2] ^= 0x5a;
             File.WriteAllBytes(corrupt, damaged);
@@ -523,7 +524,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test, Timeout(600000)]
         public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
         {
-            const string engine = "6000.3.2f1", pinned = "42e43df108fd08b0367c67cb3d1d1a9a6765261bf14c25db0fa362cf76d6102a";
+            const string engine = "6000.3.2f1", pinned = "dece55bc7301cf86d8dd68f50a3174f3f4115fa75af9c03873293c9b4a0ef396";
+            // Pinned again in activation PR 2, step 7: the reports of finished visits now hold the values that were empty before
+            // (losses L5 to L7, L14 and L15). No field of the save was added, removed or renamed. And in step 8: monsters walk,
+            // and an untouched trap does not prevent success, so these visits end with other numbers. No field of this text was added, removed or renamed for it.
+            // And in step 9b: adventurers look at a new part of the floor first (L22). With only the old search rule the old text came back exactly.
+            // And in step 10: decimal numbers have the own form of the save (SaveNumber), root format v4.
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 49; step++) { bench.Admit(); bench.Observe(1); }
 
@@ -653,8 +659,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Refused(Mix(newer, older), "A newer document with an older store");
             Refused(Mix(older, newer), "An older document with a newer store");
             Refused(Mix(newer, new Dictionary<string, byte[]>()), "A document without its store");
-            // One damaged record is enough, whichever it is (revision 2, 7.5).
-            foreach (string name in newer.Keys.Where(Record).OrderBy(n => n, StringComparer.Ordinal).ToArray())
+            // One damaged record is enough, whichever it is (revision 2, 7.5). Records that only the older copy uses do not matter.
+            RestoreDirectory(directory, newer);
+            var needed = FineNativeBootstrap.RecordNames(newer[System.IO.Path.GetFileName(bench.Path)], bench.NewContext());
+            var unused = newer.Keys.Where(name => Record(name) && !needed.Contains(System.IO.Path.GetFileName(name))).ToArray();
+            Assert.That(unused, Is.Not.Empty, "The previous save has records of its own.");
+            foreach (string name in newer.Keys.Where(name => Record(name) && !unused.Contains(name)).OrderBy(n => n, StringComparer.Ordinal).ToArray())
             {
                 var damaged = new Dictionary<string, byte[]>(newer);
                 damaged[name] = newer[name].Take(newer[name].Length - 1).ToArray();
@@ -663,6 +673,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 damaged[name][newer[name].Length / 2] ^= 1;
                 Refused(damaged, "A record whose bytes do not match its name");
             }
+            var withoutCopy = new Dictionary<string, byte[]>(newer);
+            foreach (string name in unused) withoutCopy[name] = newer[name].Take(newer[name].Length - 1).ToArray();
+            RestoreDirectory(directory, withoutCopy);
+            var stillOpen = OpenHeld(bench.Path, bench.Files, bench.NewContext(), bench.Profile);
+            Assert.That(stillOpen.IsSuccess, Is.True, "Damage in the older copy only: " + stillOpen.Reason);
+            CollectionAssert.AreEqual(newer[System.IO.Path.GetFileName(bench.Path)], stillOpen.Session.GetCurrentBytes());
             // The control: each whole set opens at the same clock, so only the mixing was refused.
             foreach (var set in new[] { older, newer })
             {

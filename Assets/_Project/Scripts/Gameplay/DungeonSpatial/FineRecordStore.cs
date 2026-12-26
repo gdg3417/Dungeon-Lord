@@ -40,6 +40,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Capacity = "fine.store.capacity";
         internal const string DurabilityUnavailable = "fine.store.durability_unavailable";
         internal const string InUse = "fine.store.in_use";
+        // Windows does not let the game read or change a file of the save, also after several tries.
+        internal const string AccessDenied = "fine.store.access_denied";
         internal const string RecordInvalid = "fine.store.record_invalid";
         // A record over its kind's approved byte limit at capture (revision 2, 9.2). The save is refused before
         // anything is written, and play goes on up to the limit on unsaved time.
@@ -52,11 +54,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string DungeonRunning = "fine.store.dungeon_running";
     }
 
-    /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 1.</summary>
+    /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 3: decimal
+    /// numbers in text have the form of SaveNumber.</summary>
     internal static class FineRecordKind
     {
-        internal const ushort Version = 1;
-        internal const string Manifest = "fine.root.occupied.v2";
+        internal const ushort Version = 3;
+        internal const string Manifest = "fine.root.occupied.v4";
         internal const string Template = "fine.record.template";
         internal const string Primary = "fine.record.primary";
         internal const string PrimaryFloor = "fine.record.primary-floor";
@@ -133,12 +136,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static string Lock(string storeDirectory) => Path.Combine(storeDirectory, LockName);
         // The deletion tombstone: the renamed document of a folder set being deleted (revision 3, 5.1).
         internal static string Tombstone(string savePath) => savePath + ".deleting";
-        // Reserved for the previous-save fallback of activation PR 2 (timed-save design, 9.1). Nothing writes them yet;
-        // the folder-set deletion and tools already treat them as members of the save.
+        // The older copies of the save (timed-save design, 9.1): the save before the newest one, and a complete copy from
+        // the last time the save was opened. They belong to the save.
         internal static string Previous(string savePath) => savePath + ".previous";
         internal static string PreviousReceipt(string savePath) => savePath + ".previous.receipt";
         internal static string OpenedBackup(string savePath) => savePath + ".opened-backup";
         internal const string BackupDocument = "document", BackupReceipt = "receipt";
+        // The next backup, until it is complete.
+        internal const string NextBackupDocument = "document.next", NextBackupReceipt = "receipt.next";
+        internal static bool IsBackupName(string name) => name == BackupDocument || name == BackupReceipt ||
+            name == NextBackupDocument || name == NextBackupReceipt || IsDigestName(name);
+        /// <summary>The files of a save that did not open, kept when the player chose an older copy.</summary>
+        internal static string Refused(string savePath, int number) => savePath + ".refused-" + Decimal(number);
         internal static string Temporary(string storeDirectory, long sequence, int index) =>
             Path.Combine(storeDirectory, TemporaryPrefix + Decimal(sequence) + "-" + Decimal(index));
         internal static bool IsDigestName(string name)
@@ -220,20 +229,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly ISpatialMigrationFileSystem files;
         private readonly FineStoreLimits limits;
 
-        private DiskRecordResolver(string savePath, ISpatialMigrationFileSystem files, FineStoreLimits limits)
+        private DiskRecordResolver(string savePath, ISpatialMigrationFileSystem files, FineStoreLimits limits, string directory)
         {
-            SavePath = savePath; StoreDirectory = FineStorePaths.StoreDirectory(savePath);
+            SavePath = savePath; StoreDirectory = directory ?? FineStorePaths.StoreDirectory(savePath);
             this.files = files; this.limits = limits;
         }
 
         public string SavePath { get; }
         internal string StoreDirectory { get; }
 
-        public static DiskRecordResolver For(string savePath, ISpatialMigrationFileSystem files, FineStoreLimits limits)
+        /// <summary>`directory` is only given to check a backup, which holds its own records.</summary>
+        public static DiskRecordResolver For(string savePath, ISpatialMigrationFileSystem files, FineStoreLimits limits, string directory = null)
         {
             if (string.IsNullOrEmpty(savePath) || files == null || limits == null)
                 throw new ArgumentException("A disk resolver needs the save path, its file system and the store limits.");
-            return new DiskRecordResolver(savePath, files, limits);
+            return new DiskRecordResolver(savePath, files, limits, directory);
         }
 
         FineStoredRecord IFineRecordSource.Read(FineRecordReference reference) => Read(reference);
@@ -385,16 +395,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     throw new FineStoreException(FineStoreReason.DurabilityUnavailable);
             }
             catch (FineStoreException) { throw; }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException ||
-                exception is ArgumentException || exception is NotSupportedException)
+            catch (UnauthorizedAccessException) { throw new FineStoreException(FineStoreReason.AccessDenied); }
+            catch (Exception exception) when (exception is IOException || exception is ArgumentException || exception is NotSupportedException)
             { throw new FineStoreException(FineStoreReason.DurabilityUnavailable); }
             try
             {
                 return new FineStoreSession(savePath, store.OpenExclusive(FineStorePaths.Lock(directory)));
             }
             catch (FineStoreException) { throw; }
-            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
-            { throw new FineStoreException(FineStoreReason.InUse); }
+            catch (UnauthorizedAccessException) { throw new FineStoreException(FineStoreReason.AccessDenied); }
+            catch (IOException) { throw new FineStoreException(FineStoreReason.InUse); }
         }
 
         /// <summary>Ends the session. Returns at once; the lock is released now, or when the last thread ends.</summary>
@@ -413,8 +423,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     }
 
     /// <summary>Unresolved store evidence (revision 2, 7.6; revision 3, 3.4): with the document absent, a store
-    /// directory holding any file other than the session lock is recovery-relevant. Unreadable or redirected
-    /// state counts as evidence.</summary>
+    /// directory holding any file other than the session lock is recovery-relevant, and so is an older copy of the
+    /// save. Unreadable or redirected state counts as evidence.</summary>
     internal static class FineStoreEvidence
     {
         internal static bool Present(string savePath, ISpatialMigrationFileSystem files)
@@ -423,6 +433,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 string saveDirectory = Path.GetDirectoryName(savePath);
                 string directory = FineStorePaths.StoreDirectory(savePath);
+                if (files.Exists(FineStorePaths.Previous(savePath)) || files.Exists(FineStorePaths.PreviousReceipt(savePath))) return true;
+                string backup = FineStorePaths.OpenedBackup(savePath);
+                if (files is IFineStoreFileSystem copies && copies.DirectoryExists(backup) &&
+                    files.EnumerateFiles(backup, "*", 1).Count != 0) return true;
                 if (files is IFineStoreFileSystem store && !store.DirectoryExists(directory)) return false;
                 IReadOnlyList<string> listing;
                 try { listing = files.EnumerateFiles(directory, "*", 2); }

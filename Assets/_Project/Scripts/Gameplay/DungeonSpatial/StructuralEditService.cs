@@ -131,7 +131,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     request.Anchor = new TileCoordinate((int)x, (int)y); result.ExaminedAnchorCount++;
                     var preview = Preview(current, request, context.Production, context.Compatibility,
-                        context.Configuration, context.Limits.Canonical);
+                        context.Configuration, context.SpatialLimits);
                     if (preview.IsValid && context.Validate(preview.DetachedCandidate)) anchors.Add(request.Anchor);
                 }
             result.ValidAnchors = anchors.ToArray(); return result;
@@ -270,15 +270,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Array.Empty<SpatialConnectionPointDefinition>()).SingleOrDefault();
             if (terminal == null || terminalDefinition == null || terminalPoint == null ||
                 !Compatible(outgoing.SocketTypeId, terminalPoint.SocketTypeId, catalog)) return Fail(result, SocketIncompatibleReason);
-            CardinalOrientation outgoingFacing = Rotate(outgoing.Facing, request.Orientation);
-            CardinalOrientation terminalOrientation = (terminalDefinition.AllowedOrientations ?? Array.Empty<CardinalOrientation>())
-                .Where(value => Rotate(terminalPoint.Facing, value) == Opposite(outgoingFacing)).SingleOrDefaultInvalid(out bool unique);
-            if (!unique) return Fail(result, TerminalPlacementInvalidReason);
-            TileCoordinate outgoingWorld = World(outgoing.Offset, request.Anchor, request.Orientation,
-                roomDefinition.GrossFootprint);
-            TileCoordinate terminalSocketWorld = Step(outgoingWorld, outgoingFacing);
-            TileCoordinate terminalAnchor = AnchorFor(terminalSocketWorld, terminalPoint.Offset,
-                terminalOrientation, terminalDefinition.GrossFootprint);
+            if (!TryTerminalBehind(outgoing, request.Anchor, request.Orientation, roomDefinition, terminalDefinition, terminalPoint,
+                    out TileCoordinate terminalAnchor, out CardinalOrientation terminalOrientation))
+                return Fail(result, TerminalPlacementInvalidReason);
             if (!TileFootprintResolver.TryResolveRectangle(terminalDefinition.GrossFootprint, terminalAnchor,
                     terminalOrientation, workload, out ResolvedTileFootprint terminalFootprint)) return Fail(result, WorkloadReason);
             if (terminalFootprint.OccupiedTiles.Any(tile => !floorDefinition.Bounds.Contains(tile)))
@@ -487,13 +481,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             return new CorridorAnalysis { ValidPairs = valid.ToArray(), HasLengthInvalidPair = lengthInvalid };
         }
-        private static bool Compatible(string a, string b, SpatialContentCatalog catalog) =>
+        /// <summary>Where the exit stands so that it opens directly to this doorway of a room.</summary>
+        internal static bool TryTerminalBehind(SpatialConnectionPointDefinition outgoing, TileCoordinate anchor, CardinalOrientation orientation,
+            RoomSpatialDefinition room, FixedSpatialStructureDefinition terminal, SpatialConnectionPointDefinition terminalPoint,
+            out TileCoordinate terminalAnchor, out CardinalOrientation terminalOrientation)
+        {
+            CardinalOrientation outgoingFacing = Rotate(outgoing.Facing, orientation);
+            terminalAnchor = default;
+            terminalOrientation = (terminal.AllowedOrientations ?? Array.Empty<CardinalOrientation>())
+                .Where(value => Rotate(terminalPoint.Facing, value) == Opposite(outgoingFacing)).SingleOrDefaultInvalid(out bool unique);
+            if (!unique) return false;
+            TileCoordinate socket = Step(World(outgoing.Offset, anchor, orientation, room.GrossFootprint), outgoingFacing);
+            terminalAnchor = AnchorFor(socket, terminalPoint.Offset, terminalOrientation, terminal.GrossFootprint);
+            return true;
+        }
+
+        internal static bool Compatible(string a, string b, SpatialContentCatalog catalog) =>
             (catalog.SocketTypes ?? Array.Empty<SpatialSocketTypeDefinition>()).Any(value => value != null &&
                 value.SocketTypeId == a && (value.CompatibleSocketTypeIds ?? Array.Empty<string>()).Contains(b));
         internal static CardinalOrientation Rotate(CardinalOrientation facing, CardinalOrientation rotation) =>
             (CardinalOrientation)(((int)facing + (int)rotation) % 4);
         private static CardinalOrientation Opposite(CardinalOrientation value) => (CardinalOrientation)(((int)value + 2) % 4);
-        private static TileCoordinate Step(TileCoordinate value, CardinalOrientation facing) => facing == CardinalOrientation.Zero
+        internal static TileCoordinate Step(TileCoordinate value, CardinalOrientation facing) => facing == CardinalOrientation.Zero
             ? new TileCoordinate(value.X, value.Y + 1) : facing == CardinalOrientation.Ninety
             ? new TileCoordinate(value.X + 1, value.Y) : facing == CardinalOrientation.OneEighty
             ? new TileCoordinate(value.X, value.Y - 1) : new TileCoordinate(value.X - 1, value.Y);
@@ -506,7 +515,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             : orientation == CardinalOrientation.TwoSeventy
             ? new TileCoordinate(footprint.Height - 1 - offset.Y, offset.X)
             : offset;
-        private static TileCoordinate World(TileCoordinate offset, TileCoordinate anchor, CardinalOrientation orientation,
+        internal static TileCoordinate World(TileCoordinate offset, TileCoordinate anchor, CardinalOrientation orientation,
             RectangularFootprintDefinition footprint)
         { TileCoordinate transformed = TransformConnectionPointOffset(offset, orientation, footprint);
           return new TileCoordinate(anchor.X + transformed.X, anchor.Y + transformed.Y); }

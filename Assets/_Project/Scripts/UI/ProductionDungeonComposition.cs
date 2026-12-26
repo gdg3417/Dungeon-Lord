@@ -13,7 +13,7 @@ namespace DungeonBuilder.M0
         private Rect? interactionFocus;
         private ScrollView landscapeContext;
         private bool editActivityExpanded;
-        private bool LandscapeEditing => IsEditing && Screen.width > Screen.height;
+        private bool LandscapeEditing => (IsEditing || fineRoomEditor != null) && Screen.width > Screen.height;
 
         private void ArrangeEditWorkspace(VisualElement ui)
         {
@@ -176,7 +176,8 @@ namespace DungeonBuilder.M0
                 new SpatialValidationWorkloadLimits(draftContext.Limits.Canonical.Spatial.MaximumMaterializedTiles),
                 floor.FixedStructures,catalog.FixedStructures,FloorLayoutValidationMode.ActivationValid);
             ui.Q<Label>("floorName").text=Format("ui.dungeon.floor",floor.FloorIndex+1);
-            ui.Q<Label>("floorInfo").text=floor.Layout.Rooms.Length==0 ? Lifecycle(floor)+"\n"+Text("ui.dungeon.construction.empty_floor") :
+            ui.Q<Label>("floorInfo").text=floor.Layout.Rooms.Length==0 ? Lifecycle(floor)+(IsNative && floorManagementOpen ? string.Empty :
+                    "\n"+Text(IsNative ? "ui.dungeon.floors.empty_floor" : "ui.dungeon.construction.empty_floor")) :
                 Format(Screen.width > Screen.height ? "ui.dungeon.floor.info_landscape" : "ui.dungeon.floor.info",Lifecycle(floor),floor.Layout.Rooms.Length,Text(result.IsValid ? "ui.dungeon.layout.ready" : "ui.dungeon.layout.blocked"),
                     result.Capacity.UsedFloorSpaceCapacity,result.Capacity.RemainingFloorSpaceCapacity);
             if(!inspecting) return;

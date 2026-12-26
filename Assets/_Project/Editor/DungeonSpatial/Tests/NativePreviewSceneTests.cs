@@ -1,0 +1,1365 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+
+namespace DungeonBuilder.M0.Tests
+{
+    // The native preview in the real scene with its real threads (activation PR 2, step 3): start, first room, room
+    // contents, visitors, pause, leaving and coming back, and every start or stop that goes wrong.
+    // These tests only run in an isolated product, whose folder holds test saves only. They delete nothing: their small
+    // saves stay in that folder and go with it when the isolated product is cleaned up.
+    public sealed partial class NativePreviewSceneTests
+    {
+        private const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        private const string CheapLoot = "placement.option.loot_node.hidden_cache";
+        private const string IsolatedProduct = "Dungeon Lord B3B2 Smoke ";
+
+        private sealed class PlayClock : IPreciseTimeSource
+        {
+            private readonly Stopwatch watch = Stopwatch.StartNew();
+            private readonly double speed;
+            internal volatile bool Fails;
+            // What the clock of the PC shows beyond the time that passed.
+            internal long WallAdded;
+            internal PlayClock(double speed) => this.speed = speed;
+            public UnixTimePoint UtcNow() => new UnixTimePoint(UtcNowUnixSeconds(), 0);
+            public long UtcNowUnixSeconds() => 2000 + Interlocked.Read(ref WallAdded) + (long)Seconds;
+            private double Seconds { get { lock (watch) return watch.Elapsed.TotalSeconds * speed; } }
+            internal double Monotonic()
+            {
+                if (Fails && Thread.CurrentThread.Name == "Native dungeon") throw new TimeoutException("Test: the time cannot be read.");
+                return Seconds;
+            }
+        }
+
+        private string filename;
+        private TextAsset config;
+        private PlayClock clock;
+        private ProductionDungeonController controller;
+        private bool expectSave;
+        private double? startingMana;
+
+        private GameRoot Root => GameRoot.Instance;
+        private FineLiveDungeon Live => Root.Native.Live;
+        private VisualElement Ui => controller.GetComponent<UIDocument>().rootVisualElement;
+        private string SavePath => Path.GetFullPath(Path.Combine(Application.persistentDataPath, filename));
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            Assert.That(Application.productName, Does.StartWith(IsolatedProduct), "Native scene tests need an isolated product.");
+            if (!Application.isPlaying)
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
+                    UnityEditor.SceneManagement.NewSceneMode.Single);
+                yield return new EnterPlayMode();
+            }
+            filename = "phase7a4-scene-" + Guid.NewGuid().ToString("N") + ".json";
+            expectSave = true; startingMana = null;
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            SceneManager.sceneLoaded -= Isolate;
+            if (controller != null) UnityEngine.Object.Destroy(controller.gameObject);
+            if (Root != null) UnityEngine.Object.Destroy(Root.gameObject);
+            yield return null; yield return null;
+            LogAssert.ignoreFailingMessages = false;
+        }
+
+        private void Isolate(Scene scene, LoadSceneMode mode)
+        {
+            var value = JsonUtility.FromJson<BuildConfig>(Root.buildConfigJson.text);
+            value.save.fileName = filename;
+            config = new TextAsset(JsonUtility.ToJson(value));
+            Root.buildConfigJson = config;
+            if (startingMana.HasValue)
+            {
+                string settings = Root.nativePreviewJson.text;
+                string changed = System.Text.RegularExpressions.Regex.Replace(settings, "\"StartingMana\": [0-9.]+", "\"StartingMana\": " +
+                    startingMana.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.That(changed, Is.Not.EqualTo(settings));
+                Root.nativePreviewJson = new TextAsset(changed);
+            }
+            Root.InjectSceneRecoveryClockForTests(clock, clock.Monotonic);
+            Root.RequestNativePlayForTests();
+        }
+
+        private IEnumerator Boot(double speed = 4, long wallAdded = 0)
+        {
+            if (Root != null) { UnityEngine.Object.Destroy(Root.gameObject); yield return null; }
+            Assert.That(Root == null, Is.True);
+            clock = new PlayClock(speed) { WallAdded = wallAdded };
+            SceneManager.sceneLoaded -= Isolate; SceneManager.sceneLoaded += Isolate;
+            yield return SceneManager.LoadSceneAsync("Assets/_Project/Scenes/Bootstrap.unity");
+            // A root that was destroyed still answers through ?. in C#, so ask Unity whether it is there.
+            yield return Until(() => Root != null && Root.SaveService != null && (!expectSave || Root.Save != null), "the start");
+            Assert.Throws<InvalidOperationException>(() => Root.RequestNativePlayForTests(), "Only before the start.");
+            controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
+            Assert.That(controller, Is.Not.Null);
+            if (!expectSave) yield break;
+            yield return Until(() => controller.World != null, "the screens");
+            Focus(true);
+        }
+
+        private void Focus(bool focused)
+        {
+            typeof(GameRoot).GetMethod("OnApplicationPause", Any).Invoke(Root, new object[] { !focused });
+            typeof(GameRoot).GetMethod("OnApplicationFocus", Any).Invoke(Root, new object[] { focused });
+        }
+
+        private IEnumerator Until(Func<bool> done, string what, double seconds = 60)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!done())
+            {
+                if (watch.Elapsed.TotalSeconds > seconds)
+                    Assert.Fail("Waited too long for " + what + ". Banner: " + Root?.BannerMessage + " Dungeon: " +
+                        Root?.Native?.Live.Status + " " + Root?.Native?.Live.Diagnostic + " Feedback: " + Field("feedback"));
+                yield return null;
+            }
+        }
+
+        private object Field(string name) => controller == null ? null : typeof(ProductionDungeonController).GetField(name, Any)?.GetValue(controller);
+        private FineRoomEditor Editor => (FineRoomEditor)Field("fineRoomEditor");
+        private bool Shown(string name) => Ui.Q(name).resolvedStyle.display != DisplayStyle.None && Ui.Q(name).style.display != DisplayStyle.None;
+        private void Click(string name) => Click(Ui.Q<Button>(name));
+        private static void Click(Button button)
+        {
+            Assert.That(button?.enabledInHierarchy, Is.True, button?.name + " can be used");
+            for (VisualElement item = button; item != null; item = item.parent)
+                Assert.That(item.style.display != DisplayStyle.None && item.resolvedStyle.display != DisplayStyle.None, Is.True,
+                    button.name + " can be seen, but is hidden by " + item.name);
+            typeof(Clickable).GetMethod("SimulateSingleClick", Any).Invoke(button.clickable, new object[] { null, 0 });
+        }
+
+        private IEnumerator BuildFirstRoom()
+        {
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors, Is.Empty);
+            Click("buildFirstRoom");
+            Click("confirm");
+            yield return Until(() => Root.Save.validatedCanonicalSpatialState.Floors.Length == 1 && Field("nativeAction") == null, "the first room");
+            Assert.That(Shown("buildFirstRoom"), Is.False);
+        }
+
+        // Selects the room, a kind and a content, and taps a place in the room as a player does.
+        private IEnumerator Place(string categoryButton, string option, int x, int y, string choiceKey = null)
+        {
+            yield return Try(categoryButton, option, x, y, choiceKey);
+            var quote = Editor.Quote;
+            Assert.That(Editor.Candidate, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " mana " + quote?.CurrentMana +
+                " cost " + quote?.Cost + " reserve " + quote?.RequiredReserveAfter + " wallet " + Root.Save.structureRuntime.ManaReserve);
+            int before = Editor.Changes.Count;
+            Click("confirmContent");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(before + 1));
+            yield return Until(() => !Editor.Calculating, "the draft");
+        }
+
+        // The screens round down, so that they never show more than there is.
+        private static string Mana(double value) =>
+            PlayerManaPresentationFormatter.FormatDiscreteAmount(Math.Floor(value * 10) / 10, System.Globalization.CultureInfo.CurrentCulture);
+        private string Message(string key, params object[] values) => string.Format(Root.Content.GetString(key, "missing " + key), values);
+        private string Name(string option) =>
+            (string)typeof(ProductionDungeonController).GetMethod("ContentName", Any).Invoke(controller, new object[] { option });
+        private System.Collections.Generic.List<VisualElement> Choices => Ui.Q("contentChoices").Children().ToList();
+
+        // Does everything but confirm. With a replaced item, first chooses that item.
+        private IEnumerator Try(string categoryButton, string option, int x, int y, string choiceKey = null, string replaced = null)
+        {
+            var room = SelectedFloor.Layout.Rooms.Single();
+            controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
+            Assert.That(Field("fineRoom"), Is.EqualTo(room.RoomInstanceId), "The room is selected.");
+            Click(categoryButton);
+            if (replaced != null) Click(Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.replace_item", Name(replaced))));
+            string name = Name(option);
+            string category = categoryButton == "monstersCategory" ? MvpDungeonPlacementIds.MonsterCategoryId :
+                categoryButton == "trapsCategory" ? MvpDungeonPlacementIds.TrapCategoryId : MvpDungeonPlacementIds.LootNodeCategoryId;
+            Assert.That(Editor.TryPrice(category, option, out double price), Is.True);
+            // The player sees the price before buying.
+            name = string.Format(Root.Content.GetString(choiceKey ?? "ui.dungeon.fine.buy_item", "missing"), name,
+                PlayerManaPresentationFormatter.FormatDiscreteAmount(price, System.Globalization.CultureInfo.CurrentCulture));
+            Click(Ui.Q("contentChoices").Query<Button>().ToList().First(item => item.text == name));
+            typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null).Invoke(controller,
+                new object[] { new Vector2(room.Anchor.X + (x + .5f) / FineProjection.Scale, room.Anchor.Y + (y + .5f) / FineProjection.Scale) });
+            yield return Until(() => !Editor.Calculating, "a preview");
+            Assert.That(Editor.Proposal, Is.Not.Null, "Change " + (Editor.Changes.Count + 1) + ": " + Editor.Reason + " " + Field("feedback") +
+                " option " + Field("fineOption") + " item " + Field("fineAssignment"));
+        }
+
+        private SavedSpatialFloor SelectedFloor => Root.Save.validatedCanonicalSpatialState.Floors.Single(
+            floor => floor.FloorInstanceId == ((string)Field("selectedFloor") ?? Root.Save.validatedCanonicalSpatialState.Floors[0].FloorInstanceId));
+        private string Shown() => Ui.Q<Label>("status").text;
+        private void Choose(string start) =>
+            Click(Choices.OfType<Button>().First(item => item.text.StartsWith(start, StringComparison.Ordinal)));
+        private IEnumerator AddProposal(string what)
+        {
+            yield return Until(() => !Editor.Calculating, what);
+            yield return null;
+            Assert.That(Editor.Candidate, Is.Not.Null, what + ": " + Editor.Reason + " " + Shown());
+            Click("confirmContent");
+            yield return Until(() => !Editor.Calculating, "the draft");
+        }
+        private void TapPlace(int x, int y)
+        {
+            var room = SelectedFloor.Layout.Rooms.Single();
+            typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null).Invoke(controller,
+                new object[] { new Vector2(room.Anchor.X + (x + .5f) / FineProjection.Scale, room.Anchor.Y + (y + .5f) / FineProjection.Scale) });
+        }
+        private IEnumerator Settled(string what)
+        {
+            yield return Until(() => Field("nativeAction") == null, what);
+            yield return null;
+        }
+        private IEnumerator Vacant() => Until(() => Root.NativePicture.OccupiedFloors?.Count == 0, "an empty dungeon", 240);
+        private IEnumerator FinishedVisit(string after = null) => Until(() => Root.Save.runHistory?.LatestOutcome?.RunId is string run && run.Length > 0 &&
+            run != after && Root.NativePicture.OccupiedFloors?.Count == 0, "a finished visit", 240);
+
+        private IEnumerator Edit()
+        {
+            yield return Until(() => Ui.Q<Button>("edit").enabledSelf, "the edit button");
+            Click("edit");
+        }
+
+        private IEnumerator SaveDraft()
+        {
+            yield return Until(() => Ui.Q<Button>("save").enabledSelf, "the save button");
+            Click("save");
+            yield return Until(() => Ui.Q("modal").style.display == DisplayStyle.Flex, "the review");
+            StringAssert.Contains(Root.Content.GetString("ui.native.commit_review", "missing"), Ui.Q<Label>("modalText").text);
+            Click("confirm");
+            yield return Until(() => Editor == null || Editor.Saving == null, "the save");
+            Assert.That(Editor, Is.Null, "Saved: " + Editor?.Reason);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator NewDungeonIsBuiltFilledVisitedLeftAndReopened()
+        {
+            yield return Boot();
+            Assert.That(Root.IsNativePlay, Is.True);
+            Assert.That(Root.TimeService, Is.Null, "The old game clock does not run.");
+            Assert.That(Path.GetFullPath(Root.SaveService.SavePath), Is.EqualTo(SavePath));
+            foreach (string hidden in new[] { "manageFloors", "floorManagement", "renovateRoutes", "retry" })
+                Assert.That(Shown(hidden), Is.False, hidden);
+            double mana = Root.Save.structureRuntime.ManaReserve;
+            yield return BuildFirstRoom();
+
+            yield return Edit();
+            Assert.That(Editor, Is.Not.Null);
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.False, "Nothing to save yet.");
+            // The first room is free. One save buys two things and moves one of them.
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana), "The first room is free.");
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            // A window of another size draws the screens again, and the editor stays as it is.
+            typeof(ProductionDungeonController).GetMethod("Layout", Any).Invoke(controller, null);
+            foreach (string category in new[] { "monstersCategory", "trapsCategory", "lootCategory" })
+                Assert.That(Ui.Q<Button>(category).enabledSelf, Is.True, category);
+            Assert.That(Shown("floorSummary"), Is.False); Assert.That(Shown("roomsCategory"), Is.True, "Rooms are built from here, since step 9.");
+            Assert.That(Shown("save"), Is.True); Assert.That(Shown("manageFloors"), Is.False);
+            Assert.That(Ui.Q("openAnalysis").parent, Is.SameAs(Ui.Q("displayPopover")), "Analysis moves to the display menu, as in the editor today.");
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 3, "ui.dungeon.fine.move_item");
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            Assert.That(Root.NativePicture.Placements.Select(item => item.Local), Is.EquivalentTo(new[] { new FineCell(3, 3), new FineCell(5, 5) }));
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments.Length, Is.EqualTo(2));
+            Assert.That(Shown("edit"), Is.True);
+
+            // The dungeon runs by itself: visitors come and a run ends, and the screens keep up with it.
+            yield return Until(() => !string.IsNullOrEmpty(Root.Save.runHistory?.LatestOutcome?.RunId), "a finished visit", 180);
+
+            // Pausing stops the dungeon's time, and it goes on afterwards.
+            Focus(false);
+            Assert.That(Root.PauseLine, Does.Contain("Paused"));
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the pause");
+            Focus(true);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon to go on");
+
+            string layout = Root.NativePicture.Layout;
+            var native = Root.Native;
+            UnityEngine.Object.Destroy(Root.gameObject);
+            yield return null; yield return null;
+            Assert.That(native.IsClosed, Is.True, "Leaving closes the dungeon and its save.");
+            Assert.That(native.Live.Status, Is.EqualTo(FineLiveDungeon.State.Closed));
+
+            yield return Boot();
+            Assert.That(Root.Native.IsNew, Is.False);
+            Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
+            Assert.That(Root.NativePicture.Placements.Count, Is.EqualTo(2));
+            Assert.That(Root.Save.runHistory.LatestOutcome?.RunId, Is.Not.Null.And.Not.Empty);
+
+            // The reopened dungeon can be changed as before. Right after a visit nobody is inside.
+            string seen = Root.Save.runHistory.LatestOutcome.RunId;
+            yield return Until(() => Root.Save.runHistory.LatestOutcome.RunId != seen && Root.NativePicture.OccupiedFloors?.Count == 0, "the next visit to end", 180);
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0, "ui.dungeon.fine.move_item");
+            yield return SaveDraft();
+            Assert.That(Root.NativePicture.Placements.Select(item => item.Local), Is.EquivalentTo(new[] { new FineCell(0, 0), new FineCell(5, 5) }));
+        }
+
+        private int Placed(string option) => Root.Save.validatedCanonicalSpatialState.Floors.Single().RoomContents.Assignments
+            .Count(item => item.OptionId == option);
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TwoMonstersAndTwoLootNodesGoIntoOneDraft()
+        {
+            yield return Boot(1);
+            Assert.That(Root.Save.structureRuntime.ManaReserve,
+                Is.EqualTo(NativePreviewSettings.Load(Root.nativePreviewJson).StartingMana), "The preview's own starting mana.");
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 10, 10);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return Place("lootCategory", CheapLoot, 15, 15);
+            // Every refusal has its own text: here the room is full of loot.
+            yield return Try("lootCategory", CheapLoot, 15, 5);
+            Assert.That(Editor.Candidate, Is.Null);
+            Assert.That(Ui.Q<Label>("status").text, Is.EqualTo(Message("fine.placement.category_budget")));
+            Click("cancelContent");
+            yield return Until(() => !Editor.Calculating, "the draft");
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(2));
+            Assert.That(Placed(CheapLoot), Is.EqualTo(2));
+
+            // The pictures show the cells that the items stand on, also in the corner: nothing is drawn over the wall.
+            var room = Root.Save.validatedCanonicalSpatialState.Floors.Single().Layout.Rooms.Single();
+            var size = Root.Content.ProductionSpatialContent.Catalog.Rooms.Single(item => item.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
+            var pictures = ((System.Collections.Generic.List<SpriteRenderer>)typeof(DungeonFloorWorldView).GetField("pool", Any)
+                .GetValue(controller.World)).Where(item => item.gameObject.activeSelf).ToArray();
+            Assert.That(pictures.Length, Is.EqualTo(4));
+            foreach (var picture in pictures)
+            {
+                Vector3 center = picture.transform.localPosition, half = Vector3.Scale(picture.sprite.bounds.size, picture.transform.localScale) / 2;
+                Assert.That(center.x - half.x, Is.GreaterThanOrEqualTo(room.Anchor.X - .001f)); Assert.That(center.y - half.y, Is.GreaterThanOrEqualTo(room.Anchor.Y - .001f));
+                Assert.That(center.x + half.x, Is.LessThanOrEqualTo(room.Anchor.X + size.Width + .001f));
+                Assert.That(center.y + half.y, Is.LessThanOrEqualTo(room.Anchor.Y + size.Height + .001f));
+            }
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator EveryKindOfTrapCanBePlaced()
+        {
+            const string sigil = "placement.option.trap.chilling_sigil", snare = "placement.option.trap.snare", spike = "placement.option.trap.spike";
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("trapsCategory", sigil, 3, 3);
+            yield return Place("trapsCategory", snare, 12, 12);
+            yield return SaveDraft();
+            Assert.That(Placed(sigil), Is.EqualTo(1)); Assert.That(Placed(snare), Is.EqualTo(1));
+            // A room holds two traps, so the third kind replaces one of them.
+            yield return Edit();
+            yield return Try("trapsCategory", spike, 3, 12);
+            Assert.That(Ui.Q<Label>("status").text, Is.EqualTo(Message("fine.placement.category_budget")));
+            Click("cancelContent");
+            yield return Try("trapsCategory", spike, 12, 12, replaced: snare);
+            Assert.That(Editor.Candidate, Is.Not.Null, Editor.Reason);
+            Click("confirmContent");
+            yield return Until(() => !Editor.Calculating, "the draft");
+            yield return SaveDraft();
+            Assert.That(Placed(sigil), Is.EqualTo(1)); Assert.That(Placed(spike), Is.EqualTo(1)); Assert.That(Placed(snare), Is.EqualTo(0));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator SecondMonsterAndLootNodeAreAddedInALaterEdit()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            yield return Until(() => !string.IsNullOrEmpty(Root.Save.runHistory?.LatestOutcome?.RunId) &&
+                Root.NativePicture.OccupiedFloors?.Count == 0, "a finished visit", 180);
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 10, 10);
+            yield return Place("lootCategory", CheapLoot, 15, 15);
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(2));
+            Assert.That(Placed(CheapLoot), Is.EqualTo(2));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TooLittleManaIsShownBeforePlacingAndWhenRefused()
+        {
+            startingMana = 40;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+
+            // 20 mana are left and 6 are held back. The screen says so before anything is placed, and the dungeon agrees.
+            string floor = Root.Save.validatedCanonicalSpatialState.Floors.Single().FloorInstanceId, room = (string)Field("fineRoom");
+            var preview = typeof(ProductionDungeonController).GetMethod("PreviewFineRoomIntent", Any);
+            int refusals = 0, allowed = 0;
+            foreach (var (button, category) in new[] { ("monstersCategory", MvpDungeonPlacementIds.MonsterCategoryId),
+                ("trapsCategory", MvpDungeonPlacementIds.TrapCategoryId), ("lootCategory", MvpDungeonPlacementIds.LootNodeCategoryId) })
+            {
+                Click(button);
+                foreach (string option in MvpDungeonPlacementIds.OrderedOptionIds.Where(id =>
+                    MvpDungeonPlacementIds.TryGetCategoryForOption(id, out string owner) && owner == category).ToArray())
+                {
+                    if (!Editor.TryPrice(category, option, out double price)) continue;
+                    var mana = Editor.Afford(floor, category, option, price);
+                    var offered = Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.buy_item", Name(option), Mana(price)));
+                    var why = (Label)Choices[Choices.IndexOf(offered) + 1];
+                    string expected = Message(category == MvpDungeonPlacementIds.MonsterCategoryId ? "ui.dungeon.fine.cannot_afford_monster" :
+                        "ui.dungeon.fine.cannot_afford", Mana(price), Mana(mana.Added), "{usable}", "{total}", Mana(6));
+                    Assert.That(offered.enabledSelf, Is.EqualTo(mana.IsAffordable), option);
+                    Assert.That(why.style.display == DisplayStyle.None, Is.EqualTo(mana.IsAffordable), option);
+                    void Explains(string text) => Assert.That(text, Does.StartWith(expected.Substring(0, expected.IndexOf("{usable}", StringComparison.Ordinal))), option);
+                    if (!mana.IsAffordable) Explains(why.text);
+
+                    // The same purchase in the dungeon itself, as when the mana went down after the choice.
+                    preview.Invoke(controller, new object[] { new FineRoomContentIntent { Purchases = new[] { new FineRoomPurchase {
+                        CategoryId = category, OptionId = option, Location = new FineDraftLocation { RoomInstanceId = room, Segment = -1, X = 12, Y = 12 } } } } });
+                    yield return Until(() => !Editor.Calculating, "a preview");
+                    yield return null;
+                    Assert.That(Editor.Candidate != null, Is.EqualTo(mana.IsAffordable), option + " " + Editor.Reason);
+                    if (mana.IsAffordable) allowed++;
+                    else { refusals++; Explains(Ui.Q<Label>("status").text); }
+                    Click("cancelContent");
+                    yield return Until(() => !Editor.Calculating, "the draft");
+                    Assert.That(Editor.Changes.Count, Is.EqualTo(1));
+                }
+            }
+            Assert.That(refusals, Is.GreaterThanOrEqualTo(3)); Assert.That(allowed, Is.GreaterThanOrEqualTo(1));
+
+            // A place outside the room is refused with a reason as well.
+            Click("lootCategory");
+            Click(Choices.OfType<Button>().First(item => item.enabledSelf && item.text.StartsWith(Name(CheapLoot), StringComparison.Ordinal)));
+            typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null).Invoke(controller,
+                new object[] { new Vector2(-50, -50) });
+            Assert.That(Ui.Q<Label>("status").text, Is.EqualTo(Message("ui.dungeon.fine.outside_site")));
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(1));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator DraftIsUndoneKeptAcrossALeaveAndDiscarded()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            Click("cancelContent");
+            yield return Until(() => !Editor.Calculating, "the undo");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1));
+
+            yield return Boot();
+            yield return Edit();
+            yield return Until(() => !Editor.Calculating, "the kept draft");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "A draft survives leaving the game.");
+            Click("discard");
+            if (Ui.Q("modal").style.display == DisplayStyle.Flex) Click("confirm");
+            Assert.That(Editor, Is.Null);
+            Assert.That(Root.NativePicture.Placements?.Count ?? 0, Is.EqualTo(0));
+            yield return Edit();
+            Assert.That(Editor.Changes, Is.Empty);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator StoppedDungeonSaysSoAndRetryGoesOn()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            string layout = Root.NativePicture.Layout;
+            LogAssert.ignoreFailingMessages = true;
+            clock.Fails = true;
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Stopped, "the stop");
+            yield return null;
+            Assert.That(Shown("retry"), Is.True);
+            Assert.That(Shown("editActions"), Is.True);
+            Assert.That(Shown("save"), Is.False); Assert.That(Shown("discard"), Is.False);
+            Assert.That(Ui.Q<Button>("edit").enabledSelf, Is.False);
+            clock.Fails = false;
+            Click("retry");
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running && !Shown("retry"), "play to go on");
+
+            // A background thread that ended cannot go on: then the save is opened again from its last saved state.
+            var ended = Root.Native;
+            typeof(FineLiveDungeon).GetMethod("Stop", Any).Invoke(Live, new object[] { FineLiveDungeon.StopReason.ThreadFailed, "Test." });
+            yield return Until(() => Shown("retry"), "the second stop");
+            Click("retry");
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running && !Shown("retry"), "play to go on again");
+            Assert.That(Root.Native, Is.Not.SameAs(ended));
+            Assert.That(ended.IsClosed, Is.True);
+            Assert.That(Shown("retry"), Is.False);
+            Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
+            yield return Edit();
+            Assert.That(Shown("save"), Is.True);
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TimeAwayIsReportedOnceAfterAPauseAndAfterAStart()
+        {
+            string Text() => Ui.Q<Label>("modalText").text;
+            bool Reported() => Ui.Q("modal").style.display == DisplayStyle.Flex;
+            IEnumerator Leave(long seconds)
+            {
+                Focus(false);
+                yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the pause");
+                Interlocked.Add(ref clock.WallAdded, seconds);
+                Focus(true);
+                yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon to go on");
+                for (int i = 0; i < 5; i++) yield return null;
+            }
+
+            yield return Boot(1);
+            Assert.That(Reported(), Is.False, "A new dungeon was never left.");
+            yield return BuildFirstRoom();
+            yield return Leave(20);
+            Assert.That(Reported(), Is.False, "A short look at another window needs no message.");
+
+            double before = Root.Save.structureRuntime.ManaReserve;
+            yield return Leave(2 * 3600);
+            yield return Until(Reported, "the report");
+            var away = Root.NativePicture.Away;
+            Assert.That(away.Seconds, Is.InRange(7200, 7205));
+            Assert.That(away.Changes.ManaEarned, Is.GreaterThan(0));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.GreaterThan(before));
+            Assert.That(Text(), Does.StartWith(Message("ui.native.away.title")).And.Contains(Message("ui.native.away.hours", 2, 0))
+                .And.Contains(Message("ui.native.away.earned", Mana(away.Changes.ManaEarned)))
+                .And.Contains(Message("ui.native.away.wallet", Mana(away.Changes.ManaAfter), Mana(away.Changes.ManaCapacity))));
+            Assert.That(Text(), Does.Not.Contain("ui.").And.Not.Contain("missing").And.Not.Contain("{0}"));
+            Assert.That(Shown("cancel"), Is.False, "There is nothing to cancel.");
+            Click("confirm");
+            for (int i = 0; i < 10; i++) yield return null;
+            Assert.That(Reported(), Is.False, "It is shown once.");
+
+            // Another question on the screen is answered first.
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            Click("save");
+            yield return Until(Reported, "the review");
+            string review = Text();
+            yield return Leave(3 * 24 * 3600 + 4 * 3600);
+            Assert.That(Text(), Is.EqualTo(review));
+            Click("cancel");
+            yield return Until(() => Reported() && Text().StartsWith(Message("ui.native.away.title"), StringComparison.Ordinal), "the report behind it");
+            Assert.That(Text(), Does.Contain(Message("ui.native.away.days", 3, 4)));
+            Click("confirm");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "The draft is as it was.");
+            yield return SaveDraft();
+            Assert.That(Shown("cancel") || !Reported(), Is.True);
+
+            // After a new start, and with a clock that shows an earlier time.
+            long wall = clock.WallAdded;
+            yield return Boot(1, wall + 600);
+            yield return Until(Reported, "the report after a start");
+            Assert.That(Root.NativePicture.Away.Seconds, Is.InRange(570, 640));
+            Click("confirm");
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            yield return Boot(1, wall - 24 * 3600);
+            yield return Until(Reported, "the clock message");
+            Assert.That(Text(), Does.Contain(Message("ui.native.away.clock")));
+            Click("confirm");
+            Assert.That(Live.Status, Is.EqualTo(FineLiveDungeon.State.Running), "A wrong clock blocks nothing.");
+        }
+
+        // Everything that screens read is a copy. Whatever the older code on the main thread writes into it never reaches the save.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ValuesWrittenByTheMainThreadAreNeverSaved()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            void Write()
+            {
+                var save = Root.Save;
+                save.lastKnownAppState = "Test"; save.lastSavedUtcUnix = 77; save.totalTicks = 7777; save.mvpSelectedRoomSlotIndex = 7;
+                save.lastPausedUtcUnix = 77; save.lastResumedUtcUnix = 77; save.structureRuntime.Heat = 77; save.structureRuntime.ManaReserve = 777;
+                save.lastOfflineSummary = new OfflineSummary();
+                save.completedResearch = new CompletedResearchState { ProjectIds = new[] { "test.project" } };
+            }
+            var native = Live.Latest.Runtime;
+            Write();
+            Root.CaptureOfflineSummaryDiagnostics();
+            Assert.That(Root.SaveService.Save(Root.Save, SaveReason.ManualDev), Is.False, "The old way to save is closed.");
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the pause");
+            Write();
+            yield return Boot(1);
+            var opened = Root.Save;
+            Assert.That(opened.lastKnownAppState, Is.Not.EqualTo("Test")); Assert.That(opened.lastSavedUtcUnix, Is.Not.EqualTo(77));
+            Assert.That(opened.totalTicks, Is.LessThan(7777)); Assert.That(opened.mvpSelectedRoomSlotIndex, Is.Not.EqualTo(7));
+            Assert.That(opened.lastPausedUtcUnix, Is.Not.EqualTo(77)); Assert.That(opened.lastResumedUtcUnix, Is.Not.EqualTo(77));
+            Assert.That(opened.structureRuntime.Heat, Is.LessThan(77)); Assert.That(opened.structureRuntime.ManaReserve, Is.LessThan(777));
+            Assert.That(opened.completedResearch?.ProjectIds ?? Array.Empty<string>(), Does.Not.Contain("test.project"));
+        }
+
+        // Every code in the native sources that can reach the player is shown as a sentence, never as "Unavailable".
+        [UnityTest, Timeout(600000)]
+        public IEnumerator EveryNativeRefusalCodeHasAText()
+        {
+            yield return Boot(1);
+            string folder = Path.Combine(Application.dataPath, "_Project/Scripts/Gameplay/DungeonSpatial");
+            var codes = Directory.GetFiles(folder, "*.cs").SelectMany(file => System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file),
+                    "\"((?:fine|gd66|native\\.play|save\\.timed|save\\.fine|time\\.recovery|research\\.timing|combat\\.c2|mana)[a-z0-9_]*(?:\\.[a-z0-9_]+)+)\"")
+                .Cast<System.Text.RegularExpressions.Match>().Select(match => match.Groups[1].Value)).Distinct().OrderBy(code => code, StringComparer.Ordinal).ToArray();
+            Assert.That(codes.Length, Is.GreaterThan(100));
+            var refusal = typeof(ProductionDungeonController).GetMethod("NativeRefusal", Any);
+            var known = typeof(ProductionDungeonController).GetMethod("ConstructionReason", Any);
+            string unavailable = Message("ui.dungeon.unavailable");
+            foreach (string code in codes)
+            {
+                string start = Root.NativeMessage(code);
+                Assert.That(start, Is.Not.Empty.And.Not.EqualTo(unavailable).And.Not.Contain(code), "At the start: " + code);
+                string shown = (string)refusal.Invoke(controller, new object[] { code }) ??
+                    Root.Content.GetString((string)known.Invoke(controller, new object[] { code }), null);
+                Assert.That(shown, Is.Not.Null.And.Not.Empty.And.Not.EqualTo(unavailable), "While playing: " + code);
+            }
+            Assert.That(Root.NativeMessage("not.a.known.code"), Is.EqualTo(Message(NativePlay.NotOpenedMessageKey)));
+            Assert.That(Root.NativeMessage(FineStoreReason.AccessDenied), Does.Contain("Windows"));
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator SaveThatWindowsHoldsHasItsOwnMessage()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            UnityEngine.Object.Destroy(Root.gameObject); yield return null;
+            byte[] saved = File.ReadAllBytes(SavePath);
+            LogAssert.ignoreFailingMessages = true;
+            expectSave = false;
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                yield return Boot(1);
+                yield return Until(() => !string.IsNullOrEmpty(Root.BannerMessage), "a message");
+                Assert.That(Root.BannerMessage, Does.Contain(Message(FineStoreReason.AccessDenied)));
+                Assert.That(Root.Native, Is.Null);
+            }
+            CollectionAssert.AreEqual(saved, File.ReadAllBytes(SavePath));
+            expectSave = true;
+            yield return Boot(1);
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1));
+        }
+
+        // The speed check plays and reports by itself. Playing on from its closed save always gives the same bytes, and with
+        // the report of a Windows build (its path in this variable) also the bytes that the Windows build got.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator SpeedCheckReportsAndPlayingOnGivesTheSameBytes()
+        {
+            yield return Boot();
+            var settings = NativePreviewSettings.Load(Root.nativePreviewJson).SpeedCheck;
+            settings.ReportFileName = Path.GetFileNameWithoutExtension(filename) + ".report.json";
+            settings.Seconds = 8; settings.WarmUpSeconds = .1; settings.SecondsBetweenActions = .5; settings.PlayAheadSeconds = 120;
+            string file = Path.Combine(Application.persistentDataPath, settings.ReportFileName);
+            Root.gameObject.AddComponent<NativePreviewSpeedCheck>().Begin(Root, settings);
+            yield return Until(() => File.Exists(file), "the report");
+            var report = JsonUtility.FromJson<NativePreviewSpeedCheck.Report>(File.ReadAllText(file));
+            Assert.That(report.Result, Is.EqualTo("Done"));
+            Assert.That(report.Frames, Is.GreaterThan(0)); Assert.That(report.FramesPerSecond, Is.GreaterThan(0));
+            Assert.That(report.ActionWaitMs.Length, Is.GreaterThanOrEqualTo(2), "The first room and the purchases.");
+            Assert.That(Root.Native.IsClosed, Is.True);
+
+            byte[] saved = File.ReadAllBytes(SavePath);
+            Assert.That(report.PlayAhead.Length, Is.GreaterThan(1));
+            CollectionAssert.AreEqual(report.PlayAhead, Root.CloseAndPlayAhead(report.PlayAheadSeconds));
+            CollectionAssert.AreNotEqual(report.PlayAhead, Root.CloseAndPlayAhead(report.PlayAheadSeconds + 1));
+            CollectionAssert.AreEqual(saved, File.ReadAllBytes(SavePath), "Playing on writes nothing.");
+
+            string built = Environment.GetEnvironmentVariable("DUNGEON_NATIVE_PREVIEW_REPORT");
+            if (string.IsNullOrEmpty(built)) yield break;
+            string source = Path.Combine(Path.GetDirectoryName(built), NativePreviewSettings.Load(Root.nativePreviewJson).SpeedCheck.SaveFileName);
+            string copy = Path.Combine(Application.persistentDataPath, "windows-" + filename);
+            File.Copy(source, copy);
+            File.Copy(source + ".fine-input.receipt", copy + ".fine-input.receipt");
+            Directory.CreateDirectory(copy + FineStorePaths.DirectorySuffix);
+            foreach (string record in Directory.GetFiles(source + FineStorePaths.DirectorySuffix))
+                File.Copy(record, Path.Combine(copy + FineStorePaths.DirectorySuffix, Path.GetFileName(record)));
+            var windows = JsonUtility.FromJson<NativePreviewSpeedCheck.Report>(File.ReadAllText(built));
+            Assert.That(windows.PlayAhead.Length, Is.GreaterThan(1));
+            CollectionAssert.AreEqual(windows.PlayAhead, Root.CloseAndPlayAhead(windows.PlayAheadSeconds, copy));
+            UnityEngine.Debug.Log("Windows build and Editor agree on " + windows.PlayAhead.Length + " fingerprints.");
+        }
+
+        [UnityTest, Timeout(600000)]
+        public IEnumerator FailedStartKeepsTheSaveAndLetsGoOfIt()
+        {
+            byte[] damaged = System.Text.Encoding.UTF8.GetBytes("{\"schemaVersion\":24");
+            using (var stream = new FileStream(SavePath, FileMode.CreateNew, FileAccess.Write)) stream.Write(damaged, 0, damaged.Length);
+            expectSave = false;
+            LogAssert.ignoreFailingMessages = true;
+            yield return Boot();
+            yield return Until(() => !string.IsNullOrEmpty(Root.BannerMessage), "a message");
+            for (int i = 0; i < 5; i++) yield return null;
+            Assert.That(Root.Save, Is.Null);
+            Assert.That(Root.Native, Is.Null);
+            Assert.That(Root.BannerMessage, Does.Not.Contain("native.").And.Not.Contain("fine."), "The message is written for a player.");
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath));
+            var files = SpatialMigrationFileSystemSelector.Evaluate(SavePath).FileSystem;
+            using (FineStoreSession.Acquire(SavePath, files)) { }
+            // Nothing can replace this save, so the player can only try again.
+            Assert.That(Shown("nativeTrouble"), Is.True); Assert.That(Shown("safeRoot"), Is.False);
+            Assert.That(Ui.Q("troubleCopy"), Is.Null); Assert.That(Ui.Q("troubleStartOver"), Is.Null);
+            Assert.That(Ui.Q<Label>("troubleText").text, Does.Contain(Message("ui.native.trouble.no_copy")));
+            Click("troubleRetry");
+            yield return null;
+            Assert.That(Shown("nativeTrouble"), Is.True);
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath));
+        }
+
+        // The whole way of the player: the save is damaged, the game says so, and the older copy is used when it is chosen.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator DamagedSaveIsReplacedByItsCopyWhenThePlayerChooses()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            UnityEngine.Object.Destroy(Root.gameObject); yield return null;
+            byte[] damaged = File.ReadAllBytes(SavePath); damaged[damaged.Length / 2] ^= 1;
+            File.WriteAllBytes(SavePath, damaged);
+            LogAssert.ignoreFailingMessages = true;
+            expectSave = false;
+            yield return Boot(1);
+            yield return Until(() => Ui.Q("troubleCopy") != null, "the older copy");
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(SavePath), "Nothing changes before the choice.");
+            Assert.That(Ui.Q("troubleStartOver"), Is.Null, "A damaged save is not deleted.");
+            string text = Ui.Q<Label>("troubleText").text;
+            Assert.That(text, Does.Not.Contain("{").And.Not.Contain("ui.").And.Not.Contain("fine."));
+            Click("troubleCopy");
+            yield return Until(() => Root.Save != null && controller.World != null, "the dungeon from the copy");
+            Assert.That(Ui.Q("nativeTrouble"), Is.Null); Assert.That(Shown("safeRoot"), Is.True);
+            Assert.That(Root.BannerMessage, Is.Null.Or.Empty);
+            Focus(true);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon");
+            if (Root.Save.validatedCanonicalSpatialState.Floors.Length == 0) yield return BuildFirstRoom();
+            string kept = Directory.GetDirectories(Application.persistentDataPath, filename + ".refused-*").Single();
+            CollectionAssert.AreEqual(damaged, File.ReadAllBytes(Path.Combine(kept, filename)));
+        }
+
+        // The player deletes a dungeon that works, after a question, and plays on in a new one.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator NewDungeonReplacesTheOldOneAfterAQuestion()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Click("displaySettings");
+            Click("startOver");
+            Assert.That(Ui.Q<Label>("modalText").text, Is.EqualTo(Message("ui.native.start_over.question")));
+            Click("cancel");
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "Nothing happened.");
+            Click("displaySettings");
+            Click("startOver");
+            Click("confirm");
+            yield return Until(() => Root.Save.validatedCanonicalSpatialState.Floors.Length == 0, "the new dungeon");
+            Assert.That(Root.Native.IsNew, Is.True); Assert.That(Root.BannerMessage, Is.Null.Or.Empty);
+            yield return Until(() => Ui.Q<Button>("buildFirstRoom").enabledSelf && Shown("buildFirstRoom"), "the first room button");
+            yield return BuildFirstRoom();
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon");
+        }
+
+        // The older developer screen in development builds: its information reads the new dungeon, and none of its actions exist there.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator OlderScreenInformsAboutANewDungeonAndChangesNothing()
+        {
+            startingMana = 700;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 10, 10);
+            yield return SaveDraft();
+            var overlay = Root.overlay;
+            string before = overlay.BuildFullPlayerFacingSmokeText();
+            yield return FinishedVisit();
+
+            Click("legacy");
+            yield return null; yield return null;
+            Assert.That(overlay.enabled, Is.True);
+            StringAssert.Contains(Message("ui.mvp_first_contract.title"), overlay.overlayText.text, "The text is on the screen.");
+            string text = overlay.BuildFullPlayerFacingSmokeText();
+            TestContext.WriteLine("BEFORE\n" + before + "\n\nAFTER\n" + text);
+            StringAssert.Contains(Message("ui.mvp_first_contract.title"), text);
+            StringAssert.Contains(Message("ui.mvp_spoils_ledger.title"), text);
+            StringAssert.Contains(Message("ui.mvp_first_contract.path_built_format", Message("ui.mvp_first_contract.value.complete")), text);
+            StringAssert.Contains(Message("ui.mvp_first_contract.run_observed_format", Message("ui.mvp_first_contract.value.complete")), text);
+            Assert.That(text, Is.Not.EqualTo(before), "The visit changed it.");
+            Assert.That(text, Does.Not.Contain(Message("ui.mvp_first_contract.value.unavailable")));
+            var guided = Root.ResolveGuidedMvpActionPath();
+            Assert.That(guided, Is.Not.Null);
+            overlay.ToggleDevPanel();
+            Assert.That(overlay.DevPanelVisible, Is.False, "The buttons of the old system stay away.");
+            Click("legacy");
+            yield return null;
+            Assert.That(overlay.enabled, Is.False);
+            Assert.That(Live.Status, Is.EqualTo(FineLiveDungeon.State.Running));
+        }
+
+        // The second floor with its real buttons: buy it, choose its first layout, open it, fill it, and move something down to it.
+        // One save holds the changes of both floors.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator SecondFloorIsBuiltLaidOutOpenedAndFilled()
+        {
+            startingMana = 950;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+
+            string first = SelectedFloor.FloorInstanceId;
+            Click("manageFloors");
+            yield return Until(() => Ui.Q<Button>("constructFloor").enabledSelf, "the offer of a floor");
+            double mana = Root.Save.structureRuntime.ManaReserve;
+            var profile = Root.Native.NextFloor(Root.Save);
+            StringAssert.Contains(Mana(profile.ConstructionMana), Ui.Q<Label>("floorConstructionInfo").text);
+            StringAssert.Contains(Message("ui.dungeon.floors.permit_met"), Ui.Q<Label>("floorConstructionInfo").text);
+            Click("constructFloor");
+            yield return Settled("the new floor");
+            Assert.That(Shown(), Is.EqualTo(Message("ui.floor.success")));
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(2));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.LessThan(mana - profile.ConstructionMana + 20));
+
+            string second = Root.Save.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorInstanceId != first).FloorInstanceId;
+            controller.SelectFloor(second);
+            if (!Shown("floorManagement")) Click("manageFloors");
+            yield return Until(() => Ui.Q("floorLayouts").Query<Button>("buildFloorLayout").ToList().Count == Root.Native.LayoutsFor(second).Length &&
+                Ui.Q("floorLayouts").Query<Button>().ToList().All(item => item.enabledSelf), "the layouts to choose from");
+            Assert.That(Shown("activateFloor"), Is.False, "An empty floor cannot be opened.");
+            string information = Ui.Q<Label>("floorInfo").text;
+            StringAssert.DoesNotContain(Message("ui.dungeon.construction.empty_floor"), information, "The first room is not chosen in the editor.");
+            Click("manageFloors"); yield return null;
+            StringAssert.Contains(Message("ui.dungeon.floors.empty_floor"), Ui.Q<Label>("floorInfo").text);
+            Click("manageFloors");
+            yield return Until(() => Ui.Q("floorLayouts").Query<Button>("buildFloorLayout").ToList().Count == Root.Native.LayoutsFor(second).Length &&
+                Ui.Q("floorLayouts").Query<Button>().ToList().All(item => item.enabledSelf), "the layouts again");
+            Click(Ui.Q("floorLayouts").Query<Button>().ToList().First(item => (string)item.userData == "spatial.room.basic"));
+            yield return Settled("the layout");
+            Assert.That(SelectedFloor.Layout.Rooms.Length, Is.EqualTo(1), Shown());
+            yield return Until(() => Shown("activateFloor") && Ui.Q<Button>("activateFloor").enabledSelf, "the offer to open the floor");
+            Click("activateFloor");
+            yield return Settled("the opened floor");
+            Assert.That(SelectedFloor.ActivationState, Is.EqualTo(FloorActivationState.Active), Shown());
+            Assert.That(Root.Native.NextFloor(Root.Save), Is.Null, "This preview ends with the second floor.");
+            Assert.That(Ui.Q<Label>("floorConstructionInfo").text, Is.EqualTo(Message("ui.dungeon.floors.no_opportunity")));
+
+            // One draft for both floors: the loot goes down to a new Goblin, and the first floor gets new loot and a trap.
+            yield return Vacant();
+            yield return Edit();
+            var loot = Root.NativePicture.Placements.Single(item => item.FloorInstanceId == first && item.Local.Equals(new FineCell(5, 5)));
+            controller.SelectFloor(first);
+            var room = SelectedFloor.Layout.Rooms.Single();
+            controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
+            Click("lootCategory");
+            Choose(Message("ui.dungeon.fine.move_item", Name(CheapLoot)));
+            controller.SelectFloor(second);
+            Assert.That(Shown(), Is.EqualTo(Message("ui.dungeon.fine.move_floor")));
+            TapPlace(3, 3);
+            yield return AddProposal("the move to the second floor");
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 15, 15);
+            controller.SelectFloor(first);
+            yield return Place("lootCategory", CheapLoot, 10, 10);
+            yield return Place("trapsCategory", "placement.option.trap.chilling_sigil", 3, 3);
+            Assert.That(Editor.Changes.Count, Is.EqualTo(4));
+            yield return SaveDraft();
+            var moved = Root.NativePicture.Placements.Single(item => item.AssignmentId == loot.AssignmentId);
+            Assert.That((moved.FloorInstanceId, moved.Local), Is.EqualTo((second, new FineCell(3, 3))), "The same node lies there now.");
+            Assert.That(Root.NativePicture.Placements.Count(item => item.FloorInstanceId == second), Is.EqualTo(2));
+            Assert.That(Root.NativePicture.Placements.Count(item => item.FloorInstanceId == first), Is.EqualTo(3));
+
+            // Everything is still there after a new start, and visitors come.
+            string layout = Root.NativePicture.Layout, seen = Root.Save.runHistory.LatestOutcome?.RunId;
+            yield return Boot();
+            Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.All(floor => floor.ActivationState == FloorActivationState.Active), Is.True);
+            yield return FinishedVisit(seen);
+        }
+
+        // A monster with levels: bought at level 2, raised in the editor and outside of it, and given up for mana.
+        private TransactionalDungeonDraft Building => (TransactionalDungeonDraft)Field("draft");
+        private SavedSpatialFloor Drafted => Building.ReadModel.Floors.Single(floor => floor.FloorInstanceId == (string)Field("selectedFloor"));
+        private string Dock => Ui.Q<Label>("routeState")?.text + " / " + Shown() + " / " + Field("feedback");
+        private void TapMap(float x, float y) => typeof(ProductionDungeonController).GetMethod("TapWorld", Any, null, new[] { typeof(Vector2) }, null)
+            .Invoke(controller, new object[] { new Vector2(x, y) });
+        private IEnumerator Answered(string what)
+        {
+            yield return Until(() => Editor != null && !Editor.Calculating && (!controller.IsEditing || Building.Durability == DraftDurability.Acknowledged), what);
+            yield return null;
+            TestContext.WriteLine($"{what}: {Editor.Changes.Count} changes, obstacle {Editor.Obstacle}, {Dock}");
+        }
+        private void TapRoom(string room)
+        {
+            Assert.That(controller.World.TryRoomBounds(room, out var bounds), Is.True, room);
+            TapMap(bounds.center.x, bounds.center.y);
+        }
+        private void TapFixed(FixedSpatialStructureKind kind)
+        {
+            string id = Drafted.FixedStructures.Single(item => item.Kind == kind).FixedStructureInstanceId;
+            Assert.That(controller.World.TryRouteLocationBounds(id, out var bounds), Is.True, id);
+            TapMap(bounds.center.x, bounds.center.y);
+        }
+
+        // Building with the screens of the current game in the native dungeon: place, connect, take back, put things into the new
+        // room in the same draft, leave and come back, save, move a room with its contents, and remove a room.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator RoomsAreBuiltMovedAndRemovedOnTheScreens()
+        {
+            const string Rectangle = "spatial.room.rectangle";
+            yield return Boot();
+            yield return BuildFirstRoom();
+            yield return Edit();
+            Assert.That(Shown("roomsCategory") && Shown("renovateRoutes"), Is.True, "Building is offered.");
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 7, 8);
+            string first = SelectedFloor.Layout.Rooms.Single().RoomInstanceId;
+
+            Click("roomsCategory");
+            Assert.That(controller.IsEditing, Is.True, Dock);
+            Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(1));
+            Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, Rectangle)));
+            Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
+            controller.TapWorld(new TileCoordinate(0, 4));
+            yield return Answered("placed");
+            Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(2), Dock);
+            Assert.That(Editor.Obstacle, Is.EqualTo(StructuralEditService.RequiredRouteReason));
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.False, "A room without a hallway cannot be saved.");
+
+            // Take it back, and place it again.
+            Click("undoBuilding");
+            yield return Answered("taken back");
+            Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(1));
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "The monster is still in the draft.");
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.True);
+            Click("roomsCategory");
+            Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, Rectangle)));
+            Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
+            controller.TapWorld(new TileCoordinate(0, 4));
+            yield return Answered("placed again");
+            string added = Drafted.Layout.Rooms.Single(item => item.RoomInstanceId != first).RoomInstanceId;
+
+            // The exit makes room, and then the player taps the rooms in the order of the visit. The game draws the hallways.
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            Click("moveStructure");
+            controller.TapWorld(new TileCoordinate(0, 10));
+            yield return Answered("exit moved");
+            TapRoom(first); TapRoom(added);
+            yield return Answered("first hallway");
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            yield return Answered("second hallway");
+            Assert.That(Building.IsStructurallyValid, Is.True, Dock);
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.True);
+
+            // Loot into the new room, still in the same draft.
+            Click("cancelRoute");
+            TapRoom(added);
+            Click("lootCategory");
+            Assert.That(controller.IsEditing, Is.False, Dock);
+            Assert.That(Field("fineRoom"), Is.EqualTo(added));
+            string buy = string.Format(Root.Content.GetString("ui.dungeon.fine.buy_item", "missing"), Name(MvpDungeonPlacementIds.HiddenCacheOptionId), "").TrimEnd();
+            Click(Choices.OfType<Button>().First(item => item.text.StartsWith(Name(MvpDungeonPlacementIds.HiddenCacheOptionId), StringComparison.Ordinal) || item.text.StartsWith(buy, StringComparison.Ordinal)));
+            var room = RoomInDraft(added);
+            TapMap(room.Anchor.X + .1f, room.Anchor.Y + 4.1f);
+            yield return AddProposal("the loot");
+            int drafted = Editor.Changes.Count;
+
+            // The draft is on disk: leave the game and come back.
+            yield return Boot();
+            yield return Edit();
+            yield return Answered("opened again");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(drafted));
+            Assert.That(controller.IsEditing, Is.False, "A finished draft opens with its contents.");
+            double before = Root.Save.structureRuntime.ManaReserve;
+            yield return SaveDraft();
+            Assert.That(SelectedFloor.Layout.Rooms.Length, Is.EqualTo(2));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.LessThan(before - 100));
+            yield return FinishedVisit();
+
+            // Several steps, an unfinished draft that waits for the player on disk, and then every step taken back.
+            yield return Edit();
+            Click("renovateRoutes");
+            var seen = new List<(int Steps, string Layout)>();
+            string Layout() => JsonUtility.ToJson(Drafted.Layout) + JsonUtility.ToJson(Drafted.RoomContents) + string.Join(" ", Drafted.FixedStructures.Select(JsonUtility.ToJson));
+            seen.Add((Editor.Changes.Count, Layout()));
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal); Click("moveStructure"); controller.TapWorld(new TileCoordinate(6, 10));
+            yield return Answered("exit moved again");
+            seen.Add((Editor.Changes.Count, Layout()));
+            TapRoom(added); Click("moveStructure"); controller.TapWorld(new TileCoordinate(0, 6));
+            yield return Answered("room moved");
+            seen.Add((Editor.Changes.Count, Layout()));
+            TapRoom(first); TapRoom(added);
+            yield return Answered("connected");
+            Assert.That(Editor.IsComplete, Is.False);
+            string unfinished = Layout();
+            double wallet = Root.Save.structureRuntime.ManaReserve;
+            yield return Boot();
+            yield return Edit();
+            yield return Answered("the unfinished draft");
+            Assert.That(controller.IsEditing, Is.True, "The rooms are not finished, so the player goes on there.");
+            Assert.That(Layout(), Is.EqualTo(unfinished));
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.False);
+            while (Editor.Changes.Count > 0)
+            {
+                Click("undoBuilding");
+                yield return Answered("taken back");
+                foreach (var state in seen.Where(state => state.Steps == Editor.Changes.Count)) Assert.That(Layout(), Is.EqualTo(state.Layout), "after " + state.Steps);
+            }
+            Assert.That(Layout(), Is.EqualTo(seen[0].Layout));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.GreaterThan(wallet - 30), "Drafting costs nothing. Healing may.");
+            Click("discard");
+            if (Ui.Q("modal").style.display == DisplayStyle.Flex) Click("confirm");
+            Assert.That(Editor, Is.Null);
+
+            // Move the new room. Its hallways are gone and are drawn again. The loot goes with it.
+            yield return Edit();
+            Click("renovateRoutes");
+            TapRoom(added);
+            Click("moveStructure");
+            controller.TapWorld(new TileCoordinate(0, 5));
+            yield return Answered("moved");
+            Assert.That(RoomInDraft(added).Anchor, Is.EqualTo(new TileCoordinate(0, 5)), Dock);
+            TapRoom(first); TapRoom(added);
+            yield return Answered("first hallway");
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            yield return Answered("second hallway");
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            yield return SaveDraft();
+            Assert.That(SelectedFloor.Layout.Rooms.Single(item => item.RoomInstanceId == added).Anchor, Is.EqualTo(new TileCoordinate(0, 5)));
+            Assert.That(SelectedFloor.RoomContents.Assignments.Count(item => item.RoomInstanceId == added), Is.EqualTo(1));
+
+            // Remove it. The loot goes to storage, and the player hears it first.
+            yield return Edit();
+            Click("roomsCategory");
+            TapRoom(added);
+            Click("removeRoom");
+            StringAssert.Contains(Message("ui.dungeon.route.remove_room_contents", 1), Ui.Q<Label>("modalText").text);
+            Click("confirm");
+            yield return Answered("removed");
+            Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(1), Dock);
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            yield return Answered("connected again");
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            yield return SaveDraft();
+            Assert.That(SelectedFloor.Layout.Rooms.Single().RoomInstanceId, Is.EqualTo(first));
+            Assert.That(Root.Save.validatedCanonicalSpatialState.LifecycleAndOwnership.ReturnedContents.Length, Is.EqualTo(1));
+            Assert.That(Placed(MvpDungeonPlacementIds.GoblinOptionId), Is.EqualTo(1));
+        }
+        // A side branch drawn tile by tile, a hallway that cannot be built, loot at its end in the same draft, and the branch again
+        // after leaving the game. Then the branch goes, and the loot waits in storage.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator SideBranchIsDrawnFilledAndTakenAway()
+        {
+            startingMana = 1000;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return SaveDraft();
+            yield return Edit();
+            Click("renovateRoutes");
+            Click("startOptionalBranch");
+            string room = Drafted.Layout.Rooms.Single().RoomInstanceId;
+            TapRoom(room);
+            string node = Drafted.Layout.Nodes.Single(item => item.RoomInstanceId == room).NodeId;
+            var east = AuthoredRouteGeometry.Openings(Drafted, node, Root.ProductionSpatialContent.Catalog).Single(item => item.Id == "east");
+            var handle = (Vector2)typeof(ProductionDungeonController).GetMethod("RenovationOpeningHandle", Any | BindingFlags.Static).Invoke(controller, new object[] { east });
+            TapMap(handle.x, handle.y);
+            Assert.That(Field("branchPointId"), Is.EqualTo("east"), Dock);
+            // Against the wall next to the opening: refused, with a reason.
+            controller.TapWorld(new TileCoordinate(east.World.X + 1, east.World.Y + 1));
+            Assert.That(Building.CommandCount, Is.Zero);
+            Assert.That(Dock, Does.Not.Contain("missing").And.Not.StartWith(" /"));
+            for (int length = 1; length <= 3; length++)
+            {
+                controller.TapWorld(new TileCoordinate(east.World.X + length, east.World.Y));
+                yield return Answered("branch " + length);
+                Assert.That(Drafted.Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional).CorridorTiles.Length, Is.EqualTo(length), Dock);
+            }
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            string branch = Drafted.Layout.Edges.Single(edge => edge.Classification == RouteClassification.Optional).EdgeId;
+
+            // Loot at the end of it, in the same draft.
+            Click("cancelRoute");
+            Click("lootCategory");
+            Assert.That(controller.IsEditing, Is.False, Dock);
+            controller.TapWorld(new TileCoordinate(east.World.X + 3, east.World.Y));
+            Assert.That(Field("fineEdge"), Is.EqualTo(branch), Dock);
+            Click("lootCategory");
+            Click(Ui.Q("contentChoices").Query<Button>().ToList().First(item => item.text.StartsWith(Name(CheapLoot), StringComparison.Ordinal)));
+            TapMap(east.World.X + 3 + .3f, east.World.Y + .3f);
+            yield return AddProposal("loot in the branch");
+            yield return SaveDraft();
+            var saved = SelectedFloor.Layout.Edges.Single(edge => edge.EdgeId == branch);
+            Assert.That(saved.CorridorTiles.Length, Is.EqualTo(3));
+            Assert.That(Root.NativePicture.Placements.Count(item => item.EdgeId == branch && !item.InCustody), Is.EqualTo(1));
+
+            yield return Boot();
+            Assert.That(SelectedFloor.Layout.Edges.Single(edge => edge.EdgeId == branch).CorridorTiles, Is.EqualTo(saved.CorridorTiles));
+            // It goes. What lies in it has to be stored first, and the screen says so.
+            yield return Edit();
+            Click("renovateRoutes");
+            TapMap(east.World.X + 2.5f, east.World.Y + .5f);
+            Click("retireRoute"); Click("confirm");
+            yield return Answered("branch taken away");
+            Assert.That(Editor.Obstacle, Is.Not.Null, "The loot has no place yet.");
+            StringAssert.Contains(Name(CheapLoot), Ui.Query<Label>().ToList().Aggregate(string.Empty, (all, label) => all + " " + label.text));
+            Click("returnCorridorContent");
+            yield return Answered("loot to storage");
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            yield return SaveDraft();
+            Assert.That(SelectedFloor.Layout.Edges.All(edge => edge.Classification == RouteClassification.Required), Is.True);
+            Assert.That(Root.NativePicture.Placements.Count(item => item.InCustody), Is.EqualTo(1));
+        }
+
+        // The second floor is planned by the player, with two rooms at once. It is opened, closed and opened again. And while a
+        // party is inside, the view shows the floor as the party has it.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator SecondFloorIsPlannedClosedAndOpenedAgain()
+        {
+            startingMana = 1000;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            string first = SelectedFloor.FloorInstanceId;
+            Click("manageFloors");
+            yield return Until(() => Ui.Q<Button>("constructFloor").enabledSelf, "the offer of a floor");
+            Assert.That(Shown("deactivateFloor"), Is.False, "The first floor stays open.");
+            Click("constructFloor");
+            yield return Settled("the new floor");
+            string second = Root.Save.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorInstanceId != first).FloorInstanceId;
+            controller.SelectFloor(second);
+            if (!Shown("floorManagement")) Click("manageFloors");
+            yield return Until(() => Ui.Q<Button>("planFloor")?.enabledSelf == true, "the offer to plan it");
+            double mana = Root.Save.structureRuntime.ManaReserve;
+            Click("planFloor");
+            Assert.That(controller.IsEditing, Is.True, Dock);
+            Assert.That((string)Field("selectedFloor"), Is.EqualTo(second));
+
+            // Two rooms next to each other, and then a tap on everything in the order of the visit.
+            var rooms = new List<string>();
+            var entrance = Drafted.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.Entrance).Anchor;
+            var exit = Drafted.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.CompletionTerminal).Anchor;
+            TestContext.WriteLine($"entrance {entrance.X},{entrance.Y} exit {exit.X},{exit.Y}");
+            foreach (var place in new[] { new TileCoordinate(0, 3), new TileCoordinate(5, 3) })
+            {
+                if (rooms.Count == 0)
+                {
+                    Click("renovateRoutes");
+                    TapFixed(FixedSpatialStructureKind.Entrance); Click("moveStructure"); controller.TapWorld(new TileCoordinate(0, 0));
+                    yield return Answered("entrance moved");
+                    TapFixed(FixedSpatialStructureKind.CompletionTerminal); Click("moveStructure"); controller.TapWorld(new TileCoordinate(5, 9));
+                    yield return Answered("exit moved");
+                }
+                // The panel for hallways is open after every step. It closes, and the choice of rooms is there again.
+                Click("cancelRoute");
+                Click("roomsCategory");
+                Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, "spatial.room.basic")));
+                Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
+                controller.TapWorld(place);
+                yield return Answered("room " + rooms.Count);
+                Assert.That(Drafted.Layout.Rooms.Length, Is.EqualTo(rooms.Count + 1), Dock);
+                rooms.Add(Drafted.Layout.Rooms.Select(item => item.RoomInstanceId).Except(rooms).Single());
+            }
+            TapFixed(FixedSpatialStructureKind.Entrance); TapRoom(rooms[0]);
+            yield return Answered("hallway 1");
+            TapRoom(rooms[1]);
+            yield return Answered("hallway 2");
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            yield return Answered("hallway 3");
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            yield return SaveDraft();
+            Assert.That(SelectedFloor.FloorInstanceId, Is.EqualTo(second));
+            Assert.That(SelectedFloor.Layout.Rooms.Length, Is.EqualTo(2));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.LessThan(mana - 180));
+
+            if (!Shown("floorManagement")) Click("manageFloors");
+            yield return Until(() => Shown("activateFloor") && Ui.Q<Button>("activateFloor").enabledSelf, "the offer to open the floor");
+            Click("activateFloor");
+            yield return Settled("the opened floor");
+            Assert.That(SelectedFloor.ActivationState, Is.EqualTo(FloorActivationState.Active), Shown());
+            yield return Until(() => Shown("deactivateFloor") && Ui.Q<Button>("deactivateFloor").enabledSelf, "the offer to close the floor");
+            Assert.That(Shown("activateFloor"), Is.False);
+            Click("deactivateFloor");
+            yield return Settled("the closed floor");
+            Assert.That(SelectedFloor.ActivationState, Is.EqualTo(FloorActivationState.Inactive), Shown());
+            Assert.That(Shown(), Is.EqualTo(Message("ui.floor.lifecycle_success")));
+            yield return Until(() => Shown("activateFloor") && Ui.Q<Button>("activateFloor").enabledSelf, "the offer to open it again");
+            Click("activateFloor");
+            yield return Settled("the floor that is open again");
+            Assert.That(SelectedFloor.ActivationState, Is.EqualTo(FloorActivationState.Active), Shown());
+
+            // A party is on the first floor. The player moves the exit there: the view still shows the floor of the party.
+            Click("manageFloors");
+            controller.SelectFloor(first);
+            var old = SelectedFloor.FixedStructures.Single(item => item.Kind == FixedSpatialStructureKind.CompletionTerminal);
+            yield return Until(() => Root.NativePicture.OccupiedFloors?.ContainsKey(first) == true, "a party", 240);
+            yield return Edit();
+            Click("renovateRoutes");
+            TapFixed(FixedSpatialStructureKind.CompletionTerminal); Click("moveStructure"); controller.TapWorld(new TileCoordinate(0, 10));
+            yield return Answered("exit moved");
+            TapRoom(Drafted.Layout.Rooms.Single().RoomInstanceId); TapFixed(FixedSpatialStructureKind.CompletionTerminal);
+            yield return Answered("connected");
+            Assert.That(Editor.Obstacle, Is.Null, Dock);
+            yield return SaveDraft();
+            yield return null; yield return null;
+            Assert.That(Root.NativePicture.OccupiedFloors.TryGetValue(first, out var party) && party.ChangedSince, Is.True, "The party is still there.");
+            Assert.That(SelectedFloor.FixedStructures.Single(item => item.FixedStructureInstanceId == old.FixedStructureInstanceId).Anchor, Is.EqualTo(new TileCoordinate(0, 10)));
+            Rect Exit() { Assert.That(controller.World.TryRouteLocationBounds(old.FixedStructureInstanceId, out var bounds), Is.True); return new Rect(bounds.min, bounds.size); }
+            Assert.That(Exit().center.x, Is.EqualTo(old.Anchor.X + 1f).Within(.01f), "The floor of the party.");
+            StringAssert.Contains(Message("ui.living.fine.changed_since"), ((Label)Field("foregroundActivityLabel")).text);
+            controller.TapWorld(old.Anchor);
+            Assert.That(Shown(), Is.EqualTo(Message("ui.living.fine.changed_since")));
+            // The editor shows the new floor.
+            yield return Edit(); yield return null;
+            Assert.That(Exit().center.x, Is.EqualTo(1f).Within(.01f));
+            Click("discard"); yield return null; yield return null;
+            string seen = Root.Save.runHistory.LatestOutcome?.RunId;
+            yield return Until(() => Root.NativePicture.OccupiedFloors?.ContainsKey(first) != true && Exit().center.x < 1.5f, "the new floor", 240);
+            yield return FinishedVisit(seen);
+            // Why the party left stands in the result.
+            controller.SelectFloor(first); yield return null; yield return null;
+            var latest = Root.Save.runHistory.LatestOutcome;
+            string result = ((Label)Field("foregroundActivityLabel")).text;
+            TestContext.WriteLine(result);
+            if (latest.FloorTransitions?.LastOrDefault() is { Descend: false } left) StringAssert.Contains(Message(left.Reason), result);
+            else Assert.That(latest.SurvivalSummary.SurvivorCount == 0 || latest.ReasonKey.Contains("ineffective") || latest.ReasonKey.Contains("retreat"), Is.True, latest.ReasonKey);
+        }
+        private RoomSpatialInstance RoomInDraft(string room) => (controller.IsEditing ? Drafted : Editor.Spatial.Floors.Single(
+            floor => floor.FloorInstanceId == (string)Field("selectedFloor"))).Layout.Rooms.Single(item => item.RoomInstanceId == room);
+
+        [UnityTest, Timeout(840000)]
+        public IEnumerator MonsterIsBoughtWithLevelsUpgradedAndRetired()
+        {
+            startingMana = 700;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            int Level(string id) => Root.Save.monsterContinuity.Records.Single(item => item.AssignmentId == id).Level;
+            void Select()
+            {
+                var room = SelectedFloor.Layout.Rooms.Single();
+                controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
+                Click("monstersCategory");
+            }
+            Select();
+            Click("raiseMonsterLevel");
+            Assert.That(Editor.TryPrice(MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 1, out double one), Is.True);
+            Assert.That(Editor.TryPrice(MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.GoblinOptionId, 2, out double two), Is.True);
+            Assert.That(two, Is.GreaterThan(one), "The levels are paid with the monster.");
+            Click(Choices.OfType<Button>().First(item => item.text == Message("ui.dungeon.fine.buy_item", Name(MvpDungeonPlacementIds.GoblinOptionId), Mana(two))));
+            TapPlace(0, 0);
+            yield return AddProposal("a Goblin of level 2");
+            double mana = Root.Save.structureRuntime.ManaReserve;
+            yield return SaveDraft();
+            string goblin = Root.NativePicture.Placements.Single().AssignmentId;
+            Assert.That(Level(goblin), Is.EqualTo(2));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana - two).Within(5));
+
+            // In the editor.
+            yield return Vacant();
+            yield return Edit();
+            Select();
+            string named = Message("ui.dungeon.fine.with_level", Name(MvpDungeonPlacementIds.GoblinOptionId), 2);
+            Click(Choices.OfType<Button>().Single(item => item.text.StartsWith(Message("ui.dungeon.fine.upgrade_item", named, 3, "|").Split('|')[0], StringComparison.Ordinal)));
+            yield return AddProposal("level 3");
+            yield return SaveDraft();
+            Assert.That(Level(goblin), Is.EqualTo(3));
+
+            // Outside of it, from the panel of the monster.
+            yield return Vacant();
+            TapPlace(0, 0);
+            yield return null;
+            Click("advanceMonster");
+            Assert.That(Ui.Q("modal").style.display == DisplayStyle.Flex, Is.True, Shown());
+            Click("confirm");
+            yield return Settled("level 4");
+            Assert.That(Shown(), Is.EqualTo(Message("ui.dungeon.monster.advance_purchased")));
+            Assert.That(Level(goblin), Is.EqualTo(4));
+
+            // The mana that comes back is shown before the monster is given up.
+            yield return Vacant();
+            yield return Edit();
+            Select();
+            named = Message("ui.dungeon.fine.with_level", Name(MvpDungeonPlacementIds.GoblinOptionId), 4);
+            Choose(Message("ui.dungeon.fine.retire_item", named));
+            yield return Until(() => !Editor.Calculating, "the refund");
+            yield return null;
+            double refund = Editor.ProposalRefund;
+            Assert.That(refund, Is.GreaterThan(0));
+            Assert.That(Shown(), Is.EqualTo(Message("ui.dungeon.fine.retire_review", Mana(refund))));
+            yield return AddProposal("the retirement");
+            mana = Root.Save.structureRuntime.ManaReserve;
+            yield return SaveDraft();
+            Assert.That(Root.NativePicture.Placements, Is.Empty);
+            Assert.That(Root.Save.monsterContinuity.Records, Is.Empty);
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(mana + refund).Within(5));
+        }
+
+        // Research with its real screen: blocked before the first visit, started, continued after leaving, and claimed.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator ResearchIsStartedContinuedAndClaimed()
+        {
+            string Status() => Ui.Q<Label>("researchStatus").text;
+            string Answer() => Ui.Q<Label>("researchFeedback").text;
+            startingMana = 700;
+            yield return Boot();
+            yield return BuildFirstRoom();
+            Click("openResearch");
+            Assert.That(controller.IsResearch, Is.True);
+            Assert.That(Shown("researchStart"), Is.False, "Research needs a finished visit.");
+            Assert.That(Ui.Q<Label>("researchPrerequisite").text, Is.EqualTo(Message("ui.player_research.blocked.prerequisite")));
+            Click("researchDungeon");
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            yield return FinishedVisit();
+
+            Click("openResearch");
+            yield return Until(() => Shown("researchStart"), "the offer to start");
+            double mana = Root.Save.structureRuntime.ManaReserve;
+            Click("researchStart");
+            Assert.That(Answer(), Is.EqualTo(Message("ui.living.save_pending")));
+            yield return Until(() => Field("waitingForResearch") == null, "the start");
+            string project = Root.Save.researchProgress.ProjectId;
+            Assert.That(project, Is.Not.Null.And.Not.Empty, Answer());
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.LessThan(mana));
+            Assert.That(Shown("researchStart"), Is.False);
+            // It goes on while the dungeon plays, and the countdown moves with it.
+            string shown = Status(); double units = Root.Save.researchProgress.ProgressUnits;
+            yield return Until(() => Status() != shown && Root.Save.researchProgress.ProgressUnits > units, "progress");
+
+            // It survives a new start and goes on while the player is away.
+            units = Root.Save.researchProgress.ProgressUnits;
+            yield return Boot(4, clock.WallAdded + 24 * 3600);
+            Assert.That(Root.Save.researchProgress.ProjectId, Is.EqualTo(project));
+            Assert.That(Root.Save.researchProgress.ProgressUnits, Is.GreaterThanOrEqualTo(units));
+            yield return Until(() => Ui.Q("modal").style.display == DisplayStyle.Flex, "the report");
+            Click("confirm");
+            Click("openResearch");
+            yield return Until(() => Shown("researchClaim"), "the finished research", 240);
+            Click("researchClaim");
+            yield return Until(() => Field("waitingForResearch") == null, "the claim");
+            Assert.That(Root.Save.completedResearch.ProjectIds, Does.Contain(project), Answer());
+            Assert.That(Shown("researchClaim"), Is.False);
+            Assert.That(Root.ResolveMvpPlayerLoopSummary(), Is.Not.Null);
+            Assert.That(Status(), Does.Not.Contain("ui.")); Assert.That(Answer(), Does.Not.Contain("ui.").And.Not.Contain("missing"));
+            yield return Boot(1);
+            Assert.That(Root.Save.completedResearch.ProjectIds, Does.Contain(project), "It is saved.");
+        }
+    }
+}
+#endif

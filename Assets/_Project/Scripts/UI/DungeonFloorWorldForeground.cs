@@ -113,7 +113,9 @@ namespace DungeonBuilder.M0
                 }
                 if (body.Health <= 0) continue;
                 var rendered = ReplayView(fineBodyPool, fineBodies.Count, "ConfirmedFineActor", 6);
-                rendered.sprite = placed != null ? placed.sprite : anchorSprite;
+                // A monster that the player has moved to another floor or stored is still here for this party.
+                rendered.sprite = placed != null ? placed.sprite : policy.Visuals != null && view.Monsters.TryGetValue(body.Id, out string kind)
+                    ? policy.Visuals.Resolve(CanonicalSpatialSaveContracts.MonsterCategoryId, kind) : anchorSprite;
                 rendered.color = body.Adventurer ? policy.ReplayPartyColor : Color.white;
                 var offsets = body.Mask.Offsets;
                 float left = offsets.Min(cell => cell.X), bottom = offsets.Min(cell => cell.Y);

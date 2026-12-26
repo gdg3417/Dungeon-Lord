@@ -12,6 +12,7 @@ namespace DungeonBuilder.M0
         private SaveData presentedResearchSave;
         private long researchDurationSeconds, lastResearchElapsed = -1;
         private string selectedResearchProjectId;
+        private FineLiveDungeon.PlayerAction waitingForResearch;
 
         private void InitializeResearch()
         {
@@ -41,8 +42,22 @@ namespace DungeonBuilder.M0
             var result = claim ? root.ClaimProductionResearch(selectedResearchProjectId) :
                 root.StartProductionResearch(selectedResearchProjectId);
             PresentResearch();
+            // In native play the answer follows when it is saved.
+            waitingForResearch = root.IsNativePlay ? root.NativeResearch : null;
             document.rootVisualElement.Q<Label>("researchFeedback").text =
                 PlayerResearchStatusTextPresenter.Present(result.FeedbackLocalizationKey, result.Authority, (key, _) => Text(key));
+        }
+
+        private void PresentNativeResearchAnswer()
+        {
+            if (waitingForResearch == null || Live?.Settled(waitingForResearch) != true) return;
+            var action = waitingForResearch;
+            waitingForResearch = null;
+            root.RefreshNativePicture();
+            PresentResearch();
+            string key = action.State == FineLiveDungeon.ActionState.Done ? action.ResearchResult.FeedbackLocalizationKey : ActionMessage(action);
+            document.rootVisualElement.Q<Label>("researchFeedback").text = NativeRefusal(key) ??
+                PlayerResearchStatusTextPresenter.Present(key, action.ResearchResult?.Authority, (text, _) => Text(text));
         }
 
         private void PresentResearch()
@@ -151,6 +166,7 @@ namespace DungeonBuilder.M0
         private void RefreshResearchCountdown()
         {
             if (!IsResearch || !HasCanonicalRuntime()) return;
+            PresentNativeResearchAnswer();
             if (presentedResearchSave != root.Save)
                 PresentResearch();
             else
@@ -159,7 +175,7 @@ namespace DungeonBuilder.M0
 
         private void PresentResearchCountdown()
         {
-            int unitsPerSecond = root.SaveService.ForegroundConfiguration?.UnitsPerSecond ?? 0;
+            int unitsPerSecond = root.ResearchUnitsPerSecond;
             if (researchDurationSeconds <= 0 || presentedResearchProgress == null || unitsPerSecond <= 0) return;
             long elapsed = PlayerResearchStatusTextPresenter.DisplayElapsedSeconds(presentedResearchProgress,
                 unitsPerSecond, researchDurationSeconds, root.ReadResearchPresentationHorizon());

@@ -64,6 +64,7 @@ namespace DungeonBuilder.M0
         private void Update()
         {
             if (root == null) root = GameRoot.Instance;
+            UpdateNativeTrouble();
             if (!HasCanonicalRuntime()) return;
             if (!initialized)
             {
@@ -71,6 +72,7 @@ namespace DungeonBuilder.M0
                 Initialize();
             }
             if (draft?.Durability == DraftDurability.Pending) { draft.FlushNext(); Present(); }
+            UpdateNative();
             if (lastWallet != root.Save.structureRuntime.ManaReserve || lastHeat != root.Save.structureRuntime.Heat || lastTick != root.Save.totalTicks)
             {
                 // Wallet ticks update informative balances without replaying geometry or
@@ -167,16 +169,19 @@ namespace DungeonBuilder.M0
             InitializeRoomContent();
             InitializeReplay();
             InitializeFloorManagement();
+            InitializeNativeBuilding();
             InitializeAnalysis();
             InitializeResearch();
             if (root.overlay != null) root.overlay.ResearchInteractionBlocked = () => this != null && ResearchInteractionBlocked;
-            Button("retry", () => { if (!HasCanonicalRuntime()) return; draft?.FlushNext(); Present(); });
+            Button("retry", () => { if (!HasCanonicalRuntime()) return; if (IsNative) { RetryNative(); return; } draft?.FlushNext(); Present(); });
             Button("small", () => SetTextSize(DungeonTextSize.Small));
             Button("default", () => SetTextSize(DungeonTextSize.Default));
             Button("large", () => SetTextSize(DungeonTextSize.Large));
             Button("confirm", () => { var action = confirm; CloseModal(); action?.Invoke(); });
             Button("cancel", CancelModal);
             Button("legacy", ToggleLegacy);
+            Button("startOver", ReviewStartOver);
+            ui.Q<Button>("startOver").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
             foreach (var label in ui.Query<Label>().ToList())
                 if (!string.IsNullOrEmpty(label.tooltip)) { label.text = Text(label.tooltip); label.tooltip = label.text; }
             foreach (var button in ui.Query<Button>().ToList()) { button.text = Text(button.tooltip); button.tooltip = button.text; }
@@ -192,7 +197,8 @@ namespace DungeonBuilder.M0
             SetLegacy(false);
             renderState = draftContext.Copy(root.Save.validatedCanonicalSpatialState);
             selectedFloor = renderState.Floors.FirstOrDefault()?.FloorInstanceId;
-            try
+            // A native draft belongs to the room editor, which reads it when it opens.
+            if (!IsNative) try
             {
                 recoveryBytes = store.Read();
                 if (recoveryBytes != null) recovery = TransactionalDungeonDraft.Recover(recoveryBytes,
@@ -222,6 +228,7 @@ namespace DungeonBuilder.M0
         private void BuildFirstRoom()
         {
             if (!HasCanonicalRuntime() || !CanOpenFirstRoomReview) return;
+            if (IsNative) { BuildNativeFirstRoom(); return; }
             bool built = root.TryMvpPlaceOrModifySelectedPlacement(MvpDungeonPlacementIds.RoomCategoryId,
                 MvpDungeonPlacementIds.BasicRoomOptionId, out _, out _, out string reason);
             feedback = built ? null : reason;
@@ -233,7 +240,7 @@ namespace DungeonBuilder.M0
         {
             if (!HasCanonicalRuntime()) return;
             if (IsAnalysis || IsResearch || IsEditing || fineRoomEditor != null || recoveryBytes != null || recoveryReason != null) return;
-            if (root.SaveService.CanonicalSession?.NativeFineContinuation != null) { EnterFineRoomEdit(); return; }
+            if (IsNative) { EnterFineRoomEdit(); return; }
             string roomToRetain = ContextRoomId;
             draft = TransactionalDungeonDraft.Create(root.Save.validatedCanonicalSpatialState, draftContext, store);
             feedback = null; selected = null; moveMode = false; CloseSheet();
@@ -243,7 +250,8 @@ namespace DungeonBuilder.M0
         public void BeginMove()
         {
             if (!HasCanonicalRuntime()) return;
-            if (!IsEditing || selected == null && selectedRoomId == null) return;
+            // Native play moves a room with its hallways, never without.
+            if (IsNative || !IsEditing || selected == null && selectedRoomId == null) return;
             if (selected != null) { BeginContentReposition(); return; }
             moveMode = true; sheet.style.display = DisplayStyle.None;
             ClearConstructionSelection();
@@ -265,7 +273,9 @@ namespace DungeonBuilder.M0
         {
             var cell = new TileCoordinate(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
             if (!initialized || !HasCanonicalRuntime() || legacy || IsAnalysis || IsResearch || modal.style.display == DisplayStyle.Flex) return;
-            if (fineRoomEditor != null) { TapFineRoom(point, cell); return; }
+            // What the view shows may be gone already. The player changes the new floor in the editor.
+            if (ShowsEnteredFloor) { feedback = "ui.living.fine.changed_since"; Present(); return; }
+            if (EditsFineContents) { TapFineRoom(point, cell); return; }
             if (IsEditing && corridorIntent != null) { PreviewCorridorTrap(cell); return; }
             if (IsEditing && reassigning != null) { SelectContentDestinationAt(cell); return; }
             if (IsPlacingContent) { PreviewRoomContent(cell); return; }
@@ -303,8 +313,9 @@ namespace DungeonBuilder.M0
             world.ClearPreview();
             ClearContentSelection();
             feedback = null;
-            bool fine = root.SaveService.CanonicalSession?.NativeFineContinuation != null;
-            selected = fine ? world.SelectFineRoomContent(point) : world.Select(cell);
+            // While rooms are built, a tap in native play means the room and not what stands in it.
+            bool fine = IsNative && !IsEditing;
+            selected = fine ? world.SelectFineRoomContent(point) : IsNative ? null : world.Select(cell);
             var fineCorridorContent = fine && selected == null ? world.SelectFineCorridorContent(point, corridorContents) : null;
             selectedFineCorridorAssignment = fineCorridorContent?.AssignmentId;
             selectedRoomId = selected == null && fineCorridorContent == null ? world.SelectRoom(cell, IsEditing && !CanRelocateStructures) : null;
@@ -370,7 +381,7 @@ namespace DungeonBuilder.M0
 
         private void PresentSaveAvailability() =>
             document.rootVisualElement.Q<Button>("save").SetEnabled(fineRoomEditor != null
-                ? fineAcknowledged != null && fineCandidate != null : CanPublishDraft);
+                ? CanSaveFineRoom : CanPublishDraft);
 
         private void ReviewSave()
         {
@@ -411,7 +422,7 @@ namespace DungeonBuilder.M0
         {
             if (fineRoomEditor != null)
             {
-                if (fineAcknowledged == null) Discard();
+                if (fineRoomEditor.Changes.Count == 0 && !fineRoomEditor.Unreadable) Discard();
                 else ShowModal("ui.dungeon.discard_review", () => Discard(), "ui.dungeon.discard");
                 return;
             }
@@ -422,7 +433,7 @@ namespace DungeonBuilder.M0
         public bool Discard()
         {
             if (!HasCanonicalRuntime()) return false;
-            if (fineRoomEditor != null) return DiscardFineRoomEdit(exit: true);
+            if (fineRoomEditor != null) return DiscardFineRoomEdit();
             if (draft == null || !draft.Discard()) { feedback = draft?.Reason; Present(); return false; }
             draft = null; feedback = "ui.dungeon.discarded"; CloseSheet(); detailsCollapsed=false;
             renderState = draftContext.Copy(root.Save.validatedCanonicalSpatialState); RebuildFloor(false); Present(); return true;
@@ -485,8 +496,12 @@ namespace DungeonBuilder.M0
             using var measurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.Publication);
             if (!HasCanonicalRuntime()) return;
             floorPreviewSession = null;
-            if (!IsEditing && draftContext.Fingerprint(renderState) != draftContext.Fingerprint(save.validatedCanonicalSpatialState))
+            // The running dungeon names its layout. Comparing names costs nothing, and it publishes several times a second.
+            bool layoutChanged = IsNative ? presentedNativeLayout != root.NativePicture.Layout :
+                !IsEditing && draftContext.Fingerprint(renderState) != draftContext.Fingerprint(save.validatedCanonicalSpatialState);
+            if (layoutChanged && !IsEditing && fineRoomEditor == null)
             {
+                presentedNativeLayout = root.NativePicture?.Layout;
                 renderState = draftContext.Copy(save.validatedCanonicalSpatialState);
                 var floor=renderState.Floors.SingleOrDefault(f=>f.FloorInstanceId==selectedFloor);
                 if ((selected!=null && floor?.RoomContents.Assignments.Any(a=>a.AssignmentId==selected.AssignmentId)!=true) ||
@@ -500,7 +515,8 @@ namespace DungeonBuilder.M0
                 else if(selected!=null) world.SelectContent(selected);
                 else if(selectedEdgeId!=null) world.SelectCorridorFootprint(selectedEdgeId);
             }
-            if (IsEditing && draftContext.Fingerprint(save.validatedCanonicalSpatialState) != draft.BaselineFingerprint)
+            // The layout of a running dungeon changes only through the player, who is in the editor now.
+            if (IsEditing && !IsNative && draftContext.Fingerprint(save.validatedCanonicalSpatialState) != draft.BaselineFingerprint)
                 feedback = TransactionalDungeonDraft.StaleReason;
             if (IsEditing && draft.MonsterIntents().Any()) RefreshEconomy();
             if (!IsEditing && (!ReferenceEquals(displayedCorridor, save.corridorContent) ||
@@ -514,14 +530,18 @@ namespace DungeonBuilder.M0
         {
             if (!initialized || !HasCanonicalRuntime()) return;
             if (reset) { autoFit = true; interactionFocus = null; }
-            if (IsEditing) renderState = draft.ReadModel;
+            // A finished native draft is shown with the changes of its contents.
+            bool finished = fineRoomEditor?.IsComplete == true && !fineRoomEditor.Calculating;
+            if (IsEditing && !(IsNative && finished)) renderState = draft.ReadModel;
+            else if (fineRoomEditor != null) renderState = draftContext.Copy(fineRoomEditor.Spatial);
             RefreshCorridorContent(showMarkers: false);
             var selectedValue = renderState.Floors.SingleOrDefault(f => f.FloorInstanceId == selectedFloor);
             if (selectedValue == null) { selectedValue = renderState.Floors.FirstOrDefault(); selectedFloor = selectedValue?.FloorInstanceId; }
-            world.Render(selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
+            world.Render(ShowsEnteredFloor ? entered.Floor : selectedValue, root.ProductionSpatialContent, draftContext.Occupancy,
                 root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles, floorPresentationLimits.MaximumMaterializedTiles, IsEditing);
-            world.PresentFineContents(root.SaveService.CanonicalSession?.NativeFineContinuation?.Binding.PlacementFootprints);
-            world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
+            world.PresentFineContents(IsNative && IsEditing && !finished ? fineRoomEditor.FootprintsIn(renderState) :
+                ShowsEnteredFloor ? entered.Footprints : fineRoomEditor?.Footprints ?? root.NativePicture?.Footprints);
+            world.PresentCorridorContents(ShowsEnteredFloor ? entered.Corridors : corridorContents, root.Save.trapApparatus);
             world.PresentRoomIntents(draft?.InvalidMovements);
             world.PresentConstructionIntents(draft?.InvalidConstructions);
             RefreshRouteProposal();
@@ -537,28 +557,32 @@ namespace DungeonBuilder.M0
         public void SelectFloor(string id)
         {
             if (!HasCanonicalRuntime() || !renderState.Floors.Any(f => f.FloorInstanceId == id)) return;
-            if (fineRoomEditor != null) ClearFineSelection();
+            string carried = null, carriedCategory = null; int carriedTurns = 0;
+            if (fineRoomEditor != null) carried = ReleaseFineSelection(out carriedCategory, out carriedTurns);
             var movingTrap = corridorIntent?.IsMove == true ? corridorIntent : null;
             selectedFloor = id; ClearConstructionSelection(); CloseSheet();
             corridorIntent = movingTrap;
             if (movingTrap != null) feedback = "ui.dungeon.trap.move_tile";
+            CarryFineSelection(carried, carriedCategory, carriedTurns);
             RebuildFloor(true); Present(); Layout();
         }
         private void Present()
         {
+            if (HoldsButton()) { presentWaits = true; return; }
+            presentWaits = false;
             using var measurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.Present);
             if (!initialized || !HasCanonicalRuntime()) return;
             var ui = document.rootVisualElement;
             PresentHud();
             ui.Q<Label>("mode").text = Text(IsEditing ? "ui.dungeon.edit_mode" : "ui.dungeon.normal");
             string statusKey = draft != null && draft.Durability != DraftDurability.Acknowledged ? draft.Reason :
-                feedback ?? corridorRenovationBlocker ?? ProductionDungeonPresenter.DraftStatus(draft);
+                NativeStopKey ?? (NativeWaiting ? "ui.living.save_pending" : null) ?? feedback ?? corridorRenovationBlocker ?? ProductionDungeonPresenter.DraftStatus(draft);
             string structuralReason = draft?.StructuralReason;
             if (structuralReason == StructuralEditService.RequiredRouteReason && draft.DisconnectedRoomIds.Length > 0)
                 structuralReason = "ui.dungeon.route.waiting";
             if (statusKey == StructuralEditService.RequiredRouteReason && draft?.DisconnectedRoomIds.Length > 0)
                 statusKey = "ui.dungeon.route.waiting";
-            status.text = IsAuthoringRoute ? string.Empty : Text(ConstructionReason(statusKey));
+            status.text = IsAuthoringRoute ? string.Empty : (NativeRefusal(statusKey) ?? Text(ConstructionReason(statusKey)));
             if (!IsAuthoringRoute && structuralReason != null && structuralReason != statusKey)
                 status.text += "\n" + Text(ConstructionReason(structuralReason));
             bool showFirstRoom = NeedsFirstRoom && !IsEditing;
@@ -570,7 +594,7 @@ namespace DungeonBuilder.M0
             var renovate = ui.Q<Button>("renovateRoutes");
             renovate.style.display = IsEditing && !IsAuthoringRoute ? DisplayStyle.Flex : DisplayStyle.None;
             renovate.SetEnabled(IsEditing && draft.Durability == DraftDurability.Acknowledged &&
-                DraftSelectedFloor()?.ActivationState == FloorActivationState.Active);
+                (IsNative || DraftSelectedFloor()?.ActivationState == FloorActivationState.Active));
             ui.Q<Button>("discard").SetEnabled(IsEditing);
             ui.Q<Button>("retry").style.display = IsEditing && draft.Durability == DraftDurability.Failed ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q<Button>("move").SetEnabled(IsEditing && (selected != null || selectedRoomId != null || selectedFixedId != null) && draft.Durability != DraftDurability.Unknown);
@@ -600,7 +624,8 @@ namespace DungeonBuilder.M0
             PresentReplayControls();
             PresentAnalysis();
             PresentResearch();
-            if (fineRoomEditor != null) PresentFineRoomEdit();
+            if (EditsFineContents) PresentFineRoomEdit();
+            PresentNativeLimits();
             SetTextSize(textSize);
         }
         private void PresentHud()
@@ -615,7 +640,9 @@ namespace DungeonBuilder.M0
         }
         private void RefreshEconomy()
         {
-            economicPreview = IsEditing ? root.SaveService.PreviewDungeonDraft(root.Save, draft) : null;
+            // With changes of contents in the same native draft, the player reads what all of it costs.
+            economicPreview = !IsEditing ? null : IsNative && fineRoomEditor.Quote != null && fineRoomEditor.IsComplete && !fineRoomEditor.Calculating &&
+                fineRoomEditor.Changes.Count > fineRoomEditor.BuildingSteps.Length ? fineRoomEditor.Quote : root.SaveService.PreviewDungeonDraft(root.Save, draft);
             movementConsequences = null;
             if (economicPreview == null) return;
             var before = root.Save.validatedCanonicalSpatialState;
@@ -687,6 +714,8 @@ namespace DungeonBuilder.M0
             PresentPerformanceSummary();
             PlaceDevelopmentAction();
             PresentComposition();
+            if (EditsFineContents) PresentFineRoomEdit();
+            if (initialized) { PresentNativeLimits(); SetTextSize(textSize); }
             viewportElement.UnregisterCallback<GeometryChangedEvent>(ViewportGeometry);
             viewportElement.RegisterCallback<GeometryChangedEvent>(ViewportGeometry);
         }

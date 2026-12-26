@@ -290,6 +290,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal FloorConstructionProfileSnapshot Profiles { get; }
         internal FloorConstructionResearchSnapshot Research { get; }
+        internal BasicBranchingResearchSnapshot Branching { get; }
         internal string Identity { get; }
 
         internal FineFloorConstructionRules(byte[] profiles, byte[] researchNodes, byte[] researchTables,
@@ -298,10 +299,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var utf8 = new UTF8Encoding(false, true);
             if (profiles == null || researchNodes == null || researchTables == null ||
                 !FloorConstructionProfileSnapshot.TryParse(profiles, production, limits, out var profile) ||
-                !FloorConstructionResearchAuthority.TryParse(utf8.GetString(researchNodes), utf8.GetString(researchTables), limits, out var research))
+                !FloorConstructionResearchAuthority.TryParse(utf8.GetString(researchNodes), utf8.GetString(researchTables), limits, out var research) ||
+                !BasicBranchingResearchAuthority.TryParse(utf8.GetString(researchNodes), utf8.GetString(researchTables), out var branching))
                 throw new ArgumentException(FloorConstructionService.ProfileInvalidReason);
             Profiles = profile;
             Research = research;
+            Branching = branching;
             Identity = SpatialContractSha256.Compute(RunSimulation.RunCheckpointCodec.Bytes(writer =>
             {
                 writer.Write("fine.floor.construction.v1");

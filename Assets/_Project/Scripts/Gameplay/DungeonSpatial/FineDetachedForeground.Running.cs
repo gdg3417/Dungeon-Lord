@@ -64,6 +64,51 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return events;
         }
 
+        /// <summary>What an absence changed, for the player's report.</summary>
+        internal sealed class Absence
+        {
+            internal double ManaEarned { get; set; }
+            internal double ManaAfter { get; set; }
+            internal double ManaCapacity { get; set; }
+            internal bool CapacityReached { get; set; }
+            internal double HealingSpent { get; set; }
+            internal double RepairSpent { get; set; }
+            internal bool ResearchFinished { get; set; }
+        }
+
+        // Nobody played for this long. The dungeon's own time stands still, so no visitor comes and nothing moves. Mana and
+        // research are credited by the rules of the current game, and then empty floors heal and repair once.
+        internal Absence SettleAbsence(long elapsed100ns)
+        {
+            RequireIdle();
+            if (owner != null || elapsed100ns < 0 || !ProcessedThrough.Equals(AcceptedThrough)) throw new InvalidOperationException(Invalid);
+            var next = confirmed.Fork();
+            var runtime = next.Runtime;
+            var grant = new Economy.CanonicalOfflinePassiveManaService(inputs.Passive, passive)
+                .ResolveRecoveryDuration(runtime, inputs.Configuration, elapsed100ns, false);
+            // A purse that is over its limit earns nothing, and that is no reason to refuse the dungeon.
+            if (!grant.CalculationAccepted && !(grant.WalletBefore > grant.Capacity)) throw new InvalidOperationException("fine.foreground.absence_refused");
+            var research = new[] { runtime.researchProgress, runtime.researchBlueprint?.Progress };
+            bool[] pending = research.Select(item => item?.CompletionPending == true).ToArray();
+            foreach (var progress in research)
+            {
+                string reason = DetachedCanonicalWriteAuthority.SettleResearchAbsence(progress, inputs, ClosedThrough.Value, tickWidth, elapsed100ns);
+                if (reason != null) throw new InvalidOperationException(reason);
+            }
+            runtime.structureRuntime.ManaReserve = grant.WalletAfter;
+            // Without a floor nothing is healed or repaired, and a floorless root holds one funding step for each tick at most.
+            if (grant.WalletAfter != grant.WalletBefore && runtime.spatialFloors.Length != 0) next.FundingRevision = checked(next.FundingRevision + 1);
+            double repaired = next.RestorationSpent;
+            Restore(next, next.Clock.ProcessedThrough);
+            confirmed = next;
+            repaired = next.RestorationSpent - repaired;
+            double after = runtime.structureRuntime.ManaReserve;
+            return new Absence {
+                ManaEarned = grant.ActualAwardedMana, ManaAfter = after, ManaCapacity = grant.Capacity, CapacityReached = grant.CapacityLimited,
+                RepairSpent = repaired, HealingSpent = Math.Max(0, grant.WalletAfter - after - repaired),
+                ResearchFinished = research.Where((item, index) => item?.CompletionPending == true && !pending[index]).Any() };
+        }
+
         // What the main thread may show: finished pictures that nothing changes afterwards.
         internal IReadOnlyDictionary<string, FloorObservation> ObserveOccupiedFloors()
         {
@@ -71,7 +116,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var floors = new Dictionary<string, FloorObservation>(StringComparer.Ordinal);
             foreach (var party in confirmed.Expeditions.Values.Where(p => !p.RetiredAt.IsInitialized))
             {
-                string floor = visits[party.FloorOrdinal].Floor;
+                string floor = party.Floor.Floor;
                 floors.Add(floor, FloorObservation.FromConfirmed(this, floor));
             }
             return floors;
@@ -84,7 +129,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool SameSavedState(FineDetachedForeground other)
         {
             if (other == null || current != null || other.current != null || sequence != other.sequence ||
-                visits.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
+                openFloors.Length != 0 && opportunityPredecessor != other.opportunityPredecessor || nativeScheduleSeeded != other.nativeScheduleSeeded ||
                 scheduleProfile != other.scheduleProfile || admitImmediately != other.admitImmediately ||
                 automaticMovement != other.automaticMovement || reversePartyEnumeration != other.reversePartyEnumeration ||
                 !confirmed.Clock.IsConfirmedBoundary || !other.confirmed.Clock.IsConfirmedBoundary ||

@@ -21,7 +21,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static CorridorContentAssignment[] Displaced(DetachedCompleteSaveValidationResult owned,
             DetachedCanonicalSpatialSaveState final, ProductionSpatialContentSnapshot production,
-            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null)
+            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null,
+            Func<SavedSpatialFloor, FloorRouteEdge, CorridorContentAssignment, bool> rebuilt = null)
         {
             var assignments = (source ?? owned.CorridorContent).Assignments;
             var misplaced = assignments.Where(assignment =>
@@ -32,7 +33,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     (value.Classification == RouteClassification.Optional ||
                      trapPermission.HasValue && assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId));
                 if (edge?.ConnectionKind != FloorRouteConnectionKind.PhysicalCorridor ||
-                    !edge.CorridorTiles.Contains(assignment.Tile)) return true;
+                    !edge.CorridorTiles.Contains(assignment.Tile) || rebuilt?.Invoke(floor, edge, assignment) == true) return true;
                 if (assignment.CategoryId != CanonicalSpatialSaveContracts.LootNodeCategoryId) return false;
                 return !OptionalBranchGeometry.TryResolveSourceTile(floor, edge, production.Catalog, out var start) ||
                     !assignment.Tile.Equals(PhaseFiveSaveContracts.TerminalTile(edge, start));
@@ -54,7 +55,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static Projection Project(DetachedCompleteSaveValidationResult owned, DetachedCanonicalSpatialSaveState final,
             StructuralRouteRenovation[] dispositions, ProductionSpatialContentSnapshot production, RunSimulationConfig configuration,
             StructuralContentRemovalPolicySnapshot removalPolicy, CanonicalSpatialSaveWorkloadLimits limits,
-            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null)
+            CorridorTrapPermission? trapPermission = null, CorridorContentAuthority source = null,
+            Func<SavedSpatialFloor, FloorRouteEdge, CorridorContentAssignment, bool> rebuilt = null)
         {
             var result = new Projection
             {
@@ -83,7 +85,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     ReturnedContents = final.LifecycleAndOwnership.ReturnedContents
                 }
             };
-            var displaced = new HashSet<string>(Displaced(owned, final, production, trapPermission, source)
+            var displaced = new HashSet<string>(Displaced(owned, final, production, trapPermission, source, rebuilt)
                 .Select(item => item.AssignmentId), StringComparer.Ordinal);
             foreach (var item in assignments.Values.Where(item => displaced.Contains(item.AssignmentId) &&
                 !decisions.ContainsKey(item.AssignmentId)))

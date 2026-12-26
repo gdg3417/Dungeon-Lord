@@ -76,6 +76,26 @@ def wait_file(path, process):
     raise AssertionError('Timed out waiting for disposable fixture startup')
 
 
+class NativeSaveEvidenceTests(unittest.TestCase):
+    def test_a_native_save_in_evidence_must_be_its_whole_set(self):
+        from test_fine_folder_set import Save
+        with tempfile.TemporaryDirectory() as temporary:
+            campaign = Path(temporary); directory = campaign / 'stage'
+            (directory / 'save').mkdir(parents=True)
+            for name in ('stdout.log', 'started.json', 'child.json', 'exit.json'): (directory / name).write_bytes(b'{}')
+            save = Save(directory / 'save')
+            stage = dict(id='stage', artifacts=['save'])
+            rows = q.evidence(campaign, stage, {})
+            self.assertGreater(len(rows['save']), 9)
+            record = save.store / save.records['fine.record.primary']
+            data = record.read_bytes(); record.unlink()
+            with self.assertRaisesRegex(ValueError, 'Incomplete native save save/save.json: missing record'):
+                q.evidence(campaign, stage, {})
+            record.write_bytes(data); q.evidence(campaign, stage, {})
+            save.path.unlink()
+            with self.assertRaisesRegex(ValueError, 'document is missing'): q.evidence(campaign, stage, {})
+
+
 class SupervisorTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='dlq-test-')

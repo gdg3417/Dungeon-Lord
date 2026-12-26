@@ -162,7 +162,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly int diagonalDistance;
         private readonly int corpsePercent;
         private readonly FineTrapContacts traps;
-        private readonly List<FineTrapOutcome> trapOutcomes = new List<FineTrapOutcome>();
+        // Traps that this party has settled, those without an effect included. The clock tells two traps at one moment apart
+        // by this number. The notes are only for looking at in this process: nothing in play reads them, and no save holds
+        // them, because their number has no limit.
+        private int trapOutcomeCount;
+        private TrapNote trapNotes;
         private readonly Dictionary<string, FineProposalDisposition> proposals =
             new Dictionary<string, FineProposalDisposition>(StringComparer.Ordinal);
         private bool initialContactsEvaluated;
@@ -182,8 +186,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             (long)Distance(request.Dx, request.Dy) *
             (request.Turn == null && sweep.Overlaps(terrain) ? corpsePercent : 100);
         internal FineProposalDisposition LastProposal(string id) => proposals[id];
-        internal int TrapOutcomeCount => trapOutcomes.Count;
-        internal IReadOnlyList<FineTrapOutcome> TrapOutcomes => trapOutcomes.AsReadOnly();
+        internal int TrapOutcomeCount => trapOutcomeCount;
+        internal IReadOnlyList<FineTrapOutcome> TrapOutcomes
+        {
+            get
+            {
+                var notes = new List<FineTrapOutcome>();
+                for (var note = trapNotes; note != null; note = note.Earlier) notes.Add(note.Outcome);
+                notes.Reverse();
+                return notes;
+            }
+        }
         internal FineReachedTrap NextTrapContact => traps?.PeekNext();
         internal long? NextTransitionAt
         {
@@ -196,6 +209,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return due;
             }
         }
+
+        // Something of an adventurer is still going on: a step, or a trap that has to be settled. Monsters do not count.
+        internal bool PartyMoves => traps?.NextDue != null || actors.Values.Any(actor => actor.Pending != null && actor.Definition.Adventurer);
+
+        // The cells that each body holds: where it stands and, during a step, where it goes.
+        internal Dictionary<string, HashSet<FineCell>> Claims() => actors.ToDictionary(pair => pair.Key,
+            pair => new HashSet<FineCell>(pair.Value.Pending?.Reserved ?? pair.Value.Mask.At(pair.Value.Anchor)), StringComparer.Ordinal);
 
         internal long? NextDeadline
         {
@@ -261,7 +281,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 actors.Add(pair.Key, actor);
             }
             corpses.UnionWith(predecessor.corpses);
-            trapOutcomes.AddRange(predecessor.trapOutcomes);
+            trapOutcomeCount = predecessor.trapOutcomeCount;
+            trapNotes = predecessor.trapNotes;
             foreach (var pair in predecessor.proposals) proposals.Add(pair.Key, pair.Value);
             initialContactsEvaluated = predecessor.initialContactsEvaluated;
             revision = predecessor.revision;
@@ -280,7 +301,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             string visit, long elapsed, FineTrapContacts contacts, IEnumerable<ActorDefinition> defenders = null)
         {
             var survivors = actors.Where(pair => pair.Value.Definition.Adventurer).ToArray();
-            if (NextDeadline.HasValue || elapsed < Now || survivors.Length == 0 || anchors.Count != survivors.Length ||
+            if (PartyMoves || elapsed < Now || survivors.Length == 0 || anchors.Count != survivors.Length ||
                 survivors.Any(pair => !anchors.ContainsKey(pair.Key)))
                 throw new InvalidOperationException("fine.motion.unproven_landing");
             var roster = survivors.Select(pair =>
@@ -296,7 +317,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var result = new FineMotion(destination, roster.Concat(defenders ?? Array.Empty<ActorDefinition>()),
                 cardinalDistance, diagonalDistance, corpsePercent, contacts, elapsed);
             foreach (var pair in survivors) result.actors[pair.Key].RoundingDebt = pair.Value.RoundingDebt;
-            result.trapOutcomes.InsertRange(0, trapOutcomes);
+            var landed = result.TrapOutcomes;
+            result.trapOutcomeCount = trapOutcomeCount;
+            result.trapNotes = trapNotes;
+            foreach (var outcome in landed) result.Settle(outcome);
             result.CompletedTransitions = CompletedTransitions;
             result.ReservationChecks = ReservationChecks;
             result.RejectedRequests = RejectedRequests;
@@ -339,13 +363,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             writer.Write(traps != null);
             traps?.WriteCanonicalProjection(writer);
-            writer.Write(trapOutcomes.Count);
-            foreach (var effect in trapOutcomes)
-            {
-                FineTrapContacts.WriteContact(writer, effect.Contact);
-                writer.Write((int)effect.Reason); writer.Write(effect.Damage); writer.Write(effect.HealthBefore);
-                writer.Write(effect.HealthAfter); writer.Write(effect.HeatPressure); writer.Write(effect.At);
-            }
+            writer.Write(trapOutcomeCount);
 
             void Cell(FineCell cell) { writer.Write(cell.X); writer.Write(cell.Y); }
             void Cells(IEnumerable<FineCell> cells)
@@ -358,12 +376,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal static FineMotion RestoreRoot(byte[] bytes, SpatialSerializedInputLimits limits, FineFloorGeometry geometry,
             IReadOnlyDictionary<string, ActorDefinition> profiles, int cardinal, int diagonal, int corpsePercent,
-            IReadOnlyList<FineTrapTrigger> currentTraps, IReadOnlyDictionary<string, FineTrapTrigger> capturedTraps,
-            long trapInterval, double mitigation)
+            IReadOnlyList<FineTrapTrigger> currentTraps, long trapInterval, double mitigation)
         {
             const string invalid = "fine.motion.invalid_root";
             if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes || geometry == null || profiles == null ||
-                capturedTraps == null || trapInterval <= 0) throw new InvalidDataException(invalid);
+                trapInterval <= 0) throw new InvalidDataException(invalid);
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
             long now = NonNegative(), revision = NonNegative();
             bool evaluated = reader.ReadBoolean();
@@ -444,22 +461,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             else if (evaluated || currentTraps != null) throw new InvalidDataException(invalid);
 
-            int outcomes = Count();
-            for (int index = 0; index < outcomes; index++)
-            {
-                var contact = FineTrapContacts.ReadRootContact(reader, limits, capturedTraps, trapInterval, now);
-                int reason = reader.ReadInt32(), damage = reader.ReadInt32(), before = reader.ReadInt32(), after = reader.ReadInt32();
-                int heat = reader.ReadInt32();
-                long at = NonNegative();
-                if (reason < (int)FineTrapResolution.Activated || reason > (int)FineTrapResolution.AlreadyActivated || damage < 0 ||
-                    after < 0 || before < after || at > now ||
-                    (reason == (int)FineTrapResolution.Activated
-                        ? at != contact.Due || before <= 0 || before - after != Math.Min(before, damage) || heat != contact.Trigger.HeatPressure
-                        : damage != 0 || before != after || heat != 0 ||
-                            at != contact.Due && (reason != (int)FineTrapResolution.AlreadyActivated || at != contact.ReachedAt)))
-                    throw new InvalidDataException(invalid);
-                motion.trapOutcomes.Add(new FineTrapOutcome(contact, (FineTrapResolution)reason, damage, before, after, heat, at));
-            }
+            motion.trapOutcomeCount = reader.ReadInt32();
+            if (motion.trapOutcomeCount < 0) throw new InvalidDataException(invalid);
             if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(motion.CanonicalProjection()))
                 throw new InvalidDataException(invalid);
             return motion;
@@ -559,10 +562,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return InspectCommitted();
         }
 
+        // The adventurers, standing still. Monsters may walk meanwhile: the next floor waits for nobody.
+        internal ActorDefinition[] InspectQuietParty()
+        {
+            if (PartyMoves) throw new InvalidOperationException("fine.motion.not_quiet");
+            return InspectCommitted().Where(actor => actor.Adventurer).ToArray();
+        }
+
         // Root capture reads the exact authored definitions, not the committed poses.
         internal ActorDefinition[] InspectDefinitions() => actors.Values.Select(actor => actor.Definition).ToArray();
         internal bool HasContacts => traps != null;
         internal FineTrapTrigger[] ContactTriggers => traps?.Triggers;
+        internal void IgnoreTraps(IEnumerable<string> assignments) => traps.Ignore(assignments);
+        internal IEnumerable<string> IgnoredTraps => traps?.Ignored ?? Array.Empty<string>();
 
         internal ActorDefinition[] InspectCommitted() =>
             actors.Values.Select(actor => new ActorDefinition(actor.Definition.Id, actor.Anchor, actor.Mask,
@@ -758,7 +770,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 () => actors.Values.Where(actor => actor.Definition.Adventurer).Select(actor => actor.Definition.TrapExpertise)
                     .DefaultIfEmpty().Max(), ApplyDamage, canonical);
             Now = expected.Due;
-            trapOutcomes.Add(outcome);
+            Settle(outcome);
             revision = checked(revision + 1);
             return outcome;
         }
@@ -766,7 +778,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void RecordReached(string id, Actor actor, ISet<FineCell> exposure, ISet<FineCell> endpoint)
         {
             if (actor.Definition.Adventurer)
-                traps?.Reach(id, actor.Definition.Visit, actor.Anchor, exposure, endpoint, Now, actor.Health, trapOutcomes);
+                traps?.Reach(id, actor.Definition.Visit, actor.Anchor, exposure, endpoint, Now, actor.Health, Settle);
+        }
+
+        private void Settle(FineTrapOutcome outcome)
+        {
+            trapOutcomeCount = checked(trapOutcomeCount + 1);
+            trapNotes = new TrapNote { Outcome = outcome, Earlier = trapNotes };
+        }
+
+        private sealed class TrapNote
+        {
+            internal FineTrapOutcome Outcome;
+            internal TrapNote Earlier;
         }
 
         internal void Interrupt(string id)

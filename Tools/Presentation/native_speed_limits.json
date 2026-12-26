@@ -1,0 +1,16 @@
+{
+  "Schema": "native_speed_limits",
+  "SchemaVersion": 1,
+  "Approved": "Owner, 2026-12-25. They do not decide the pause after a building change (F12), which is decided in step 12.",
+  "FramesPerSecondAtLeast": 55,
+  "LongestFrameMs": 200,
+  "LongestFrameDuringSaveMs": 150,
+  "UsualBuildingWaitMs": { "typical": 700, "full": 1100 },
+  "LongestWaitMs": 1500,
+  "OpeningMs": 10000,
+  "SavedAfterClosingMs": 1500,
+  "GoneAfterClosingMs": 5000,
+  "WorkingSetMB": 1000,
+  "UsualPercentOfOneCore": 100,
+  "MemoryGrowth": { "MB": 50, "WarmUpMinutes": 5, "Minutes": 30, "AverageOverSeconds": 60 }
+}

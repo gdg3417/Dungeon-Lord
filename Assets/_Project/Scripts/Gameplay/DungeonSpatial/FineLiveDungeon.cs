@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     /// <summary>
-    /// The running native dungeon and its timed saves (design 2026-12-22, section 3). Inactive: nothing in production
-    /// creates one.
+    /// The running native dungeon and its timed saves (design 2026-12-22, section 3). Only the native preview creates one.
     ///
     /// The dungeon thread owns the running dungeon and is the only code that changes a saved value; every change from
     /// elsewhere reaches it as an action. The saver thread builds and writes one save at a time from a complete copy.
@@ -24,12 +24,25 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             internal FineOuterTime At;
             internal IReadOnlyDictionary<string, FineDetachedForeground.FloorObservation> OccupiedFloors;
+            // Where the monsters of empty floors are that still walk back to their posts.
+            internal IReadOnlyDictionary<string, FineCell[]> Walking;
             internal int FinishedRuns;
             // Refreshed less often than the floors: the values panels show, and what a draft is tied to.
             internal SaveData Runtime;
             internal string Layout;
             internal IReadOnlyList<FineNativeRoomContent.Placement> Placements;
+            internal StructuralInvestmentRecord[] Investment;
             internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints;
+            // The latest absence that the player is told about. A new one is a new object.
+            internal AwayReport Away;
+        }
+
+        internal sealed class AwayReport
+        {
+            internal long Seconds;
+            // The PC clock showed an earlier time than before, so nothing could be credited.
+            internal bool ClockMovedBack;
+            internal FineDetachedForeground.Absence Changes;
         }
 
         internal sealed class PlayerAction
@@ -37,7 +50,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal readonly FineNativeBootstrap.PlayerActionKind Kind;
             internal readonly byte[] Journal;
             internal readonly FileDungeonDraftStore Draft;
+            // A start or a claim of research: the rules that change the dungeon, and what they answered.
+            internal Func<SaveData, PlayerResearchActionResult> Research;
+            internal PlayerResearchActionResult ResearchResult { get; private set; }
             private int state, shown;
+
+            internal PlayerResearchActionResult StageResearch(SaveData runtime) => ResearchResult = Research(runtime);
 
             internal PlayerAction(FineNativeBootstrap.PlayerActionKind kind, byte[] journal, FileDungeonDraftStore draft)
             { Kind = kind; Journal = journal; Draft = draft; }
@@ -69,16 +87,40 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal sealed class PreviewRequest
         {
-            internal readonly FineRoomContentIntent Intent;
+            internal readonly DungeonDraftCommand[] Changes;
             private int done;
 
-            internal PreviewRequest(FineRoomContentIntent intent) { Intent = intent; }
+            internal PreviewRequest(DungeonDraftCommand[] changes) { Changes = changes; }
             internal bool Done => Volatile.Read(ref done) != 0;
+            /// <summary>The dungeon after the last change, and what each change costs.</summary>
             internal FineNativeRoomContent.Effect Effect { get; private set; }
+            internal Economy.StructuralEconomyPreview[] Quotes { get; private set; }
+            internal string Reason { get; private set; }
+            /// <summary>What still keeps the draft from being saved, although it could be calculated.</summary>
+            internal string Obstacle { get; private set; }
+
+            internal void Answer(FineNativeRoomContent.Effect[] effects, string reason, string obstacle = null)
+            {
+                Obstacle = obstacle;
+                Effect = effects?[effects.Length - 1]; Quotes = effects?.Select(effect => effect.Quote).ToArray();
+                Reason = reason; Volatile.Write(ref done, 1);
+            }
+        }
+
+        /// <summary>What another action would do now. The rules of the action itself answer, on a copy that is thrown away.</summary>
+        internal sealed class TrialRequest
+        {
+            internal readonly FineNativeBootstrap.PlayerActionKind Kind;
+            internal readonly byte[] Journal;
+            private int done;
+
+            internal TrialRequest(FineNativeBootstrap.PlayerActionKind kind, byte[] journal) { Kind = kind; Journal = journal; }
+            internal bool Done => Volatile.Read(ref done) != 0;
+            internal double Cost { get; private set; }
+            /// <summary>Null when the action is possible.</summary>
             internal string Reason { get; private set; }
 
-            internal void Answer(FineNativeRoomContent.Effect effect, string reason)
-            { Effect = effect; Reason = reason; Volatile.Write(ref done, 1); }
+            internal void Answer(double cost, string reason) { Cost = cost; Reason = reason; Volatile.Write(ref done, 1); }
         }
 
         private sealed class SaveJob
@@ -109,8 +151,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly object gate = new object();
         private readonly List<PlayerAction> actions = new List<PlayerAction>();
         private readonly List<PreviewRequest> previews = new List<PreviewRequest>();
+        private readonly List<TrialRequest> trials = new List<TrialRequest>();
         private SaveJob job;
-        private bool closing, pauseWanted, flushWanted, flushed, retryWanted;
+        private bool closing, quitting, pauseWanted, flushWanted, flushed, retryWanted;
         private volatile Picture picture;
         private int state = (int)State.Running, stop = (int)StopReason.None;
         private long playedThrough, savedThrough; // Dungeon milliseconds: the present, and the last completed save.
@@ -124,6 +167,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineNativeBootstrap.RunningDungeon running;
         private FineAcceptedInputReceipt head;
         private UnixTimePoint wall;
+        // Since when nobody plays, or null while the dungeon plays. Every save made meanwhile carries this time, so the
+        // absence stays open until it is settled, and a crash before the next save settles it at the next start.
+        private UnixTimePoint awayFrom;
+        private AwayReport away;
+        private bool clockReported;
         private double owed, nextSave, nextPanels;
         private bool panelsStale, layoutChanged = true;
         private FineNativeBootstrap.RunningDungeon unknownCopy;
@@ -144,9 +192,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 context.Limits.Serialized, receipt, binding, records);
             head = receipt;
             wall = receipt.Wall;
-            // Finish time an older save still owes, then let visitors start if the dungeon can attract them.
-            running.Advance(running.Core.AcceptedThrough.Milliseconds, () => validated);
-            running.StartVisitors(() => validated);
+            awayFrom = wall;
+            try
+            {
+                // Finish time an older save still owes. Then the time since that save was made.
+                running.Advance(running.Core.AcceptedThrough.Milliseconds, () => validated);
+                ComeBack();
+                var ready = running.Copy();
+                ready.StartVisitors(() => validated);
+                running = ready;
+            }
+            catch (Exception error)
+            {
+                // An event of the game that fails must not lock the player out of the save. The dungeon opens stopped, as if
+                // the event had failed in play: Retry works, and the save can be reset or replaced by the copy.
+                Stop(StopReason.EventFailed, error.ToString());
+            }
             double now = Now();
             lastWatch = now;
             playedThrough = running.PlayedThrough;
@@ -241,9 +302,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>Asks for a player action. It goes ahead of an automatic save, and its state becomes Done only after
         /// the save that contains it is on disk. An action that buys something needs the purchase permission.</summary>
         internal PlayerAction Request(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null, FileDungeonDraftStore draft = null,
-            GateEvaluationInput? permission = null)
+            GateEvaluationInput? permission = null, Func<SaveData, PlayerResearchActionResult> research = null)
         {
-            var action = new PlayerAction(kind, (byte[])journal?.Clone(), draft) { RequestedAt = Now() };
+            var action = new PlayerAction(kind, (byte[])journal?.Clone(), draft) { RequestedAt = Now(), Research = research };
             string refusal = DetachedCanonicalWriteAuthority.FineActionRefusal(kind, journal, permission);
             if (refusal != null) { action.Answer(ActionState.Refused, Now(), refusal); return action; }
             lock (gate)
@@ -254,10 +315,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return action;
         }
 
-        /// <summary>What a room edit would do now. Nothing is changed or saved.</summary>
-        internal PreviewRequest Preview(FineRoomContentIntent intent)
+        /// <summary>Nobody has to wait for this action any longer: it was refused, it was not saved, or it is saved and
+        /// shown. A dungeon that stopped with an action unanswered settles it with Retry, so that one is still open.</summary>
+        internal bool Settled(PlayerAction action) => action.State switch
         {
-            var request = new PreviewRequest(intent.Copy());
+            ActionState.Refused => true,
+            ActionState.NotSaved => true,
+            // The save is on disk. A dungeon that no longer runs may never publish another picture.
+            ActionState.Done => action.Shown || Status == State.Stopped || Status == State.Closed,
+            _ => Status == State.Closed
+        };
+
+        /// <summary>What these room changes would do now, one after another. Nothing is changed or saved.</summary>
+        internal PreviewRequest Preview(params FineRoomContentIntent[] changes) =>
+            Preview(changes?.Select((change, index) => change.Command(index + 1L)).ToArray());
+
+        /// <summary>The same for a whole draft, building included.</summary>
+        internal PreviewRequest Preview(DungeonDraftCommand[] changes)
+        {
+            if (changes == null || changes.Length == 0) throw new ArgumentException(TransactionalDungeonDraft.InvalidReason);
+            var request = new PreviewRequest(changes.Select(change => change.Copy()).ToArray());
             lock (gate)
             {
                 if (closing) request.Answer(null, FineLiveReason.Stopped);
@@ -266,9 +343,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return request;
         }
 
+        /// <summary>Whether an action is possible now, and what it costs. Nothing is changed or saved.</summary>
+        internal TrialRequest Try(FineNativeBootstrap.PlayerActionKind kind, byte[] journal = null)
+        {
+            var request = new TrialRequest(kind, (byte[])journal?.Clone());
+            lock (gate)
+            {
+                if (closing) request.Answer(0, FineLiveReason.Stopped);
+                else { trials.Add(request); Monitor.PulseAll(gate); }
+            }
+            return request;
+        }
+
         /// <summary>Stops play and saves now. Waits for the save, up to the configured limit. True when everything is
         /// saved.</summary>
-        internal bool Pause() => Flush(settings.PauseWaitSeconds);
+        internal bool Pause() => Flush(settings.PauseWaitSeconds, false);
 
         internal void Resume()
         {
@@ -281,10 +370,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             lock (gate) { retryWanted = true; Monitor.PulseAll(gate); }
         }
 
-        /// <summary>Saves now and ends both threads. True when everything is saved.</summary>
+        /// <summary>Saves now and ends both threads. A dungeon that had stopped finishes a save that is still open and tries
+        /// once more. True when everything is saved.</summary>
         internal bool Close()
         {
-            bool saved = Flush(settings.QuitWaitSeconds);
+            bool saved = Flush(settings.QuitWaitSeconds, true);
             Dispose();
             return saved;
         }
@@ -309,16 +399,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         { if (change == UnityEditor.PlayModeStateChange.ExitingPlayMode) Dispose(); }
 #endif
 
-        private bool Flush(int seconds)
+        private bool Flush(int seconds, bool quit)
         {
             lock (gate)
             {
                 if (closing) return false;
                 pauseWanted = flushWanted = true;
+                quitting = quit;
                 flushed = false;
                 Monitor.PulseAll(gate);
                 double until = Now() + seconds;
-                while (flushWanted && Now() < until && Stopped == StopReason.None && dungeonThread.IsAlive) Monitor.Wait(gate, 20);
+                while (flushWanted && Now() < until && dungeonThread.IsAlive && saverThread.IsAlive &&
+                    (Stopped == StopReason.None || quit && Stopped != StopReason.ThreadFailed)) Monitor.Wait(gate, 20);
                 return flushed;
             }
         }
@@ -335,33 +427,48 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     List<PlayerAction> batch = null;
                     List<PreviewRequest> asked = null;
+                    List<TrialRequest> tried = null;
                     try
                     {
                         Interlocked.Increment(ref dungeonBeats);
-                        bool pause, flush, retry;
+                        bool pause, flush, retry, quit;
                         lock (gate)
                         {
                             if (closing) break;
                             if (actions.Count > 0) { batch = new List<PlayerAction>(actions); actions.Clear(); }
                             if (previews.Count > 0) { asked = new List<PreviewRequest>(previews); previews.Clear(); }
+                            if (trials.Count > 0) { tried = new List<TrialRequest>(trials); trials.Clear(); }
                             pause = pauseWanted; flush = flushWanted; retry = retryWanted; retryWanted = false;
+                            quit = flush && quitting;
                         }
                         double now = Now();
+                        if (pause && awayFrom == null) awayFrom = NextWall();
                         CollectAutomaticSave();
-                        if (retry && Stopped != StopReason.None)
+                        if ((retry || quit) && Stopped != StopReason.None)
                         {
                             // Whoever asked before play stopped gets an answer first. What they saw may change now.
                             batch?.ForEach(Refuse);
                             asked?.ForEach(request => request.Answer(null, FineLiveReason.Stopped));
-                            TryAgain();
+                            tried?.ForEach(request => request.Answer(0, FineLiveReason.Stopped));
+                            try { TryAgain(); }
+                            finally { if (quit) Flushed(Stopped == StopReason.None); }
                             last = Now();
                             continue;
                         }
+                        // The player is back. What they ask for now is answered by the dungeon as it is after the absence.
+                        if (!pause && awayFrom != null && Stopped == StopReason.None)
+                        {
+                            ComeBack();
+                            Publish(now, true);
+                        }
                         asked?.ForEach(Answer);
+                        tried?.ForEach(Answer);
                         if (Stopped != StopReason.None)
                         {
                             batch?.ForEach(Refuse);
                             last = now;
+                            // Nobody waits for a pause of a dungeon that has stopped. Only closing it tries once more.
+                            lock (gate) if (flushWanted && !quitting) { flushed = flushWanted = false; Monitor.PulseAll(gate); }
                             Rest(20);
                             continue;
                         }
@@ -403,6 +510,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         // Something no rule expects. Play stops, everyone who waits gets an answer, and Retry still works.
                         Stop(StopReason.EventFailed, error.ToString());
                         Abandon(batch, asked);
+                        tried?.ForEach(request => { if (!request.Done) request.Answer(0, FineLiveReason.Stopped); });
                         panelsStale = true;
                         Rest(20);
                     }
@@ -415,6 +523,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     actions.ForEach(Refuse); actions.Clear();
                     previews.ForEach(request => request.Answer(null, FineLiveReason.Stopped)); previews.Clear();
+                    trials.ForEach(request => request.Answer(0, FineLiveReason.Stopped)); trials.Clear();
                 }
             }
         }
@@ -433,7 +542,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void Rest(int milliseconds)
         {
             lock (gate)
-                if (!closing && actions.Count == 0 && previews.Count == 0 && !retryWanted && !flushWanted) Monitor.Wait(gate, milliseconds);
+                if (!closing && actions.Count == 0 && previews.Count == 0 && trials.Count == 0 && !retryWanted && !flushWanted) Monitor.Wait(gate, milliseconds);
         }
 
         private DetachedCompleteSaveValidationResult ValidateNow() => Validate(running);
@@ -443,8 +552,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private void Answer(PreviewRequest request)
         {
-            try { request.Answer(running.PreviewRoomContent(request.Intent), null); }
+            try { var effects = running.PreviewDraft(request.Changes, out string obstacle); request.Answer(effects, null, obstacle); }
             catch (Exception error) when (IsRefusal(error)) { request.Answer(null, error.Message); }
+        }
+
+        private void Answer(TrialRequest request)
+        {
+            try
+            {
+                var trial = running.Copy();
+                double Mana() => trial.Core.CaptureNativeRuntime().structureRuntime.ManaReserve;
+                double before = Mana();
+                trial.Apply(request.Kind, request.Journal, () => Validate(running));
+                request.Answer(before - Mana(), null);
+            }
+            catch (Exception error) when (IsRefusal(error))
+            { request.Answer(error.Data[FineNativeBootstrap.CostKey] as double? ?? 0, error.Message); }
         }
 
         private static bool IsRefusal(Exception error) => error is InvalidDataException || error is InvalidOperationException ||
@@ -465,7 +588,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var trial = before.Copy();
                 try
                 {
-                    trial.Apply(action.Kind, action.Journal, () => Validate(before));
+                    trial.Apply(action.Kind, action.Journal, () => Validate(before), action.Research == null ? null : action.StageResearch);
                     action.AppliedAt = trial.PlayedThrough;
                     action.AppliedAfter = head.Candidate;
                     next = trial;
@@ -508,6 +631,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var action in applied) action.Answer(result, now);
         }
 
+        // The time since `awayFrom` passes for mana and research, on a copy that is adopted when all of it worked. The next
+        // save holds the result together with its own wall time, so nothing is credited twice and nothing is lost.
+        private void ComeBack()
+        {
+            var since = Later(awayFrom, wall);
+            var now = ReadClock();
+            long elapsed = now == null || now.CompareTo(since) < 0 ? 0 : now.Elapsed100nsSince(since);
+            bool back = now != null && since.CompareTo(now.Add100ns(clock.ClockSkewThresholdSeconds * UnixTimePoint.UnitsPerSecond)) > 0;
+            var next = running.Copy();
+            // An event that failed before may have left a part of a moment to finish.
+            next.Advance(next.Core.AcceptedThrough.Milliseconds, () => Validate(next));
+            var changes = next.Core.SettleAbsence(elapsed);
+            running = next;
+            if (elapsed > 0) wall = now;
+            awayFrom = null;
+            // A wrong clock is reported once, not at every change of the window.
+            bool tell = back && !clockReported;
+            clockReported |= back;
+            if (tell || elapsed >= settings.AwayMessageSeconds * UnixTimePoint.UnitsPerSecond)
+                away = new AwayReport { Seconds = elapsed / UnixTimePoint.UnitsPerSecond, ClockMovedBack = back, Changes = changes };
+        }
+
+        private void Flushed(bool saved)
+        {
+            lock (gate) { flushed = saved; flushWanted = false; Monitor.PulseAll(gate); }
+        }
+
         // Pause and quit: play stops, and everything up to now is saved.
         private void SaveAndPause()
         {
@@ -520,7 +670,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             finally
             {
                 Interlocked.CompareExchange(ref state, (int)State.Paused, (int)State.Running); // A closed dungeon stays closed.
-                lock (gate) { flushed = saved; flushWanted = false; Monitor.PulseAll(gate); }
+                // When the game ends and the dungeon stopped only now, the loop tries once more.
+                bool again;
+                lock (gate) again = quitting && !saved && Stopped != StopReason.None;
+                if (!again) Flushed(saved);
             }
         }
 
@@ -533,7 +686,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var settled = RunJob(new SaveJob { SettleOnly = true });
             if (settled.Outcome == TimedSaveOutcome.Unknown) return;
             head = writer.Head;
-            wall = head.Wall;
+            wall = Later(wall, head.Wall);
             if (unknownCopy != null)
             {
                 var copy = unknownCopy; var waiting = unknownActions;
@@ -613,7 +766,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (finished.Outcome == TimedSaveOutcome.Done)
             {
                 head = finished.Saved.Receipt;
-                wall = finished.Wall;
+                wall = Later(wall, finished.Wall);
                 Interlocked.Exchange(ref savedThrough, finished.Saved.Receipt.Closed);
                 if (finished.Automatic) AutomaticSaves++;
                 nextSave = Math.Max(nextSave, finished.CopiedAt + Interval());
@@ -626,13 +779,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private int Interval() => settings.SaveIntervalSeconds(running.Core.ActiveFloorCount);
 
-        // The later of the last saved wall time and now. A clock that moved back, or cannot be read, blocks nothing.
+        // The later of the last saved wall time and now, or since when nobody plays. A clock that moved back, or cannot be
+        // read, blocks nothing.
         private UnixTimePoint NextWall()
         {
-            UnixTimePoint now = null;
-            try { now = clock.CaptureUtc(); }
-            catch (Exception error) when (IsRefusal(error)) { }
-            return now == null || now.Seconds <= 0 || now.CompareTo(wall) < 0 ? wall : now;
+            var now = awayFrom ?? ReadClock();
+            return now == null ? wall : Later(now, wall);
+        }
+
+        // An absence that was credited never becomes open again, whatever is saved or read afterwards.
+        private static UnixTimePoint Later(UnixTimePoint one, UnixTimePoint other) => one.CompareTo(other) < 0 ? other : one;
+
+        private UnixTimePoint ReadClock()
+        {
+            try { var now = clock.CaptureUtc(); return now.Seconds <= 0 ? null : now; }
+            catch (Exception error) when (IsRefusal(error)) { return null; }
         }
 
         private void Publish(double now, bool panels)
@@ -640,12 +801,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var before = picture;
             var next = new Picture {
                 At = running.Core.ProcessedThrough, OccupiedFloors = running.Core.ObserveOccupiedFloors(),
+                Walking = running.Core.ObserveMonstersOnTheirWay(),
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
-                Placements = before?.Placements, Footprints = before?.Footprints
+                Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away
             };
             if (panels)
             {
-                next.Runtime = running.Core.CaptureNativeRuntime();
+                next.Runtime = running.Core.DescribeNativeVisits(running.Core.CaptureNativeRuntime());
+                // The screens read monster health and trap condition where every save shows them.
+                next.Runtime.monsterContinuity = running.Core.NativeContinuity;
+                next.Runtime.trapApparatus = running.Core.NativeApparatus;
                 nextPanels = now + settings.PanelRefreshMilliseconds / 1000.0;
                 panelsStale = false;
             }
@@ -653,6 +818,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 next.Layout = running.Layout();
                 next.Placements = running.Placements;
+                next.Investment = running.Investment;
                 next.Footprints = running.Footprints;
                 layoutChanged = false;
             }

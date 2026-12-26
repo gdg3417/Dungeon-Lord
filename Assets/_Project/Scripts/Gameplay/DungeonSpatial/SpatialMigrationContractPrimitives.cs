@@ -25,6 +25,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             MaximumCollectionRecords = maximumCollectionRecords;
             MaximumStringCharacters = maximumStringCharacters;
             MaximumDiagnostics = maximumDiagnostics;
+            ExactNumbers = false;
+        }
+
+        private SpatialSerializedInputLimits(SpatialSerializedInputLimits limits, bool exactNumbers)
+        {
+            this = limits;
+            ExactNumbers = exactNumbers;
         }
 
         public int MaximumInputBytes { get; }
@@ -33,6 +40,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // Includes every decoded property name and string value, measured in UTF-16 code units.
         public int MaximumStringCharacters { get; }
         public int MaximumDiagnostics { get; }
+        // Native saves only: every decimal number has the form of SaveNumber. The current game's saves keep the text that
+        // Unity and .NET give them.
+        internal bool ExactNumbers { get; }
+        internal SpatialSerializedInputLimits WithExactNumbers() => new SpatialSerializedInputLimits(this, true);
+        internal static SpatialSerializedInputLimits Unbounded(bool exactNumbers) => new SpatialSerializedInputLimits(
+            new SpatialSerializedInputLimits(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, 64), exactNumbers);
         public bool IsValid => MaximumInputBytes > 0 && MaximumParsedNodes > 0 &&
             MaximumCollectionRecords >= 0 && MaximumStringCharacters >= 0 && MaximumDiagnostics > 0;
     }
@@ -144,6 +157,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.limits = limits;
         }
 
+        internal bool ExactNumbers => limits.ExactNumbers;
         internal bool TryNode() => TryAdd(ref nodes, 1, limits.MaximumParsedNodes);
         internal bool TryRecord() => TryAdd(ref records, 1, limits.MaximumCollectionRecords);
         internal bool TryString(int utf16Units) => TryAdd(ref stringCharacters, utf16Units,
@@ -191,6 +205,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             builder.Append(value);
         }
 
+        internal void Number(double value) => Token(ContractJson.NumberText(value, budget.ExactNumbers));
+
+        // A number that was read from a text, or that Unity wrote.
+        internal void NumberToken(string text) => Token(budget.ExactNumbers ? SaveNumber.Canonical(text) : text);
+
         internal void String(string value)
         {
             if (value == null) value = string.Empty;
@@ -225,6 +244,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal ContractJsonKind Kind;
         internal string Text;
+        // From a native save: its decimal numbers have the form of SaveNumber.
+        internal bool ExactNumbers;
         internal List<KeyValuePair<string, ContractJsonNode>> Fields;
         internal List<ContractJsonNode> Items;
     }
@@ -234,6 +255,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
         internal static byte[] Bytes(string text) => Utf8.GetBytes(text);
+
+        internal static string NumberText(double value, bool exact) =>
+            exact ? SaveNumber.Write(value) : value.ToString("R", CultureInfo.InvariantCulture);
+
+        internal static bool Double(ContractJsonNode node, out double value)
+        {
+            value = 0;
+            return node?.Kind == ContractJsonKind.Number && (node.ExactNumbers
+                ? SaveNumber.TryRead(node.Text, out value) && SaveNumber.Write(value) == node.Text
+                : double.TryParse(node.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) &&
+                    !double.IsNaN(value) && !double.IsInfinity(value));
+        }
 
         internal static void AppendEscapedString(StringBuilder builder, string value)
         {
@@ -440,7 +473,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (position >= source.Length) Fail(SpatialContractIssue.MalformedJson);
                 char current = source[position];
                 if (current == '{')
-                { position++; return new ContractJsonNode { Kind = ContractJsonKind.Object,
+                { position++; return new ContractJsonNode { Kind = ContractJsonKind.Object, ExactNumbers = budget.ExactNumbers,
                     Fields = new List<KeyValuePair<string, ContractJsonNode>>() }; }
                 if (current == '[')
                 { position++; return new ContractJsonNode { Kind = ContractJsonKind.Array,
@@ -474,7 +507,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (position >= source.Length || !char.IsDigit(source[position])) Fail(SpatialContractIssue.MalformedJson);
                     while (position < source.Length && char.IsDigit(source[position])) position++;
                 }
-                return new ContractJsonNode { Kind = ContractJsonKind.Number,
+                return new ContractJsonNode { Kind = ContractJsonKind.Number, ExactNumbers = budget.ExactNumbers,
                     Text = source.Substring(start, position - start) };
             }
 

@@ -156,7 +156,7 @@ Sections 2 to 7 list 98 items: 95 done, 1 pending, 2 deferred, none missing.
 | Quarantine clearing | Rev 3, 5.3 | Superseded 2026-12-22, as above | | |
 | Storage tool: protected owner set, one retirement unit, folder-set dependency | Rev 2, 10.5 | Done | `development_storage.py` | Tool `test_native_save_retires_only_as_its_whole_folder_set`, `test_incomplete_native_set_blocks_its_target`, `test_owner_save_folder_set_is_always_protected`, `test_native_dependency_is_pinned_by_its_folder_set_identity` |
 | UAT rules for native saves | Rev 2, 10.5 | Done | UAT document | |
-| Supervisor evidence copies the whole set | Rev 2, 10.5 | Deferred to activation PR 2. The supervisor copies no save today; the UAT rules already apply | | |
+| Supervisor evidence copies the whole set | Rev 2, 10.5 | Done in activation PR 2, step 6. The supervisor checks every native save in its evidence as a whole set, and `fine_folder_set.py copy` copies a set and checks it before and after | `fine_folder_set.py`, `qualification_supervisor.py` | Tool classes `FolderSetTests`, `NativeSaveEvidenceTests` |
 | Other scripts that name the save | Rev 2, 10.5 | Done. None copies or reads a native save | | |
 | Registry and decision log | Rev 2, 12.2 | Done | Both documents | |
 
@@ -238,7 +238,7 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | **A4.** The game opens, creates and runs a native save, and its real screens show the running dungeon | Activation plan; owner |
 | **A4 gets its own independent review** before the switch-over | Owner, 2026-12-22 |
 | **A5.** Measurements in a Windows build, limits approved by the owner, then pass or fail tests. Includes the check that a Windows build writes the same save bytes | Activation plan; Rev 2, 4.5 |
-| **Research** works: start, change and claim. The second floor depends on it | Owner, 2026-12-22 |
+| **Research** works: start, change and claim. A claim also updates the first-session goal, as today. **Corrected 2026-12-23:** research does not open the second floor. Building it needs `ac_100` and side branches need `ac_300`, and no project in `research_projects.json` grants either | Owner, 2026-12-22 and 2026-12-23 |
 | **Monster upgrades** work | Owner, 2026-12-22 |
 | **Renovation** works: moving, adding and removing rooms and corridors, with undo. More than one room per floor changes the record limits, which must be derived again | Owner, 2026-12-22 |
 | **Closing a floor** works | Owner, 2026-12-22 |
@@ -258,3 +258,295 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | The shared recovery-evidence probe, and the wiring of the folder-set deletion | Owner, 2026-12-21 |
 | The supervisor's evidence copies the whole save set | Rev 2, 10.5 |
 | The Windows shutdown hang, and owner play testing with a forced crash. F12 is decided there: adventurers freeze during an action save | Carried |
+
+**Progress after step 3 (2026-12-23), native preview only.** The normal game still cannot start native play (`NativeStartIsOnlyPossibleInThePreview`). A row is finished only when it holds for all of section 11, so this list names what works so far.
+
+| Item | Works in the preview | Still open |
+| --- | --- | --- |
+| A4 | Create, open and run a native save. The real screens show it (`NativePreviewSceneTests`) | Everything that later steps add to the screens |
+| F8 | First room and room content go through the running dungeon, with several changes in one draft | Research, upgrades, renovation, floors |
+| F11 | Refusals of step 3 have player text, with general messages for unknown codes | Texts of later steps |
+| N4, N5 | Done, for these actions and for a start that fails | Actions of later steps |
+| Leaving the game, a failed start, an error | The dungeon closes first, then its save | The Windows shutdown and forced crash play test |
+| Real pause and quit events | Connected | F7, time away |
+| Several changes in one draft | Done for room content | Changes on two floors |
+
+**Test results of step 3**, code commit `1b02f9d8`. These are step tests, not merge evidence.
+
+- Full EditMode run: 3215 passed, 1 skipped (it applies only outside Windows), 1 failed. The campaign verdict stays FAILED.
+- The failed test is `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle`: Windows denied replacing a file that was written a moment before. Its whole class then passed five times out of five. `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` had the same message once in an earlier run. The code was not changed in PR 2, and about 12,800 such replacements in a separate probe were never refused. The cause is not proven. A running dungeon already tries a failed save again (`timed_save.json`: `ActionSaveAttempts`, `ActionRetryMilliseconds`, `SaveRetrySeconds`). **Open for step 5:** the file steps outside a running dungeon, such as opening, backup and reset, need the same tolerance or a clear message.
+- PlayMode: 4538 of 4664 passed in one run on an earlier state of step 3, and 2 were skipped. Of the 124 failures, 118 needed the official runner and passed there on `1b02f9d8`. The other 6 passed after their corrections.
+
+**Progress after step 3b (2026-12-23), native preview only.** The owner played Preview 1 and could not place a second monster, a second loot node or a trap.
+
+- **Cause:** mana only. A new dungeon had 40, a Goblin and a Hidden Cache cost 30, and 6 stay in reserve for healing. With enough mana, two monsters and two loot nodes go into one draft, every kind of trap can be placed, and a later edit adds more. No placement failed for another reason (`NativePreviewSceneTests`).
+- A new preview dungeon starts with 300 mana (`native_preview.json`, `StartingMana`). The shared price file and the normal game are unchanged.
+- The edit screen marks what cannot be afforded before it is placed, with the price, the usable mana and the amount held back. Every refused placement gives a reason from the string table.
+- Pictures in a native room are fitted to the cells they occupy. Before, a picture could be larger than its cells and cover the wall. The position was right.
+- **Fault found in Preview 1:** after a real mouse click on the X of the window, the window went away but the program kept running. Everything had been saved. Unity quit while Windows was still handling the click, and its last message was lost. The preview now ends one frame later (`NativePreviewQuit`). **Open for step 12:** the normal game uses the same Unity version and was not tested for this. It was not changed.
+- **Mana for each visit** with one Goblin and one Hidden Cache, visits 1 to 7: the current game loses 4.62, native play loses 4.89. The rules and prices are the same code. Fight mana is counted for each hit, and adventurers who move one by one hit a little differently. No balance was changed. Step 11 makes the full comparison.
+
+**Progress after step 4 (2026-12-23).** Written design and throwaway trial only: [Renovation-And-Occupied-Building-Design-2026-12-23.md](Renovation-And-Occupied-Building-Design-2026-12-23.md). No renovation code exists in the game. Review 1 and the owner's decision D2 come before step 8.
+
+- Completely full floors of 60 and 80 tiles work. One party's record then reached 225,453 bytes, 69% of its limit.
+- **Finding, to be fixed in step 8:** a party's record keeps a note for every step over a trap that it has already used (`FineTrapContacts.Reach`, `AlreadyActivated`). Nothing limits their number. The normal game cannot reach this.
+- With compact explored areas and without those notes, the largest record in play was 41,595 bytes, 13%.
+- Building while adventurers are inside worked in the trial. The estimate stays at 4 to 6 hours.
+
+**Record of "Access is denied" failures.** Every new one is added here with test, file and time.
+
+| Test | File | Time | Afterwards |
+| --- | --- | --- | --- |
+| `WindowsExistingIdenticalQuarantineCollapsesThroughOneReplacement` | Not recorded by the test | 2026-12-23, PlayMode run of step 3 | Passed twice |
+| `WindowsNonReplacingMoveRejectsExistingDestinationAndReleasesSourceHandle` | `source.tmp` to `destination.tmp`, `WindowsSpatialMigrationFileSystem.Move` | 2026-12-23 16:02:48 UTC, full EditMode run | Its class passed five times out of five |
+| `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne` | The safety copy in the folder `.opened-backup`, its document or its receipt (the test did not record which of the two), `WindowsSpatialMigrationFileSystem.Move`, replace | 2026-12-25, between 12:40:31 and 12:40:44 UTC, PlayMode run `s10play` of the number form | Passed on both reruns. The game tries such a refusal again, also for the safety copy. The test did not, and now works like the game |
+
+None happened in the tests of steps 3b to 9b. The third one happened in step 10. In the game the retry of step 5 covers the safety copy too: `NativePlay` switches it on before the copy is made (`AccessAttempts`), and a copy that stays refused only leaves a line in the log. The test called the copy directly, without the retry. `H1FineARefusedBackupNeverHarmsTheSaveOrStopsTheDungeon` now proves it with files that Windows really holds: after a moment the copy is made, and if it never ends the dungeon plays and saves on, the older copy still opens and the next start makes the copy. The new test `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` causes this refusal on purpose, with a file that it holds itself. Those are not failures and are not listed.
+
+One related refusal of another kind, a sharing violation (Windows error 32), happened on 2026-12-23 at 21:28:50 UTC in the first version of that same test. The file was `active.json` in the test's own folder, just written. Another program had it open when the test itself wanted to hold it. The game code was not involved. The test now waits for the file.
+
+**Added on 2026-12-23: items from the final review**
+
+| Item | Source |
+| --- | --- |
+| Compare things that happen by themselves too: passive mana, research time, monster and trap recovery, and time away | Final review |
+| Close the dungeon and its save on every way out, including a failed start and an error | Final review |
+| Show a separate message when Windows denies access to the save | Final review |
+| The cleanup of a full record folder also keeps the previous save | Final review |
+| `ProductionSpatialContentRecoveryTests.JournaledInterruptions_RecoverTheExactDeterministicCompleteSet` records why it failed | Final review |
+| The eight `Gd66GameRootBootIntegrationTests` cases for building and demolition run again before renovation is rebuilt | Final review |
+| The decision log records that the full suite replaced the separate impacted stage for the final PR 1 tests | Final review |
+
+**Added on 2026-12-23: losses found while planning.** Today's game can do these, native play cannot yet.
+
+| Item | Source |
+| --- | --- |
+| Building stays possible while adventurers are inside a floor. They keep the old floor, new visitors see the new one. Native play refuses it today (`fine.foreground.construction_occupied`) | Owner decision D1, 2026-12-23; Phase 7 Decisions 57 and 63 |
+| Recruiting a monster at a higher level | Plan |
+| Retiring a monster or a trap for good, with today's refund. Replacing a monster gives the refund too | Plan |
+| Several changes in one draft, saved or discarded together | Plan |
+| Several rooms in the first layout of the second floor | Plan |
+| Moving content directly to another floor stays one action. One save can hold changes on both floors | Owner, 2026-12-23 |
+| The older screen's information works on a new dungeon in development builds, or each item is listed for the owner's decision: First Dungeon Contract, next steps, run recommendations, Spoils Ledger, adventurer interest and party previews | Owner, 2026-12-23; Phase 7A0 Decisions 72 and 73 |
+
+**Added on 2026-12-23: owner corrections of the plan**
+
+| Item | Source |
+| --- | --- |
+| A test unlock for `ac_100` and `ac_300`, only in preview and development builds and never in a release build. The real permit research stays in the Architecture milestone (DL-GAME-031) | Owner, 2026-12-23 |
+| Before the switch-over, a table of every test that depends on the old save system or the old screens: still valid, moved, or replaced by which test. No test is deleted or skipped silently. The table also says what happens to the old code | Owner, 2026-12-23 |
+| A balance comparison: the same dungeon and the same simulated time, old against new, for mana, Heat, visitors, deaths and loot. No tuning changes without owner approval | Owner, 2026-12-23 |
+
+**Added on 2026-12-23: Review 1** ([full text](PR_291_Review_1_Design_2026-12-23.md)). Result: approved with corrections. The reviewer could not confirm High effort: that session showed only a number without a scale. Every correction was checked in the code and is right.
+
+| Item | Required in |
+| --- | --- |
+| C1 to C9 as written in the [design, version 2](Renovation-And-Occupied-Building-Design-2026-12-23.md). **None may be left out** | Step 8. The upgrade rule C3 already in step 7 |
+| Tests of C10: exact health for every case of damage with two floor plans; a full visit with and without changes by the player; a trap that was moved to another tile, moved inside its tile, and stored; a very long stay; the reader refuses every form that C6, 5.4 and 5.5 forbid | Step 8 |
+| Tests of C10: closing and reopening a floor with a party inside, and with a party on its way down | Step 9 |
+| Test of C10: the upgrade of a dead monster on the next floor is refused | Step 7, again in step 8 |
+| C11: wrong numbers and statements in the design | Done in version 2 |
+| **C12, open:** one lock for the whole dungeon or one for each floor. Decided in the design for five floors, not in PR 2 | Five-floor design |
+| Point 8: no private copies of shared knowledge after an exchange. Point 9: no map after a retreat has started. Both with the three rules of section 4 of the review (design 5.4 and 5.5) | Step 8 |
+| Explored areas in the compact form (owner decision D2, option A) | Step 8 |
+| **Upgrading a monster on the empty floor 2 while a party is on floor 1** is refused with `combat.monsterology.captured_obligation`. I checked it: before step 8 the dungeon would not stop, but the party would meet a stronger monster than at its entry. That breaks D1, and the current game refuses it. So the rule of C3 moves to step 7 | Step 7 |
+
+**Added on 2026-12-23: losses in fights and visits.** Found by the owner in Preview 1b (L1) and by [comparing the code](Fight-And-Visit-Comparison-2026-12-23.md) (L2 to L11). The plan had marked this part as working. That was wrong.
+
+| Item | Required in |
+| --- | --- |
+| **L1. Monsters walk** to adventurers they noticed in their own room, strike, and walk back to their post. They never leave the room and never follow a retreating party (owner, 2026-12-23; Phase 7A0 Decision 52; DL-GAME-042). [Design](Monster-Movement-Design-2026-12-23.md) | Step 8 |
+| L2. A party can choose to skip a side branch | Step 9 |
+| L3. Loot on the way is not left behind | **Step 8** (moved by Review 2). Step 11 counts what still stays behind |
+| L4. A trap that nobody touched does not prevent success, nor that later visitors learn about the floor | Step 8, with C4 |
+| L5. Each death costs 20% of the loot and adds 0.75 Heat | Step 7 |
+| L6. The loot bonus also counts when the party carries the loot out | Step 7 |
+| L7. The report holds attraction, interest forecast, demand and feedback tags | Step 7 |
+| L8. Trap damage depends on what the party reached in the room | Step 11, owner decides |
+| L9. A used-up trap has no effect and stops nobody | Step 8 for traps that are gone, step 11 for used ones |
+| L10. Mages and rangers reach 4 tiles, not 15 feet | Step 11, owner decides |
+| L11. Allies do not block a ranger's shot | Step 11, owner decides |
+| **L12. A monster that nobody can reach** does not hold the party forever. It is passed without credit | Step 7, with A1 rule 2 |
+| L13. Heat, a crisis and mana decide whether a room is cleared | **Not carried over** (owner, 2026-12-23) |
+| L14. Reached loot adds its Heat | Step 7, with L5 |
+| L15. The report holds the effects of the planned and of the cleared rooms | Step 7, with L7 |
+| **L19. A room is added automatically,** at the end or between two others (owner, 2026-12-24) | Step 9b |
+| **L20. A trap goes directly from a changed hallway to another allowed place** (owner, 2026-12-24) | Step 9b |
+| **L21. A monster is dragged to its new place.** Selecting it and tapping the place keeps working (owner, 2026-12-24) | Step 9b |
+| **L22. Adventurers who see the way on take it,** also when the hallway leads back toward the entrance (found in step 9b) | Step 9b |
+| **L25. The result of a visit always fits its record** (found in step 10). With both floors full the largest result was bigger than its limit, and the save would have been refused | Step 10, limits raised (owner, 2026-12-25) |
+| A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
+| The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |
+
+**Added on 2026-12-23: Review 2** ([full text](PR_291_Review_2_Connection_And_Movement_2026-12-23.md), SHA-256 `bc24adf7c37056d951a5669072ce07914c7ffa6536ebb10ce698b7f482e85d3d`). Result: all three parts approved with corrections. The reviewer could not fully confirm High effort: the session setting says `high`, but the session also shows a number without a scale. Every correction was checked in the code and is right.
+
+| Item | Required in |
+| --- | --- |
+| **A1, rule 1.** After every change of the content, a body of adventurer size must be able to walk from the entrance through each required room to the exit, with all loot nodes in place. With the monsters at their posts it must be able to stand completely inside each room. Otherwise the change is refused with its own text | Step 6, first, as its own commit |
+| **A1, rule 2, with L12.** Every visit ends: a fight at its limit of rounds, a fight that cannot begin, and a blocked landing | Step 7 |
+| A2. No busy loop after play has stopped | Step 6 |
+| A3. A save still opens when an event of the game fails | Step 6 |
+| **A4, open: owner decides.** A PC clock that was far ahead: tell the player until when no time counts, and decide whether the game forgives it | Before step 13 |
+| A5. The file retry lasts until the dungeon really starts, and the reason is kept | Step 6 |
+| A6. Three gaps in the tests: the exact sum for many pauses, closing after an unknown save and after a failed event, a start with a clock far ahead that is then corrected | Step 6 |
+| L12, L14 and L15 | Step 7 |
+| B1 to B9, as written in the [design, version 2](Monster-Movement-Design-2026-12-23.md) | Step 8. The design text is done |
+| L3, loot left behind | Step 8 |
+| The placement check of A1 also for renovation | Step 9 |
+| How many traps fire, how much loot stays behind | Step 11 |
+| **Long play with a harmless, a balanced and a deadly dungeon, in the current game and in native play** (owner, 2026-12-23): how Heat develops, how often each tier is reached, what it does to mana and visitors. If a deadly dungeon never reaches a higher tier, the owner gets options. No balance changes | Step 11 |
+| **Open: owner decides.** Loot without loot nodes, and the start values: one second for a round, one second at a trap, 15 feet of sight | Step 11 |
+| Rows of its section 5.3, and the comment at `NativePlay.BuildFirstRoom` (the first room is free) | Done |
+
+**Passive Heat decay (Spec 2) is not connected anywhere, in neither system** (checked 2026-12-23). `HeatSystem.Decay` and the value `decayPerTick` in `heat_runtime.json` exist. `GameRoot` reads the value, but only tests call the rule. Heat falls only through survivors and extracted loot, and never while the player is away. This is the same in both systems, so it is not a loss. Step 11 shows what it means.
+
+**Progress: step 5 (2026-12-23)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| F7, time away | Mana, research, and recovery of monsters and traps are settled before the dungeon starts and when it resumes. The rules are those of the current game. The dungeon's own time stands still, so no visitor comes | `H1FineTimeAwayIsCreditedExactlyOnce`, `H1FineACrashAtAnyStepOfTheNextSaveCreditsTheAbsenceOnce`, `H1FineManyQuickPausesCreditTheSameAsOneAbsence`, `H1FineAnAbsenceHealsRepairsAndContinuesResearch`, `H1FineResearchDuringAnAbsenceFollowsTheCurrentRule` |
+| F9, closing after a stop | A waiting save is finished, and saving is tried once more, for at most `QuitWaitSeconds`. If that fails, the old save stays and the log says so | `H1FineClosingAfterAStopFinishesTheSaveOrSaysThatItCouldNot` |
+| F11, player text | Every code in the native sources is shown as a sentence, at the start and while playing. A code without its own text gets the general message | `EveryNativeRefusalCodeHasAText`, `H1FineEveryRefusalReasonOfTheSaveHasATextForThePlayer` |
+| Windows denies access | Own message, `fine.store.access_denied`. The log names the file, the Windows code and the time | `H1FineAHeldSaveOpensAfterAMomentOrSaysThatWindowsRefused`, `SaveThatWindowsHoldsHasItsOwnMessage` |
+| Short retry when Windows refuses a file | While a save is opened: reading, writing, moving, replacing and deleting are tried again, only when the refused try has changed nothing. The normal game does not use it. Backup and reset use it in step 6 | `H1FineAFileThatWindowsHoldsIsTriedAgainOnlyWhenAsked` |
+| Restart advice | `fine.store.in_use` and `fine.store.dungeon_running` say to restart the game if the message stays | Language file |
+| Values written by main-thread code | The screens hold a copy. Heat, last state, pause times, tick count, offline summary, chosen room slot, mana and completed research written there never reach the save | `ValuesWrittenByTheMainThreadAreNeverSaved` |
+| "While you were away" | Shown once, after a pause and after a start, from 60 seconds. It waits behind another open question. A PC clock that shows an earlier time gives nothing, blocks nothing and has its own text | `TimeAwayIsReportedOnceAfterAPauseAndAfterAStart` |
+
+Tests: 200 affected tests pass on the step 5 code: 186 save and rule tests, 13 screen tests and the 15 minute play test. One more is skipped because it is only for other systems than Windows. While working, the guard test that counts the callers of native play had to be updated for the new message on the screen, several faults in the new tests were corrected, and one fault that this step had caused in the shared absence rule of the current game was found by a test and fixed. After the last small change (a wrong clock is reported once) only the tests that it can affect ran again. The full regular suite did not run. It belongs to step 14.
+
+How it stays exact: a save always holds the dungeon together with its wall time. The absence is settled in memory, and the next save carries both. Before that save a crash leaves the old wall time, so the whole absence is settled at the next start. After it, nothing is left to settle. No extra save and no change of the save format is needed.
+
+Three limits, on purpose:
+
+- Heat does not fall during an absence. This is the same in the current game.
+- Time beyond the lag limit while the game stays open and in front, for example when the PC sleeps, is neither played nor credited. The approved timed-save rule and the current game (`KnownForegroundStallsAndUnknownClassificationCannotBecomeAbsence`) both say so.
+- Native play cannot start research before step 7. Until then the research part is proved by tests of the shared rule only.
+
+**Progress: step 6 (2026-12-23)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| A1, rule 1: a placement may not close the way | A blocked exit and a blocked doorway trap a party, shown first in a test. Such a placement is now refused with its own text. What was closed before the change does not refuse it, so an older preview save still opens and can be cleared one item at a time | `H1FineAClosedExitOrDoorTrapsAPartyForever` (commit `4766b96a`; since step 7 `H1FineAVisitEndsWhenTheExitOrTheDoorIsClosed`), `H1FineAPlacementThatLocksAdventurersInIsRefused`, `H1FineAnOlderSaveWithAClosedWayOpensAndCanBeCleared` |
+| A2, A3, A5, A6 | Done | `H1F4RecoveryIntegrationTests.TimeAway.cs`, among them `H1FineASaveWhoseNextEventFailsOpensStopped` |
+| Previous-save fallback, with a full backup at each successful open | As in the timed-save design, 9.1. Offered only when the newest save does not open, only after the full opening check, and used only when the player chooses it. The files that did not open are kept | `H1FineTheSaveBeforeAndTheBackupOfTheStartAreCompleteAndOpen`, `H1FineADamagedSaveOffersTheNewestGoodCopyAndOnlyTheChoiceUsesIt`, `H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne`, `H1FineARestoreThatIsInterruptedAnywhereCanBeRepeated`, `DamagedSaveIsReplacedByItsCopyWhenThePlayerChooses` |
+| The cleanup of a full record folder also keeps the previous save | Both cleanups keep the records of the newest and the previous save | `FineRecordStoreTests` |
+| F10, reset rules, shared recovery probe, folder-set deletion | A new dungeon replaces only a valid save, the rest of an interrupted deletion, or an unfinished creation. The player is asked first | `H1FineANewDungeonReplacesOnlyAValidSaveOrTheRestOfADeletionOrCreation`, `NewDungeonReplacesTheOldOneAfterAQuestion` |
+| Schema-23 refusal | Own text, bytes unchanged, nothing takes its place | `H1FineASaveOfAnOlderVersionIsKeptAndNothingTakesItsPlace` |
+| Supervisor evidence copies the whole set | Done, see the row above in the table of the tools | Tool classes `FolderSetTests`, `NativeSaveEvidenceTests` |
+
+One limit, on purpose: a save that does not open and has no good copy cannot be replaced from inside the game. The registry forbids deleting a save that nobody can check. Its files stay.
+
+**Progress: step 7 (2026-12-23)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| A1, rule 2, and L12: every visit ends | A party that has seen every place it can walk to, and found neither the exit nor loot there, turns back. So does one whose fight reaches its limit of rounds, and one that stood still in an older save. If it cannot even get back to the entrance, it leaves from where it stands. A party that finds no room on the next floor goes home. None of these visits is a success. A monster that nobody can reach is passed without credit | `H1FineAVisitEndsWhenTheExitOrTheDoorIsClosed`, `H1FineAVisitEndsWhenAFightReachesItsRoundLimit`, `H1FineAPartyThatStoodStillInAnOlderSaveLeaves`, `H1FineAVisitEndsWhenThePartyCannotLandOnTheNextFloor`, `H1FineAMonsterThatNobodyCanReachIsPassedWithoutCredit` |
+| L5, L6, L7, L14, L15: the results of a visit | The same visit gives the same Heat, loot, casualties, attraction, interest, demand and effects as in the current game. The chance and its parts stay empty (L13) | `H1FineTheSameVisitGivesTheSameHeatAndResultsAsInTheCurrentGame` |
+| Heat tiers | Each tier changes the mana and the time to the next visitors as in the current game | `H1FineEachHeatTierChangesManaAndVisitorsAsInTheCurrentGame` |
+| Research: start, change, claim | The rules of the current game decide. The dungeon applies the change itself and saves it like every other action. A claim also updates the first-session goal | `ResearchIsStartedContinuedAndClaimed`, `H1FineResearchThatIsRefusedChangesNothing` |
+| Levels, upgrades, retirement | A monster can be bought at a higher level, raised, and given up. Traps can be given up. Prices and refunds are those of the current game. A replacement gives the refund too | `H1FineLevelsAndRefundsFollowTheCurrentRules`, `MonsterIsBoughtWithLevelsUpgradedAndRetired` |
+| C3, and the test of C10 | A monster that a party inside may still meet cannot be raised, dead or alive (`combat.monsterology.captured_obligation`) | `H1FineAMonsterThatAPartyMayStillMeetIsNotRaised` |
+| Second floor | Buying it, one of two first layouts, and opening it | `SecondFloorIsBuiltLaidOutOpenedAndFilled`, `H1FineEveryOfferedLayoutOfTheSecondFloorWorks` |
+| Moving content to another floor is one action, and one save holds both floors | Done | `H1FineOneDraftMovesItemsBetweenFloorsAndChangesBoth` |
+| Test unlock for `ac_100` and `ac_300` | Only in the Editor, development builds and the preview. A test reads the sources and proves that a release build does not contain it | `NativeStartIsOnlyPossibleInThePreview` |
+| The older screen's information | It opens in development builds for reading. Its old buttons do not exist in native play | `OlderScreenInformsAboutANewDungeonAndChangesNothing` |
+
+**Draft files.** A change with levels, moves between floors, upgrades or retirements is written as its own kind of room change, with its own exact form. Drafts without them keep their exact old bytes, so the draft format number stays. A draft that an older build cannot read is refused and not repaired. Proof: `H1FineDraftsWithLevelsTransfersAndRetirementsHaveOneExactForm`.
+
+Until step 8, a floor can be changed only while no adventurers are on it (`fine.foreground.construction_occupied`).
+
+**Screen tests of the normal game.** Step 7 changed screen code that both games use, so all 124 cases of `PhaseSevenA4ProductionScene` belong to its selection. All 124 passed: 76 in the quick runner, 32 in the official runner (campaign `1a5c114c3dd343abbf5ac82f5cc92346`) and 16 in a second official run (campaign `30c042064fe943929f4df0fd0bad2c07`). These 16 had failed in the first official run while another program was in front of the Unity window. They passed on the same code (`343eb065`) while nobody used the PC. The verdict of the first campaign stays as it is.
+
+**Added on 2026-12-24: work order for step 8.** The owner decides the first three in step 11. Nothing of them is built before that. Approved changes from step 11 are built before the owner's play test in step 12.
+
+| Item | Required in |
+| --- | --- |
+| Heat differs from Spec 2 in both systems. A larger surviving party cools more, but the spec says it should cool less. The depth that a party reached is not counted. The passive decay is not connected. Options with numbers. The decay is not connected alone, because that only lowers Heat further | Step 11, owner decides |
+| The empty mana store. The preview of step 7 ran all night: 585 visits took 1,000 mana to almost none, the monsters and the trap could no longer be restored, and the last ten parties won without a death. Compare several hours of unattended play in the current game and in native play: when the mana runs out, whether the dungeon can recover by itself, and options | Step 11, owner decides |
+| Fewer visitors in higher Heat tiers. After a successful visit the time between two parties is the shortest one (30 seconds) in every tier that the preview can reach, because the score is above its highest step. Both systems use the same rule. With L4 more visits succeed, so the player sees this effect less often. Numbers, and options | Step 11, owner decides |
+| The 300 compared visits of step 7 used the fights of the current game. Also compare Heat, deaths and loot from real native fights | Step 11 |
+| **Visitors avoid a well defended second floor** (owner, 2026-12-24). In the owner's Preview 2b save the last ten parties all left after floor 1: floor 2 had a known danger of 12, and `DangerReference` is 9. More loot cannot outweigh the survival check, and the monster level does not count as danger. Measure in both systems how often parties go down with few, some and many monsters and with several rooms, and show options. Change nothing before that | Step 11 |
+
+**Progress: step 8 (2026-12-24)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| Part 1: limits and save format (D2, C5, C6, C7, C8, C9, and the format of D1 and of the walking monsters) | One format change. Play is the same as before, visit by visit and hit by hit, in 96 compared visits. The calculated worst case of a party's record is 47% of its limit. What is still measured and not calculated is marked in the test and counted twice | `FineCellSetTests`, `FineRootLimitDerivationTests`, `H1FineAPartyKeepsNoFactTwiceAndNoMapOnItsWayBack`, `H1FineASaveWithAForbiddenFormIsRefused`, `AnEmptyPlaceDoesNotHideAMonsterSeenAtAnotherPlace` |
+| Part 2: each party keeps its own floor plan (D1, C1 to C4, first part of L9) | The player can build on every floor while adventurers are inside. The party inside keeps the floor as it was, and the next one sees the new floor. The screen says so. Damage is charged to the real monster wherever it is now. A trap that was taken away stops nobody. Without building, play is the same as before, hit by hit | `H1FineAVisitEndsTheSameWhateverThePlayerBuildsMeanwhile`, `H1FineDamageIsChargedToTheMonsterWhereverItIs`, `H1FineATrapThatIsGoneHoldsNobodyUp`, `H1FineAMonsterIsNotRaisedWhileAPartyHasItInItsOwnPlan`, `H1FineBuildingAtRandomWhileAdventurersAreInside`, `H1FineOnlyAdmissionsAndTheEditorUseThePresentFloors` |
+| Part 3: monsters walk (L1, B1 to B9) | A monster walks to an adventurer that it notices in its own room, strikes, and walks back afterwards. It never leaves its room and never follows a retreat. Two monsters directly behind a door cannot lock a party out. A second of play in a full large room costs 41 ms on average in the Editor, 76 ms at worst. The goal was 100 ms | `H1FineAMonsterAtTheBackWalksToThePartyAndStrikes`, `H1FineMonstersNeverJumpAndNeverLeaveTheirRoom`, `H1FineWalkingMonstersSurviveASaveAtAnyMoment`, `H1FineAWayBackGoesOnAfterASaveAtAnyMoment`, `H1FineMonstersThatBlockEachOtherFindTheirPosts`, `H1FineAMonsterThatCannotGoHomeStays`, `H1FineBuildingWhileMonstersWalkBack`, `H1FineOneMonsterInThePlansOfTwoParties`, `H1FineMonstersNearTheDoorLetTheFightHappen`, `H1FineAMonsterThatIsStruckFromFarAwayComes`, `H1FineAFullLargeRoomIsCalculatedFastEnough`, `WalkingValuesFailClosedWhenOneIsMissingOrInvalid` |
+| Part 4: loot on the way and untouched traps (L3, L4) | Nobody goes to the exit while the party knows a loot node in a required room that it can reach. A room counts as cleared when the party's own monsters are down. A trap that nobody touched does not matter, as in the current game. Used traps that still stop people are decided in step 11 (L9) | `H1FineLootOnTheWayIsTakenAndAnUntouchedTrapDoesNotMatter` |
+| Final checks on the finished format (commit `cb62fc3d`) | 124 of 124 screen tests of the normal game, the two tests that need the official runner, 43 other two-floor tests, long play saved every second, and 15 minutes of continuous play passed. The step 6 tests for older save copies passed again in the 982 play tests of part 4 | Campaigns `ca739116` (screens) and `86f4b1b9` (official runner); quick runs `1224-120921-part4-play`, `1224-133817-s8two`, `1224-134248-s8long` |
+| Preview 2b | Built from `cb62fc3d`, started through the desktop shortcut and closed normally | Prepared dungeon with both floors open |
+
+**Moved to step 9:** the test of a room that is renovated while a monster walks back (B4, B9). It needs renovation.
+
+**Progress: step 9 (2026-12-24)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| Rooms and hallways in one draft, on both floors, with contents | The screens, steps, rules and prices of the current game work on the running dungeon. The commit of the current game and the native draft use the same calculation (`DungeonDraftFinalState`). A draft with unfinished rooms stays a draft and says what is missing. The save format did not change | `H1FineRoomsAreAddedMovedTurnedAndRemovedAtTodaysPrices`, `H1FineOneDraftBuildsOnBothFloors`, `H1FineRoomsBuiltAtRandomLoseNothing` (108 rebuilds, all with visitors inside), `RoomsAreBuiltMovedAndRemovedOnTheScreens` |
+| Contents of removed rooms and hallways | They go to storage with the rules and prices of today. A trap keeps its place in a hallway only while the hallway still leads from and to the same places | `H1FineAHallwayThatLeadsElsewhereGivesItsTrapBack`, `SideBranchIsDrawnFilledAndTakenAway` |
+| A1 for every renovation | The placement check runs on the final floor of the whole draft | `H1FineRoomsAreAddedMovedTurnedAndRemovedAtTodaysPrices` and the A1 test in `H1F4RecoveryIntegrationTests.Renovation.cs` |
+| Several rooms in the first layout of floor 2 | "Plan this floor yourself" opens the same building screen | `H1FineTheSecondFloorStartsWithSeveralRooms`, `SecondFloorIsPlannedClosedAndOpenedAgain` |
+| Undo steps while drafting | Every step can be taken back, also after leaving the game. The 30-second undo after saving (D4) is missing on a native save. Found in step 11, see L23 | `RoomsAreBuiltMovedAndRemovedOnTheScreens` |
+| L2. Side branches are a choice | The rule of the current game decides, once the fight in the room is over and somebody has seen the branch. In 42 compared visits parties entered 24 times and passed by 18 times | `H1FineAPartyDecidesWhetherItEntersASideBranch` |
+| C10: closing and reopening | The next party no longer goes down. A party inside, or on its way down, finishes its visit. A closed floor does not heal, and its counters continue when it opens again | `H1FineTheSecondFloorClosesAndOpensAgain` (four cases), `SecondFloorIsPlannedClosedAndOpenedAgain` |
+| Section 4.4: the view of a party's own floor | While a party is inside a changed floor, the view shows the floor as that party has it, with the text that changes are for the next visitors. The editor shows the new floor | `H1FineAPartyKeepsItsFloorWhileRoomsAreRebuilt`, `SecondFloorIsPlannedClosedAndOpenedAgain` |
+| L16 and L17: why a party left, and the mana of a visit | Found missing and restored | The same two tests |
+| B4, B9: a room is renovated while a monster walks back | It goes to its new place, or to storage with its room | `H1FineARoomIsRenovatedWhileItsMonsterWalksBack` (six cases) |
+| Crash at every step of a save with rebuilt rooms | Always exactly the old or the new save (65 stages) | `H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave("rooms built")` |
+| "Reset hallways" | Clears every hallway of a floor in one step. Rooms and contents stay. The same hallways drawn again cost nothing | `H1FineAllHallwaysOfAFloorAreClearedAndDrawnAnew` (two cases) |
+
+**Final checks of step 9:** the 124 screen tests of the normal game and the 3 tests that need the official runner passed there. 43 of the 45 two-floor tests passed in the quick runner; the other two are among those 3. Both long play tests passed. There was no new "Access is denied" failure.
+
+**Progress: step 9b (2026-12-24 and 2026-12-25)**
+
+| Row | Result | Proof |
+| --- | --- | --- |
+| L19: a room is added automatically | At the end or between two others, on both floors, with the rules, limits and prices of the current game. The game chooses the place and draws the hallways. They are ordinary drawn hallways. The player can tap another place or turn the room first. If no place exists, the draft stays as it was and the text says why. The placement check A1 runs on the whole draft | `H1FineARoomIsPlacedAndConnectedAutomatically` (three room kinds, parties inside), `H1FineRoomsAreAddedAutomaticallyUntilTheFloorIsFull`, `H1FineAnAutomaticRoomGoesWhereThePlayerPointsOrSaysWhyNot`, `H1FineOneActionIsOneStepBack`, `RoomsAreAddedAutomaticallyWithOneFinger` |
+| L20: a trap goes directly to a new place | From a changed hallway to any allowed place, without storage. One undo step | `H1FineSomethingOwnedMovesToAnyExactPlaceInOneChange`, `TrapGoesFromAChangedHallwayStraightToItsNewPlace` |
+| L21: a monster is dragged | Also traps and loot. The map stays still during the drag, and a cancelled drag changes nothing. Selecting and tapping still works | `MonsterIsDraggedToItsNewPlace` |
+| L22: adventurers who see the way on take it | Found by the tests of L19. A visit through a hallway that leads back took about 195 seconds and now takes 34 to 47. The pinned text of the test save changed with it. With only the old search rule put back, the old text came back exactly, so the save format is the same | `H1FineAdventurersWalkOnThroughANewHallwayInAnyDirection`, `H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned` |
+| Lost taps | A button that disappeared while the finger left it could swallow the next tap. The screen now waits one frame. This was a fault of native play only | The three touch tests, which send simulated touches |
+
+The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor`. The screen (`ProductionDungeonNativePlacing`) only turns taps and drags into questions.
+
+**Progress: step 10 (2026-12-25)**
+
+| Part | Result |
+| --- | --- |
+| Number form of its own for every decimal number of a native save | Done, `a571902c`. The current game writes the same bytes as before (test) |
+| Limits for the largest visit result, and every size of the calculation measured or calculated again | Done, `fc2217aa`. The largest dungeon is a test |
+| Editor against the Windows build after 600 seconds | The same bytes in every file: a copy of the owner's dungeon (49 files) and both floors full (48 files). Each program opens the save of the other |
+| Measurements on Preview 3b | Done for a new dungeon, the owner's dungeon and both floors full. The owner approved the proposed limits on 2026-12-25 with one change (memory growth). They became an automatic check in step 11 |
+| The program ends after a click on the X and after Alt+F4 | Done, `1ae8f98d`. Before it, 1 of 70 clicks on the X still left the program waiting. Now Windows ends it 3 seconds after the save is complete. 20 of 20 programs frozen on purpose and 60 of 60 normal closings went away with a complete save. The normal game gets the correction with the switch-over (step 13) |
+| Tests that only the official runner can run | Done on `fc2217aa`: 124 of 124 screen tests of the normal game and 3 of 3 others |
+
+Correction: during step 10 it was said that a player action builds and checks the complete save twice. The measurement shows one complete save for each action. Its largest part is reading the finished save back in.
+
+**Progress: step 11 (2026-12-25)**
+
+| Part | Result |
+| --- | --- |
+| L18: the line for each trap in the result of a visit | Done, without the replay. The lines are not saved, as in the current game, so the save format is the same. 231 of 231 affected tests passed |
+| The current game calculates as before with the shared number form | Proven by `TheCurrentGameCalculatesAsBefore`: every number of the game data and 600,000 random amounts with up to three decimals give the same result. Amounts with four or more decimals can differ in the last digit, because the old text misread them. No price or setting of the game has such an amount |
+| All tests that depend on the old save system or the old screens | [Test-Migration-Table.md](Test-Migration-Table.md), last part. 101 screen tests still need a native dungeon behind the screen before the switch-over |
+| What happens to the old code | [Old-Code-Table.md](Old-Code-Table.md) |
+| Every action and every automatic event, old against new | [Action-Comparison-2026-12-25.md](Action-Comparison-2026-12-25.md). One more loss was found: the 30-second undo of the developer screen (L23) |
+| L24: visitors who stayed away come back without an edit | Found by the long comparison and restored. `H1FineVisitorsWhoStayedAwayComeBackWithoutAnEdit` |
+| The approved speed limits as an automatic check | `Tools/Presentation/check_native_speed.py`, with the values in `native_speed_limits.json` and its own tests. It opens a window, so it runs on the reference PC while nobody uses it |
+| Memory growth over 30 minutes after a warm-up of 5 minutes | Limit 50 MB. Measured: it did not grow (13 MB less at the end), with 802 building changes and 68 visits |
+| All other limits, with a copy of the owner's dungeon and with both floors full | All hold. In the 30-minute run one of 802 changes waited 8.8 seconds. At that moment, 18:05:28, Windows made its daily system snapshot, which holds back every program that writes files. The picture kept moving and nothing was lost |
+| The long comparison with real native fights, and the options | Done. Eleven dungeons, up to three random seeds, up to four hours. One list with all decisions and one recommended set: [Step-11-Decisions-2026-12-25.md](Step-11-Decisions-2026-12-25.md). **Nothing of it is built, the owner decides** |
+| The mana store runs out in every dungeon, and a dungeon can lose its visitors for good | Both are the same in both systems. Decisions 1 and 4 of the list |
+| Faults of the current game only | In 11 of 20 runs of one hour it refused to go on after a visit, because a number of its history came back with another last digit (`living.scheduler.invalid_state`). One longer run stopped after 2 hours and 47 minutes (`living.foreground.invalid_state`), cause not found. Unity Editor only, the Windows version was not tested. Not repaired, because the switch-over retires this code. Native play had no such stop in 24 runs of 4 hours |
+| All affected tests on the final code of step 11 | 734 of 734 Unity tests and 224 of 224 tool tests passed. No new "Access is denied" failure |
+
+**Kept for later versions (owner, 2026-12-25)**
+
+| Item | Needed for |
+| --- | --- |
+| **Write each thing only once in the result of a visit.** Today a result names every room and every thing on the way up to five times. The two copies of a result in the save hold the same facts | The save format version that splits the save by floor. **Needed before five floors:** with today's form the results of a dungeon with five floors do not fit |
+| Compare the save bytes of the Editor with an IL2CPP build | The phone version. IL2CPP is what Android uses. Its C++ tools are not installed on the reference PC, and nothing was installed for it |
+| The current game stores the same results in one document with a limit of 10,256 values and 5,392 list entries. With both floors full the calculation passes both. Not observed and not changed | Only if the current game stays in use. After the switch-over the native limits apply |

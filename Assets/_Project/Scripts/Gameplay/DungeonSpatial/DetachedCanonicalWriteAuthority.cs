@@ -508,7 +508,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool buys = kind == FineNativeBootstrap.PlayerActionKind.FloorShell || kind == FineNativeBootstrap.PlayerActionKind.FloorLayout;
             if (kind == FineNativeBootstrap.PlayerActionKind.RoomContent)
             {
-                try { buys = DungeonDraftFormat.Parse(journal).Commands.SingleOrDefault()?.FineRoomContent?.Purchases.Length > 0; }
+                try { buys = DungeonDraftFormat.Parse(journal).Commands.Any(command => command.FineRoomContent?.Purchases.Length > 0 ||
+                    (command.FineRoomContent as FineRoomRosterIntent)?.Advances.Length > 0); }
                 catch (Exception error) when (error is ArgumentException || error is IOException || error is InvalidOperationException ||
                     error is System.IO.InvalidDataException || error is NullReferenceException) { return TransactionalDungeonDraft.InvalidReason; }
             }
@@ -567,11 +568,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 actualPath == path && ReferenceEquals(actualFiles, files) && ReferenceEquals(actualSession, session) &&
                 ReferenceEquals(actualContext, context) && ReferenceEquals(actualLimits, limits);
 
-            internal NativeFineRoomDraft OpenRoomDraft() => IsCurrent
-                ? new NativeFineRoomDraft(path, files, session, context, limits) : null;
-
             internal FineNativeRoomContent.Effect PreviewRoomContent(FineRoomContentIntent intent) => IsCurrent
-                ? proof.Run().PreviewRoomContent(intent) : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                ? proof.Run().PreviewRoomContent(intent).Single() : throw new System.IO.InvalidDataException(TransactionalDungeonDraft.StaleReason);
 
             // One player action while the dungeon is not running. It is applied to a copy, saved and written exactly as
             // the running dungeon does it. A refusal throws a stable reason with nothing written.
@@ -600,27 +598,32 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return validated.IsValid;
             }
 
+            // What a save would contain after this much play. Nothing is written, and the open save does not change.
+            internal FineNativeBootstrap.SavedDungeon PlayAhead(long milliseconds)
+            {
+                if (!IsCurrent || !TryBegin(out var receipt, out var validated)) return null;
+                var dungeon = proof.Run();
+                DetachedCompleteSaveValidationResult Now() => dungeon.BuildSave(receipt, Binding.AccountedWall, limits, () => { }).Validated;
+                dungeon.StartVisitors(() => validated);
+                dungeon.Advance(checked(dungeon.PlayedThrough + milliseconds), Now);
+                return dungeon.BuildSave(receipt, Binding.AccountedWall, limits, () => { });
+            }
+
             // The running dungeon of this exact head (timed saves, 2026-12-22). It is the only writer of the open save from
             // here on: this lease ends before its threads start, and does not come back. Opening the save again gives a new one.
-            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock)
+            // `beforePlay` runs when everything has been read and nothing plays yet. It gets the dungeon, which can already
+            // have stopped, and what a copy of the open save needs.
+            internal FineLiveDungeon BeginLive(TimedSaveSettings settings, SimulationClock clock,
+                Action<FineLiveDungeon, byte[], FineAcceptedInputReceipt, IReadOnlyCollection<string>> beforePlay = null)
             {
                 if (!IsCurrent || !(files is IFineStoreFileSystem store) || !TryBegin(out var receipt, out var validated)) return null;
-                var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding,
-                    FineNativeBootstrap.RecordNames(bytes, context), validated);
+                var records = FineNativeBootstrap.RecordNames(bytes, context);
+                var live = new FineLiveDungeon(path, store, Store, context, limits, settings, clock, proof.Run(), receipt, Binding, records, validated);
                 ended = true;
+                beforePlay?.Invoke(live, bytes, receipt, records);
                 live.Start();
                 return live;
             }
-        }
-
-        // The session owns immutable projections of its last published cut. Reading
-        // them is presentation only and does not require an H1 disk check per frame.
-        internal static FineDetachedForeground.FloorObservation InspectFineForeground(
-            DetachedCanonicalSaveSession session, string floor)
-        {
-            var execution = session?.NativeFineContinuation?.Binding.Execution;
-            return floor != null && execution != null && execution.OccupiedFloors.TryGetValue(floor, out var view)
-                ? view : null;
         }
 
         // The completed run's presentation fingerprints, written through the latest outcome. After AppendOutcome
@@ -636,124 +639,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             new FileDungeonDraftStore(path + ".fine-starter-draft", files, limits,
                 FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
-        internal static NativeFineRoomDraft OpenFineRoomEditor(DetachedCanonicalSaveSession session) =>
-            session?.NativeFineContinuation?.OpenRoomDraft();
-
-        // The editor of an open save whose dungeon is not running. It stages one canonical content batch. Its
-        // acknowledgment is durable draft evidence and never advances or publishes the save.
-        internal sealed class NativeFineRoomDraft
-        {
-            private readonly string path;
-            private readonly ISpatialMigrationFileSystem files;
-            private readonly DetachedCanonicalSaveSession session;
-            private readonly DetachedCurrentTargetValidationContext context;
-            private readonly SaveSpatialMigrationLimitsProfile limits;
-            private readonly FileDungeonDraftStore store;
-
-            internal NativeFineRoomDraft(string path, ISpatialMigrationFileSystem files, DetachedCanonicalSaveSession session,
-                DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits)
-            {
-                this.path = path; this.files = files; this.session = session; this.context = context; this.limits = limits;
-                store = OpenFineRoomContentDraft(path, files, session, context, limits);
-            }
-
-            internal string Reason { get; private set; }
-            internal string PriceIdentity => context.FineContentPricing?.Identity;
-            internal string RemovalIdentity => FineNativeRoomContent.RemovalIdentity(context.FineRemovalPolicy);
-            internal bool IsUsable => session.NativeFineContinuation?.IsCurrent == true && !store.OutcomeUnknown;
-            internal bool BelongsTo(DetachedCanonicalSaveSession candidate) => ReferenceEquals(candidate, session);
-            internal FineNativeRoomContent.Placement Placement(string assignment) =>
-                session.NativeFineContinuation?.Binding.RoomPlacements.SingleOrDefault(item => item.AssignmentId == assignment);
-
-            internal FineNativeRoomContent.Effect Preview(FineRoomContentIntent intent)
-            {
-                Reason = null;
-                if (!IsUsable) { Reason = BlockReason(); return null; }
-                try { return PreviewFineRoomContent(session, intent); }
-                catch (System.IO.InvalidDataException error) { Reason = error.Message; return null; }
-                catch (InvalidOperationException error) { Reason = error.Message; return null; }
-            }
-
-            internal FineRoomContentIntent Recover()
-            {
-                var journal = Read(out _);
-                return journal?.Commands.SingleOrDefault()?.FineRoomContent?.Copy();
-            }
-
-            internal bool Acknowledge(FineRoomContentIntent intent)
-            {
-                if (Preview(intent) == null) return false;
-                var journal = Read(out var previous);
-                if (Reason != null) return false;
-                if (journal?.Commands.Length > 0) { Reason = TransactionalDungeonDraft.PendingReason; return false; }
-                if (journal == null)
-                {
-                    journal = new DungeonDraftJournal {
-                        FormatVersion = FineSuccessorRegistry.DraftJournal, DraftId = Guid.NewGuid().ToString("N"),
-                        BaselineFingerprint = FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context),
-                        RuleIdentity = context.FineRecoveryDigest, Commands = Array.Empty<DungeonDraftCommand>()
-                    };
-                    previous = DungeonDraftFormat.Encode(journal);
-                    if (!store.Write(null, previous)) { Reason = TransactionalDungeonDraft.PendingReason; return false; }
-                }
-                journal.PrefixSequence = 1;
-                journal.Commands = new[] { intent.Copy().Command(1) };
-                bool acknowledged = store.Write(previous, DungeonDraftFormat.Encode(journal));
-                if (!acknowledged) Reason = TransactionalDungeonDraft.PendingReason;
-                return acknowledged;
-            }
-
-            internal bool Discard()
-            {
-                Read(out var previous);
-                if (Reason != null) return false;
-                bool deleted = previous == null || store.Delete(previous);
-                if (!deleted) Reason = TransactionalDungeonDraft.DeleteFailedReason;
-                return deleted;
-            }
-
-            internal NativeCanonicalSaveResult Commit(GateEvaluationInput? permission)
-            {
-                var journal = Read(out var acknowledged);
-                if (journal?.Commands.Length != 1)
-                    return new NativeCanonicalSaveResult(Reason ?? TransactionalDungeonDraft.PendingReason, null, null, null);
-                var result = CommitFineAction(path, files, session, context, limits, FineNativeBootstrap.PlayerActionKind.RoomContent,
-                    acknowledged, permission);
-                Reason = result.Reason;
-                return result;
-            }
-
-            private DungeonDraftJournal Read(out byte[] bytes)
-            {
-                bytes = null;
-                Reason = null;
-                if (!IsUsable) { Reason = BlockReason(); return null; }
-                try
-                {
-                    bytes = store.Read();
-                    if (bytes == null) return null;
-                    var journal = DungeonDraftFormat.Parse(bytes);
-                    if (journal.Commands.Length == 0 || journal.Commands.SingleOrDefault()?.Kind == DungeonDraftCommandKind.FineRoomContent)
-                        return journal;
-                }
-                catch (System.IO.IOException) { }
-                catch (ArgumentException) { }
-                Reason = TransactionalDungeonDraft.RecoveryFailedReason;
-                return null;
-            }
-
-            private string BlockReason() => store.OutcomeUnknown
-                ? TransactionalDungeonDraft.PendingReason : TransactionalDungeonDraft.StaleReason;
-        }
-
-        internal static FineNativeRoomContent.Effect PreviewFineRoomContent(DetachedCanonicalSaveSession session,
-            FineRoomContentIntent intent)
-        {
-            if (session?.NativeFineContinuation == null || intent?.HasExactPayload != true)
-                throw new System.IO.InvalidDataException(TransactionalDungeonDraft.InvalidReason);
-            return session.NativeFineContinuation.PreviewRoomContent(intent);
-        }
-
         internal static FileDungeonDraftStore OpenFineRoomContentDraft(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits) =>
             new FileDungeonDraftStore(path + ".fine-room-content-draft", files, limits,
@@ -764,8 +649,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             new FileDungeonDraftStore(path + ".fine-floor-layout-draft", files, limits,
                 FineNativeBootstrap.LayoutIdentity(session.GetCurrentBytes(), context), context.FineRecoveryDigest);
 
-        // One player action on an open save whose dungeon is not running: the room editor, and every other action before
-        // the dungeon is started. An action that carries a draft needs exactly the draft the player acknowledged on disk.
+        // One player action on an open save whose dungeon is not running. An action that carries a draft needs exactly the draft the player acknowledged on disk.
         internal static NativeCanonicalSaveResult CommitFineAction(string path, ISpatialMigrationFileSystem files,
             DetachedCanonicalSaveSession session, DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits,
             FineNativeBootstrap.PlayerActionKind kind, byte[] expectedJournal = null, GateEvaluationInput? permission = null)
@@ -882,6 +766,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { return Refused(RecoveryRequiredReason); }
         }
 
+        /// <summary>The full opening check of an older copy, without changing anything: everything that opening the save
+        /// checks, and that the dungeon in it can go on. `context` is bound to the records of the copy.</summary>
+        internal static bool OpensFineCopy(DetachedCurrentTargetValidationContext context, SaveSpatialMigrationLimitsProfile limits, FineSaveCopy copy)
+        {
+            try
+            {
+                if (IsObsoleteFine(copy.Document, limits) || !context.RecoveryInputs.ConsumedValuesStillBound(context.RoomContentOccupancy)) return false;
+                var proof = new FineNativeBootstrap.ColdValidation(copy.Document, context);
+                var validated = DetachedCompleteSaveContract.ParseValidateNativeReadback(copy.Document, context, proof);
+                if (validated?.FinePublication == null || !copy.Receipt.Matches(copy.Document, validated.FinePublication, limits.Canonical.Serialized) ||
+                    !FineNativeBootstrap.DiskClosure(copy.Document, context) ||
+                    !DetachedCanonicalSaveSession.OpenVerifiedFineReadback(copy.Document, validated, context, limits).IsSuccess ||
+                    !CanonicalMvpRouteProjection.TryPublishValidated(validated, context.Production, out _, out _)) return false;
+                var dungeon = proof.Run();
+                dungeon.Advance(dungeon.Core.AcceptedThrough.Milliseconds, () => validated);
+                copy.Records = FineNativeBootstrap.RecordNames(copy.Document, context);
+                return true;
+            }
+            catch (Exception) { return false; } // Whatever is wrong with it, it is not offered.
+        }
+
         private static bool IsObsoleteFine(byte[] bytes, SaveSpatialMigrationLimitsProfile limits)
         {
             var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
@@ -894,8 +799,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 schema < CanonicalSaveSchemaVersions.FineGeometryIntroduction;
         }
 
-        // Folder-set deletion (root format revision 3, section 5). Inactive in PR 1: it has no production caller;
-        // PR 2 wires it to the in-game delete and new-game paths. Owner decision 3: the whole folder set validates
+        // Folder-set deletion (root format revision 3, section 5), for the player's new dungeon (NativePlay.StartOver). Owner decision 3: the whole folder set validates
         // first (the document and its receipts through H1, every referenced record through the disk closure
         // check), so an invalid or unopenable save is never deleted here and keeps every byte. The caller holds
         // the store session lock; the deletion releases it before removing the store directory. Returns null on

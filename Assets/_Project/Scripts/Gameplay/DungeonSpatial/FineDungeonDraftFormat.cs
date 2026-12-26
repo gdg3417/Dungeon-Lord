@@ -30,7 +30,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Purchases.All(p => p?.Location?.HasExactPayload == true &&
                 !string.IsNullOrEmpty(p.OptionId) && !string.IsNullOrEmpty(p.CategoryId)) &&
             Moves.All(m => m?.HasExactPayload == true && m.FloorInstanceId == FloorInstanceId &&
-                m.Source.RoomInstanceId == m.Destination.RoomInstanceId && m.Source.EdgeId == m.Destination.EdgeId);
+                (m.Source.RoomInstanceId ?? string.Empty) == (m.Destination.RoomInstanceId ?? string.Empty) &&
+                (m.Source.EdgeId ?? string.Empty) == (m.Destination.EdgeId ?? string.Empty)); // Unset and empty are one address.
 
         internal virtual bool HasExactPayload => HasValidPlacements && Purchases.Length + Moves.Length > 0;
         internal virtual FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
@@ -41,7 +42,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     }
 
     [Serializable]
-    internal sealed class FineRoomCustodyIntent : FineRoomContentIntent
+    internal class FineRoomCustodyIntent : FineRoomContentIntent
     {
         public string RemovalIdentity;
         public string[] Returns = Array.Empty<string>();
@@ -54,6 +55,228 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.AssignmentId));
 
         internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(this));
+    }
+
+    [Serializable]
+    internal sealed class FineRoomTransfer
+    {
+        public string AssignmentId, SourceFloorInstanceId;
+        public FineDraftLocation Location;
+    }
+
+    [Serializable]
+    internal sealed class FineMonsterAdvance
+    {
+        public string AssignmentId, OptionId;
+        public int Level, TargetLevel;
+    }
+
+    // Level is that of a monster, and zero for a trap.
+    [Serializable]
+    internal sealed class FineRetirement
+    {
+        public string AssignmentId, OptionId;
+        public int Level;
+    }
+
+    // A change that also moves items here from another floor, chooses the level of recruits, raises monsters, or gives
+    // monsters and traps up for good. `PurchaseLevels` has one entry for each purchase; zero means that the item has none.
+    [Serializable]
+    internal sealed class FineRoomRosterIntent : FineRoomCustodyIntent
+    {
+        public int[] PurchaseLevels = Array.Empty<int>();
+        public FineRoomTransfer[] Transfers = Array.Empty<FineRoomTransfer>();
+        public FineMonsterAdvance[] Advances = Array.Empty<FineMonsterAdvance>();
+        public FineRetirement[] Retirements = Array.Empty<FineRetirement>();
+
+        internal bool HasRosterWork => PurchaseLevels?.Length + Transfers?.Length + Advances?.Length + Retirements?.Length > 0;
+
+        internal override bool HasExactPayload => HasValidPlacements && HasRosterWork && Returns != null && Redeployments != null &&
+            (Returns.Length + Transfers.Length == 0 ? string.IsNullOrEmpty(RemovalIdentity) : RemovalIdentity?.Length == 64) &&
+            Returns.All(id => !string.IsNullOrEmpty(id)) &&
+            Redeployments.All(r => r?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(r.AssignmentId)) &&
+            (PurchaseLevels.Length == 0 || PurchaseLevels.Length == Purchases.Length && PurchaseLevels.Any(level => level > 0) &&
+                PurchaseLevels.Select((level, index) => level > 0 ==
+                    (Purchases[index].CategoryId == MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId)).All(valid => valid)) &&
+            Transfers.All(item => item?.Location?.HasExactPayload == true && !string.IsNullOrEmpty(item.AssignmentId) &&
+                !string.IsNullOrEmpty(item.SourceFloorInstanceId) && item.SourceFloorInstanceId != FloorInstanceId) &&
+            Advances.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) &&
+                item.Level > 0 && item.TargetLevel > item.Level) &&
+            Retirements.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) && item.Level >= 0);
+
+        internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomRosterIntent>(JsonUtility.ToJson(this));
+
+        internal static FineRoomRosterIntent From(FineRoomContentIntent change) =>
+            JsonUtility.FromJson<FineRoomRosterIntent>(JsonUtility.ToJson(change));
+
+        // The plainest kind that holds this change, so that every change has one encoding.
+        internal FineRoomContentIntent Plain() => HasRosterWork ? this :
+            Returns?.Length + Redeployments?.Length > 0 || !string.IsNullOrEmpty(RemovalIdentity)
+                ? JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(this))
+                : JsonUtility.FromJson<FineRoomContentIntent>(JsonUtility.ToJson(this));
+    }
+
+    // One or more changes of which at least one holds roster work. Drafts without it keep their published bytes.
+    [Serializable]
+    internal sealed class FineRoomRosterJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineRoomRosterIntent[] RosterChanges;
+
+        internal static bool Holds(DungeonDraftCommand[] commands) => commands.Any(command => command?.FineRoomContent is FineRoomRosterIntent);
+
+        internal static FineRoomRosterJournal From(DungeonDraftJournal value) => new FineRoomRosterJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence,
+            RosterChanges = value.Commands.Select(command => FineRoomRosterIntent.From(command.FineRoomContent)).ToArray()
+        };
+
+        internal DungeonDraftJournal Expand()
+        {
+            if (RosterChanges?.Any(change => change?.HasRosterWork == true) != true) throw new ArgumentException();
+            return new DungeonDraftJournal {
+                FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint, RuleIdentity = RuleIdentity,
+                PrefixSequence = PrefixSequence, Commands = RosterChanges.Select((change, index) => change?.Plain().Command(index + 1L)).ToArray()
+            };
+        }
+    }
+
+    [Serializable]
+    internal sealed class FineRoomRosterCandidate
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineRoomRosterIntent Roster;
+
+        internal static FineRoomRosterCandidate From(DungeonDraftCandidate value, FineRoomRosterIntent roster) => new FineRoomRosterCandidate {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, Roster = roster
+        };
+
+        internal DungeonDraftCandidate Expand()
+        {
+            if (Roster?.HasRosterWork != true) throw new ArgumentException();
+            return new DungeonDraftCandidate {
+                Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence,
+                PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
+                Commands = new[] { Roster.Command(Sequence) }
+            };
+        }
+    }
+
+    // One step of building: exactly one placed room, inserted room or route change, as the drafts of the current game hold it.
+    [Serializable]
+    internal sealed class FineBuildingIntent
+    {
+        public DungeonDraftIndependentRoomPlacement[] Placements = Array.Empty<DungeonDraftIndependentRoomPlacement>();
+        public DungeonDraftRouteInsertion[] Insertions = Array.Empty<DungeonDraftRouteInsertion>();
+        public StructuralRouteRenovation[] Renovations = Array.Empty<StructuralRouteRenovation>();
+        public DungeonDraftConstruction[] Constructions = Array.Empty<DungeonDraftConstruction>();
+
+        internal bool HasExactPayload => Placements != null && Insertions != null && Renovations != null && Constructions != null &&
+            Placements.Length + Insertions.Length + Renovations.Length + Constructions.Length == 1 && Step().HasExactPayload;
+
+        internal string FloorInstanceId => Constructions.Length == 1 ? Constructions[0].Placement?.FloorInstanceId : Placements.Length == 1 ?
+            Placements[0].Request.FloorInstanceId : Insertions.Length == 1 ? Insertions[0].Request.FloorInstanceId : Renovations[0].FloorInstanceId;
+
+        internal static FineBuildingIntent From(DungeonDraftCommand step)
+        {
+            if (step?.HasExactPayload != true || step.Kind != DungeonDraftCommandKind.IndependentRoomPlacement &&
+                step.Kind != DungeonDraftCommandKind.RouteInsertion && step.Kind != DungeonDraftCommandKind.RouteRenovation &&
+                step.Kind != DungeonDraftCommandKind.RoomConstruction)
+                throw new ArgumentException(TransactionalDungeonDraft.InvalidReason);
+            return new FineBuildingIntent { Placements = step.IndependentRoomPlacements, Insertions = step.RouteInsertions,
+                Renovations = step.RouteRenovations, Constructions = step.RoomConstructions }.Copy();
+        }
+
+        // The same step for the building draft of the current game, whose rules decide about it.
+        internal DungeonDraftCommand Step() => new DungeonDraftCommand {
+            Sequence = 1, Kind = Placements.Length == 1 ? DungeonDraftCommandKind.IndependentRoomPlacement :
+                Insertions.Length == 1 ? DungeonDraftCommandKind.RouteInsertion : Renovations.Length == 1 ?
+                DungeonDraftCommandKind.RouteRenovation : DungeonDraftCommandKind.RoomConstruction,
+            IndependentRoomPlacements = Placements, RouteInsertions = Insertions, RouteRenovations = Renovations, RoomConstructions = Constructions
+        };
+
+        internal FineBuildingIntent Copy() => JsonUtility.FromJson<FineBuildingIntent>(JsonUtility.ToJson(this));
+
+        internal DungeonDraftCommand Command(long sequence) =>
+            new DungeonDraftCommand { Kind = DungeonDraftCommandKind.FineBuilding, FineBuilding = this, Sequence = sequence };
+    }
+
+    // Exactly one of both.
+    [Serializable]
+    internal sealed class FineDraftStep
+    {
+        public FineBuildingIntent[] Building = Array.Empty<FineBuildingIntent>();
+        public FineRoomRosterIntent[] Content = Array.Empty<FineRoomRosterIntent>();
+
+        internal static FineDraftStep From(DungeonDraftCommand command) => command.Kind == DungeonDraftCommandKind.FineBuilding
+            ? new FineDraftStep { Building = new[] { command.FineBuilding } }
+            : new FineDraftStep { Content = new[] { FineRoomRosterIntent.From(command.FineRoomContent) } };
+
+        internal DungeonDraftCommand Expand(long sequence)
+        {
+            if (Building == null || Content == null || Building.Length + Content.Length != 1) throw new ArgumentException();
+            return Building.Length == 1 ? Building[0]?.Command(sequence) : Content[0]?.Plain().Command(sequence);
+        }
+    }
+
+    // Building and room changes in the order the player made them. Drafts without building keep their published bytes.
+    [Serializable]
+    internal sealed class FineBuildingJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineDraftStep[] Steps;
+
+        internal static bool Holds(DungeonDraftCommand[] commands) =>
+            commands.Any(command => command?.Kind == DungeonDraftCommandKind.FineBuilding);
+
+        internal static FineBuildingJournal From(DungeonDraftJournal value) => new FineBuildingJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence, Steps = value.Commands.Select(FineDraftStep.From).ToArray()
+        };
+
+        internal DungeonDraftJournal Expand()
+        {
+            if (Steps?.Any(step => step?.Building?.Length > 0) != true) throw new ArgumentException();
+            return new DungeonDraftJournal {
+                FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint, RuleIdentity = RuleIdentity,
+                PrefixSequence = PrefixSequence, Commands = Steps.Select((step, index) => step.Expand(index + 1L)).ToArray()
+            };
+        }
+    }
+
+    [Serializable]
+    internal sealed class FineBuildingCandidate
+    {
+        public int Version;
+        public string DraftId, Baseline;
+        public long Sequence;
+        public string PredecessorCommit;
+        public int JournalFormatVersion;
+        public string RuleIdentity;
+        public FineBuildingIntent Building;
+
+        internal static FineBuildingCandidate From(DungeonDraftCandidate value) => new FineBuildingCandidate {
+            Version = value.Version, DraftId = value.DraftId, Baseline = value.Baseline, Sequence = value.Sequence,
+            PredecessorCommit = value.PredecessorCommit, JournalFormatVersion = value.JournalFormatVersion,
+            RuleIdentity = value.RuleIdentity, Building = value.Commands.Single().FineBuilding
+        };
+
+        internal DungeonDraftCandidate Expand() => new DungeonDraftCandidate {
+            Version = Version, DraftId = DraftId, Baseline = Baseline, Sequence = Sequence,
+            PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
+            Commands = new[] { Building?.Command(Sequence) }
+        };
     }
 
     // A separate typed variant preserves the already-published acquisition and move bytes.
@@ -141,6 +364,40 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             PredecessorCommit = PredecessorCommit, JournalFormatVersion = JournalFormatVersion, RuleIdentity = RuleIdentity,
             Commands = new[] { RoomContent?.Command(Sequence) }
         };
+    }
+
+    // Several room changes in one draft, in the order the player made them. One change keeps its own encoding above. An entry
+    // without custody work is an ordinary change.
+    [Serializable]
+    internal sealed class FineRoomChangesJournal
+    {
+        public int FormatVersion;
+        public string DraftId, BaselineFingerprint, RuleIdentity;
+        public long PrefixSequence;
+        public FineRoomCustodyIntent[] RoomChanges;
+
+        internal static FineRoomCustodyIntent Entry(DungeonDraftCommand command)
+        {
+            if (command?.Kind != DungeonDraftCommandKind.FineRoomContent || !command.HasExactPayload) throw new ArgumentException();
+            return JsonUtility.FromJson<FineRoomCustodyIntent>(JsonUtility.ToJson(command.FineRoomContent));
+        }
+
+        internal static FineRoomChangesJournal From(DungeonDraftJournal value) => new FineRoomChangesJournal {
+            FormatVersion = value.FormatVersion, DraftId = value.DraftId, BaselineFingerprint = value.BaselineFingerprint,
+            RuleIdentity = value.RuleIdentity, PrefixSequence = value.PrefixSequence, RoomChanges = value.Commands.Select(Entry).ToArray()
+        };
+
+        internal DungeonDraftJournal Expand()
+        {
+            if (RoomChanges == null || RoomChanges.Length < 2) throw new ArgumentException();
+            return new DungeonDraftJournal {
+                FormatVersion = FormatVersion, DraftId = DraftId, BaselineFingerprint = BaselineFingerprint, RuleIdentity = RuleIdentity,
+                PrefixSequence = PrefixSequence, Commands = RoomChanges.Select((entry, index) =>
+                    (entry.Returns.Length + entry.Redeployments.Length == 0 && string.IsNullOrEmpty(entry.RemovalIdentity)
+                        ? new FineRoomContentIntent { FloorInstanceId = entry.FloorInstanceId, PriceIdentity = entry.PriceIdentity,
+                            Purchases = entry.Purchases, Moves = entry.Moves } : entry).Command(index + 1L)).ToArray()
+            };
+        }
     }
 
     [Serializable]

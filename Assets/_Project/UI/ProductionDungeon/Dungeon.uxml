@@ -73,6 +73,7 @@
             </ui:VisualElement>
             <ui:VisualElement name="floorManagement" class="floor-management">
                     <ui:Label name="floorLifecycleReason" />
+                    <ui:VisualElement name="floorLayouts" />
                     <ui:VisualElement class="row"><ui:Button name="activateFloor" tooltip="ui.floor.activate" /><ui:Button name="deactivateFloor" tooltip="ui.dungeon.floors.deactivate" /></ui:VisualElement>
                     <ui:Label name="floorConstructionInfo" />
                     <ui:Label name="floorConstructionReason" />
@@ -124,7 +125,7 @@
             </ui:VisualElement>
             </ui:ScrollView>
             <ui:VisualElement name="contentPlacementActions" class="row"><ui:Button name="cancelContent" tooltip="ui.dungeon.construction.cancel" /><ui:Button name="confirmContent" tooltip="ui.dungeon.construction.confirm" /></ui:VisualElement>
-            <ui:VisualElement name="inspectionActions" class="row"><ui:Button name="focusRoom" tooltip="ui.dungeon.focus_room" /><ui:Button name="move" tooltip="ui.dungeon.move" /><ui:Button name="reassignContent" tooltip="ui.dungeon.content.reassign" /><ui:Button name="replaceTrapContent" tooltip="ui.dungeon.trap.replace" /><ui:Button name="unassignContent" tooltip="ui.dungeon.content.unassign" /><ui:Button name="closeSheet" tooltip="ui.dungeon.floor_summary" /></ui:VisualElement>
+            <ui:VisualElement name="inspectionActions" class="row"><ui:Button name="focusRoom" tooltip="ui.dungeon.focus_room" /><ui:Button name="move" tooltip="ui.dungeon.move" /><ui:Button name="removeRoom" tooltip="ui.dungeon.route.remove_room" /><ui:Button name="reassignContent" tooltip="ui.dungeon.content.reassign" /><ui:Button name="replaceTrapContent" tooltip="ui.dungeon.trap.replace" /><ui:Button name="unassignContent" tooltip="ui.dungeon.content.unassign" /><ui:Button name="closeSheet" tooltip="ui.dungeon.floor_summary" /></ui:VisualElement>
             <ui:VisualElement name="sessionActions" class="row session-actions">
                 <ui:Button name="buildFirstRoom" tooltip="ui.dungeon.first_room.action" />
                 <ui:Button name="edit" tooltip="ui.dungeon.edit" />
@@ -132,6 +133,7 @@
                 <ui:Label name="draftSummary" />
                 <ui:VisualElement name="editActions" class="row">
                     <ui:Button name="renovateRoutes" tooltip="ui.dungeon.route.renovate" />
+                    <ui:Button name="undoBuilding" tooltip="ui.dungeon.fine.undo" />
                     <ui:Button name="save" tooltip="ui.dungeon.save" />
                     <ui:Button name="discard" tooltip="ui.dungeon.discard" />
                     <ui:Button name="retry" tooltip="ui.dungeon.retry" />
@@ -178,6 +180,7 @@
         <ui:VisualElement name="displayPopover" class="display-popover">
             <ui:Label tooltip="ui.dungeon.text_size" />
             <ui:VisualElement class="row text-controls"><ui:Button name="small" tooltip="ui.dungeon.text_small" /><ui:Button name="default" tooltip="ui.dungeon.text_default" /><ui:Button name="large" tooltip="ui.dungeon.text_large" /></ui:VisualElement>
+            <ui:Button name="startOver" tooltip="ui.native.start_over" />
             <ui:Button name="closeDisplay" tooltip="ui.dungeon.display.close" />
         </ui:VisualElement>
         <ui:VisualElement name="modal" class="modal">

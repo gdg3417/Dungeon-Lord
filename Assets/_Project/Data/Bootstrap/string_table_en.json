@@ -38,6 +38,8 @@
     {"key":"ui.living.monster_attack","text":"{0} at Level {1} attacked with {2:0.0} power and dealt {3} HP."},
     {"key":"ui.living.action.WithdrawalStarted","text":"The party is withdrawing to this floor's entrance."},
     {"key":"ui.living.action.WithdrawalArrived","text":"The party reached this floor's entrance."},
+    {"key":"run.reason.could_not_go_on","text":"The party found no way to go on, so it left the dungeon."},
+    {"key":"run.floor.exit_blocked","text":"Exited because there was no room to enter the next floor"},
     {"key":"run.reason.ineffective_combat_withdrawal","text":"The party withdrew after three rounds without injuring a defender."},
     {"key":"combat.c0.reason.IneffectiveCombatWithdrawal","text":"The party could not injure the defenders."},
     {"key":"combat.monsterology.invalid_state","text":"This monster action is unavailable for the current selection."},
@@ -126,6 +128,7 @@
     {"key":"ui.living.pending.FloorDecision","text":"Finishing exploration"},
     {"key":"ui.living.pending.FloorTransfer","text":"Changing floors"},
     {"key":"ui.living.waiting","text":"Waiting for the next floor to become vacant"},
+    {"key":"ui.living.fine.changed_since","text":"This party still sees the floor as it was when it came in. Your changes are for the next visitors."},
     {"key":"ui.living.fine.landing_blocked","text":"The party is waiting for room to enter the next floor."},
     {"key":"ui.living.fine.retreat","text":"The party is retreating toward the entrance."},
     {"key":"ui.living.fine.retreat_waiting","text":"The party is still on this floor and cannot continue retreating yet."},
@@ -246,9 +249,28 @@
     {"key":"ui.dungeon.replay.pause","text":"Pause"},
     {"key":"ui.dungeon.replay.resume","text":"Resume"},
     {"key":"ui.dungeon.replay.close","text":"Close Replay"},
+    {"key":"ui.dungeon.fine.choose","text":"Choose something to buy, or what to do with something that is already here."},
     {"key":"ui.dungeon.fine.select_room","text":"Select a room or corridor to edit its contents."},
     {"key":"ui.dungeon.fine.undo","text":"Undo draft edit"},
     {"key":"ui.dungeon.fine.rotate","text":"Rotate placement"},
+    {"key":"ui.dungeon.fine.draft_count","text":"Changes in this draft: {0}"},
+    {"key":"ui.dungeon.fine.finish_rooms","text":"Finish the rooms and hallways first. Then you can place monsters, traps and loot."},
+    {"key":"ui.dungeon.fine.undone","text":"Last change taken back."},
+    {"key":"ui.dungeon.route.remove_room","text":"Remove room"},
+    {"key":"ui.dungeon.route.remove_room_confirm","text":"Remove this room and its hallways?"},
+    {"key":"ui.dungeon.route.remove_room_contents","text":"Things in this room that go to storage: {0}"},
+    {"key":"ui.dungeon.route.room_removed","text":"Room removed. Now connect the rooms that are left."},
+    {"key":"fine.draft.change_without_place","text":"A change in this draft no longer has its place, because you changed the rooms. Take that change back, or put the item somewhere else."},
+    {"key":"ui.native.commit_review","text":"Save these changes together? Costs use your current mana. A floor can only be changed while no adventurers are inside."},
+    {"key":"ui.native.leave_edit","text":"Save or discard your changes first."},
+    {"key":"ui.native.not_opened","text":"The dungeon could not be opened. Your save was kept as it is. Close the game and try again."},
+    {"key":"native.play.not_allowed","text":"This version cannot start here, because its name or its save file belongs to the normal game. Nothing was opened."},
+    {"key":"ui.dungeon.fine.buy_item","text":"{0} · {1} mana"},
+    {"key":"ui.dungeon.fine.cannot_afford","text":"Not enough mana. It costs {0} mana. You can use {2} of your {3} mana, because {4} is held back for healing monsters."},
+    {"key":"ui.dungeon.fine.cannot_afford_monster","text":"Not enough mana. It costs {0} mana, and {1} more must be held back to heal it. You can use {2} of your {3} mana, because {4} is held back for healing already."},
+    {"key":"ui.dungeon.fine.usable_after_draft","text":"Mana you can still use: {0}. Held back for healing monsters: {1}."},
+    {"key":"ui.dungeon.fine.outside_site","text":"That place is outside the selected room or corridor. Tap a place inside it."},
+    {"key":"ui.dungeon.fine.refused","text":"This change is not possible. Nothing was changed. Reason: {0}"},
     {"key":"ui.dungeon.fine.move_item","text":"Move {0}"},
     {"key":"ui.dungeon.fine.replace_item","text":"Replace {0}"},
     {"key":"ui.dungeon.fine.return_item","text":"Return {0}"},
@@ -256,11 +278,44 @@
     {"key":"fine.placement.category_budget","text":"This room has reached its capacity for this content."},
     {"key":"fine.placement.overlap","text":"This footprint overlaps placed content."},
     {"key":"fine.placement.outside_mask","text":"This footprint extends outside the eligible placement area."},
+    {"key":"fine.placement.blocked","text":"A wall, a doorway or another item leaves no room for this here."},
+    {"key":"fine.placement.loot_unreachable","text":"Adventurers could not reach all the loot if this stood here."},
+    {"key":"fine.placement.way_closed","text":"This would close the way to the exit or into a room. Adventurers need a gap at least two feet wide between loot, walls and doors."},
+    {"key":"fine.placement.room_closed","text":"These monsters would block the door from inside. Leave enough space behind the door for one adventurer, two by two feet."},
     {"key":"fine.placement.outside_bounds","text":"This footprint extends past the edge of the room or passage."},
     {"key":"fine.placement.invalid_room_content","text":"The placement, footprint or access is invalid at this position."},
-    {"key":"fine.store.dungeon_running","text":"This dungeon is still running or still being saved. Please wait a moment and try again."},
-    {"key":"fine.store.in_use","text":"This save is open in another game window, or is still being closed. Please wait a moment and try again."},
-    {"key":"fine.foreground.construction_occupied","text":"This floor is occupied by an expedition."},
+    {"key":"fine.store.dungeon_running","text":"This dungeon is still running or still being saved. Please wait a moment and try again. If this message stays, restart the game."},
+    {"key":"fine.store.in_use","text":"This save is open in another game window, or is still being closed. Please wait a moment and try again. If this message stays, restart the game."},
+    {"key":"fine.store.access_denied","text":"Windows did not let the game use your save. Your save was kept. Another program, such as a virus scanner or a backup, may be using it. Wait a moment and start the game again. If this message stays, restart the PC."},
+    {"key":"fine.store.deletion_pending","text":"Your old dungeon was not deleted completely. Choose Start a new dungeon to finish."},
+    {"key":"ui.native.obsolete","text":"This save is from an older version of the game, so this version cannot continue it. The save was kept as it is."},
+    {"key":"ui.native.trouble.unfinished","text":"The game ended while it was creating a new dungeon, before anything was played. Choose Start a new dungeon to create it again."},
+    {"key":"ui.native.trouble.copy","text":"An older copy of your dungeon was checked and can be opened. It was saved on {0}, {1} ago. Everything after that is missing, for example new rooms, monsters, research and visits. The files that do not open are kept."},
+    {"key":"ui.native.trouble.no_copy","text":"There is no older copy that can be opened."},
+    {"key":"ui.native.trouble.use_copy","text":"Use the older copy"},
+    {"key":"ui.native.trouble.retry","text":"Try again"},
+    {"key":"ui.native.trouble.back","text":"Back"},
+    {"key":"ui.native.start_over","text":"Start a new dungeon"},
+    {"key":"ui.native.start_over.question","text":"Start a new dungeon? Your current dungeon and its older copies will be deleted. This cannot be undone."},
+    {"key":"ui.native.start_over.confirm","text":"Delete and start new"},
+    {"key":"ui.native.start_over.done","text":"Your new dungeon is ready."},
+    {"key":"ui.native.away.title","text":"While you were away"},
+    {"key":"ui.native.away.close","text":"Continue"},
+    {"key":"ui.native.away.time","text":"You were away for {0}. The dungeon was closed to adventurers."},
+    {"key":"ui.native.away.days","text":"{0} d {1} h"},
+    {"key":"ui.native.away.hours","text":"{0} h {1} min"},
+    {"key":"ui.native.away.minutes","text":"{0} min {1} s"},
+    {"key":"ui.native.away.seconds","text":"{0} s"},
+    {"key":"ui.native.away.earned","text":"Mana earned: {0}"},
+    {"key":"ui.native.away.capacity","text":"Your mana storage is full, so the rest was lost."},
+    {"key":"ui.native.away.healing","text":"Mana spent on healing monsters: {0}"},
+    {"key":"ui.native.away.repair","text":"Mana spent on repairing traps: {0}"},
+    {"key":"ui.native.away.research","text":"Your research is finished."},
+    {"key":"ui.native.away.wallet","text":"You now have {0} of {1} mana."},
+    {"key":"ui.native.away.clock","text":"The clock of this PC shows an earlier time than before, so your time away could not be counted. Your dungeon was not changed."},
+    {"key":"save.timed.dungeon_stopped","text":"The dungeon has stopped, so this change was not made."},
+    {"key":"fine.store.capacity","text":"There is no more room in this save for this change."},
+    {"key":"fine.store.durability_unavailable","text":"This drive cannot keep saves safely. Move the game to another drive."},
     {"key":"ui.dungeon.replay.ready","text":"Completed run available for replay in this session."},
     {"key":"ui.dungeon.replay.unavailable","text":"Replay unavailable: saved history has no retained transient replay evidence."},
     {"key":"ui.dungeon.replay.historical","text":"Replay unavailable: the recorded dungeon layout differs from the current layout."},
@@ -289,6 +344,7 @@
     {"key": "ui.dungeon.focus_room", "text": "Focus Room"},
     {"key": "ui.dungeon.floor_summary", "text": "Floor Summary"},
     {"key": "ui.dungeon.floors.collapse", "text": "Hide floors"},
+    {"key": "ui.dungeon.floors.empty_floor", "text": "Open Manage floors and choose the first room of this floor."},
     {"key": "ui.dungeon.floors.expand", "text": "Show floors"},
     {"key": "ui.dungeon.floors.compact", "text": "Show"},
     {"key": "ui.dungeon.layout.ready", "text": "Valid"},
@@ -389,6 +445,18 @@
     {"key": "ui.dungeon.floors.opportunity", "text": "Next construction: {0}\nShell cost: {1} mana\n{2}\nThe shell starts Inactive. Build a valid route before activation."},
     {"key": "ui.dungeon.floors.permit_met", "text": "Required floor permit research: complete."},
     {"key": "ui.dungeon.floors.permit_missing", "text": "Required floor permit research: incomplete."},
+    {"key": "ui.dungeon.floors.choose_layout", "text": "This floor is empty. Choose its first room. The entrance and the exit are built with it."},
+    {"key": "ui.dungeon.floors.plan_yourself", "text": "Plan this floor yourself"},
+    {"key": "ui.dungeon.floors.layout_offer", "text": "Build {0}: {1} mana"},
+    {"key": "ui.dungeon.floors.layout_built", "text": "The first room is built. Place something in it, then open the floor."},
+    {"key": "ui.dungeon.fine.with_level", "text": "{0}, level {1}"},
+    {"key": "ui.dungeon.fine.upgrade_item", "text": "Upgrade {0} to level {1}: {2} mana"},
+    {"key": "ui.dungeon.fine.upgrade_review", "text": "The upgrade is possible. Add it to the draft?"},
+    {"key": "ui.dungeon.fine.top_level", "text": "{0} is at the highest level."},
+    {"key": "ui.dungeon.fine.retire_item", "text": "Retire {0} for good"},
+    {"key": "ui.dungeon.fine.retire_review", "text": "It leaves for good and gives {0} mana back. Add this to the draft?"},
+    {"key": "ui.dungeon.fine.add_to_draft", "text": "Add to draft"},
+    {"key": "ui.dungeon.fine.move_floor", "text": "Tap its new place on this floor."},
     {"key": "ui.dungeon.floors.no_opportunity", "text": "No further configured floor construction is available."},
     {"key": "ui.dungeon.floors.cascade", "text": "Deactivate these floors: {0}?\nFuture runs will use the shorter Active floor sequence, and Active-floor passive mana will change. Construction, room content, historical investment and owned items are retained without refunds. Already-started runs keep their original floor snapshot."},
     {"key": "gd66.write.atomic_save_failed", "text": "The dungeon change could not be saved safely. Your previous dungeon remains unchanged."},
@@ -3605,6 +3673,58 @@
       "text": "Tap a legal destination or drag the room into position."
     },
     {
+      "key": "ui.dungeon.automatic.no_place",
+      "text": "There is no free place for this room there. Try another room or another gap, or place it yourself."
+    },
+    {
+      "key": "ui.dungeon.automatic.unfinished",
+      "text": "Connect the rooms on this floor first. Then a room can be added automatically."
+    },
+    {
+      "key": "ui.dungeon.automatic.at_end",
+      "text": "At the end"
+    },
+    {
+      "key": "ui.dungeon.automatic.between",
+      "text": "Between two rooms"
+    },
+    {
+      "key": "ui.dungeon.automatic.free",
+      "text": "Place it myself"
+    },
+    {
+      "key": "ui.dungeon.automatic.pick_gap",
+      "text": "Tap the hallway where the room goes, or choose it below."
+    },
+    {
+      "key": "ui.dungeon.automatic.gap",
+      "text": "Between {0} and {1}"
+    },
+    {
+      "key": "ui.dungeon.automatic.preview",
+      "text": "This is where the room and its hallways go. Tap another place, turn the room, or add it."
+    },
+    {
+      "key": "ui.dungeon.automatic.add",
+      "text": "Add room"
+    },
+    {
+      "key": "ui.dungeon.automatic.added",
+      "text": "The room is in the draft and connected. You can still change its hallways."
+    },
+    {
+      "key": "ui.dungeon.automatic.trap_after_hallways",
+      "text": "Connect the rooms first. Then you can move this directly."
+    },
+    {
+      "key": "ui.dungeon.automatic.trap_destination",
+      "text": "Tap its new place in a room or hallway."
+    },
+    {
+      "key": "ui.dungeon.automatic.trap_moved",
+      "text": "Moved to its new place. Undo takes it back."
+    },
+    {
       "key": "ui.dungeon.route.place_preview",
       "text": "Place the room, then connect it to the route."
     },
@@ -4060,7 +4180,7 @@
       "text": "Floor space used: {0} -> {1}; remaining: {2}"
     },
     {"key": "structural.edit.deletion_target_not_leaf", "text": "Only the final room on the required route can be removed."},
-    {"key": "structural.edit.deletion_minimum_room", "text": "Floor 1 must keep at least one buildable room."},
+    {"key": "structural.edit.deletion_minimum_room", "text": "An open floor must keep at least one room."},
     {"key": "structural.edit.removal_policy_unavailable", "text": "Room removal policy is unavailable."},
     {"key": "schema8.ownership.removal_policy_unresolved", "text": "This room contains content that cannot currently be removed."},
     {"key": "ui.structural.deletion.preview.action", "text": "Preview Tail Deletion"},

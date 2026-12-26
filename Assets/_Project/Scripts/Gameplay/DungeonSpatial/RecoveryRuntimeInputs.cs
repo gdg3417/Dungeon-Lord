@@ -128,16 +128,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Bootstrap.researchCompletionEligibilityScaffold).RuleResolved;
         }
 
-        internal string ValidateCurrentResearch(SaveData save, ContractJsonNode wire, LivingDungeonState living)
+        internal string ValidateCurrentResearch(SaveData save, ContractJsonNode wire, long? closed)
         {
             var progress = save.researchProgress;
             var pending = save.researchPending;
             if (pending == null || progress == null)
                 return pending == null && progress == null && ResearchValid(save) ? null : ResearchTimingRules.StateInvalid;
-            return ValidateResearchSlot(save, pending, progress, wire, living, Bootstrap.researchPendingScaffold.slotId);
+            return ValidateResearchSlot(save, pending, progress, wire, closed, Bootstrap.researchPendingScaffold.slotId);
         }
 
-        internal string ValidateBlueprintResearch(SaveData save, ContractJsonNode wire, LivingDungeonState living)
+        internal string ValidateBlueprintResearch(SaveData save, ContractJsonNode wire, long? closed)
         {
             if (wire == null || wire.Kind == ContractJsonKind.Null) return null;
             var issues = new SpatialIssueCollector(4);
@@ -146,11 +146,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 wire.Fields[0].Value.Kind != ContractJsonKind.Object)
                 return ResearchTimingRules.StateInvalid;
             return ValidateResearchSlot(save, save.researchBlueprint.Pending, save.researchBlueprint.Progress,
-                wire.Fields[1].Value, living, ResearchProjectCatalog.BlueprintSlotId);
+                wire.Fields[1].Value, closed, ResearchProjectCatalog.BlueprintSlotId);
         }
 
         private string ValidateResearchSlot(SaveData save, ResearchPendingState pending, ResearchProgressState progress,
-            ContractJsonNode wire, LivingDungeonState living, string slot)
+            ContractJsonNode wire, long? closed, string slot)
         {
             const string invalid = ResearchTimingRules.StateInvalid;
             bool starter = slot == Bootstrap.researchPendingScaffold.slotId &&
@@ -176,7 +176,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (rule.ProjectId != progress.ProjectId || rule.SlotId != progress.SlotId) return ResearchTimingRules.Mismatch;
             if (cut.Key != "StartClosedThrough" ||
                 !RecoveryEpisode.TryInteger(cut.Value, out long start) || start != progress.StartClosedThrough ||
-                living?.Scheduler == null || start < 0 || start > living.Scheduler.ClosedThrough)
+                closed == null || start < 0 || start > closed)
                 return invalid;
             var known = wire.Fields.Where(field => DetachedRecognizedSaveStateSnapshot.ResearchProgressMembers
                 .Any(member => string.Equals(field.Key, member, StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -197,7 +197,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !rule.AllowsOffline && progress.OfflineEligible100ns != 0)
                 return invalid;
             long tickWidth = (long)Bootstrap.tickSeconds * OneFloor.UnitsPerSecond;
-            return earned == rule.EarnedThrough(start, living.Scheduler.ClosedThrough, tickWidth, progress.OfflineEligible100ns) &&
+            return earned == rule.EarnedThrough(start, closed.Value, tickWidth, progress.OfflineEligible100ns) &&
                 progress.CompletionPending == (earned == rule.RequiredUnits) ? null : invalid;
         }
 

@@ -151,7 +151,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void StructuralDeletionThroughRealRootPersistsPublishesAndPresents(int targetY,
             string terminalPoint, FloorRouteConnectionKind kind, string connectionText, string footprintText)
         {
-            RequireSynchronousEditModeFixture();
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture = Fixture();
             var fileSystem = new Gd66DetachedSpatialMigrationTransactionTests.DeterministicFileSystem();
             SaveService service = Service(fixture, fileSystem, "root-structural-deletion-" + targetY + ".json");
@@ -229,7 +228,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void StructuralDeletionMissingRuntimePolicyFailsClosedThroughRealRoot()
         {
-            RequireSynchronousEditModeFixture();
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture = Fixture();
             var fileSystem = new Gd66DetachedSpatialMigrationTransactionTests.DeterministicFileSystem();
             SaveService service = Service(fixture, fileSystem, "root-deletion-policy-missing.json");
@@ -257,7 +255,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void BootstrapDeletionPresentationLocalizesReturnedRemovedAndAllBlockingContentWithoutRawIds()
         {
-            RequireSynchronousEditModeFixture();
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture = Fixture();
             var fileSystem = new Gd66DetachedSpatialMigrationTransactionTests.DeterministicFileSystem();
             SaveService service = Service(fixture, fileSystem, "bootstrap-deletion-presentation.json");
@@ -318,7 +315,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void StructuralConstructionThroughRealRootPersistsPublishesAndClearsPreview()
         {
-            RequireSynchronousEditModeFixture();
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture = Fixture();
             var fileSystem = new Gd66DetachedSpatialMigrationTransactionTests.DeterministicFileSystem();
             SaveService service = Service(fixture, fileSystem, "root-structural-construction.json");
@@ -346,7 +342,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 overlay.SelectedStructuralTerminalConnectionPointId));
             CollectionAssert.AreEqual(fixture.Production.Catalog.Rooms.Single(value =>
                 value.RoomDefinitionId == overlay.SelectedStructuralRoomDefinitionId).ConnectionPoints
-                .Select(value => value.ConnectionPointId).OrderBy(value => value, System.StringComparer.Ordinal),
+                .Select(value => value.ConnectionPointId).Where(IsOfferedByThisScreen).OrderBy(value => value, System.StringComparer.Ordinal),
                 overlay.SelectableStructuralConnectionPointIds);
             Assert.That(overlay.SelectedStructuralTerminalConnectionPointId,
                 Is.EqualTo(overlay.SelectableStructuralConnectionPointIds[0]));
@@ -367,7 +363,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(overlay.SelectedStructuralRoomDisplayName, Does.Not.Contain("spatial.room."));
             CollectionAssert.AreEqual(fixture.Production.Catalog.Rooms.Single(value =>
                 value.RoomDefinitionId == overlay.SelectedStructuralRoomDefinitionId).ConnectionPoints
-                .Select(value => value.ConnectionPointId).OrderBy(value => value, System.StringComparer.Ordinal),
+                .Select(value => value.ConnectionPointId).Where(IsOfferedByThisScreen).OrderBy(value => value, System.StringComparer.Ordinal),
                 overlay.SelectableStructuralConnectionPointIds);
             Assert.That(overlay.SelectableStructuralConnectionPointIds, Does.Contain(
                 overlay.SelectedStructuralTerminalConnectionPointId));
@@ -379,7 +375,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(overlay.SelectedStructuralRoomDisplayName, Does.Not.Contain("spatial.room."));
             CollectionAssert.AreEqual(fixture.Production.Catalog.Rooms.Single(value =>
                 value.RoomDefinitionId == overlay.SelectedStructuralRoomDefinitionId).ConnectionPoints
-                .Select(value => value.ConnectionPointId).OrderBy(value => value, System.StringComparer.Ordinal),
+                .Select(value => value.ConnectionPointId).Where(IsOfferedByThisScreen).OrderBy(value => value, System.StringComparer.Ordinal),
                 overlay.SelectableStructuralConnectionPointIds);
             Assert.That(overlay.SelectedStructuralTerminalConnectionPointId,
                 Is.EqualTo(overlay.SelectableStructuralConnectionPointIds[0]));
@@ -419,6 +415,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(overlay.StructuralAnchorDisplay, Is.EqualTo("Anchor: (0, 5)"));
             Assert.That(root.StructuralConstructionPreview, Is.Null);
             overlay.AdjustStructuralAnchor(0, 1);
+            // The basic room has a second exit on its north side.
+            Assert.That(overlay.CycleStructuralConnectionPoint(), Is.True);
+            Assert.That(overlay.SelectedStructuralTerminalConnectionPointId, Is.EqualTo("north.2"));
+            Assert.That(overlay.StructuralConnectionPointDisplay, Does.Contain("North"));
             Assert.That(overlay.CycleStructuralConnectionPoint(), Is.True);
             Assert.That(overlay.StructuralConnectionPointDisplay, Does.Contain("South"));
             Assert.That(overlay.CycleStructuralRoom(), Is.True);
@@ -563,7 +563,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase(true)]
         public void StructuralReplacementThroughRealRootPersistsPublishesAndReopens(bool replaceUpstreamBasic)
         {
-            RequireSynchronousEditModeFixture();
             RenovationHarness harness = Renovation("root-renovation-replace.json",
                 "spatial.room.large_chamber", new TileCoordinate(4, 1));
             string roomId = replaceUpstreamBasic ? harness.Root.Save.validatedCanonicalSpatialState.Floors[0].Layout.Rooms
@@ -664,7 +663,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void BootstrapRenovationPresentationDisclosesLocalizedMovementReplacementAndCapacityConsequences()
         {
-            RequireSynchronousEditModeFixture();
             string roomId = "compat.floor.00.room.player.0000";
             RenovationHarness direct = Renovation("root-renovation-presentation-direct.json",
                 "spatial.room.basic", new TileCoordinate(4, 2));
@@ -673,7 +671,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string corridorText = direct.Overlay.BuildRenovationPreviewPresentation(toCorridor);
             Assert.That(corridorText, Does.Contain("Move Room 2: (4,2) -> (5,2)"));
             Assert.That(corridorText, Does.Contain("Direct Doorway -> Straight Stone Corridor"));
-            Assert.That(corridorText, Does.Contain("Straight Stone Corridor: 1 tiles (4,3)"));
+            Assert.That(corridorText, Does.Contain("Straight Stone Corridor: 1 (4,3)"));
             Assert.That(corridorText, Does.Contain("Completion Terminal"));
             Assert.That(corridorText, Does.Contain("Floor space used: 42 -> 43; remaining: 17"));
             Assert.That(corridorText, Does.Not.Contain("spatial.room."));
@@ -1166,6 +1164,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return new RenovationHarness(fixture, fileSystem, service, root, overlay);
         }
 
+        // Openings along the edge of a room need the route editor. This older screen offers only the inferred ones.
+        private static bool IsOfferedByThisScreen(string pointId) =>
+            !pointId.StartsWith("perimeter.", System.StringComparison.Ordinal);
+
         private static void AssertAssignment(RoomContentAssignment expected, RoomContentAssignment actual)
         {
             Assert.That(actual.AssignmentId, Is.EqualTo(expected.AssignmentId));
@@ -1173,12 +1175,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(actual.CategoryId, Is.EqualTo(expected.CategoryId));
             Assert.That(actual.OptionId, Is.EqualTo(expected.OptionId));
             Assert.That(actual.Sequence, Is.EqualTo(expected.Sequence));
-        }
-
-        private static void RequireSynchronousEditModeFixture()
-        {
-            if (Application.isPlaying)
-                Assert.Ignore("gd66.test.synchronous_edit_mode_fixture");
         }
 
         private sealed class RenovationHarness

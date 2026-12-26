@@ -1,0 +1,12 @@
+{
+  "Schema": "fine_first_room",
+  "SchemaVersion": 1,
+  "Route": [
+    {"Kind": 1, "FloorInstanceId": "compat.floor.00"},
+    {"Kind": 4, "FloorInstanceId": "compat.floor.00", "TargetId": "compat.floor.00.fixed.entrance", "Anchor": {"X": 4, "Y": 3}},
+    {"Kind": 4, "FloorInstanceId": "compat.floor.00", "TargetId": "compat.floor.00.legacy-room.00", "Anchor": {"X": 4, "Y": 6}},
+    {"Kind": 4, "FloorInstanceId": "compat.floor.00", "TargetId": "compat.floor.00.fixed.completion", "Anchor": {"X": 5, "Y": 10}},
+    {"Kind": 3, "FloorInstanceId": "compat.floor.00", "SourceNodeId": "compat.floor.00.node.entrance", "DestinationNodeId": "compat.floor.00.node.legacy-room.00", "Connections": [{"SourcePointId": "route", "DestinationPointId": "south", "Passage": [{"X": 5, "Y": 5}]}]},
+    {"Kind": 3, "FloorInstanceId": "compat.floor.00", "SourceNodeId": "compat.floor.00.node.legacy-room.00", "DestinationNodeId": "compat.floor.00.node.completion", "Connections": [{"SourcePointId": "north", "DestinationPointId": "route", "Passage": []}]}
+  ]
+}

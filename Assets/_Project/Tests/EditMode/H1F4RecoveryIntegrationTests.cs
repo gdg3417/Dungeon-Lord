@@ -2888,8 +2888,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(firstReceipt, Is.Not.Null, "The floor two incumbent must physically settle.");
             Assert.That(secondReceipt, Is.Not.Null, "The follower must resume through the genuine vacancy.");
             Assert.That(secondReceipt.At.CompareTo(firstReceipt.At), Is.Positive);
-            Assert.That(firstReceipt.Reason, Is.EqualTo("run.reason.failed_threshold"));
-            Assert.That(firstReceipt.Rooms.Any(room => room.Floor == 0 && !room.Cleared), Is.True);
+            // The trap on floor one that nobody touched does not matter (L4, activation PR 2 step 8).
+            Assert.That(firstReceipt.Reason, Is.EqualTo("run.reason.success"));
+            Assert.That(firstReceipt.Rooms.All(room => room.Cleared), Is.True);
             Assert.That(firstReceipt.Rooms.Count(room => room.Floor == 1 && room.Cleared), Is.EqualTo(2));
             Assert.That(firstReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
             Assert.That(secondReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
@@ -3062,11 +3063,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.CompletedRun, Is.Not.Null);
             Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.floor_exit"));
             Assert.That(session.CompletedRun.Success, Is.False);
-            CollectionAssert.AreEqual(new[] { (0, 0, !bypassTrap) }, session.CompletedRun.Rooms);
+            // A trap that nobody touched does not matter, as in the current game (L4, activation PR 2 step 8).
+            CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
             Assert.That(session.CompletedRun.Transitions.Single().Descend, Is.False);
             Assert.That(session.FloorFor(run), Is.Null);
             Assert.That(session.FloorKnowledge.Records.Select(record => record.FloorInstanceId),
-                Is.EqualTo(bypassTrap ? Array.Empty<string>() : new[] { floor.FloorInstanceId }));
+                Is.EqualTo(new[] { floor.FloorInstanceId }));
             if (bypassTrap) Assert.That(session.Ready(trap.AssignmentId), Is.True);
             Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
@@ -3232,8 +3234,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reopened.Validation.FinePublication.Reference.AcceptedThrough, Is.EqualTo(1));
             Assert.That(ExactCompleteSaveAtomicPersistence.DiscoverOwnedEvidence(save.Path, save.Files,
                 save.Fixture.Profile.Canonical.Serialized.MaximumCollectionRecords), Is.Empty);
-            Assert.That(DirectoryState(save.Directory).Keys, Is.EquivalentTo(new[] { "save.json", "save.json.fine-input.receipt" }),
-                "Without a room a save has no records.");
+            Assert.That(DirectoryState(save.Directory).Keys, Is.EquivalentTo(new[] { "save.json", "save.json.fine-input.receipt",
+                "save.json.previous", "save.json.previous.receipt" }), "Without a room a save has no records. The save before it is kept.");
         }
 
 
@@ -3304,8 +3306,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var authored = cold.Validation.State.Floors.Single();
             Assert.That(authored.Layout.Edges.All(edge => edge.AuthoredGeometry != null), Is.True);
             Assert.That(authored.Layout.Edges.Count(edge => edge.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor), Is.EqualTo(1));
-            Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Positive);
-            Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(baseline.RuntimeProjection.structureRuntime.ManaReserve));
+            // The first room is free, as in every new dungeon.
+            Assert.That(cold.Validation.Investment.Sum(item => item.ConstructionMana + item.RenovationMana), Is.Zero);
+            Assert.That(cold.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(baseline.RuntimeProjection.structureRuntime.ManaReserve));
             Assert.That(Commit(valid).IsSuccess, Is.False, "The same draft cannot be spent twice.");
             if (!populate)
             {
@@ -3458,8 +3461,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         Source = At(6, 5, 1), Destination = At(6, 6) } }
                 };
                 var (occupiedDraft, occupiedBytes) = Acknowledge(admission, whileOccupied);
-                Assert.That(CommitContent(admission, occupiedBytes, null).IsSuccess, Is.False,
-                    "An admitted expedition still occupies the floor at a fully closed clock cut.");
+                // Building goes on around the party (owner decision D1). Its bodies and motion stay as they are.
+                var building = Proof(admission).Run();
+                building.Apply(FineNativeBootstrap.PlayerActionKind.RoomContent, occupiedBytes, () => admission.Validation);
+                Assert.That(building.Placements.Single(item => item.AssignmentId == loot.AssignmentId).ToForegroundAddress(),
+                    Is.Not.EqualTo(Proof(admission).Run().Placements.Single(item => item.AssignmentId == loot.AssignmentId).ToForegroundAddress()));
+                CollectionAssert.AreEqual(before.Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)),
+                    building.Core.ObserveOccupiedFloors()[floor].Actors.Select(x => (x.Body.Id, x.Body.Anchor, x.Body.Orientation, x.Body.Health, x.Transit.HasValue)));
                 CollectionAssert.AreEqual(admission.Session.GetCurrentBytes(), files.ReadAllBytes(path));
                 Assert.That(occupiedDraft.Delete(occupiedBytes), Is.True);
 
@@ -3764,8 +3772,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     var roomInstance = baselineSave.Validation.State.Floors.Single().Layout.Rooms.Single(item => item.RoomInstanceId == room);
                     var gross = fixture.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == roomInstance.RoomDefinitionId).GrossFootprint;
                     int frameWidth = gross.Width * FineProjection.Scale, frameHeight = gross.Height * FineProjection.Scale;
-                    var editor = DetachedCanonicalWriteAuthority.OpenFineRoomEditor(baselineSave.Session);
-                    Assert.That(editor, Is.Not.Null);
+                    string previewReason = null;
+                    // As the running dungeon answers a preview: a refused change has a reason and no effect.
+                    FineNativeRoomContent.Effect PreviewLoot(FineRoomContentIntent change)
+                    {
+                        previewReason = null;
+                        try { return baselineSave.Session.NativeFineContinuation.PreviewRoomContent(change); }
+                        catch (Exception error) when (error is InvalidDataException || error is InvalidOperationException)
+                        { previewReason = error.Message; return null; }
+                    }
                     byte[] saveBefore = files.ReadAllBytes(path);
                     CollectionAssert.AreEqual(baselineSave.Session.GetCurrentBytes(), saveBefore);
                     for (int turns = 0; turns < 4; turns++)
@@ -3778,15 +3793,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                         {
                             string label = $"outside ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
                             FineNativeRoomContent.Effect refused = null;
-                            Assert.DoesNotThrow(() => refused = editor.Preview(MoveLoot(x, y, turns)), label);
+                            Assert.DoesNotThrow(() => refused = PreviewLoot(MoveLoot(x, y, turns)), label);
                             Assert.That(refused, Is.Null, label);
-                            Assert.That(editor.Reason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                            Assert.That(previewReason, Is.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
                         }
                         foreach (var (x, y) in new[] { (right, 0), (right, top / 2), (0, top), (right / 2, top), (right, top) })
                         {
                             string label = $"exact ({x}, {y}) turns {turns} in {frameWidth}x{frameHeight}";
-                            Assert.DoesNotThrow(() => editor.Preview(MoveLoot(x, y, turns)), label);
-                            Assert.That(editor.Reason, Is.Not.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
+                            Assert.DoesNotThrow(() => PreviewLoot(MoveLoot(x, y, turns)), label);
+                            Assert.That(previewReason, Is.Not.EqualTo(FineNativeRoomContent.OutsideBoundsReason), label);
                         }
                         var (store, draftBytes) = Acknowledge(baselineSave, MoveLoot(right + 1, top + 1, turns));
                         var committed = CommitContent(baselineSave, draftBytes, null);

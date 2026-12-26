@@ -504,6 +504,8 @@ namespace DungeonBuilder.M0
         public Gameplay.RunSimulation.TransientDepthObjective DepthObjective { get; internal set; }
         public Gameplay.RunSimulation.RunSpatialEvent[] SpatialEvents { get; internal set; }
         [field: NonSerialized] internal Gameplay.RunSimulation.RunStep[] PresentationSteps { get; set; }
+        // Native play: what each trap did, in the order in which the party met them. Known until the game is closed.
+        [field: NonSerialized] internal Gameplay.RunSimulation.RunTrapResult[] TrapResults { get; set; }
         [field: NonSerialized] internal string PresentationLayoutFingerprint { get; set; }
         [field: NonSerialized] internal string PresentationCorridorFingerprint { get; set; }
         public string RunId;

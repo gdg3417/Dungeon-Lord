@@ -41,7 +41,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var limits = new SpatialSerializedInputLimits(4096, 512, 32, 1024, 4);
             var profiles = roster.ToDictionary(body => body.Id, StringComparer.Ordinal);
             var restoredMotion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, floor, profiles,
-                Timing[0], Timing[1], Timing[4], null, new Dictionary<string, FineTrapTrigger>(), 1000000, .5);
+                Timing[0], Timing[1], Timing[4], null, 1000000, .5);
             var resumed = FineActualCombat.RestoreRoot(bytes, limits, floor, restoredMotion,
                 new FineWithdrawal(floor, restoredMotion, Policy()), rules, PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(),
                 "room", bindings, checked(Timing[2] * Timing[6]), Timing[5], null, profiles);

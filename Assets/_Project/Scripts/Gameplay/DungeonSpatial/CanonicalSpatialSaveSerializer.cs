@@ -18,6 +18,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         public SpatialSerializedInputLimits Serialized { get; }
         public CanonicalSpatialSaveWorkloadLimits Spatial { get; }
+        internal CanonicalSpatialSerializationLimits WithExactNumbers() => new CanonicalSpatialSerializationLimits(
+            Serialized.WithExactNumbers(), Spatial, Historical, HistoricalBoundary, IncludeHistoricalBoundary);
+        internal CanonicalSpatialSerializationLimits WithContent(int nodes, int records) => new CanonicalSpatialSerializationLimits(
+            new SpatialSerializedInputLimits(Serialized.MaximumInputBytes, nodes, records, Serialized.MaximumStringCharacters,
+                Serialized.MaximumDiagnostics), Spatial, Historical, HistoricalBoundary, IncludeHistoricalBoundary);
         internal SaveSpatialMigrationLimitsProfile Historical { get; }
         private int HistoricalBoundary { get; }
         private bool IncludeHistoricalBoundary { get; }

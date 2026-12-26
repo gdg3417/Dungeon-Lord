@@ -13,10 +13,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     // from one. A save holds the finished state. Nothing replays recorded play (timed saves, 2026-12-22).
     internal static partial class FineNativeBootstrap
     {
+        /// <summary>A refusal for too little mana carries the price, so that the player can be told it.</summary>
+        internal const string CostKey = "mana";
+        internal const string LockedReason = "ui.banner.place_blocked_heat_crisis";
+        // A change of contents no longer fits what was built after it. The player takes back one of the two.
+        internal const string ChangeWithoutPlaceReason = "fine.draft.change_without_place";
+
         internal const string Owner = "fineForeground";
         private const string Invalid = "save.fine_bootstrap_invalid";
-        internal const string EmptyRootKind = "fine.root.empty.v1";
-        internal const string OccupiedRootKind = "fine.root.occupied.v2";
+        internal const string EmptyRootKind = "fine.root.empty.v2";
+        internal const string OccupiedRootKind = "fine.root.occupied.v4";
         internal const string RootUnsupported = "fine.root.unsupported";
 
         internal static byte[] Initial(byte[] common, DetachedCurrentTargetValidationContext context)
@@ -138,6 +144,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        /// <summary>The running dungeon as the owner of a building draft, in the form in which the current game reads one from its
+        /// save. The building rules ask it what is there and what was paid for it.</summary>
+        internal static DetachedCompleteSaveValidationResult OwnerOf(SaveData runtime, StructuralInvestmentRecord[] investment,
+            DetachedCurrentTargetValidationContext context) =>
+            new DetachedCompleteSaveValidationResult(Array.Empty<byte>(), null, state: runtime.validatedCanonicalSpatialState, currentTargetValidated: true,
+                corridorContent: runtime.corridorContent, branchKnowledge: runtime.sharedBranchKnowledge, floorKnowledge: runtime.sharedFloorKnowledge) {
+                Investment = investment, RoomContentOccupancy = context.RoomContentOccupancy, MonsterContinuity = runtime.monsterContinuity,
+                TrapApparatus = runtime.trapApparatus, CompletedResearch = runtime.completedResearch
+            };
+
+        /// <summary>Whether a hallway item has lost its exact place: the hallway was led another way, even over the same tiles.</summary>
+        internal static Func<SavedSpatialFloor, FloorRouteEdge, CorridorContentAssignment, bool> Rebuilt(
+            IReadOnlyList<FineNativeRoomContent.Placement> placements, DetachedCurrentTargetValidationContext context) => (floor, edge, item) =>
+            placements.SingleOrDefault(value => value.AssignmentId == item.AssignmentId)?.EdgeLineage !=
+                FineFloorProjection.LineageOf(floor, edge, context.Production.Catalog);
+
         private sealed class StarterEffect
         {
             internal readonly CanonicalSpatialSaveSerializer.SerializedMembers Spatial;
@@ -250,37 +272,103 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             private DungeonDraftCommand ReadCommand(byte[] bytes, DungeonDraftCommandKind kind)
             {
+                var commands = ReadCommands(bytes, kind);
+                return commands.Length == 1 ? commands[0] : throw new InvalidDataException(Invalid);
+            }
+
+            private DungeonDraftCommand[] ReadCommands(byte[] bytes, params DungeonDraftCommandKind[] kinds)
+            {
                 if (bytes.Length > limits.MaximumInputBytes ||
                     !Coordinator.ProcessedThrough.Equals(Coordinator.AcceptedThrough))
                     throw new InvalidDataException(Invalid);
                 var journal = DungeonDraftFormat.Parse(bytes);
-                var command = journal.Commands?.SingleOrDefault();
-                if (!bytes.AsSpan().SequenceEqual(DungeonDraftFormat.Encode(journal)) ||
-                    journal.FormatVersion != FineSuccessorRegistry.DraftJournal || journal.PrefixSequence != 1 ||
+                if (journal.Commands == null || journal.Commands.Length == 0 || !bytes.AsSpan().SequenceEqual(DungeonDraftFormat.Encode(journal)) ||
+                    journal.FormatVersion != FineSuccessorRegistry.DraftJournal || journal.PrefixSequence != journal.Commands.Length ||
                     journal.BaselineFingerprint != LayoutIdentity(Primary(), limits) || journal.RuleIdentity != context.FineRecoveryDigest ||
-                    command?.Kind != kind || command.Sequence != 1 || !command.HasExactPayload)
+                    journal.Commands.Where((command, index) => command == null || !kinds.Contains(command.Kind) ||
+                        command.Sequence != index + 1L || !command.HasExactPayload).Any())
                     throw new InvalidDataException(Invalid);
-                return command;
+                return journal.Commands;
             }
 
             internal void EditRoom(byte[] bytes)
             {
-                var command = ReadCommand(bytes, DungeonDraftCommandKind.FineRoomContent);
-                EditRoom(command.FineRoomContent);
+                Edit(ReadCommands(bytes, DungeonDraftCommandKind.FineRoomContent, DungeonDraftCommandKind.FineBuilding), out string obstacle);
+                if (obstacle != null) throw new InvalidDataException(obstacle);
             }
 
-            internal FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent)
+            // One draft: everything that was built first and at one price, as in the current game, and then the changes of
+            // contents one after another. The obstacle is what still keeps a draft that could be calculated from being saved.
+            internal FineNativeRoomContent.Effect[] Edit(IReadOnlyCollection<DungeonDraftCommand> draft, out string obstacle)
+            {
+                obstacle = null;
+                var building = draft.Where(command => command.Kind == DungeonDraftCommandKind.FineBuilding).ToArray();
+                var changes = draft.Where(command => command.Kind == DungeonDraftCommandKind.FineRoomContent).Select(command => command.FineRoomContent);
+                if (building.Length == 0) return EditRoom(changes);
+                var before = Coordinator.CaptureNativeRuntime();
+                var cells = Content?.Footprints;
+                var effects = new List<FineNativeRoomContent.Effect> { Build(building, out string[] floors) };
+                try { effects.AddRange(EditRoom(changes)); }
+                catch (InvalidDataException error) when (error.Message == TransactionalDungeonDraft.StaleReason || error.Message == Invalid)
+                { throw new InvalidDataException(ChangeWithoutPlaceReason); }
+                obstacle = FineNativeRoomContent.Obstacle(before.validatedCanonicalSpatialState, cells, before.corridorContent, effects[effects.Count - 1],
+                    floors, before.completedResearch, context);
+                return effects.ToArray();
+            }
+
+            private FineNativeRoomContent.Effect Build(IEnumerable<DungeonDraftCommand> steps, out string[] floors)
+            {
+                if (Starter == null || context.FineFloorRules == null) throw new InvalidDataException(Invalid);
+                var runtime = Coordinator.CaptureNativeRuntime();
+                if (runtime.structureRuntime.PlacementLocked) throw new InvalidDataException(LockedReason);
+                runtime.monsterContinuity = Coordinator.NativeContinuity;
+                runtime.trapApparatus = Coordinator.NativeApparatus;
+                var before = runtime.validatedCanonicalSpatialState;
+                var rules = new DungeonDraftContext(context) { Native = true };
+                var draft = TransactionalDungeonDraft.Replay(steps.Select(step => step.FineBuilding.Step()), before, rules);
+                if (!draft.IsStructurallyValid) throw new InvalidDataException(draft.StructuralReason);
+                var owner = OwnerOf(runtime, Starter.Investment, context);
+                if (!draft.VerifyInsertionRetirements(owner)) throw new InvalidDataException(StructuralRouteInsertionService.RetirementUnavailable);
+                var prior = Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>();
+                var pricing = context.FineContentPricing;
+                string reason = DungeonDraftFinalState.Resolve(owner, draft, context, rules, runtime.completedResearch, context.FineFloorRules.Branching,
+                    runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy, pricing, null, Rebuilt(prior, context), out var final);
+                if (reason != null) throw new InvalidDataException(reason);
+                floors = before.Floors.Select(floor => floor.FloorInstanceId).Where(draft.FloorChanged).ToArray();
+                foreach (string floor in floors) Coordinator.RequireNativeEdit(floor);
+                var built = FineNativeRoomContent.Build(final, Coordinator.NativeApparatus, prior, runtime.completedResearch, context);
+                var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(built.Spatial, context.Limits);
+                if (!serialized.IsValid) throw new InvalidDataException(Invalid);
+                Coordinator.ApplyNativeRoomContent(floors, built);
+                Starter = new StarterEffect(serialized.Value, built.Investment);
+                Content = new PlacedContent(built.Placements, built.Footprints);
+                return built;
+            }
+
+            // The changes of one draft, each on top of the one before.
+            internal FineNativeRoomContent.Effect[] EditRoom(IEnumerable<FineRoomContentIntent> changes)
+            {
+                var owned = Coordinator.NativeContinuity.Records.Select(record => record.AssignmentId).ToHashSet(StringComparer.Ordinal);
+                return changes.Select(change => EditRoom(change, Coordinator.NativeContinuity.Records.Select(record => record.AssignmentId)
+                    .Where(id => !owned.Contains(id)).ToHashSet(StringComparer.Ordinal))).ToArray();
+            }
+
+            private FineNativeRoomContent.Effect EditRoom(FineRoomContentIntent intent, ISet<string> drafted)
             {
                 if (Starter == null || intent?.HasExactPayload != true) throw new InvalidDataException(Invalid);
-                Coordinator.RequireNativeVacantEdit(intent.FloorInstanceId);
+                var floors = new[] { intent.FloorInstanceId }.Concat((intent as FineRoomRosterIntent)?.Transfers
+                    .Select(item => item.SourceFloorInstanceId) ?? Array.Empty<string>()).Distinct(StringComparer.Ordinal).ToArray();
+                foreach (string floor in floors) Coordinator.RequireNativeEdit(floor);
                 var runtime = Coordinator.CaptureNativeRuntime();
                 var edited = FineNativeRoomContent.Apply(runtime.validatedCanonicalSpatialState, Starter.Investment,
                     runtime.corridorContent, Coordinator.BranchKnowledge, Coordinator.NativeApparatus,
                     Coordinator.NativeContinuity, Content?.Placements ?? Array.Empty<FineNativeRoomContent.Placement>(),
-                    runtime, intent, context);
+                    runtime, intent, context, drafted, Coordinator.MayStillMeet);
+                FineNativeRoomContent.RequireOpenWay(runtime.validatedCanonicalSpatialState, Content?.Footprints, runtime.corridorContent,
+                    edited, intent.FloorInstanceId, context);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(edited.Spatial, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
-                Coordinator.ApplyNativeRoomContent(intent.FloorInstanceId, edited);
+                Coordinator.ApplyNativeRoomContent(floors, edited);
                 Starter = new StarterEffect(serialized.Value, edited.Investment);
                 Content = new PlacedContent(edited.Placements, edited.Footprints);
                 return edited;
@@ -316,7 +404,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (shell == null || shell.ActivationState != FloorActivationState.Inactive ||
                     shell.Layout.Rooms.Length != 0 || runtime.structureRuntime.PlacementLocked)
                     throw new InvalidDataException(Invalid);
-                Coordinator.RequireNativeVacantEdit(shell.FloorInstanceId);
+                Coordinator.RequireNativeEdit(shell.FloorInstanceId);
 
                 var draft = new DungeonDraftContext(context);
                 var room = StructuralEditService.PreviewIndependentPlacement(baseline, intent.Room, draft);
@@ -341,7 +429,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 price.RequiredReserveBefore = MonsterContinuity.RequiredReserve(baseline, context.MonsterRecovery, Coordinator.NativeContinuity);
                 price.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery, Coordinator.NativeContinuity);
                 StructuralEconomyService.RefreshBalance(price, runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy);
-                if (!price.IsAffordable) throw new InvalidDataException(price.Reason);
+                if (!price.IsAffordable) throw new InvalidDataException(price.Reason) { Data = { [CostKey] = price.Cost } };
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
                 Coordinator.ApplyNativeFloorLayout(shell.FloorInstanceId, candidate, price.ResultingMana);
@@ -357,7 +445,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var eligible = FloorActivationEligibilityAuthority.Resolve(source, runtime.completedResearch, floors.Profiles,
                     floors.Research, context.Production, context.RecoveryInputs.Configuration, context.Limits, nativeRoomPlacement: true);
                 if (!eligible.IsEligible) throw new InvalidDataException(eligible.PrimaryBlocker);
-                Coordinator.RequireNativeVacantEdit(eligible.TargetFloorInstanceId);
+                Coordinator.RequireNativeEdit(eligible.TargetFloorInstanceId);
                 if (!CanonicalSpatialSaveContracts.TryCanonicalize(source, context.Limits.Spatial, out var candidate))
                     throw new InvalidDataException(Invalid);
                 DetachedCanonicalWriteAuthority.ApplyDetachedActivation(candidate, eligible.TargetFloorInstanceId, true);
@@ -372,6 +460,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var addresses = Content?.Placements.Where(item => !item.InCustody)
                     .Select(item => item.ToForegroundAddress()).ToArray() ?? Array.Empty<FineDetachedForeground.Address>();
                 Coordinator.ApplyNativeFloorActivation(shell.FloorInstanceId, candidate, addresses);
+                Starter = new StarterEffect(serialized.Value, Starter.Investment);
+            }
+
+            internal void CloseFloorTwo()
+            {
+                if (Starter == null || context.FineFloorRules == null) throw new InvalidDataException(Invalid);
+                var source = Coordinator.CaptureNativeRuntime().validatedCanonicalSpatialState;
+                var target = source.Floors.SingleOrDefault(item => item.FloorIndex == 1);
+                if (target?.ActivationState != FloorActivationState.Active || !CanonicalSpatialSaveContracts.TryCanonicalize(source, context.Limits.Spatial, out var candidate))
+                    throw new InvalidDataException(Invalid);
+                DetachedCanonicalWriteAuthority.ApplyDetachedActivation(candidate, target.FloorInstanceId, false);
+                var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, context.Limits);
+                if (!serialized.IsValid) throw new InvalidDataException(Invalid);
+                var open = candidate.Floors.Where(item => item.ActivationState == FloorActivationState.Active).Select(item => item.FloorInstanceId).ToArray();
+                Coordinator.ApplyNativeFloorClosing(target.FloorInstanceId, candidate, Content?.Placements.Where(item => !item.InCustody && open.Contains(item.FloorInstanceId))
+                    .Select(item => item.ToForegroundAddress()).ToArray() ?? Array.Empty<FineDetachedForeground.Address>());
                 Starter = new StarterEffect(serialized.Value, Starter.Investment);
             }
 
@@ -407,18 +511,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 _ = new FineFloorProjection(final, draft.Production.Catalog,
                     new SpatialValidationWorkloadLimits(draft.SpatialLimits.Spatial.MaximumMaterializedTiles),
                     Array.Empty<FineCell>());
-                var room = floor.Layout.Rooms.Single();
-                var moved = final.Layout.Rooms.Single();
-                var movedRooms = !room.Anchor.Equals(moved.Anchor) || room.Orientation != moved.Orientation
-                    ? new[] { room.RoomInstanceId } : Array.Empty<string>();
-                var price = StructuralEconomyService.PreviewFinalContentDraft(baseline, candidate,
-                    StructuralInvestment.Zero(baseline), movedRooms, runtime.structureRuntime.ManaReserve,
-                    context.RecoveryInputs.Economy, null, explicitRetirements: Array.Empty<string>());
-                if (!price.IsAffordable) throw new InvalidDataException(price.Reason);
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, draft.SpatialLimits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);
-                Coordinator.ApplyNativeStarter(candidate, price.ResultingMana);
-                Starter = new StarterEffect(serialized.Value, price.Investment);
+                // The first room and its layout are free, as in every new dungeon, and count as no investment.
+                Coordinator.ApplyNativeStarter(candidate, runtime.structureRuntime.ManaReserve);
+                Starter = new StarterEffect(serialized.Value, StructuralInvestment.Zero(candidate));
             }
         }
 
@@ -430,9 +527,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var budget = limits.Serialized;
             if (!RecoveryEpisode.TryInteger(origin.Fields.Single(field => field.Key == "totalTicks").Value, out long initial))
                 throw new InvalidDataException(Invalid);
-            if (runtime.totalTicks == initial && starter == null) return origin;
             var captured = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(runtime, runtime.structureRuntime.ManaReserve, limits);
             if (!captured.IsSuccess) throw new InvalidDataException(captured.Reason);
+            // Time away changes mana and research without a tick.
+            bool Unchanged(string name)
+            {
+                var member = origin.Fields.Where(field => field.Key == name).Select(field => field.Value).SingleOrDefault();
+                return member == null || member.Kind == ContractJsonKind.Null || captured.Snapshot.TryGet(name, out var updated) &&
+                    Canonical(member, budget).AsSpan().SequenceEqual(Canonical(Parse(updated, budget), budget));
+            }
+            if (runtime.totalTicks == initial && starter == null && Unchanged("structureRuntime") && Unchanged("researchProgress") &&
+                Unchanged(DetachedRecognizedSaveStateSnapshot.BlueprintMember)) return origin;
             var writer = new ContractJsonWriter(budget);
             writer.Node(); writer.Token("{");
             bool first = true;
@@ -517,7 +622,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (root.Kind != ContractJsonKind.Object || root.Fields.Count == 0 || root.Fields[0].Key != "Kind" ||
                 !ContractJson.String(root.Fields[0].Value, out string kind)) throw new InvalidDataException(Invalid);
             if (kind == EmptyRootKind) return ReadEmptyRoot(root, out primary, out funding, limits);
-            // Unknown root kinds and versions, fine.root.occupied.v1 included, are refused (no migration).
+            // Unknown root kinds and versions, fine.root.occupied.v1 and v2 included, are refused (no migration).
             if (kind != OccupiedRootKind) throw new InvalidDataException(RootUnsupported);
             var manifestBytes = ReadManifestBytes(root, context);
             if (records == null) throw new InvalidDataException(Invalid);
@@ -531,7 +636,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineReferenceRootTransition(manifest.Input.PriorRoot, manifest.Input.PriorTranscript);
         }
 
-        // The exact manifest bytes of a fine.root.occupied.v2 root primary: {"Kind":...,"Manifest":"<base64>"}.
+        // The exact manifest bytes of a fine.root.occupied.v4 root primary: {"Kind":...,"Manifest":"<base64>"}.
         private static byte[] ReadManifestBytes(ContractJsonNode root, DetachedCurrentTargetValidationContext context)
         {
             var limits = context.Limits.Serialized;
@@ -687,7 +792,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
             if (!ContractJson.ValidateShape(root, new[] { "Kind", "Primary", "PriorRoot", "PriorTranscript", "Funding" }, issues) ||
-                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != "fine.root.empty.v1" ||
+                !ContractJson.String(root.Fields[0].Value, out string kind) || kind != EmptyRootKind ||
                 !ContractJson.String(root.Fields[2].Value, out string priorRoot) ||
                 !ContractJson.String(root.Fields[3].Value, out string priorTranscript) ||
                 !RecoveryEpisode.TryInteger(root.Fields[4].Value, out funding))
@@ -700,7 +805,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             long funding, SpatialSerializedInputLimits limits)
         {
             var writer = new ContractJsonWriter(limits);
-            writer.Node(); writer.Token("{\"Kind\":\"fine.root.empty.v1\",\"Primary\":");
+            writer.Node(); writer.Token("{\"Kind\":"); writer.String(EmptyRootKind); writer.Token(",\"Primary\":");
             DetachedCompleteSaveContract.WriteCanonicalNode(writer, primary);
             writer.Token(",\"PriorRoot\":"); writer.String(previous.PriorRoot);
             writer.Token(",\"PriorTranscript\":"); writer.String(previous.PriorTranscript);

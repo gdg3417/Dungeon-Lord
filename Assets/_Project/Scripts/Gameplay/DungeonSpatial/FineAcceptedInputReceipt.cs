@@ -197,6 +197,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal string Current { get; }
             internal string Pending { get; }
             internal string Preparation { get; }
+            internal string Previous { get; }
+            internal string PreviousReceipt { get; }
 
             internal FinePaths(string active, ISpatialMigrationFileSystem files)
             {
@@ -206,7 +208,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Current = active + ".fine-input.receipt";
                 Pending = active + ".fine-input.pending";
                 Preparation = active + ".fine-input.prepare";
-                RequireContained(files, Active, Current, Pending, Preparation);
+                Previous = FineStorePaths.Previous(active);
+                PreviousReceipt = FineStorePaths.PreviousReceipt(active);
+                RequireContained(files, Active, Current, Pending, Preparation, Previous, PreviousReceipt);
             }
 
             internal string CreationCandidate(string candidate) =>
@@ -243,8 +247,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
                 var first = FineAcceptedInputReceipt.Issue(binding, candidate, null, limits);
 
-                // Stage initial bytes before publication evidence. A creation
-                // candidate without that evidence cannot authorize a reset.
+                // Stage initial bytes before publication evidence. A creation candidate without that evidence
+                // was never a save. Only the player's reset removes it (DiscardUnfinishedFineCreation).
                 string creation = paths.CreationCandidate(first.Candidate);
                 paths.RequireContained(files, creation);
                 files.WriteAllBytesDurable(creation, candidate);
@@ -346,20 +350,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             files.FlushDirectory(paths.Directory);
         }
 
-        // The reserved members of the previous-save fallback (timed-save design, 9.1) are deleted with the save. An
+        // The older copies of the save (timed-save design, 9.1) are deleted with it. An
         // unknown file in the backup folder stops the deletion, like one in the store.
         private static void DeleteFallback(string activePath, FinePaths paths, IFineStoreFileSystem files, int maximumFiles)
         {
             string backup = FineStorePaths.OpenedBackup(activePath);
-            string[] members = { FineStorePaths.Previous(activePath), FineStorePaths.PreviousReceipt(activePath) };
+            string[] members = { paths.Previous, paths.PreviousReceipt };
             paths.RequireContained(files, members.Append(backup).ToArray());
             foreach (string member in members) if (files.Exists(member)) files.DeleteFile(member);
             if (!files.DirectoryExists(backup)) return;
-            var listing = files.EnumerateFiles(backup, "*", maximumFiles + 2);
+            var listing = files.EnumerateFiles(backup, "*", maximumFiles + 4);
             foreach (string path in listing)
             {
                 string name = Path.GetFileName(path);
-                if (name != FineStorePaths.BackupDocument && name != FineStorePaths.BackupReceipt && !FineStorePaths.IsDigestName(name) ||
+                if (!FineStorePaths.IsBackupName(name) ||
                     !files.IsPathContainedWithoutRedirection(backup, path)) throw new IOException();
             }
             foreach (string path in listing) files.DeleteFile(path);

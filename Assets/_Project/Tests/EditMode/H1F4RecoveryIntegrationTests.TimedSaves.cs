@@ -18,12 +18,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         const BindingFlags TimedAny = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 
         static TimedSaveSettings TimedSettings(int interval = 5, int step = 33, int lag = 2000, int retry = 1, int unsaved = 30,
-            int attempts = 3, int stall = 10, int quit = 60)
+            int attempts = 3, int stall = 10, int quit = 60, int access = 10)
         {
             string json = "{\"Schema\":\"timed_save\",\"SchemaVersion\":1,\"SaveIntervals\":[{\"MinimumActiveFloors\":1,\"Seconds\":" + interval +
                 "}],\"StepMilliseconds\":" + step + ",\"PanelRefreshMilliseconds\":250,\"MaximumLagMilliseconds\":" + lag + ",\"SaveRetrySeconds\":" + retry +
                 ",\"MaximumUnsavedSeconds\":" + unsaved + ",\"ActionSaveAttempts\":" + attempts + ",\"ActionRetryMilliseconds\":20,\"ThreadStallSeconds\":" +
-                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000}\n";
+                stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000,\"AwayMessageSeconds\":60,\"AccessAttempts\":" + access + ",\"AccessRetryMilliseconds\":50}\n";
             var loaded = TimedSaveSettingsLoader.Load(System.Text.Encoding.UTF8.GetBytes(json));
             Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
             return loaded.Settings;
@@ -273,9 +273,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [Test, Timeout(840000)]
-        public void H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave()
+        public void H1FineTimedSaveCrashAtEveryStepOpensExactlyTheOldOrTheNewSave([Values("a visit", "rooms built")] string what)
         {
             var (bench, opened, dungeon) = BeforeARunIsSaved();
+            if (what == "rooms built") dungeon = BuildOnBothFloors(bench, dungeon);
             string directory = System.IO.Path.GetDirectoryName(bench.Path);
             byte[] old = opened.Session.GetCurrentBytes();
             var before = DirectoryState(directory);
@@ -376,6 +377,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var (bench, opened, dungeon) = BeforeARunIsSaved();
             var saved = BuildTimed(bench, dungeon, ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(bench.Path, bench.Files));
             string store = bench.Path + FineStorePaths.DirectorySuffix;
+            var before = FineNativeBootstrap.RecordNames(File.ReadAllBytes(bench.Path), bench.Context);
             var shared = saved.Records.Where(record => File.Exists(System.IO.Path.Combine(store, record.Reference.Name))).ToArray();
             Assert.That(shared, Is.Not.Empty, "The new save uses records of the save on disk.");
             var writer = Writer(bench, opened); // The save was sound when it was opened. It is damaged while the game runs.
@@ -388,7 +390,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(OpenHeld(bench.Path, bench.Files, bench.Context, bench.Profile).IsSuccess, Is.False, "The damaged save does not open.");
             Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
             foreach (var record in shared) CollectionAssert.AreEqual(record.Bytes, File.ReadAllBytes(System.IO.Path.Combine(store, record.Reference.Name)));
-            Assert.That(Directory.GetFiles(store).Length, Is.EqualTo(saved.Records.Count + 1), "Only the records of the save and the session lock are left.");
+            CollectionAssert.AreEquivalent(saved.Records.Select(record => record.Reference.Name).Union(before).Append(FineStorePaths.LockName),
+                Directory.GetFiles(store).Select(System.IO.Path.GetFileName), "Only the records of this save and the one before, and the session lock, are left.");
             CollectionAssert.AreEqual(saved.Document, Reopen(bench).Session.GetCurrentBytes());
         }
 
@@ -420,41 +423,42 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(saved.Document, Reopen(bench).Session.GetCurrentBytes());
         }
 
-        // A party can remember only as many places as reading a save allows. A save with exactly that many is written and
-        // opens again. One more is refused while the save is still in memory, so it never touches the good one on disk.
-        [Test, Timeout(600000)]
-        public void H1FineASaveWithMorePlacesThanReadingAllowsNeverReplacesAGoodOne()
+        // Since step 8 what a party has seen is stored as areas, so its size depends on the floor and not on how much was seen.
+        // The most that can be seen fits, and a place that the floor does not have is refused before it replaces a good save.
+        [Test, Timeout(840000)]
+        public void H1FineTheMostPlacesFitAndAnImpossibleOneNeverReplacesAGoodSave()
         {
             var bench = OccupiedRootBench.Build();
             bench.Admit(); bench.Observe(1);
-            int maximum = bench.Limits.MaximumCollectionRecords;
-            Assert.That(maximum, Is.EqualTo(5392));
-            HashSet<(string Actor, FineCell Anchor)> Places(FineNativeBootstrap.RunningDungeon of)
-            {
-                object party = OccupiedRootBench.ConfirmedExpeditions(of.Core).Values.Cast<object>().First(p => !TimeInitialized(p, "RetiredAt"));
-                return (HashSet<(string Actor, FineCell Anchor)>)party.GetType().GetField("Explored", TimedAny).GetValue(party);
-            }
-            void Fill(HashSet<(string Actor, FineCell Anchor)> places, int count)
-            { for (int i = 0; places.Count < count; i++) places.Add(("run-999999/member/" + i % 5, new FineCell(100 + i, 0))); }
+            object Inside(FineNativeBootstrap.RunningDungeon of) => LiveParties(of.Core).First();
+            HashSet<(string Actor, FineCell Anchor)> Places(FineNativeBootstrap.RunningDungeon of) =>
+                PartyField<HashSet<(string Actor, FineCell Anchor)>>(Inside(of), "Explored");
 
             var opened = Reopen(bench);
             var writer = Writer(bench, opened);
             var dungeon = Proof(opened).Run();
-            Fill(Places(dungeon), maximum);
+            object visit = ((Array)typeof(FineDetachedForeground).GetField("openFloors", TimedAny).GetValue(dungeon.Core)).GetValue(0);
+            var floor = PartyField<FineFloorGeometry>(visit, "Geometry");
+            var all = Enumerable.Range(floor.Lowest.X, floor.Highest.X - floor.Lowest.X + 1).SelectMany(x =>
+                Enumerable.Range(floor.Lowest.Y, floor.Highest.Y - floor.Lowest.Y + 1).Select(y => new FineCell(x, y))).Where(floor.Contains).ToArray();
+            var members = PartyField<Gameplay.RunSimulation.ActualAdmittedRoster>(Inside(dungeon), "Roster").Members;
+            foreach (var member in members) Places(dungeon).UnionWith(all.Select(cell => (member.Id, cell)));
             var saved = BuildTimed(bench, dungeon, writer.Head);
             int expedition = saved.Records.Where(r => r.Reference.Kind == FineRecordKind.Expedition).Max(r => r.Bytes.Length);
-            Assert.That(expedition, Is.GreaterThan(139264), "This save did not fit the limit before 2026-12-22.");
+            TestContext.WriteLine($"PLACES {Places(dungeon).Count} of {members.Count()} members, record={expedition}");
+            Assert.That(expedition * 2, Is.LessThan(FineRecordKind.MaximumBytes(FineRecordKind.Expedition, FineRootTestLimits.Production.Store)));
             Assert.That(writer.Write(saved), Is.EqualTo(TimedSaveOutcome.Done), writer.Diagnostic);
             Assert.That(LargestExpedition(bench), Is.EqualTo(expedition), "What the long-play tests watch");
             opened = Reopen(bench);
             AssertSameDungeon(dungeon, Proof(opened).Run(), "the most places a save can hold");
 
-            // One place more, through the running dungeon while it is paused.
+            // One place that does not exist, through the running dungeon while it is paused.
             var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
             Assert.That(live.Pause(), Is.True, live.Diagnostic);
             string directory = System.IO.Path.GetDirectoryName(bench.Path);
             var good = DirectoryState(directory);
-            Fill(Places((FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(live)), maximum + 1);
+            Places((FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(live))
+                .Add((members.First().Id, new FineCell(floor.Highest.X + 1, floor.Highest.Y)));
             Assert.That(live.Pause(), Is.False, "The save is refused.");
             Assert.That(live.Diagnostic, Does.Contain(nameof(InvalidDataException)));
             AssertSameState(good, DirectoryState(directory));
@@ -696,23 +700,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Reopen(bench);
         }
 
-        // From the moment the dungeon runs it is the only writer: the room editor of the same open save is refused, also with
-        // a draft it already acknowledged, and the dungeon cannot be started twice.
+        // From the moment the dungeon runs it is the only writer: the lease of the same open save is refused, also with a
+        // draft that was complete before, and the dungeon cannot be started twice.
         [Test, Timeout(600000)]
         public void H1FineStartingTheDungeonEndsEveryOtherWriterAtOnce()
         {
             var bench = OccupiedRootBench.Build(single: true);
             var opened = Reopen(bench);
             var lease = opened.Session.NativeFineContinuation;
-            var editor = lease.OpenRoomDraft();
-            Assert.That(editor.Acknowledge(BuyItems(bench, bench.First, StarterItems(FirstRoom(bench)))), Is.True, editor.Reason);
+            var change = BuyItems(bench, bench.First, StarterItems(FirstRoom(bench)));
+            byte[] draft = Journal(bench, FineNativeBootstrap.LayoutIdentity(opened.Session.GetCurrentBytes(), bench.Context), change.Command(1));
+            Assert.That(lease.PreviewRoomContent(change), Is.Not.Null);
             byte[] disk = File.ReadAllBytes(bench.Path);
             var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120), new LiveClock(1));
             Assert.That(live.AutomaticSaves, Is.Zero, "No save of the running dungeon has replaced the opened one yet.");
-            Assert.That(editor.Commit(Paid).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
+            Assert.That(DetachedCanonicalWriteAuthority.CommitFineAction(bench.Path, bench.Files, opened.Session, bench.Context, bench.Profile,
+                FineNativeBootstrap.PlayerActionKind.RoomContent, draft, Paid).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
             Assert.That(DetachedCanonicalWriteAuthority.CommitFineAction(bench.Path, bench.Files, opened.Session, bench.Context, bench.Profile,
                 FineNativeBootstrap.PlayerActionKind.ManualAdmission).Reason, Is.EqualTo(TransactionalDungeonDraft.StaleReason));
-            Assert.That(lease.OpenRoomDraft(), Is.Null);
+            Assert.Throws<InvalidDataException>(() => lease.PreviewRoomContent(change));
             Assert.That(lease.BeginLive(TimedSettings(), new LiveClock(1).Clock()), Is.Null, "A second running dungeon");
             CollectionAssert.AreEqual(disk, File.ReadAllBytes(bench.Path));
 
@@ -801,7 +807,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Again();
 
             // In a preview, with another preview and an action waiting behind it.
-            var broken = new FineLiveDungeon.PreviewRequest(null);
+            var broken = new FineLiveDungeon.PreviewRequest(new DungeonDraftCommand[] { null });
             FineLiveDungeon.PreviewRequest second;
             lock (gate)
             {

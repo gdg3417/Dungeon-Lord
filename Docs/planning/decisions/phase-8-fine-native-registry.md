@@ -10,7 +10,7 @@ Independent ChatGPT accepted the registry at reviewed PR #285 head `a55384c60411
 | H1 recovery context | `DL-H1F4-context-v8`. Keep v3–v7 and the narrow schema-22 trap-restoration LF/CRLF exception. |
 | Start and global foreground reference | `fine.admission` / 1 and `fine.foreground.reference` / 1. Leave numeric checkpoint 6 unallocated. |
 | Completed replay | `fine.replay` / 1 |
-| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v4` and `retreat.protected` / 1. |
+| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v5` (`v4` until 2026-12-24) and `retreat.protected` / 1. |
 
 Native creation uses the existing missing-path and H1 recovery gates. The fine opener refuses obsolete development schemas including 19–23 without changing the bytes. Existing historical contexts keep their compatible migrations and frozen readers. Keep the owner-authorized native break. An unknown save, invalid save or outstanding recovery obligation cannot authorize a reset.
 
@@ -38,7 +38,7 @@ Independent review approved implementation against `f308e8409aab641d05e95988422e
 
 Allocate version 2 of the tagged global foreground reference for a suffix beginning at a confirmed root boundary. The anchor carries its publication sequence and exact accepted and processed horizons and wall boundary. The first suffix input cannot precede closure of owed time, and the old version 1 byte encoding remains supported. *Amended 2026-12-22:* no save records inputs after its creation or its root. The byte encoding keeps the input count, which is always zero, and readers refuse any other value. Version 1 is used only by a new save. The schema-24 reader dispatches version 2 to its explicit root kind. Occupied complete-state decoding and replay retention remain open. Numeric checkpoint format 6 remains unallocated.
 
-The `fine.root.empty.v1` kind carries the complete empty-dungeon canonical primary and scheduler funding revision. It requires a confirmed cut without floors, an expedition, or retained draft evidence. Its reference preserves accepted but owed time and continues exact ticks from the root. A dungeon without a starter room is saved with this kind (2026-12-22). Unsupported root kinds fail closed. This kind does not authorize replacing an occupied or constructed root.
+The `fine.root.empty.v2` kind (`v1` until 2026-12-25, see [the own form of decimal numbers](#own-number-form)) carries the complete empty-dungeon canonical primary and scheduler funding revision. It requires a confirmed cut without floors, an expedition, or retained draft evidence. Its reference preserves accepted but owed time and continues exact ticks from the root. A dungeon without a starter room is saved with this kind (2026-12-22). Unsupported root kinds fail closed. This kind does not authorize replacing an occupied or constructed root.
 
 *Superseded 2026-12-22:* detailed playback of finished native runs was removed, so this paragraph is history. Completed replay `fine.replay` version 2 may combine consecutive observation-only cuts whose visible state and absolute motion timing are identical. The owner approved this presentation rule after the E76 native comparison. Reducer events, their order, gameplay state changes and exact logical time remain represented. Version 1 retains its original confirmed-cut step behavior. Coalescing changes no persistent input or H1 provenance.
 
@@ -74,9 +74,31 @@ Publication follows the concurrent lineage protocol: verify at the current commi
 
 Owner decisions of 2026-12-18 on an independent design review and check. The [design record](../../../docs/planning/native-root-format/README.md) holds the full design, its corrections and the decisions. Every condition of the verified complete-state persistence root above still applies.
 
-**Allocations.** All are version 1 except the root kind.
+**Format change of 2026-12-24** (activation PR 2, step 8; owner decisions D1 and D2 and "monsters walk", 2026-12-23; [design](../native-root-format/Renovation-And-Occupied-Building-Design-2026-12-23.md), sections 5 and 6). It is one change:
 
-- `fine.root.occupied.v2`: the root manifest. It is a small codec frame inside the save document that references its records. It accepts at most two floors, checked at capture and at restore.
+- The root kind is `fine.root.occupied.v3`, the executable is `fine.foreground.starter.v5`, and every record kind has version 2. `fine.root.occupied.v2` is retired and refused with its bytes kept, and there is no migration, because only previews of the owner exist.
+- Explored areas are stored as the smallest rectangle around them and one bit for each cell (`FineCellSet`). Every set has exactly one form, and its size depends on the floor and not on what was seen.
+- A party stores the place of every item from the moment it came in, next to the runtime and the condition of the monsters from that moment.
+- A party stores how many traps it has settled, and no notes about them.
+- A member stores only what the party does not know. A party on its way back stores no map.
+- The continuity record also holds the place of each living monster that stands away from its post on an empty floor.
+- `MaximumPrimaryFloorBytes` is 163,840, before 131,072. All other limits stay. `FineRootLimitDerivationTests` derives them.
+
+<a id="own-number-form"></a>
+**Format change of 2026-12-25: the own form of decimal numbers** (activation PR 2, step 10; owner decision 2026-12-25). The Editor and the Windows build wrote the last of 17 digits of the same number differently, because the text of numbers came from Unity's `JsonUtility`. The mana store used .NET's `ToString("R")`, whose output .NET Core 3.0 changed and which Unity will use from version 6.8 on. A native save now takes no number text from Unity or .NET:
+
+- The root kind is `fine.root.occupied.v4`, a save without a room is `fine.root.empty.v2`, and every record kind has version 3. The earlier versions are refused with their bytes kept, and there is no migration, because only previews of the owner exist. No field was added, removed or renamed, and no limit changed.
+- **Form, version 1** (`SaveNumber`). The digits are the number rounded to 15 significant digits, half to even. If that does not read back as exactly the same number, 17 digits. Zeros at the end are left out. From 0.00001 up to, but not including, 1000000000000000 the digits are written out. Every other number has one digit before the point and a power of ten (`1.5e-7`, `1e15`). Zero is `0` and negative zero is `-0`. Infinity and not-a-number are refused. Reading takes the nearest number, half to even. Both ways use whole-number arithmetic only.
+- **Scope.** Every decimal number in the document and in the text parts of the records, and every number in a text that is hashed into a stored identity (admission, visit and removal identities). The binary parts keep raw floating-point bits. Drafts and receipts hold no decimal numbers.
+- A native save with a number in any other form is refused. `SpatialSerializedInputLimits.ExactNumbers` marks the native context. Objects are written and read by `SaveJson`: Unity supplies the members and their order, and the numbers come from the object itself.
+- The current game (schema 23) keeps its exact bytes. `TheCurrentGameKeepsItsBytes` pins them, with digests taken from the code before this change.
+- The structure of the text (members, order, empty values) still comes from `JsonUtility`, so the rule stays: an engine upgrade that changes the pinned canonical text is a root format change.
+
+**Limits raised on 2026-12-25** (owner decision, step 10). The largest result of a visit did not fit its record, and the document could pass its limits of values and list entries. Seven limits changed: `primary-history` 40,960 to 102,400 bytes, `history` 40,960 to 81,920, `primary` 196,608 to 262,144, `runtime` 81,920 to 147,456, the whole save 4,194,304 to 6,815,744, and for native saves only, the values of the document from 10,256 to 49,152 and its list entries from 5,392 to 24,576. The [derivation](../native-root-format/List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives every worst case. The format did not change. The version that splits the save by floor must also write each thing only once in the result of a visit; that is needed before five floors.
+
+**Allocations.** All were version 1 except the root kind.
+
+- `fine.root.occupied.v4` (`v2` until 2026-12-24, `v3` until 2026-12-25): the root manifest. It is a small codec frame inside the save document that references its records. It accepts at most two floors, checked at capture and at restore.
 - `fine.codec.v1`: a canonical binary codec with fixed field order, presence bytes, raw floating-point bits and strict UTF-8. It does not depend on the engine version. Every reader requires that its result re-encodes to the same bytes.
 - `fine.store.v1`: the content-addressed record store in `<save>.fine-records/`. A record's file name is the SHA-256 of its bytes. Records are written under a temporary name and moved into place. Wrong content under a record's name is replaced when the game holds the correct bytes in memory, which is always so for a record of the save being written. A record that the finished save does not use is deleted, whatever its content (amended 2026-12-22: nothing is quarantined).
 - Eleven record kinds: `fine.record.template`, `fine.record.primary`, `fine.record.primary-floor`, `fine.record.primary-history`, `fine.record.runtime`, `fine.record.runtime-floor`, `fine.record.history`, `fine.record.floor-page`, `fine.record.expedition`, `fine.record.apparatus` and `fine.record.continuity`.
@@ -96,11 +118,15 @@ An unknown root kind, codec version, record kind or record version is refused. B
 
 **Durability.** A platform whose injected file system cannot provide the H1 durability model refuses before writing any record, with a stable reason code (`fine.store.durability_unavailable`).
 
-**Folder set.** A native save is one unit: `<save>`, `<save>.fine-input.receipt`, `<save>.fine-input.pending` and `<save>.fine-input.prepare` when present, `<save>.deleting` when present, and `<save>.fine-records/` with all its contents. Copy, back up, restore, hash and retain it as a whole, with the game closed. A document with a store from another moment is refused.
+**Folder set.** A native save is one unit: `<save>`, `<save>.fine-input.receipt`, `<save>.fine-input.pending` and `<save>.fine-input.prepare` when present, `<save>.deleting` when present, the two older copies when present (`<save>.previous` with `<save>.previous.receipt`, and `<save>.opened-backup/`), and `<save>.fine-records/` with all its contents. Copy, back up, restore, hash and retain it as a whole, with the game closed. A document with a store from another moment is refused.
 
 **Session lock.** A game session holds `<save>.fine-records/.session.lock` exclusively for as long as the save is open. Open, creation, publication and deletion refuse without it (`fine.store.in_use`). While a dungeon runs on the save, or a thread of it has not ended, open, creation and deletion are refused (`fine.store.dungeon_running`), and the lock stays held even when the session has ended.
 
 **Deletion.** Only a folder set that validates completely, with no outstanding recovery obligation, can be deleted. An interrupted deletion leaves `<save>.deleting`, blocks open and creation at that path, and is finished only by the explicit delete or reset workflow.
+
+**Older copies (activation PR 2, step 6).** Every save first keeps the save that it replaces as `<save>.previous` and `<save>.previous.receipt`. Every successful open writes one complete copy to `<save>.opened-backup/`, and the copy before it stays until the new one is complete. The cleanup keeps the records of the newest and the previous save. A copy that cannot be written never stops a save; the log says so. A copy is offered only when the newest save cannot be opened, only after the full opening check, and is used only when the player chooses it. The files that did not open are first copied to `<save>.refused-<n>/` and stay there. A copy authorizes nothing: it never makes a missing or invalid save valid, and it never permits a deletion.
+
+**Reset by the player (activation PR 2, step 6).** The game can start a new dungeon only over a save that validates completely, over the rest of an interrupted deletion, or over an unfinished creation that never became a save. A save that does not open and has no good copy cannot be replaced from inside the game, and its files are kept. A save of an older schema is refused with its bytes unchanged.
 
 **Schema-24 ordering and identity rules.** `fineRoomPlacements` is ordered by floor and then by assignment id. Every `structuralInvestment` structure id must start with the id of an existing floor followed by `.`. Schema 23 is unchanged.
 
@@ -114,7 +140,7 @@ Owner decision, 2026-12-22, on the [timed-save design](../../../docs/planning/na
 
 1. **When.** Automatic dungeon activity is saved together at a configured interval. Player actions, pause and quit save immediately. An action is acknowledged only after its save.
 2. **Rollback.** After an unexpected end, everything since the last completed save rolls back together, including finished runs and their rewards. Nothing is duplicated or half applied.
-3. **What a save is.** Each timed save is one complete `fine.root.occupied.v2` root (or `fine.root.empty.v1` before the first room exists) with nothing after it, captured from one complete copy of the running dungeon at a confirmed boundary. The byte formats do not change.
+3. **What a save is.** Each timed save is one complete `fine.root.occupied.v4` root (or `fine.root.empty.v2` before the first room exists) with nothing after it, captured from one complete copy of the running dungeon at a confirmed boundary. The byte formats do not change.
 4. **Proof before replacement.** A fresh instance restores the candidate from its bytes. Its complete state must equal the copy exactly, and the candidate must pass the same validation as opening it, including that its receipt follows the current one. No replay of the predecessor is required.
 5. **Authority.** One dungeon thread owns every saved value, and there is one writer per open save: starting the dungeon ends the right of the session that opened the save to write, before the dungeon's first step. After creation the timed-save writer is the only code that writes a native save: saving at every event, replaying history and root catch-up were removed (owner decision 2026-12-22). A player action on an open save whose dungeon is not running uses the same copy, action, save and write. Every purchase needs the purchase permission on both ways. The transition receipt binds the predecessor save, receipt, root and transcript. The confirmed state, horizons and wall boundary may advance, never move backwards.
 6. **Order.** Records; one read of every referenced record; the pending receipt; the staged document and its readback; the atomic replacement, which is the commit point; retirement. A leftover pending receipt is settled before the next save. When the record folder is full, only temporary files and records that neither the save on disk, an unsettled save nor the new save uses are deleted to make room.

@@ -201,10 +201,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             const int K = 1024;
             Assert.That(new[] { l.TemplateBytes, l.PrimaryBytes, l.PrimaryFloorBytes, l.PrimaryHistoryBytes, l.RuntimeBytes,
                 l.RuntimeFloorBytes, l.HistoryBytes, l.FloorPageBytes, l.ExpeditionBytes, l.ApparatusBytes, l.ContinuityBytes, l.ManifestBytes },
-                Is.EqualTo(new[] { 16 * K, 192 * K, 128 * K, 40 * K, 80 * K, 32 * K, 40 * K, 24 * K, 320 * K, 64 * K, 128 * K, 8 * K }));
+                Is.EqualTo(new[] { 16 * K, 256 * K, 160 * K, 100 * K, 144 * K, 32 * K, 80 * K, 24 * K, 320 * K, 64 * K, 128 * K, 8 * K }));
             Assert.That(new[] { l.HistoryReferences, l.ExpeditionReferences, l.FloorPageReferences, l.FloorPageEntries, l.ListEntries },
                 Is.EqualTo(new[] { 100, 32, 8, 64, 256 }));
-            Assert.That(new[] { l.ClosureBytes, l.StoreFiles }, Is.EqualTo(new[] { 4 * K * K, 512 }));
+            Assert.That(new[] { l.ClosureBytes, l.StoreFiles, l.DocumentNodes, l.DocumentRecords }, Is.EqualTo(new[] { 6815744, 512, 49152, 24576 }));
         }
 
         [Test]
@@ -221,7 +221,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.EqualTo(FineStoreLimitsLoader.InvalidReason));
             Assert.That(FineStoreLimitsLoader.Load(json.Replace("\"MaximumTemplateBytes\":16384", "\"MaximumTemplateBytes\":0")).Reason,
                 Is.EqualTo(FineStoreLimitsLoader.InvalidReason));
-            Assert.That(FineStoreLimitsLoader.Load(json.Replace("\"MaximumClosureBytes\":4194304", "\"MaximumClosureBytes\":65536")).Reason,
+            Assert.That(FineStoreLimitsLoader.Load(json.Replace("\"MaximumClosureBytes\":6815744", "\"MaximumClosureBytes\":65536")).Reason,
                 Is.EqualTo(FineStoreLimitsLoader.InvalidReason));
             Assert.That(FineStoreLimitsLoader.Load(json.Replace("{\"Schema\":", "{\"Extra\":1,\"Schema\":")).Reason,
                 Is.EqualTo(FineStoreLimitsLoader.InvalidReason));

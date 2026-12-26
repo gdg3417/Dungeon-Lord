@@ -14,7 +14,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         ConnectBranch = 6,
         ReassignCorridorContent = 7,
         ReturnCorridorContent = 8,
-        CancelCorridorDisposition = 9
+        CancelCorridorDisposition = 9,
+        RemoveRoom = 10
     }
 
     [Serializable]
@@ -57,7 +58,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return !string.IsNullOrWhiteSpace(TargetId) && Enum.IsDefined(typeof(CardinalOrientation), Orientation);
                 if (!Anchor.Equals(default) || Orientation != default) return false;
                 return Kind == StructuralRouteRenovationKind.Reset ? string.IsNullOrEmpty(TargetId) :
-                    (Kind == StructuralRouteRenovationKind.Disconnect || Kind == StructuralRouteRenovationKind.Retire) &&
+                    (Kind == StructuralRouteRenovationKind.Disconnect || Kind == StructuralRouteRenovationKind.Retire ||
+                        Kind == StructuralRouteRenovationKind.RemoveRoom) &&
                     !string.IsNullOrWhiteSpace(TargetId);
             }
         }
@@ -129,6 +131,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         edge.OptionalBranchId == intent.DestinationNodeId && edge.CorridorTiles.Contains(intent.Anchor)))
                         return Fail(CorridorContentMutationService.InvalidTargetReason);
                     break;
+                case StructuralRouteRenovationKind.RemoveRoom:
+                    var removalReason = nativeLayout ? RemoveRoom(candidate, floor, intent.TargetId, context.RemovalPolicy)
+                        : StructuralEditService.InvalidContextReason;
+                    if (removalReason != null) return Fail(removalReason);
+                    break;
                 case StructuralRouteRenovationKind.ReturnCorridorContent:
                 case StructuralRouteRenovationKind.CancelCorridorDisposition:
                     break;
@@ -167,6 +174,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .Select(edge => edge.DestinationNodeId), StringComparer.Ordinal);
             floor.Layout.Edges = floor.Layout.Edges.Where(edge => !removedIds.Contains(edge.EdgeId)).ToArray();
             floor.Layout.Nodes = floor.Layout.Nodes.Where(node => !removedCaps.Contains(node.NodeId)).ToArray();
+        }
+
+        // The room goes with its hallways, and its contents follow the removal policy, as when a room is removed in the current
+        // game. The player then connects what is left.
+        private static string RemoveRoom(DetachedCanonicalSpatialSaveState candidate, SavedSpatialFloor floor, string roomId,
+            StructuralContentRemovalPolicySnapshot policy)
+        {
+            if (!floor.Layout.Rooms.Any(room => room.RoomInstanceId == roomId)) return StructuralEditService.TargetRoomNotFoundReason;
+            if (floor.Layout.Rooms.Length == 1 && floor.ActivationState == FloorActivationState.Active)
+                return StructuralDeletionService.MinimumRoomReason;
+            var returned = new List<ReturnedStructuralContent>();
+            foreach (var item in floor.RoomContents.Assignments.Where(item => item.RoomInstanceId == roomId)
+                .OrderBy(item => item.AssignmentId, StringComparer.Ordinal))
+            {
+                if (policy == null || !StructuralContentRemovalPolicyAuthority.TryResolve(policy, item.CategoryId, item.OptionId, out var disposition, out _))
+                    return StructuralContentRemovalPolicyAuthority.MissingOrUnresolvedReason;
+                if (disposition == StructuralContentRemovalPolicy.ReturnToPlayerCustody)
+                    returned.Add(new ReturnedStructuralContent { AssignmentId = item.AssignmentId, CategoryId = item.CategoryId,
+                        OptionId = item.OptionId, Sequence = item.Sequence,
+                        RemovalDisposition = StructuralContentRemovalDisposition.ReturnToPlayerCustody });
+            }
+            var node = floor.Layout.Nodes.Single(value => value.RoomInstanceId == roomId);
+            Remove(floor, Incident(floor, node.NodeId));
+            floor.Layout.Nodes = floor.Layout.Nodes.Where(value => value.NodeId != node.NodeId).ToArray();
+            floor.Layout.Rooms = floor.Layout.Rooms.Where(value => value.RoomInstanceId != roomId).ToArray();
+            floor.RoomContents.Assignments = floor.RoomContents.Assignments.Where(value => value.RoomInstanceId != roomId).ToArray();
+            floor.RoomContents.RoomSemantics = floor.RoomContents.RoomSemantics.Where(value => value.RoomInstanceId != roomId).ToArray();
+            candidate.LifecycleAndOwnership.ReturnedContents = candidate.LifecycleAndOwnership.ReturnedContents.Concat(returned).ToArray();
+            return null;
         }
 
         private static bool MoveStructure(SavedSpatialFloor floor, StructuralRouteRenovation intent)
@@ -319,7 +355,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         private bool HasIncompleteReconstruction => RebuildingFloors.Any(id =>
         {
-            var layout = presented.Floors.Single(floor => floor.FloorInstanceId == id).Layout;
+            var rebuilt = presented.Floors.Single(floor => floor.FloorInstanceId == id);
+            var layout = rebuilt.Layout;
+            // A floor that is not open can be empty again, as it was when it was bought.
+            if (rebuilt.ActivationState == FloorActivationState.Inactive && layout.Rooms.Length == 0 && layout.Edges.Length == 0) return false;
             return !RequiredFloorTraversal.TryResolve(layout, out var route) ||
                 route.Count(node => node.Kind == FloorRouteNodeKind.Room) != layout.Rooms.Length ||
                 route.Length - 1 != layout.Edges.Count(edge => edge.Classification == RouteClassification.Required);
@@ -368,9 +407,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string[] ExplicitStructuralRetirements => EconomicRetirements();
 
         internal string[] EconomicRetirements(StructuralRouteRenovation prospective = null) =>
-            RenovationIntents(prospective).Where(intent => intent.Kind == StructuralRouteRenovationKind.Retire)
-            .Select(intent => intent.TargetId).Distinct(StringComparer.Ordinal)
+            RenovationIntents(prospective).SelectMany(intent => intent.Kind == StructuralRouteRenovationKind.Retire ? new[] { intent.TargetId } :
+                intent.Kind == StructuralRouteRenovationKind.RemoveRoom ? RemovedStructures(intent.TargetId) : Array.Empty<string>()).Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal).ToArray();
+
+        // What was paid for a removed room and for its hallways counts for the refund. A room of this draft was never paid for.
+        private IEnumerable<string> RemovedStructures(string roomId)
+        {
+            var layout = baseline.Floors.Select(floor => floor.Layout).SingleOrDefault(value => value.Rooms.Any(room => room.RoomInstanceId == roomId));
+            if (layout == null) return Array.Empty<string>();
+            string node = layout.Nodes.Single(value => value.RoomInstanceId == roomId).NodeId;
+            return layout.Edges.Where(edge => edge.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor &&
+                (edge.SourceNodeId == node || edge.DestinationNodeId == node)).Select(edge => edge.EdgeId).Prepend(roomId);
+        }
 
         private IEnumerable<string> IndependentlyMovedRooms(DetachedCanonicalSpatialSaveState after,
             StructuralRouteRenovation prospective) => RenovationIntents(prospective)
@@ -401,7 +450,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !CorridorDispositions().Any(previous => previous.TargetId == intent.TargetId &&
                     previous.FloorInstanceId == intent.FloorInstanceId))
                 return new StructuralRouteRenovationPreview { Reason = CorridorRenovationConsequences.InvalidDispositionReason };
-            return StructuralRouteRenovationService.Preview(context, baseline, presented, intent, DisconnectedRoomIds, RebuildingFloors);
+            return StructuralRouteRenovationService.Preview(context, baseline, presented, intent, DisconnectedRoomIds, RebuildingFloors, context.Native);
         }
 
         internal bool AcceptRenovation(StructuralRouteRenovation intent)
@@ -428,6 +477,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private bool ApplyRenovation(StructuralRouteRenovation intent)
         {
             var preview = PreviewRenovation(intent);
+            if (!preview.IsValid) Reason = preview.Reason;
             if (!preview.IsValid || !string.Equals(preview.ConnectionId ?? string.Empty,
                 intent.ExpectedConnectionId ?? string.Empty, StringComparison.Ordinal))
                 return false;
