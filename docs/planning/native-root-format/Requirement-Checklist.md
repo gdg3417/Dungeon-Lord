@@ -538,6 +538,10 @@ Correction: during step 10 it was said that a player action builds and checks th
 | The approved speed limits as an automatic check | `Tools/Presentation/check_native_speed.py`, with the values in `native_speed_limits.json` and its own tests. It opens a window, so it runs on the reference PC while nobody uses it |
 | Memory growth over 30 minutes after a warm-up of 5 minutes | Limit 50 MB. Measured: it did not grow (13 MB less at the end), with 802 building changes and 68 visits |
 | All other limits, with a copy of the owner's dungeon and with both floors full | All hold. In the 30-minute run one of 802 changes waited 8.8 seconds. At that moment, 18:05:28, Windows made its daily system snapshot, which holds back every program that writes files. The picture kept moving and nothing was lost |
+| The long comparison with real native fights, and the options | Done. Eleven dungeons, up to three random seeds, up to four hours. One list with all decisions and one recommended set: [Step-11-Decisions-2026-12-25.md](Step-11-Decisions-2026-12-25.md). **Nothing of it is built, the owner decides** |
+| The mana store runs out in every dungeon, and a dungeon can lose its visitors for good | Both are the same in both systems. Decisions 1 and 4 of the list |
+| Faults of the current game only | In 11 of 20 runs of one hour it refused to go on after a visit, because a number of its history came back with another last digit (`living.scheduler.invalid_state`). One longer run stopped after 2 hours and 47 minutes (`living.foreground.invalid_state`), cause not found. Unity Editor only, the Windows version was not tested. Not repaired, because the switch-over retires this code. Native play had no such stop in 24 runs of 4 hours |
+| All affected tests on the final code of step 11 | 734 of 734 Unity tests and 224 of 224 tool tests passed. No new "Access is denied" failure |
 
 **Kept for later versions (owner, 2026-12-25)**
 

@@ -23,6 +23,8 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 [Requirement-Checklist.md](Requirement-Checklist.md) lists every required item and test from these documents, with the code and test that satisfies it, or its status.
 
+[Step-11-Decisions-2026-12-25.md](Step-11-Decisions-2026-12-25.md) is the list of open owner decisions after the comparison of step 11.
+
 [Test-Migration-Table.md](Test-Migration-Table.md) shows which old tests stay valid, move or are replaced in activation PR 2. It is filled step by step.
 
 [List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) holds the list counts for deviation D-3, the stored-items finding and the derivation of the native limits. [Step-10-Measurements-2026-12-21.md](Step-10-Measurements-2026-12-21.md) holds the record sizes, floor counts and save times. [Speed-Investigation-2026-12-22.md](Speed-Investigation-2026-12-22.md) holds the play speed, the comparison with `main` and the options, with its [harness](Speed-Investigation-Harness.cs.txt) and [table script](Speed-Investigation-Tables.py.txt) as text.
