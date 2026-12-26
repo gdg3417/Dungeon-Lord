@@ -18,12 +18,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
         const BindingFlags TimedAny = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
 
         static TimedSaveSettings TimedSettings(int interval = 5, int step = 33, int lag = 2000, int retry = 1, int unsaved = 30,
-            int attempts = 3, int stall = 10, int quit = 60, int access = 10)
+            int attempts = 3, int stall = 10, int quit = 60, int access = 10, int slow = 1500)
         {
             string json = "{\"Schema\":\"timed_save\",\"SchemaVersion\":1,\"SaveIntervals\":[{\"MinimumActiveFloors\":1,\"Seconds\":" + interval +
                 "}],\"StepMilliseconds\":" + step + ",\"PanelRefreshMilliseconds\":250,\"MaximumLagMilliseconds\":" + lag + ",\"SaveRetrySeconds\":" + retry +
                 ",\"MaximumUnsavedSeconds\":" + unsaved + ",\"ActionSaveAttempts\":" + attempts + ",\"ActionRetryMilliseconds\":20,\"ThreadStallSeconds\":" +
                 stall + ",\"PauseWaitSeconds\":30,\"QuitWaitSeconds\":" + quit + ",\"ThreadEndWaitMilliseconds\":1000,\"AwayMessageSeconds\":60,\"AccessAttempts\":" + access + ",\"AccessRetryMilliseconds\":50}\n";
+            json = json.Substring(0, json.LastIndexOf('}')) + ",\"SlowSaveMilliseconds\":" + slow + "}\n";
             var loaded = TimedSaveSettingsLoader.Load(System.Text.Encoding.UTF8.GetBytes(json));
             Assert.That(loaded.IsSuccess, Is.True, loaded.Reason);
             return loaded.Settings;
@@ -689,8 +690,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             using (var release = new ManualResetEventSlim())
             {
                 bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write") release.Wait(); };
-                Until(live, () => live.Status == FineLiveDungeon.State.Stopped, "the hung thread");
-                Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.ThreadFailed));
+                Until(live, () => live.SavesSlowly, "the message that the game is still saving");
+                // Play goes on until the limit on unsaved play. A slow drive is not taken for a failed thread.
+                Until(live, () => live.Status == FineLiveDungeon.State.Stopped, "the save that never returns");
+                Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.SavesFail));
+                Assert.That(live.StopMessageKey, Is.EqualTo("ui.living.save_stopped"));
                 bench.Files.Timed = null;
                 release.Set();
             }
@@ -698,6 +702,47 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Until(live, () => live.Status == FineLiveDungeon.State.Running, "retry after the thread answers");
             Assert.That(live.Close(), Is.True, live.Diagnostic);
             Reopen(bench);
+        }
+
+        // Windows held every write for 8.8 seconds while it made a restore point (measured on 2026-12-25). A save that waits much
+        // longer than the limit for a hung thread still ends well: play and the player's change are kept, and the player is told.
+        [Test, Timeout(600000)]
+        public void H1FineADriveThatAnswersLateLosesNothing([Values(false, true)] bool closing)
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, stall: 2, quit: 60, slow: 200), new LiveClock(4));
+            using var release = new ManualResetEventSlim();
+            using var held = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write") { held.Set(); release.Wait(); } };
+            string layout = live.Latest.Layout;
+            var action = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent,
+                Journal(bench, layout, BuyItems(bench, bench.First, StarterItems(FirstRoom(bench))[0]).Command(1)), null, Paid);
+            Until(live, () => held.IsSet, "the write");
+            Until(live, () => live.SavesSlowly, "the message that the game is still saving");
+            if (closing) live.BeginClose();
+            var watch = Stopwatch.StartNew();
+            // Five times the limit for a thread that does not answer.
+            Until(live, () => watch.Elapsed.TotalSeconds > 2.5, "the slow drive");
+            Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.None), live.Diagnostic);
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Waiting));
+            if (closing) Assert.That(live.CloseFinished, Is.False, "The window waits for the save.");
+            bench.Files.Timed = null;
+            release.Set();
+            Until(live, () => action.State != FineLiveDungeon.ActionState.Waiting, "the answer");
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Done), live.Diagnostic);
+            Assert.That(live.SlowSave.Milliseconds, Is.GreaterThan(200), "The slow save is recorded.");
+            if (closing)
+            {
+                Until(live, () => live.CloseFinished, "the last save");
+                live.Resume(); // A window that comes to the front again starts no play now.
+                var last = live.Latest.At;
+                Thread.Sleep(200);
+                Assert.That(live.Latest.At, Is.EqualTo(last));
+            }
+            else Until(live, () => !live.SavesSlowly, "a screen without the message");
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(live.SavesSlowly, Is.False);
+            Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
         }
 
         // From the moment the dungeon runs it is the only writer: the lease of the same open save is refused, also with a

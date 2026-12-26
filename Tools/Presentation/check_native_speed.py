@@ -126,6 +126,9 @@ def show(out, dungeon):
     for row in rows:
         value = "missing" if row["Measured"] is None else f"{row['Measured']:.1f}"
         print("ok  " if row["Passed"] else "OVER", row["Limit"], value, "limit", row.get("AtMost", row.get("AtLeast")))
+    longest = max(report.get("SavedChanges") or [], key=lambda change: change["WaitMs"], default=None)
+    if longest and "Save" in longest:
+        print("     Longest wait saved at", longest["SavedAt"], "UTC:", longest["Save"])
     return 0 if report["Result"] == "Done" and all(row["Passed"] for row in rows) else 1
 
 

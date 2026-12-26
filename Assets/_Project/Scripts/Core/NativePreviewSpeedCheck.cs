@@ -34,6 +34,8 @@ namespace DungeonBuilder.M0
         {
             public bool Building, WithParty;
             public double WaitMs, LongestFrameMs;
+            // When the change was saved, how long the save itself took, and which file step waited the longest.
+            public string SavedAt, Save;
         }
 
         [Serializable]
@@ -50,6 +52,7 @@ namespace DungeonBuilder.M0
             public string[] Refusals;
             public double[] ActionWaitMs;
             public double MedianActionWaitMs, LongestActionWaitMs, PlayAheadSeconds;
+            public string SlowSave; // The last save that took so long that the player was told, also an automatic one.
             public string[] PlayAhead; // Fingerprints that the Editor must reproduce from the same save.
         }
 
@@ -195,7 +198,8 @@ namespace DungeonBuilder.M0
             yield return null; // The frame that shows the result belongs to the pause.
             if (refusal == null)
             {
-                changes.Add(new SavedChange { Building = building, WithParty = inside, WaitMs = waits[waits.Count - 1], LongestFrameMs = slowest * 1000d });
+                changes.Add(new SavedChange { Building = building, WithParty = inside, WaitMs = waits[waits.Count - 1], LongestFrameMs = slowest * 1000d,
+                    SavedAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture), Save = Live.LastSave?.ToString() });
                 yield break;
             }
             editor.ResumeAfterFailure(); editor.Discard();
@@ -217,6 +221,7 @@ namespace DungeonBuilder.M0
                 ActionWaitMs = waits.ToArray(), MedianActionWaitMs = Median(waits), LongestActionWaitMs = waits.DefaultIfEmpty(0).Max()
             };
             report.PlayAheadSeconds = settings.PlayAheadSeconds;
+            report.SlowSave = Live.SlowSave?.ToString();
             string folder = Path.GetDirectoryName(root.Native.SavePath);
             report.OpeningMs = opening; report.SavedChanges = changes.ToArray();
             report.PlayAhead = root.CloseAndPlayAhead(settings.PlayAheadSeconds);

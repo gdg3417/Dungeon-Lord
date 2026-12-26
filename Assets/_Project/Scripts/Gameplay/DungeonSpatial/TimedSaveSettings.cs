@@ -19,6 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ActionRetryMilliseconds = values[6]; ThreadStallSeconds = values[7]; PauseWaitSeconds = values[8];
             QuitWaitSeconds = values[9]; ThreadEndWaitMilliseconds = values[10];
             AwayMessageSeconds = values[11]; AccessAttempts = values[12]; AccessRetryMilliseconds = values[13];
+            SlowSaveMilliseconds = values[14];
         }
 
         public int StepMilliseconds { get; }
@@ -37,6 +38,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>How often the game tries to change a file that Windows does not release, while a save is opened.</summary>
         public int AccessAttempts { get; }
         public int AccessRetryMilliseconds { get; }
+        /// <summary>From how long a save the player is told that the game is still saving.</summary>
+        public int SlowSaveMilliseconds { get; }
 
         /// <summary>The seconds between automatic saves for a dungeon with this many active floors.</summary>
         public int SaveIntervalSeconds(int activeFloors)
@@ -71,7 +74,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ("SaveRetrySeconds", 1, 60), ("MaximumUnsavedSeconds", 10, 300), ("ActionSaveAttempts", 1, 5),
             ("ActionRetryMilliseconds", 10, 1000), ("ThreadStallSeconds", 2, 120), ("PauseWaitSeconds", 1, 30),
             ("QuitWaitSeconds", 2, 60), ("ThreadEndWaitMilliseconds", 100, 10000),
-            ("AwayMessageSeconds", 1, 86400), ("AccessAttempts", 1, 50), ("AccessRetryMilliseconds", 10, 1000)
+            ("AwayMessageSeconds", 1, 86400), ("AccessAttempts", 1, 50), ("AccessRetryMilliseconds", 10, 1000),
+            ("SlowSaveMilliseconds", 100, 30000)
         };
 
         public static TimedSaveSettingsLoadResult Load(TextAsset asset) => asset == null ? Failure(MissingReason) : Load(asset.bytes);

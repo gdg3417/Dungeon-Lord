@@ -32,6 +32,9 @@ namespace DungeonBuilder.M0
         private FineLiveDungeon Live => root.Native?.Live;
         private string NativeStopKey => IsNative ? Live?.StopMessageKey : null;
         private bool NativeWaiting => nativeAction != null || fineRoomEditor?.Saving != null;
+        private bool SavesSlowly => IsNative && Live?.SavesSlowly == true;
+        private string NativeSavingKey => SavesSlowly ? "ui.native.saving.slow" : NativeWaiting ? "ui.living.save_pending" : null;
+        private bool presentedSlowSave;
         private bool CanActNative => Live?.Status == FineLiveDungeon.State.Running && !NativeWaiting;
 
         // Showing something builds the lists anew, and the running dungeon has news several times a second. A button that disappears
@@ -103,6 +106,7 @@ namespace DungeonBuilder.M0
             if (EditsFineContents && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
             KeepBuildingDraft();
             UpdateNativeFloors();
+            if (presentedSlowSave != SavesSlowly) { presentedSlowSave = SavesSlowly; Present(); }
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
             var away = root.NativePicture?.Away;
             // Another question on the screen is answered first.

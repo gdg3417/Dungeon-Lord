@@ -37,6 +37,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal AwayReport Away;
             // Why nobody comes, as a key of the string table. Null while visitors are on their way.
             internal string NoVisitors;
+            // Every bit of mana is kept for healing, so nothing can be bought.
+            internal bool NoFreeMana;
         }
 
         internal sealed class AwayReport
@@ -140,6 +142,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal TimedSaveOutcome Outcome = TimedSaveOutcome.Unknown;
             internal FineNativeBootstrap.SavedDungeon Saved;
             internal string Diagnostic;
+            internal SaveTiming Timing;
+        }
+
+        /// <summary>How long one save took, and which file step waited the longest. Diagnostics.</summary>
+        internal sealed class SaveTiming
+        {
+            internal double Milliseconds;
+            internal WindowsSpatialMigrationFileSystem.FileStep Slowest;
+            public override string ToString() => Math.Round(Milliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                " ms" + (Slowest == null ? string.Empty : ", longest file step: " + Slowest);
         }
 
         private sealed class SaveCancelledException : Exception { }
@@ -150,6 +162,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly ExactCompleteSaveAtomicPersistence.TimedSaveWriter writer;
         private readonly Thread dungeonThread, saverThread;
         private readonly FineStoreSession store;
+        private readonly WindowsSpatialMigrationFileSystem windows; // Only for the timing. Null with another file system.
 
         // Shared. The lists and flags are used only under the gate; the rest is volatile or interlocked.
         private readonly object gate = new object();
@@ -157,11 +170,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly List<PreviewRequest> previews = new List<PreviewRequest>();
         private readonly List<TrialRequest> trials = new List<TrialRequest>();
         private SaveJob job;
+        private double closeUntil;
         private bool closing, quitting, pauseWanted, flushWanted, flushed, retryWanted;
         private volatile Picture picture;
         private int state = (int)State.Running, stop = (int)StopReason.None;
         private long playedThrough, savedThrough; // Dungeon milliseconds: the present, and the last completed save.
         private int dungeonBeats, saverBeats;
+        private double savingSince = -1; // Since when the saver works on one save, or below zero.
+        private int writing; // The saver waits for the drive.
+        private volatile SaveTiming lastSave, slowSave;
 
         // Owned by the main thread: what it has seen of the two threads.
         private double lastWatch, dungeonSilent, saverSilent;
@@ -192,6 +209,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
             running = dungeon ?? throw new InvalidOperationException(FineNativeBootstrap.RootUnsupported);
             this.store = store;
+            windows = files as WindowsSpatialMigrationFileSystem;
             writer = new ExactCompleteSaveAtomicPersistence.TimedSaveWriter(path, files, store, context.FineRootLimits.Store,
                 context.Limits.Serialized, receipt, binding, records);
             head = receipt;
@@ -280,6 +298,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string Diagnostic { get; private set; }
         internal int AutomaticSaves { get; private set; }
         internal int CancelledSaves { get; private set; }
+        /// <summary>The last save, and the last one that took so long that the player was told.</summary>
+        internal SaveTiming LastSave => lastSave;
+        internal SaveTiming SlowSave => slowSave;
+
+        /// <summary>A save has been under way for so long that the player is told. Windows can hold every write for some
+        /// seconds, for example while it makes a restore point.</summary>
+        internal bool SavesSlowly
+        {
+            get
+            {
+                double since = Volatile.Read(ref savingSince);
+                return since >= 0 && Status != State.Closed && (Now() - since) * 1000 > settings.SlowSaveMilliseconds;
+            }
+        }
 
         /// <summary>Called on every frame. The limit on unsaved play and the health of both threads are judged here, so
         /// that a failed or hung thread cannot leave the game playing without saving.</summary>
@@ -297,7 +329,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             beats = Volatile.Read(ref saverBeats);
             saverSilent = beats == seenSaverBeats ? saverSilent + seen : 0;
             seenSaverBeats = beats;
-            if (!dungeonThread.IsAlive || !saverThread.IsAlive || dungeonSilent > settings.ThreadStallSeconds || saverSilent > settings.ThreadStallSeconds)
+            // A drive that answers late is no failed thread: the save still ends well. Only the limit on unsaved play counts then.
+            // A failed thread would cost the player the change that is being saved.
+            int saverLimit = Volatile.Read(ref writing) != 0 ? Math.Max(settings.ThreadStallSeconds, settings.MaximumUnsavedSeconds) : settings.ThreadStallSeconds;
+            if (!dungeonThread.IsAlive || !saverThread.IsAlive || dungeonSilent > settings.ThreadStallSeconds || saverSilent > saverLimit)
                 Stop(StopReason.ThreadFailed, "A background thread ended or stopped responding.");
             else if (Interlocked.Read(ref playedThrough) - Interlocked.Read(ref savedThrough) > settings.MaximumUnsavedSeconds * 1000L)
                 Stop(StopReason.SavesFail, null);
@@ -365,13 +400,37 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal void Resume()
         {
-            lock (gate) { pauseWanted = false; Monitor.PulseAll(gate); }
+            lock (gate) { if (quitting) return; pauseWanted = false; Monitor.PulseAll(gate); }
         }
 
         /// <summary>Tries again after play has stopped. An unknown save is settled first.</summary>
         internal void Retry()
         {
             lock (gate) { retryWanted = true; Monitor.PulseAll(gate); }
+        }
+
+        /// <summary>Stops play and starts the last save without waiting for it, so that the screen can say what is going on.
+        /// <see cref="Close"/> follows when <see cref="CloseFinished"/> says so.</summary>
+        internal void BeginClose()
+        {
+            lock (gate)
+            {
+                if (closing || quitting) return;
+                pauseWanted = flushWanted = quitting = true;
+                flushed = false;
+                closeUntil = Now() + settings.QuitWaitSeconds;
+                Monitor.PulseAll(gate);
+            }
+        }
+
+        /// <summary>The last save has ended, or waiting for it longer makes no sense.</summary>
+        internal bool CloseFinished
+        {
+            get
+            {
+                lock (gate) return closing || !flushWanted || Now() >= closeUntil || !dungeonThread.IsAlive || !saverThread.IsAlive ||
+                    Stopped == StopReason.ThreadFailed;
+            }
         }
 
         /// <summary>Saves now and ends both threads. A dungeon that had stopped finishes a save that is still open and tries
@@ -408,6 +467,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             lock (gate)
             {
                 if (closing) return false;
+                if (quit && quitting && flushed) return true; // Already done since BeginClose, and nothing has moved since.
                 pauseWanted = flushWanted = true;
                 quitting = quit;
                 flushed = false;
@@ -768,6 +828,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private void Collect(SaveJob finished)
         {
             if (finished.Cancel && !finished.Writing) { CancelledSaves++; return; }
+            lastSave = finished.Timing;
+            if (finished.Timing?.Milliseconds > settings.SlowSaveMilliseconds) slowSave = finished.Timing;
             if (finished.Outcome == TimedSaveOutcome.Done)
             {
                 head = finished.Saved.Receipt;
@@ -809,9 +871,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Walking = running.Core.ObserveMonstersOnTheirWay(),
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
                 Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away,
-                NoVisitors = before?.NoVisitors
+                NoVisitors = before?.NoVisitors, NoFreeMana = before?.NoFreeMana == true
             };
-            if (panels || layoutChanged) next.NoVisitors = running.Core.WhyNobodyComes();
+            if (panels || layoutChanged)
+            {
+                next.NoVisitors = running.Core.WhyNobodyComes();
+                next.NoFreeMana = running.Core.KeepsAllManaForHealing();
+            }
             if (panels)
             {
                 next.Runtime = running.Core.DescribeNativeVisits(running.Core.CaptureNativeRuntime());
@@ -857,6 +923,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (job == null || job.Finished) { Monitor.Wait(gate, 200); continue; }
                         next = job;
                     }
+                    double began = Now();
+                    windows?.TakeSlowestStep();
+                    Volatile.Write(ref savingSince, began);
                     var outcome = TimedSaveOutcome.Failed;
                     try
                     {
@@ -869,6 +938,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 if (next.Cancel) throw new SaveCancelledException();
                                 next.Writing = true;
                             }
+                            Volatile.Write(ref writing, 1);
                             outcome = writer.Write(next.Saved);
                             next.Diagnostic = writer.Diagnostic;
                         }
@@ -880,6 +950,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         next.Diagnostic = error.ToString();
                         if (next.Writing) outcome = TimedSaveOutcome.Unknown;
                     }
+                    Volatile.Write(ref writing, 0);
+                    Volatile.Write(ref savingSince, -1d);
+                    next.Timing = new SaveTiming { Milliseconds = (Now() - began) * 1000, Slowest = windows?.TakeSlowestStep() };
                     lock (gate) { next.Outcome = outcome; next.Finished = true; Monitor.PulseAll(gate); }
                 }
             }

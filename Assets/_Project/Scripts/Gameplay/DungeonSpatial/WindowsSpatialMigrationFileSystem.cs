@@ -139,13 +139,41 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return patience = new Patience(this, attempts, milliseconds);
         }
 
+        /// <summary>One step on a file, how long it took and when it ended. Diagnostics.</summary>
+        internal sealed class FileStep
+        {
+            internal readonly string Name;
+            internal readonly double Milliseconds;
+            internal readonly DateTime Ended;
+            internal FileStep(string name, double milliseconds) { Name = name; Milliseconds = milliseconds; Ended = DateTime.UtcNow; }
+            public override string ToString() => Name + ", " + Math.Round(Milliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                " ms, until " + Ended.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+        }
+
+        private FileStep slowest;
+
+        /// <summary>The longest step since the last call.</summary>
+        internal FileStep TakeSlowestStep() => System.Threading.Interlocked.Exchange(ref slowest, null);
+
+        private T Timed<T>(string operation, string path, Func<T> action)
+        {
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { return action(); }
+            finally
+            {
+                double took = (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+                if (!(System.Threading.Volatile.Read(ref slowest)?.Milliseconds >= took))
+                    System.Threading.Volatile.Write(ref slowest, new FileStep(operation + " " + Path.GetFileName(path), took));
+            }
+        }
+
         // Tried again only while `untouched` proves that the refused operation has changed nothing.
         private T Patiently<T>(string operation, string path, Func<bool> untouched, Func<T> action)
         {
             var allowed = patience;
             for (int attempt = 1; ; attempt++)
             {
-                try { return action(); }
+                try { return Timed(operation, path, action); }
                 catch (Exception error) when (allowed != null && RefusalCode(error) != 0)
                 {
                     if (attempt < allowed.Attempts && untouched())

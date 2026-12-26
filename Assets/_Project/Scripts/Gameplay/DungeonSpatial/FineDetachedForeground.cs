@@ -930,6 +930,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             };
         }
 
+        /// <summary>Whether the dungeon keeps all of its mana for healing monsters, so that nothing can be bought.</summary>
+        internal bool KeepsAllManaForHealing()
+        {
+            long kept = MonsterContinuity.RequiredReserve(confirmed.Runtime.validatedCanonicalSpatialState, validationContext.MonsterRecovery, confirmed.Continuity);
+            return kept > 0 && confirmed.Runtime.structureRuntime.ManaReserve <= kept;
+        }
+
         internal static long NativeOpportunityInterval(SaveData runtime, DetachedCurrentTargetValidationContext context)
         {
             var inputs = context.RecoveryInputs;

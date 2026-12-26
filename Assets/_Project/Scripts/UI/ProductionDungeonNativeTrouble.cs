@@ -20,6 +20,26 @@ namespace DungeonBuilder.M0
             PresentNativeTrouble(false);
         }
 
+        private const string ClosingPanel = "nativeClosing";
+
+        // The last save when the player closes the game. It is usually too short to read.
+        private void UpdateNativeClosing()
+        {
+            if (root == null || !root.NativeClosing || document == null) return;
+            var ui = document.rootVisualElement;
+            var label = ui.Q<Label>(ClosingPanel);
+            if (label == null)
+            {
+                var panel = new VisualElement();
+                panel.AddToClassList("modal");
+                panel.style.display = DisplayStyle.Flex;
+                panel.Add(label = new Label { name = ClosingPanel });
+                ui.Q("safeRoot").style.display = DisplayStyle.None;
+                ui.Add(panel);
+            }
+            label.text = Text("ui.native.saving.closing") + (SavesSlowly ? "\n\n" + Text("ui.native.saving.slow") : string.Empty);
+        }
+
         private void PresentNativeTrouble(bool confirming)
         {
             if (document == null) document = GetComponent<UIDocument>();

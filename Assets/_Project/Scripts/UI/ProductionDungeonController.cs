@@ -65,6 +65,7 @@ namespace DungeonBuilder.M0
         {
             if (root == null) root = GameRoot.Instance;
             UpdateNativeTrouble();
+            UpdateNativeClosing();
             if (!HasCanonicalRuntime()) return;
             if (!initialized)
             {
@@ -576,7 +577,7 @@ namespace DungeonBuilder.M0
             PresentHud();
             ui.Q<Label>("mode").text = Text(IsEditing ? "ui.dungeon.edit_mode" : "ui.dungeon.normal");
             string statusKey = draft != null && draft.Durability != DraftDurability.Acknowledged ? draft.Reason :
-                NativeStopKey ?? (NativeWaiting ? "ui.living.save_pending" : null) ?? feedback ?? corridorRenovationBlocker ?? ProductionDungeonPresenter.DraftStatus(draft);
+                NativeStopKey ?? NativeSavingKey ?? feedback ?? corridorRenovationBlocker ?? ProductionDungeonPresenter.DraftStatus(draft);
             string structuralReason = draft?.StructuralReason;
             if (structuralReason == StructuralEditService.RequiredRouteReason && draft.DisconnectedRoomIds.Length > 0)
                 structuralReason = "ui.dungeon.route.waiting";

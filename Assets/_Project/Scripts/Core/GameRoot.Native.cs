@@ -182,9 +182,29 @@ namespace DungeonBuilder.M0
             ? Content.GetString("ui.native.obsolete", "ui.native.obsolete") : Content.GetString(reason, null) ?? Content.GetString(Gd66MigrationReasonRegistry.PlayerLocalizationPrefix + reason, null) ??
             Content.GetString(NativePlay.NotOpenedMessageKey, NativePlay.NotOpenedMessageKey);
 
+        private FineLiveDungeon.SaveTiming nativeSlowSave;
+
+        /// <summary>The player closes the game. The last save has begun and the screen says so.</summary>
+        internal bool NativeClosing { get; private set; }
+
+        /// <summary>Asked on every frame after the player closed the window. Starts the last save, and is true when the program
+        /// may end.</summary>
+        internal bool NativeMayEnd()
+        {
+            if (Native == null || Native.IsClosed) return true;
+            NativeClosing = true;
+            Native.Live.BeginClose();
+            return Native.Live.CloseFinished;
+        }
+
         private void UpdateNativePlay()
         {
             Native.Live.Watch();
+            if (!ReferenceEquals(Native.Live.SlowSave, nativeSlowSave))
+            {
+                nativeSlowSave = Native.Live.SlowSave;
+                if (nativeSlowSave != null) Logger.Warn("A save took long: " + nativeSlowSave);
+            }
             // Retry worked, so the dungeon that had stopped at its start plays.
             if (NativeTrouble != null && Native.Live.Status == FineLiveDungeon.State.Running) NativeTrouble = null;
             RefreshNativePicture();

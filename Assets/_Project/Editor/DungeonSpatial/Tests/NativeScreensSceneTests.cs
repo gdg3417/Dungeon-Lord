@@ -347,6 +347,67 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "Nothing was lost.");
         }
 
+        // All mana is kept for healing. The screen says what to do, doing it costs nothing, and mana builds up again.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TheScreenSaysWhatToDoWithoutManaAndWithoutVisitors()
+        {
+            startingMana = 26; // A Goblin costs 20, and 6 are kept for it.
+            yield return Boot();
+            yield return BuildFirstRoom();
+            string Activity() => Ui.Q<Label>("foregroundActivity").text;
+            string noMana = Message("ui.native.mana.healing"), nobody = Message("ui.native.visitors.not_worth_it");
+            Assert.That(Activity(), Does.Not.Contain(noMana));
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return SaveDraft();
+            yield return Until(() => Activity().Contains(noMana), "the hint about mana");
+
+            // Both at the same time: both hints are there. The rules behind the second one have their own test.
+            var picture = typeof(FineLiveDungeon).GetField("picture", Any);
+            yield return Until(() => {
+                var shown = Live.Latest;
+                shown.NoVisitors = "ui.native.visitors.not_worth_it"; shown.NoFreeMana = true;
+                picture.SetValue(Live, shown);
+                return Live.Latest.OccupiedFloors.Count == 0 && Activity().Contains(noMana) && Activity().Contains(nobody);
+            }, "both hints", 120);
+
+            yield return Until(() => Live.Latest.OccupiedFloors.Count == 0 || Live.Status == FineLiveDungeon.State.Running, "the dungeon");
+            yield return Edit();
+            controller.TapWorld(new TileCoordinate(SelectedFloor.Layout.Rooms.Single().Anchor.X + 1, SelectedFloor.Layout.Rooms.Single().Anchor.Y + 1));
+            Click("monstersCategory");
+            Choose(Message("ui.dungeon.fine.return_item", Name(MvpDungeonPlacementIds.GoblinOptionId)));
+            yield return AddProposal("the Goblin to storage");
+            yield return SaveDraft();
+            yield return Until(() => !Activity().Contains(noMana), "a screen without the hint");
+            double before = Root.Save.structureRuntime.ManaReserve;
+            yield return Until(() => Root.Save.structureRuntime.ManaReserve > before + 1, "more mana", 120);
+        }
+
+        // A save that waits for Windows, in play and when the player closes the game. The window says what is going on.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ASlowSaveAndClosingTellThePlayer()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            string slow = Message("ui.native.saving.slow"), closing = Message("ui.native.saving.closing");
+            string Status() => Ui.Q<Label>("status").text;
+            var since = typeof(FineLiveDungeon).GetField("savingSince", Any);
+            yield return Until(() => { since.SetValue(Live, 0d); return Status().Contains(slow); }, "the message about the slow save");
+            yield return Until(() => !Status().Contains(slow), "a screen without the message");
+            Assert.That(Live.Status, Is.EqualTo(FineLiveDungeon.State.Running));
+
+            Assert.That(Ui.Q("nativeClosing"), Is.Null);
+            Assert.That(Root.NativeMayEnd(), Is.False, "The window stays until everything is saved.");
+            yield return null; yield return null;
+            Assert.That(Ui.Q<Label>("nativeClosing").text, Does.StartWith(closing).And.Not.Contain("{"));
+            Assert.That(Ui.Q("safeRoot").resolvedStyle.display, Is.EqualTo(DisplayStyle.None), "Nothing else can be touched.");
+            yield return Until(() => Root.NativeMayEnd(), "the last save");
+            Assert.That(Live.Status, Is.EqualTo(FineLiveDungeon.State.Paused));
+            Assert.That(Root.Native.Close(), Is.True, "Everything is saved.");
+            yield return Boot(1);
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "Nothing was lost.");
+        }
+
         // From an empty dungeon to the first loss: why nobody comes, then the visit, then who died in it.
         [UnityTest, Timeout(840000)]
         public IEnumerator TheActivityTellsWhyNobodyComesAndWhoDied()

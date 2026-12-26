@@ -58,6 +58,9 @@ namespace DungeonBuilder.M0
         private void Update()
         {
             if (!asked || now) return;
+            // Until the last save is done, the window stays and says so.
+            var root = GameRoot.Instance;
+            if (root != null && !root.NativeMayEnd()) return;
             now = true;
             Application.Quit(code);
         }
