@@ -400,7 +400,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Spend(bench, 900);
             string one = At(bench, bench.First, 1, 20), other = At(bench, bench.First, 11, 20), third = At(bench, bench.First, 16, 16);
             string[] owned = Owned(bench);
-            StateOf(bench).GetType().GetField("NextOpportunity", TimedAny).SetValue(StateOf(bench), null); // No visitors meanwhile.
+            NoVisitors(bench);
             Leave(bench, (one, 1, 2), (third, 16, 2));
             Play(bench, 1000);
             var before = Stand(bench);

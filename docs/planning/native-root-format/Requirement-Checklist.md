@@ -374,7 +374,7 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | **L20. A trap goes directly from a changed hallway to another allowed place** (owner, 2026-12-24) | Step 9b |
 | **L21. A monster is dragged to its new place.** Selecting it and tapping the place keeps working (owner, 2026-12-24) | Step 9b |
 | **L22. Adventurers who see the way on take it,** also when the hallway leads back toward the entrance (found in step 9b) | Step 9b |
-| **L23. The result of a visit always fits its record** (found in step 10). With both floors full the largest result was bigger than its limit, and the save would have been refused | Step 10, limits raised (owner, 2026-12-25) |
+| **L25. The result of a visit always fits its record** (found in step 10). With both floors full the largest result was bigger than its limit, and the save would have been refused | Step 10, limits raised (owner, 2026-12-25) |
 | A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
 | The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |
 
@@ -519,7 +519,7 @@ The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor
 | Number form of its own for every decimal number of a native save | Done, `a571902c`. The current game writes the same bytes as before (test) |
 | Limits for the largest visit result, and every size of the calculation measured or calculated again | Done, `fc2217aa`. The largest dungeon is a test |
 | Editor against the Windows build after 600 seconds | The same bytes in every file: a copy of the owner's dungeon (49 files) and both floors full (48 files). Each program opens the save of the other |
-| Measurements on Preview 3b | Done for a new dungeon, the owner's dungeon and both floors full. The proposed limits wait for the owner's approval and are not tests yet |
+| Measurements on Preview 3b | Done for a new dungeon, the owner's dungeon and both floors full. The owner approved the proposed limits on 2026-12-25 with one change (memory growth). They became an automatic check in step 11 |
 | The program ends after a click on the X and after Alt+F4 | Done, `1ae8f98d`. Before it, 1 of 70 clicks on the X still left the program waiting. Now Windows ends it 3 seconds after the save is complete. 20 of 20 programs frozen on purpose and 60 of 60 normal closings went away with a complete save. The normal game gets the correction with the switch-over (step 13) |
 | Tests that only the official runner can run | Done on `fc2217aa`: 124 of 124 screen tests of the normal game and 3 of 3 others |
 
@@ -533,6 +533,11 @@ Correction: during step 10 it was said that a player action builds and checks th
 | The current game calculates as before with the shared number form | Proven by `TheCurrentGameCalculatesAsBefore`: every number of the game data and 600,000 random amounts with up to three decimals give the same result. Amounts with four or more decimals can differ in the last digit, because the old text misread them. No price or setting of the game has such an amount |
 | All tests that depend on the old save system or the old screens | [Test-Migration-Table.md](Test-Migration-Table.md), last part. 101 screen tests still need a native dungeon behind the screen before the switch-over |
 | What happens to the old code | [Old-Code-Table.md](Old-Code-Table.md) |
+| Every action and every automatic event, old against new | [Action-Comparison-2026-12-25.md](Action-Comparison-2026-12-25.md). One more loss was found: the 30-second undo of the developer screen (L23) |
+| L24: visitors who stayed away come back without an edit | Found by the long comparison and restored. `H1FineVisitorsWhoStayedAwayComeBackWithoutAnEdit` |
+| The approved speed limits as an automatic check | `Tools/Presentation/check_native_speed.py`, with the values in `native_speed_limits.json` and its own tests. It opens a window, so it runs on the reference PC while nobody uses it |
+| Memory growth over 30 minutes after a warm-up of 5 minutes | Limit 50 MB. Measured: it did not grow (13 MB less at the end), with 802 building changes and 68 visits |
+| All other limits, with a copy of the owner's dungeon and with both floors full | All hold. In the 30-minute run one of 802 changes waited 8.8 seconds. At that moment, 18:05:28, Windows made its daily system snapshot, which holds back every program that writes files. The picture kept moving and nothing was lost |
 
 **Kept for later versions (owner, 2026-12-25)**
 

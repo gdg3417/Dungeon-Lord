@@ -2,7 +2,7 @@
 
 Date: 2026-12-25. Written in step 11 of activation PR 2. The rows have the numbers of section 1 of the plan. "Test" names an automatic test that plays or checks the row in the new system. Where the rules of the current game are used directly, the tests of those rules count for both systems.
 
-**Result:** every row works in the new system, except three. The detailed replay (P25) and the other old developer buttons (P28) are left out on purpose. The 30-second undo of the developer screen (P20, L23) is missing by mistake and waits for the owner's decision. Differences in fights and visits have their own list with numbers L1 to L23: [Fight-And-Visit-Comparison-2026-12-23.md](Fight-And-Visit-Comparison-2026-12-23.md).
+**Result:** every row works in the new system, except three. The detailed replay (P25) and the other old developer buttons (P28) are left out on purpose. The 30-second undo of the developer screen (P20, L23) is missing by mistake and waits for the owner's decision. Differences in fights and visits have their own list with numbers L1 to L25: [Fight-And-Visit-Comparison-2026-12-23.md](Fight-And-Visit-Comparison-2026-12-23.md).
 
 ## What a player can do
 
@@ -37,7 +37,7 @@ Date: 2026-12-25. Written in step 11 of activation PR 2. The rows have the numbe
 | E2 | Research time | Same rule | `ResearchIsStartedContinuedAndClaimed` |
 | E3 | Recovery of monsters and traps | Same rule, same prices | Long comparison of step 11 |
 | E4 to E6 | Time away: mana, research, recovery | Same rules | `H1FineTimeAwayIsCreditedExactlyOnce`, `H1FineAnAbsenceHealsRepairsAndContinuesResearch`, `H1FineResearchDuringAnAbsenceFollowsTheCurrentRule` |
-| E7 | Visits | Yes, with the listed differences | Long comparison of step 11 |
+| E7 | Visits | Yes, with the listed differences. Visitors who stayed away come back by themselves since step 11 (L24) | Long comparison of step 11 |
 | E8 | Mana, loot, Heat and reports after a visit | Same rules for the same visit | `H1FineTheSameVisitGivesTheSameHeatAndResultsAsInTheCurrentGame` |
 | E9 | Automatic saving | Every 5 seconds | `H1FineTimedSavesEveryTwoFiveOrTenSecondsGiveTheSameDungeon` |
 | E10 | "While you were away" | Yes | `TimeAwayIsReportedOnceAfterAPauseAndAfterAStart` |

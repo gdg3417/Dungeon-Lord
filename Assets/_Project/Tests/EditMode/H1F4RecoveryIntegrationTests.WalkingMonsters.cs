@@ -242,7 +242,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void H1FineAWayBackGoesOnAfterASaveAtAnyMoment()
         {
             var bench = OneRoom(Item(MonsterCategory, Goblin, 2, 16), Item(MonsterCategory, Skeleton, 16, 16));
-            StateOf(bench).GetType().GetField("NextOpportunity", TimedAny).SetValue(StateOf(bench), null); // No visitors meanwhile.
+            NoVisitors(bench);
             Leave(bench, (At(bench, bench.First, 2, 16), 2, 2), (At(bench, bench.First, 16, 16), 14, 2));
             int saved = 0;
             for (; bench.Dungeon.Core.ObserveMonstersOnTheirWay().Count > 0; saved++)
@@ -289,7 +289,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             bench.Save();
             Spend(bench, 900);
             string monster = bench.Dungeon.Placements.Single(item => bench.Dungeon.Core.NativeContinuity.Records.Any(record => record.AssignmentId == item.AssignmentId)).AssignmentId;
-            StateOf(bench).GetType().GetField("NextOpportunity", TimedAny).SetValue(StateOf(bench), null); // No visitors meanwhile.
+            NoVisitors(bench);
             Leave(bench, (monster, 12, 12));
             var cells = Stand(bench)[monster].Cells;
             var watch = new Watch(bench);

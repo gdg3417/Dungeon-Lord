@@ -148,6 +148,8 @@ The full regular suite replaced the separate impacted stage for the final tests 
 
 12. **The limits for visit results are raised (owner, 2026-12-25).** With both floors full, the result of one visit could be larger than its limit, and the save would have been refused. Seven limits of the native save were raised, each to at least twice its calculated worst case, and the whole save stays below 8 MB. Normal saves do not get bigger, the format does not change, and the current game keeps its limits. Writing each thing only once in a result comes later, together with the save format version that splits the save by floor. It is needed before five floors.
 
+13. **Speed limits (owner, 2026-12-25).** The proposed speed limits are approved as tests, with one change: memory may grow by at most 50 MB in 30 minutes of play, after a warm-up, instead of 50 MB in 90 seconds. The values are in `Tools/Presentation/native_speed_limits.json`. They do not decide the pause after a building change, which the owner decides in step 12.
+
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
 ## Active milestone dispositions (2026-11-27)

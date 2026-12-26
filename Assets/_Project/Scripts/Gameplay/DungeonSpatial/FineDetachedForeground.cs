@@ -2232,8 +2232,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 else throw new InvalidOperationException(Unsupported);
             }
+            if (cut.Phase == FineForegroundPhase.Tick || cut.Phase == FineForegroundPhase.Terminal) WakeVisitors(state, cut.At.Milliseconds);
             state.Clock.RecordApplied(cut);
             return true;
+        }
+
+        // Nobody comes while the dungeon is not worth a visit. Whether it is worth one again depends on how the latest visit
+        // ended and on the Heat, so that is asked again as time goes on, not only after an edit.
+        private void WakeVisitors(State state, long now)
+        {
+            if (!nativeScheduleSeeded || state.NextOpportunity.HasValue) return;
+            long interval = NativeOpportunityInterval(state.Runtime, validationContext);
+            if (interval > 0) state.NextOpportunity = checked(now + interval);
         }
 
         // A trap that is gone holds nobody up, but the player is told that the party would have met it.

@@ -386,6 +386,52 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(tiers[CurrentHeatTierResolver.ConcernTierId].Interval, Is.GreaterThan(tiers[CurrentHeatTierResolver.PeaceTierId].Interval));
         }
 
+        // Visitors stay away for as long as this play goes on.
+        static void NoVisitors(OccupiedRootBench bench) =>
+            StateOf(bench).GetType().GetField("NextOpportunity", TimedAny).SetValue(StateOf(bench), bench.Dungeon.PlayedThrough + 1_000_000_000L);
+
+        // A party that died in a dungeon of Concern keeps everybody away. When a party that is still inside leaves well, or the
+        // Heat has fallen, the visitors come back without any building, as in the current game.
+        [Test, Timeout(600000)]
+        public void H1FineVisitorsWhoStayedAwayComeBackWithoutAnEdit()
+        {
+            foreach (string how in new[] { "a later visit ends well", "the Heat has fallen" })
+            {
+                var bench = OccupiedRootBench.Build(single: true);
+                bench.Saves = false;
+                PlaceUnchecked(bench, StarterItems(FirstRoom(bench)));
+                Assert.That(bench.Admit(), Is.True);
+                Empty(bench);
+                object Field(string name) => StateOf(bench).GetType().GetField(name, TimedAny).GetValue(StateOf(bench));
+                long Interval() => FineDetachedForeground.NativeOpportunityInterval(OccupiedRootBench.RuntimeOf(bench.Dungeon.Core), bench.Context);
+                bool inside = how == "a later visit ends well";
+                if (inside) Assert.That(bench.Admit(), Is.True);
+                var runtime = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core);
+                runtime.structureRuntime.Heat = 40; runtime.runHistory.LatestOutcome.Success = false;
+                runtime.runHistory.LatestOutcome.SurvivalSummary.DeathCount = 6;
+                Assert.That(Interval(), Is.Zero, how + ": nobody wants to come.");
+                StateOf(bench).GetType().GetField("NextOpportunity", TimedAny).SetValue(StateOf(bench), null);
+                if (!inside)
+                {
+                    bench.Observe(120);
+                    Assert.That(Field("NextOpportunity"), Is.Null, how + ": nobody comes while nothing changes.");
+                    OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).structureRuntime.Heat = 0;
+                    OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory.LatestOutcome.SurvivalSummary.DeathCount = 1;
+                    bench.Observe(bench.Inputs.Bootstrap.tickSeconds + 1);
+                }
+                else
+                {
+                    OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).structureRuntime.Heat = 25;
+                    Empty(bench);
+                }
+                Assert.That(Interval(), Is.GreaterThan(0), how);
+                Assert.That(Field("NextOpportunity"), Is.Not.Null, how);
+                int ordinal = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory.NextRunSequence;
+                for (int second = 0; second < 200 && OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory.NextRunSequence == ordinal; second++) bench.Observe();
+                Assert.That(OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).runHistory.NextRunSequence, Is.GreaterThan(ordinal), how + ": a party comes.");
+            }
+        }
+
         // Research changes the dungeon only when the rules of the current game accept it. A refusal leaves everything as it was.
         [Test, Timeout(600000)]
         public void H1FineResearchThatIsRefusedChangesNothing()
