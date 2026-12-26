@@ -89,11 +89,11 @@ namespace DungeonBuilder.M0.Tests
             Root.buildConfigJson = config;
             if (startingMana.HasValue)
             {
-                string settings = Root.nativePreviewJson.text;
+                string settings = Root.fineFirstRoomJson.text;
                 string changed = System.Text.RegularExpressions.Regex.Replace(settings, "\"StartingMana\": [0-9.]+", "\"StartingMana\": " +
                     startingMana.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 Assert.That(changed, Is.Not.EqualTo(settings));
-                Root.nativePreviewJson = new TextAsset(changed);
+                Root.fineFirstRoomJson = new TextAsset(changed);
             }
             Root.InjectSceneRecoveryClockForTests(clock, clock.Monotonic);
             Root.RequestNativePlayForTests();
@@ -316,8 +316,8 @@ namespace DungeonBuilder.M0.Tests
         public IEnumerator TwoMonstersAndTwoLootNodesGoIntoOneDraft()
         {
             yield return Boot(1);
-            Assert.That(Root.Save.structureRuntime.ManaReserve,
-                Is.EqualTo(NativePreviewSettings.Load(Root.nativePreviewJson).StartingMana), "The preview's own starting mana.");
+            FineFirstRoom.Load(Root.fineFirstRoomJson.bytes, out double starting);
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(starting), "The starting mana of a new native dungeon.");
             yield return BuildFirstRoom();
             yield return Edit();
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
@@ -567,7 +567,8 @@ namespace DungeonBuilder.M0.Tests
             yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
             yield return Boot(1, wall - 24 * 3600);
             yield return Until(Reported, "the clock message");
-            Assert.That(Text(), Does.Contain(Message("ui.native.away.clock")));
+            Assert.That(Text(), Does.Contain(Message("ui.native.away.clock", Root.NativePicture.Away.CountsFrom.ToDateTimeOffset()
+                .LocalDateTime.ToString("g", (IFormatProvider)typeof(ProductionDungeonController).GetProperty("Culture", Any).GetValue(controller)))));
             Click("confirm");
             Assert.That(Live.Status, Is.EqualTo(FineLiveDungeon.State.Running), "A wrong clock blocks nothing.");
         }

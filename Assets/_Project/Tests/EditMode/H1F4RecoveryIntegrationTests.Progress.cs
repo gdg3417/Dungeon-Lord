@@ -325,6 +325,40 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(deaths, Is.GreaterThan(0)); Assert.That(extracted, Is.GreaterThan(0)); Assert.That(warmer, Is.GreaterThan(0)); Assert.That(cooler, Is.GreaterThan(0));
         }
 
+        // The screen says why nobody comes. The answer is the one that decides whether somebody comes.
+        [Test, Timeout(600000)]
+        public void H1FineTheScreenSaysWhyNobodyComes()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            bench.Saves = false;
+            var items = StarterItems(FirstRoom(bench));
+            var core = bench.Dungeon.Core;
+            Assert.That(core.WhyNobodyComes(), Is.EqualTo("ui.native.visitors.no_monster"));
+            PlaceUnchecked(bench, items[0]);
+            // A monster alone attracts the first adventurers. Loot makes it more likely that they come back.
+            Assert.That(FineDetachedForeground.NativeOpportunityInterval(OccupiedRootBench.RuntimeOf(bench.Dungeon.Core), bench.Context), Is.GreaterThan(0));
+            Assert.That(bench.Dungeon.Core.WhyNobodyComes(), Is.Null);
+
+            // After bad visits and with more and more Heat it is no longer worth the way.
+            Assert.That(bench.Admit(), Is.True);
+            Empty(bench);
+            var runtime = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core);
+            runtime.runHistory.LatestOutcome.Success = false; runtime.runHistory.LatestOutcome.SurvivalSummary.DeathCount = 6;
+            var inputs = bench.Context.RecoveryInputs;
+            var seen = new HashSet<DetachedCanonicalWriteAuthority.VisitorObstacle>();
+            for (int heat = 0; heat <= 100; heat += 5)
+            {
+                runtime.structureRuntime.Heat = heat;
+                long interval = DetachedCanonicalWriteAuthority.ForecastOpportunityInterval(runtime.validatedCanonicalSpatialState, runtime,
+                    inputs.Configuration, bench.Context.Production, inputs.TwoFloor, out var obstacle);
+                Assert.That(obstacle, Is.EqualTo(interval > 0 ? DetachedCanonicalWriteAuthority.VisitorObstacle.None :
+                    DetachedCanonicalWriteAuthority.VisitorObstacle.NotWorthIt), "heat " + heat);
+                seen.Add(obstacle);
+            }
+            TestContext.WriteLine("Seen: " + string.Join(", ", seen));
+            Assert.That(seen, Does.Contain(DetachedCanonicalWriteAuthority.VisitorObstacle.NotWorthIt));
+        }
+
         // Every tier has its real effect in native play: less mana, and fewer visitors.
         [Test, Timeout(840000)]
         public void H1FineEachHeatTierChangesManaAndVisitorsAsInTheCurrentGame()

@@ -13,17 +13,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private const string InvalidForeground = "living.foreground.invalid_state";
 
         internal static long ForecastOpportunityInterval(DetachedCanonicalSpatialSaveState state, SaveData runtime,
-            RunSimulationConfig configuration, ProductionSpatialContentSnapshot production, LivingDungeonForegroundConfig policy)
+            RunSimulationConfig configuration, ProductionSpatialContentSnapshot production, LivingDungeonForegroundConfig policy) =>
+            ForecastOpportunityInterval(state, runtime, configuration, production, policy, out _);
+
+        // What keeps adventurers away, for the player. The same answer that decides whether somebody comes.
+        internal enum VisitorObstacle { None, NoFloor, NoMonster, NotWorthIt }
+
+        internal static long ForecastOpportunityInterval(DetachedCanonicalSpatialSaveState state, SaveData runtime,
+            RunSimulationConfig configuration, ProductionSpatialContentSnapshot production, LivingDungeonForegroundConfig policy, out VisitorObstacle obstacle)
         {
+            obstacle = VisitorObstacle.NoFloor;
             var active = state.Floors.Where(f => f.ActivationState == FloorActivationState.Active).ToArray();
-            if (active.Length < 1 || active.Length > (policy.TwoFloor ? 2 : 1) || active[0].FloorIndex != 0 ||
-                !active[0].RoomContents.Assignments.Any(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)) return 0;
+            if (active.Length < 1 || active.Length > (policy.TwoFloor ? 2 : 1) || active[0].FloorIndex != 0) return 0;
+            obstacle = VisitorObstacle.NoMonster;
+            if (!active[0].RoomContents.Assignments.Any(a => a.CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)) return 0;
             var effects = MvpPlacementEffectsResolver.ResolveConfiguredRouteForSave(runtime, configuration, production);
             var tier = CurrentHeatTierResolver.Resolve(configuration, runtime.structureRuntime.Heat);
             var arrival = AdventurerArrivalPressureResolver.Resolve(configuration, effects, tier, runtime.runHistory.LatestOutcome);
             var intent = AdventurerRunIntentResolver.Resolve(configuration, effects, runtime.structureRuntime.Heat, tier, runtime.runHistory.LatestOutcome);
             var traffic = AdventurerTrafficPressureResolver.Resolve(configuration, arrival, intent);
-            return arrival.RuleResolved && traffic.RuleResolved && arrival.PathComplete && arrival.LootSignal > 0 ? policy.Interval(traffic.TrafficBandId) : 0;
+            long interval = arrival.RuleResolved && traffic.RuleResolved && arrival.PathComplete && arrival.LootSignal > 0 ? policy.Interval(traffic.TrafficBandId) : 0;
+            obstacle = interval > 0 ? VisitorObstacle.None : VisitorObstacle.NotWorthIt;
+            return interval;
         }
 
         // Only the detached executor can issue this capability, after its last

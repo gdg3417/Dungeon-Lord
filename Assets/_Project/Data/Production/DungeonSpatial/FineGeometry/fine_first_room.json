@@ -1,6 +1,7 @@
 {
   "Schema": "fine_first_room",
   "SchemaVersion": 1,
+  "StartingMana": 300,
   "Route": [
     {"Kind": 1, "FloorInstanceId": "compat.floor.00"},
     {"Kind": 4, "FloorInstanceId": "compat.floor.00", "TargetId": "compat.floor.00.fixed.entrance", "Anchor": {"X": 4, "Y": 3}},

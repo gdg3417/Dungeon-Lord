@@ -123,7 +123,8 @@ namespace DungeonBuilder.M0
 
         private string AwayText(FineLiveDungeon.AwayReport away)
         {
-            if (away.ClockMovedBack) return Text("ui.native.away.title") + "\n\n" + Text("ui.native.away.clock");
+            if (away.ClockMovedBack) return Text("ui.native.away.title") + "\n\n" +
+                Format("ui.native.away.clock", away.CountsFrom.ToDateTimeOffset().LocalDateTime.ToString("g", Culture));
             var changes = away.Changes;
             string duration = Duration(TimeSpan.FromSeconds(away.Seconds));
             return Text("ui.native.away.title") + "\n\n" + string.Join("\n", new[] {

@@ -91,6 +91,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             play = At(5000);
             Assert.That(play.Live.Latest.Away.ClockMovedBack, Is.True);
+            Assert.That(play.Live.Latest.Away.CountsFrom.Seconds, Is.EqualTo(8600), "Time counts again from the latest time that was credited.");
             Assert.That(play.Live.Latest.Away.Changes.ManaEarned, Is.Zero);
             Assert.That(WalletOf(play), Is.EqualTo(award.WalletAfter));
             var told = play.Live.Latest.Away;
@@ -382,6 +383,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 play = Start(5000 + 3600);
                 Assert.That((play.Live.Latest.Away.ClockMovedBack, play.Live.Latest.Away.Seconds), Is.EqualTo((true, 0L)));
+                Assert.That(play.Live.Latest.Away.CountsFrom.Seconds, Is.InRange(5000 + Year, 5010 + Year));
                 Assert.That(WalletOf(play), Is.EqualTo(wallet));
                 Assert.That(play.Live.Status, Is.EqualTo(FineLiveDungeon.State.Running), "The player can play.");
                 Assert.That(play.Close(), Is.True, play.Live.Diagnostic);

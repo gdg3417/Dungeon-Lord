@@ -283,7 +283,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(NativePreviewSettings.Load(new TextAsset(valid)), Is.Not.Null);
             foreach (var (from, to) in new[] { ("\"SpeedCheck\"", "\"Other\""), ("\"preview_speed_check.json\"", "\"preview_save.json\""),
                 ("\"Seconds\": 90", "\"Seconds\": 0"),
-                ("\"StartingMana\": 300", "\"StartingMana\": -1"), ("\"StartingMana\"", "\"Other\""),
                 ("\"EndAfterSavedSeconds\": 3", "\"EndAfterSavedSeconds\": 0"), ("\"EndAfterSavedSeconds\"", "\"Other\""), ("\"placement.option.monster.goblin\"", "\"\"") })
             {
                 StringAssert.Contains(from, valid);
@@ -291,7 +290,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             Assert.That(FineFirstRoom.Load(null), Is.Null);
             Assert.That(FineFirstRoom.Load(System.Text.Encoding.UTF8.GetBytes("{\"Schema\":\"fine_first_room\",\"SchemaVersion\":1,\"Route\":[]}")), Is.Null);
-            Assert.That(FineFirstRoom.Load(File.ReadAllBytes(FineFirstRoom.ProductionPath)), Is.Not.Null);
+            string first = File.ReadAllText(FineFirstRoom.ProductionPath);
+            Assert.That(FineFirstRoom.Load(System.Text.Encoding.UTF8.GetBytes(first), out double starting), Is.Not.Null);
+            Assert.That(starting, Is.EqualTo(300), "Approved starter design, workshop W1 P2.");
+            foreach (var (from, to) in new[] { ("\"StartingMana\": 300", "\"StartingMana\": -1"), ("\"StartingMana\"", "\"Other\"") })
+            {
+                StringAssert.Contains(from, first);
+                Assert.That(FineFirstRoom.Load(System.Text.Encoding.UTF8.GetBytes(first.Replace(from, to))), Is.Null, to);
+            }
         }
     }
 }

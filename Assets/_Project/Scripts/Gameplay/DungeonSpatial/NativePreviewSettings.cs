@@ -33,7 +33,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public string Schema;
             public int SchemaVersion;
             public string ProductName, SaveFileName;
-            public double StartingMana = double.NaN; // Not a number until the file gives one.
             public double EndAfterSavedSeconds;
             public string[] UnlockedResearch;
             public SpeedCheckSettings SpeedCheck;
@@ -42,8 +41,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal SpeedCheckSettings SpeedCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
-        /// <summary>The mana of a new dungeon in the preview. The normal game keeps the value of the shared price file.</summary>
-        internal double StartingMana { get; private set; }
         /// <summary>How long the program may still need to go away after everything is saved, before Windows ends it.</summary>
         internal double EndAfterSavedSeconds { get; private set; }
         /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
@@ -57,13 +54,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch (ArgumentException) { record = null; }
             if (record == null || record.Schema != "native_preview" || record.SchemaVersion != 1 ||
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
-                !Economy.StructuralEconomySnapshot.Nonnegative(record.StartingMana) ||
                 !(record.EndAfterSavedSeconds >= 1 && record.EndAfterSavedSeconds <= 60) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                StartingMana = record.StartingMana, EndAfterSavedSeconds = record.EndAfterSavedSeconds, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck };
+                EndAfterSavedSeconds = record.EndAfterSavedSeconds, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck };
         }
 
         internal static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && Path.GetFileName(name) == name &&
@@ -106,15 +102,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             public string Schema;
             public int SchemaVersion;
+            public double StartingMana = double.NaN; // Not a number until the file gives one.
             public StructuralRouteRenovation[] Route;
         }
 
-        internal static FineStarterIntent Load(byte[] bytes)
+        internal static FineStarterIntent Load(byte[] bytes) => Load(bytes, out _);
+
+        /// <summary>Also the mana that a new native dungeon starts with (approved starter design, workshop W1 P2).</summary>
+        internal static FineStarterIntent Load(byte[] bytes, out double startingMana)
         {
+            startingMana = double.NaN;
             Record record;
             try { record = bytes == null ? null : JsonUtility.FromJson<Record>(new UTF8Encoding(false, true).GetString(bytes)); }
             catch (ArgumentException) { record = null; }
-            if (record == null || record.Schema != "fine_first_room" || record.SchemaVersion != 1) return null;
+            if (record == null || record.Schema != "fine_first_room" || record.SchemaVersion != 1 ||
+                !Economy.StructuralEconomySnapshot.Nonnegative(record.StartingMana)) return null;
+            startingMana = record.StartingMana;
             var intent = new FineStarterIntent { Route = record.Route };
             return intent.HasExactPayload ? intent.Copy() : null;
         }

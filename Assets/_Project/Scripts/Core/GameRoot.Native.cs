@@ -102,15 +102,16 @@ namespace DungeonBuilder.M0
                 var preview = NativePreviewSettings.Load(nativePreviewJson) ??
                     throw new System.IO.InvalidDataException(NativePreviewSettings.InvalidReason);
                 var storeLimits = FineStoreLimitsLoader.Load(fineStoreLimitsJson?.bytes).Limits;
+                var firstRoom = FineFirstRoom.Load(fineFirstRoomJson?.bytes, out double startingMana);
                 nativeSetup = new NativePlay.Setup {
                     Path = SaveService.SavePath, Inputs = recoveryRuntimeInputs, Production = Content.ProductionSpatialContent,
                     Limits = SaveSpatialMigrationLimits.ForNative(storeLimits), Acquisition = acquisition, RemovalPolicy = removalPolicy,
                     Floors = new FineFloorConstructionRules(floorProfiles?.bytes, architectureResearchNodesJson?.bytes,
                         architectureResearchTablesJson?.bytes, Content.ProductionSpatialContent, SaveSpatialMigrationLimits.Canonical),
-                    Manifest = fineGeometryManifestJson?.bytes, FirstRoom = FineFirstRoom.Load(fineFirstRoomJson?.bytes),
+                    Manifest = fineGeometryManifestJson?.bytes, FirstRoom = firstRoom,
                     FloorLayouts = FineFloorLayouts.Load(fineFloorLayoutsJson?.bytes),
                     StoreLimits = storeLimits,
-                    StartingMana = preview.StartingMana,
+                    StartingMana = startingMana,
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
                     UnlockedResearch = preview.UnlockedResearch,
 #endif

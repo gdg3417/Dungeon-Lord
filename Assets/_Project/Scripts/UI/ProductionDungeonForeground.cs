@@ -17,6 +17,7 @@ namespace DungeonBuilder.M0
         private string foregroundPresentedFloor;
         private RunOutcomeRecord foregroundLatest;
         private Label foregroundPartyLabel;
+        private string foregroundNobody;
         private Vector2 foregroundLabelSize;
         private float foregroundLabelFont;
         private void PlaceForegroundActivity(bool compact, bool resetScroll)
@@ -79,7 +80,8 @@ namespace DungeonBuilder.M0
             bool activityAvailable = fine ? !hide : view != null;
             bool compact = safe.ClassListContains("compact-hud");
             var latest = root?.Save?.runHistory?.LatestOutcome;
-            if (IsAuthoringRoute != foregroundWasRouting || view != presentedForeground || fineView != presentedFineForeground ||
+            string nobody = fine && !hide ? root.Native?.Live.Latest.NoVisitors : null;
+            if (nobody != foregroundNobody || IsAuthoringRoute != foregroundWasRouting || view != presentedForeground || fineView != presentedFineForeground ||
                 fine != foregroundWasFine || fine && hide != foregroundWasFineHidden ||
                 IsEditing != foregroundWasEditing || observingReplay != foregroundWasReplay ||
                 foregroundPresentedFloor != selectedFloor || latest != foregroundLatest || compact != foregroundWasCompact ||
@@ -87,6 +89,7 @@ namespace DungeonBuilder.M0
                 bool resetScroll = foregroundPresentedFloor != selectedFloor || view?.RunId != presentedForeground?.RunId ||
                     view?.Waiting != presentedForeground?.Waiting || fineView?.Sequence != presentedFineForeground?.Sequence ||
                     fineView?.WaitingForDestination != presentedFineForeground?.WaitingForDestination;
+                foregroundNobody = nobody;
                 foregroundWasRouting = IsAuthoringRoute;
                 foregroundWasSide = LandscapeEditing;
                 foregroundWasExpanded = editActivityExpanded;
@@ -119,7 +122,9 @@ namespace DungeonBuilder.M0
                             label.text = ProductionDungeonPresenter.ForegroundOutcome(latest, Text, Culture, ContentName);
                             if (latest.FloorTransitions?.LastOrDefault() is { Descend: false } left) label.text += "\n" + Text(left.Reason);
                         }
-                        else label.text = Text(NeedsFirstRoom ? "ui.living.not_eligible" : "ui.living.awaiting");
+                        else label.text = Text(NeedsFirstRoom ? "ui.living.not_eligible" : nobody ?? "ui.living.awaiting");
+                        // Above the result of the last visit, or alone. While a party is inside, the player watches it.
+                        if (fineView == null && !hide && nobody != null && label.text != Text(nobody)) label.text = Text(nobody) + "\n" + label.text;
                     }
                     else if (view != null) {
                         label.text = view.RunId == null ? Text(view.StateKey) : Format("ui.living.active_format", view.RunId,

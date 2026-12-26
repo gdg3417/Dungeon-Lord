@@ -35,6 +35,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal IReadOnlyDictionary<string, IReadOnlyList<FineCell>> Footprints;
             // The latest absence that the player is told about. A new one is a new object.
             internal AwayReport Away;
+            // Why nobody comes, as a key of the string table. Null while visitors are on their way.
+            internal string NoVisitors;
         }
 
         internal sealed class AwayReport
@@ -42,6 +44,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal long Seconds;
             // The PC clock showed an earlier time than before, so nothing could be credited.
             internal bool ClockMovedBack;
+            // From this moment on the PC clock counts again. Only after `ClockMovedBack`.
+            internal UnixTimePoint CountsFrom;
             internal FineDetachedForeground.Absence Changes;
         }
 
@@ -650,7 +654,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             bool tell = back && !clockReported;
             clockReported |= back;
             if (tell || elapsed >= settings.AwayMessageSeconds * UnixTimePoint.UnitsPerSecond)
-                away = new AwayReport { Seconds = elapsed / UnixTimePoint.UnitsPerSecond, ClockMovedBack = back, Changes = changes };
+                away = new AwayReport { Seconds = elapsed / UnixTimePoint.UnitsPerSecond, ClockMovedBack = back,
+                    CountsFrom = back ? since : null, Changes = changes };
         }
 
         private void Flushed(bool saved)
@@ -803,8 +808,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 At = running.Core.ProcessedThrough, OccupiedFloors = running.Core.ObserveOccupiedFloors(),
                 Walking = running.Core.ObserveMonstersOnTheirWay(),
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
-                Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away
+                Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away,
+                NoVisitors = before?.NoVisitors
             };
+            if (panels || layoutChanged) next.NoVisitors = running.Core.WhyNobodyComes();
             if (panels)
             {
                 next.Runtime = running.Core.DescribeNativeVisits(running.Core.CaptureNativeRuntime());

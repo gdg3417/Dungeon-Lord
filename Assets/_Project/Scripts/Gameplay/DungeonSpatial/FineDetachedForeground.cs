@@ -914,6 +914,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             confirmed = next;
         }
 
+        /// <summary>The key of the text that tells the player why nobody comes. Null while visitors are on their way, or when
+        /// nothing is built yet.</summary>
+        internal string WhyNobodyComes()
+        {
+            if (confirmed.NextOpportunity.HasValue) return null;
+            var inputs = validationContext.RecoveryInputs;
+            DetachedCanonicalWriteAuthority.ForecastOpportunityInterval(confirmed.Runtime.validatedCanonicalSpatialState,
+                confirmed.Runtime, inputs.Configuration, validationContext.Production, inputs.TwoFloor, out var obstacle);
+            return obstacle switch
+            {
+                DetachedCanonicalWriteAuthority.VisitorObstacle.NoMonster => "ui.native.visitors.no_monster",
+                DetachedCanonicalWriteAuthority.VisitorObstacle.NotWorthIt => "ui.native.visitors.not_worth_it",
+                _ => null
+            };
+        }
+
         internal static long NativeOpportunityInterval(SaveData runtime, DetachedCurrentTargetValidationContext context)
         {
             var inputs = context.RecoveryInputs;
