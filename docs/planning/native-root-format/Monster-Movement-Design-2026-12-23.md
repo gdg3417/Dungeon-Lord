@@ -199,7 +199,7 @@ Code: `FineDetachedForeground.Monsters.cs` and `FineWalkGrid.cs`.
 | Row | Value | Meaning |
 | --- | --- | --- |
 | `Notice`, one for each monster | 60 | How far it notices, in quarter feet: 15 feet |
-| `adventurer.sight` | 60 | How far adventurers see: 15 feet, as before |
+| `adventurer.sight` | 80 | How far adventurers see: 20 feet since step 11b (owner decision 13, 2026-12-26), so that it matches the reach of mages and rangers. Before: 60, 15 feet |
 | `monster.return` | 3 tries, 1,000 ms | Tries on a blocked way back, and the time between two of them |
 | `party.patience` | 10,000 ms | How long a party that can do nothing waits for monsters that still walk |
 

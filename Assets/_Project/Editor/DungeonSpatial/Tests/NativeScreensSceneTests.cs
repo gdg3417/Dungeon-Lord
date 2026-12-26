@@ -1,0 +1,389 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DungeonBuilder.M0.EditorTools;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.TestTools;
+using UnityEngine.UIElements;
+using InputTouchPhase = UnityEngine.InputSystem.TouchPhase;
+
+namespace DungeonBuilder.M0.Tests
+{
+    // The screens around a native dungeon (activation PR 2, step 11b). They replace the older tests of the same screens that
+    // need an old save. They ask what a player needs and not how a screen looks, because the screens will be redone: every
+    // button can be reached, every text is a text, a draft is never lost by accident, and looking around changes nothing.
+    public sealed partial class NativePreviewSceneTests
+    {
+        private Dictionary<string, string> Strings =>
+            (Dictionary<string, string>)typeof(ContentService).GetField("_stringMap", Any).GetValue(Root.Content);
+        private static bool Displayed(VisualElement element)
+        {
+            for (var item = element; item != null; item = item.parent)
+                if (item.resolvedStyle.display == DisplayStyle.None || item.resolvedStyle.visibility == Visibility.Hidden) return false;
+            return true;
+        }
+
+        private IEnumerator Settle(Vector2Int size)
+        {
+            // Bars and a notch at every edge, as on a phone.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                controller.ApplySafeArea(new Rect(10, 18, size.x - 20, size.y - 36), size);
+                for (int frame = 0; frame < 3; frame++) yield return null;
+            }
+        }
+
+        // Every button of this screen can be brought into view, is big enough for a finger and receives the tap. Every text is
+        // a text of the string table and stays inside the screen.
+        private IEnumerator CheckScreen(string what, Vector2Int size, List<string> problems, string part = null)
+        {
+            yield return Settle(size);
+            // The screens build their lists anew while the dungeon runs, so buttons are looked up by their place in the list.
+            VisualElement Part() => part == null ? controller.SafeRoot : Ui.Q(part);
+            List<Button> Buttons() => Part().Query<Button>().ToList().Where(Displayed).ToList();
+            float scale = controller.GetComponent<UIDocument>().panelSettings.scale;
+            int count = Buttons().Count;
+            if (count == 0) problems.Add(what + ": no button at all");
+            for (int index = 0; index < count; index++)
+            {
+                var button = Buttons().ElementAtOrDefault(index);
+                if (button == null) break;
+                for (var scroll = button.GetFirstAncestorOfType<ScrollView>(); scroll != null; scroll = scroll.GetFirstAncestorOfType<ScrollView>()) scroll.ScrollTo(button);
+                yield return null; yield return null;
+                button = Buttons().ElementAtOrDefault(index);
+                if (button == null) break;
+                var bounds = button.worldBound; var safe = controller.SafeRoot.worldBound;
+                string name = what + ": " + button.name + " '" + button.text + "' " + bounds + " in " + safe;
+                if (bounds.width * scale < 47.9f || bounds.height * scale < 47.9f) problems.Add("too small " + name);
+                // A button may be higher than its list. Its middle and its sides have to be there.
+                if (bounds.xMin < safe.xMin - 1 || bounds.xMax > safe.xMax + 1 || !safe.Contains(bounds.center)) problems.Add("outside " + name);
+                var picked = button.panel.Pick(bounds.center);
+                if (picked != button && !button.Contains(picked)) problems.Add("covered by " + picked?.name + " " + name);
+            }
+            foreach (var label in Part().Query<Label>().ToList().Where(item => Displayed(item) && !string.IsNullOrEmpty(item.text)))
+            {
+                if (label.text.StartsWith("ui.", StringComparison.Ordinal) || label.text.Contains("\nui.") || label.text.Contains("{0}"))
+                    problems.Add(what + ": raw text " + label.name + " " + label.text);
+                if (label.GetFirstAncestorOfType<ScrollView>() == null && label.worldBound.width > 0 && label.worldBound.xMax > controller.SafeRoot.worldBound.xMax + 1)
+                    problems.Add(what + ": text leaves the screen " + label.name + " " + label.worldBound + " " + label.text);
+            }
+        }
+
+        // Every screen on a phone held upright and sideways, on a tablet and on a PC, with normal and large letters. Once with
+        // the texts of the game and once with longer ones, as in a translation. The dungeon has two floors.
+        // Three limits of the present screens stay as they are, because the screens will be redone for phones: on the smallest
+        // phone only reading is checked, on an upright tablet building works with normal letters only, and on a very low screen
+        // the map needs normal letters.
+        [UnityTest, Timeout(1800000)]
+        public IEnumerator EveryScreenWorksOnEverySize([Values(false, true)] bool longerTexts)
+        {
+            startingMana = 950;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return SaveDraft();
+            Click("manageFloors");
+            yield return Until(() => Ui.Q<Button>("constructFloor").enabledSelf, "the offer of a floor");
+            Click("constructFloor");
+            yield return Settled("the new floor");
+            Click("manageFloors");
+            string first = Root.Save.validatedCanonicalSpatialState.Floors[0].FloorInstanceId;
+            string second = Root.Save.validatedCanonicalSpatialState.Floors[1].FloorInstanceId;
+            if (longerTexts)
+                foreach (var pair in Strings.Where(item => item.Key.StartsWith("ui.", StringComparison.Ordinal) && item.Value.Length > 3).ToArray())
+                    Strings[pair.Key] = pair.Value + " " + string.Concat(Enumerable.Repeat("länger ", Mathf.CeilToInt(pair.Value.Length * .3f / 7))).TrimEnd();
+            string layout = Root.NativePicture.Layout;
+            var problems = new List<string>();
+            foreach (var size in new[] { new Vector2Int(360, 640), new Vector2Int(720, 1280), new Vector2Int(1280, 720), new Vector2Int(1024, 600), new Vector2Int(1536, 2048), new Vector2Int(1920, 1080) })
+            {
+                ProductionDungeonScreenshots.SetGameViewSize(size.x, size.y);
+                for (int frame = 0; frame < 12; frame++) yield return null;
+                foreach (var letters in new[] { DungeonTextSize.Default, DungeonTextSize.Large })
+                {
+                    string at = size.x + "x" + size.y + " " + letters + " ";
+                    controller.SetTextSize(letters);
+                    controller.SelectFloor(first);
+                    bool smallest = size.x == 360, low = size.y == 600 && letters == DungeonTextSize.Large;
+                    if (!smallest && !low) yield return CheckScreen(at + "map", size, problems);
+                    Click("displaySettings");
+                    yield return CheckScreen(at + "display", size, problems, "displayPopover");
+                    Click("closeDisplay");
+                    controller.OpenAnalysis(); Assert.That(controller.IsAnalysis, Is.True);
+                    yield return CheckScreen(at + "analysis", size, problems, "analysisScreen");
+                    controller.ReturnToDungeon();
+                    controller.OpenResearch(); Assert.That(controller.IsResearch, Is.True);
+                    yield return CheckScreen(at + "research", size, problems, "researchScreen");
+                    controller.ReturnToDungeon();
+                    if (smallest) continue;
+                    controller.SelectFloor(second);
+                    if (!Shown("contextDetails")) Click("collapseDetails");
+                    if (!Shown("floorManagement")) Click("manageFloors");
+                    yield return Until(() => Ui.Q("floorLayouts").Query<Button>("buildFloorLayout").ToList().Count == Root.Native.LayoutsFor(second).Length, "the layouts");
+                    if (!low) yield return CheckScreen(at + "floors", size, problems);
+                    Click("manageFloors");
+                    controller.SelectFloor(first);
+                    if (size.x == 1536 && letters == DungeonTextSize.Large) continue;
+
+                    yield return Edit();
+                    var room = SelectedFloor.Layout.Rooms.Single();
+                    controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
+                    foreach (string category in new[] { "monstersCategory", "trapsCategory", "lootCategory" })
+                    {
+                        Click(category);
+                        yield return CheckScreen(at + category, size, problems);
+                    }
+                    Click("roomsCategory");
+                    yield return Answered("the rooms");
+                    yield return CheckScreen(at + "rooms", size, problems);
+                    Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, "spatial.room.rectangle")));
+                    yield return CheckScreen(at + "a new room", size, problems);
+                    Click("discard");
+                    yield return Until(() => Editor == null || Ui.Q("modal").style.display == DisplayStyle.Flex, "the end of the draft");
+                    if (Editor != null) { Click("confirm"); yield return Until(() => Editor == null, "the end of the draft"); }
+                }
+            }
+            Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout), "Nothing was built.");
+            foreach (string problem in problems) TestContext.WriteLine(problem);
+            Assert.That(problems, Is.Empty, problems.Count + " problems, first: " + problems.FirstOrDefault());
+        }
+
+        // A draft is never lost by accident: the other screens say that it has to be finished first. Without a change they open.
+        // The dungeon goes on behind them, and taps do not reach the map.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator OtherScreensKeepTheDraftAndTheDungeonGoesOn()
+        {
+            yield return Boot();
+            yield return BuildFirstRoom();
+            var destinations = new (string Button, Func<bool> Open)[] { ("openAnalysis", () => controller.IsAnalysis), ("openResearch", () => controller.IsResearch) };
+            // While something is built these buttons are behind the display button.
+            void Go(string button)
+            {
+                if (!Displayed(Ui.Q<Button>(button))) Click("displaySettings");
+                Click(button);
+                Ui.Q("displayPopover").style.display = DisplayStyle.None;
+            }
+            foreach (var (button, open) in destinations)
+            {
+                yield return Edit();
+                Go(button);
+                Assert.That(open(), Is.True, "An empty draft is no reason to ask."); Assert.That(Editor, Is.Null);
+                var room = SelectedFloor.Layout.Rooms.Single();
+                double before = Live.Latest.At.Milliseconds;
+                controller.TapWorld(new TileCoordinate(room.Anchor.X + 1, room.Anchor.Y + 1));
+                Assert.That(controller.SelectedRoomInstanceId, Is.Null, "The map is covered.");
+                yield return Until(() => Live.Latest.At.Milliseconds > before + 500, "the dungeon that goes on");
+                controller.ReturnToDungeon();
+                Assert.That(open(), Is.False);
+
+                yield return Edit();
+                yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+                string draft = Draft();
+                Go(button);
+                Assert.That(open(), Is.False); Assert.That(Shown(), Is.EqualTo(Message("ui.native.leave_edit")));
+                Assert.That(Draft(), Is.EqualTo(draft));
+                // The same while rooms are built.
+                Click("roomsCategory");
+                yield return Answered("the rooms");
+                Go(button);
+                Assert.That(open(), Is.False); Assert.That(Draft(), Is.EqualTo(draft));
+                Click("discard");
+                yield return Until(() => Editor == null || Ui.Q("modal").style.display == DisplayStyle.Flex, "the end of the draft");
+                if (Editor != null) { Click("confirm"); yield return Until(() => Editor == null, "the end of the draft"); }
+                Assert.That(SelectedFloor.RoomContents.Assignments, Is.Empty);
+            }
+        }
+
+        // A wrong place, for a new room, for a room that moves and for something in a room: the player reads why, nothing gets
+        // lost, and the way back works.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator AWrongPlaceSaysWhyAndLeavesAWayBack()
+        {
+            const string Rectangle = "spatial.room.rectangle";
+            yield return Boot();
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            string first = SelectedFloor.Layout.Rooms.Single().RoomInstanceId, draft = Draft();
+
+            void SaysWhy(string what)
+            {
+                string said = Ui.Q<Label>("status").text + Ui.Q<Label>("routeState")?.text;
+                Assert.That(said, Is.Not.Empty, what); Assert.That(said, Does.Not.Contain("ui.").And.Not.Contain("spatial.").And.Not.Contain("{"), what);
+            }
+            // Something in a room.
+            TapRoom(first);
+            Click("trapsCategory");
+            string trap = Name("placement.option.trap.spike");
+            Click(Choices.OfType<Button>().First(item => item.text.Contains(trap)));
+            TapMap(-3, -3);
+            yield return Until(() => !Editor.Calculating, "an answer");
+            Assert.That(Shown(), Is.EqualTo(Message("ui.dungeon.fine.outside_site"))); Assert.That(Draft(), Is.EqualTo(draft));
+
+            // A new room outside of the floor.
+            Click("roomsCategory");
+            yield return Answered("the rooms");
+            Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, Rectangle)));
+            Click(Ui.Q("constructionOptions").Q<Button>("ui.dungeon.automatic.free"));
+            controller.TapWorld(new TileCoordinate(-4, -4));
+            yield return Answered("the wrong place");
+            SaysWhy("a new room");
+            Assert.That(Ui.Q<Button>("save").enabledSelf && Drafted.Layout.Rooms.Length > 1, Is.False, "It cannot be saved there.");
+            while (Editor.Changes.Count > 1) { Click("undoBuilding"); yield return Answered("taken back"); }
+            Assert.That(Draft(), Is.EqualTo(draft));
+
+            // A room that moves outside of the floor.
+            if (Ui.Q<Button>("cancelRoute") is Button cancel && Displayed(cancel)) Click(cancel);
+            Click("renovateRoutes");
+            TapRoom(first);
+            Click("moveStructure");
+            controller.TapWorld(new TileCoordinate(-4, -4));
+            yield return Answered("the wrong move");
+            SaysWhy("a moved room");
+            while (Editor.Changes.Count > 1) { Click("undoBuilding"); yield return Answered("taken back"); }
+            Assert.That(Draft(), Is.EqualTo(draft));
+            Assert.That(Ui.Q<Button>("save").enabledSelf, Is.True, "The good part of the draft can still be saved.");
+            yield return SaveDraft();
+            Assert.That(SelectedFloor.Layout.Rooms.Single().RoomInstanceId, Is.EqualTo(first));
+            Assert.That(SelectedFloor.RoomContents.Assignments.Length, Is.EqualTo(1));
+        }
+
+        // Looking around with fingers, mouse and wheel: select, close, zoom, pan and fold the list of floors. The draft and the
+        // dungeon stay as they are.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator LookingAroundChangesNothing()
+        {
+            yield return StartWithTouch();
+            string layout = Root.NativePicture.Layout;
+            var room = SelectedFloor.Layout.Rooms.Single();
+            foreach (bool editing in new[] { false, true })
+            {
+                if (editing)
+                {
+                    yield return Edit();
+                    yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+                }
+                controller.FitFloor();
+                for (int frame = 0; frame < 4; frame++) yield return null;
+                string draft = editing ? Draft() : null;
+                string Selected() => editing ? (string)Field("fineRoom") : controller.SelectedRoomInstanceId;
+                yield return TouchMap(room.Anchor.X + 2.5f, room.Anchor.Y + 2.5f);
+                Assert.That(Selected(), Is.EqualTo(room.RoomInstanceId)); Assert.That(editing || Shown("contextSheet"), Is.True);
+                if (!editing)
+                {
+                    Click("closeSheet"); yield return null;
+                    Assert.That(Selected(), Is.Null, "The closed sheet ends the selection.");
+                    yield return TouchMap(room.Anchor.X + 2.5f, room.Anchor.Y + 2.5f);
+                    controller.TapWorld(new TileCoordinate(-100, -100));
+                    Assert.That(controller.SelectedRoomInstanceId, Is.Null, "A tap on nothing ends the selection.");
+                }
+
+                Vector2 center = controller.Viewport.ScreenRect.center;
+                float size = controller.Viewport.Size;
+                // Two fingers that move apart.
+                yield return Send(1, center + new Vector2(-30, 0), InputTouchPhase.Began); yield return Send(2, center + new Vector2(30, 0), InputTouchPhase.Began);
+                for (int step = 1; step <= 3; step++)
+                { yield return Send(1, center + new Vector2(-30 - 20 * step, 0), InputTouchPhase.Moved); yield return Send(2, center + new Vector2(30 + 20 * step, 0), InputTouchPhase.Moved); }
+                yield return Send(2, center + new Vector2(90, 0), InputTouchPhase.Ended); yield return Send(1, center + new Vector2(-90, 0), InputTouchPhase.Ended);
+                yield return Pause(.12f);
+                Assert.That(controller.Viewport.Size, Is.LessThan(size), "Two fingers zoom in.");
+                // One finger moves the map.
+                Vector3 middle = controller.Viewport.Center;
+                yield return Send(1, center, InputTouchPhase.Began);
+                for (int step = 1; step <= 3; step++) yield return Send(1, center + new Vector2(25 * step, 10 * step), InputTouchPhase.Moved);
+                yield return Send(1, center + new Vector2(75, 30), InputTouchPhase.Ended); yield return Pause(.12f);
+                Assert.That((Vector3)controller.Viewport.Center, Is.Not.EqualTo(middle), "One finger moves the map.");
+                controller.FitFloor(); size = controller.Viewport.Size;
+                var mouse = InputSystem.AddDevice<Mouse>();
+                try
+                {
+                    yield return null; yield return null;
+                    InputSystem.QueueStateEvent(mouse, new MouseState { position = center, scroll = new Vector2(0, 120) });
+                    yield return null; yield return null;
+                    Assert.That(controller.Viewport.Size, Is.LessThan(size), "The wheel zooms in.");
+                }
+                finally { InputSystem.RemoveDevice(mouse); }
+                bool folded = controller.FloorRailCollapsed;
+                yield return TouchButton("collapseFloors"); Assert.That(controller.FloorRailCollapsed, Is.Not.EqualTo(folded));
+                yield return TouchButton("collapseFloors"); Assert.That(controller.FloorRailCollapsed, Is.EqualTo(folded));
+                if (editing) Assert.That(Draft(), Is.EqualTo(draft));
+                Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout));
+            }
+        }
+
+        // Windows does not let go of the old dungeon when the player wants a new one. The player reads that, and plays on.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ADungeonThatWindowsHoldsIsNotReplacedAndSaysSo()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            Focus(true);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon");
+            LogAssert.ignoreFailingMessages = true;
+            Click("displaySettings"); Click("startOver");
+            // Other programs may read the file, but Windows does not let it be moved or deleted.
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                Click("confirm");
+                yield return Until(() => Root.Native == null || !string.IsNullOrEmpty(Root.BannerMessage) || Root.NativeTrouble != null, "a message");
+                for (int frame = 0; frame < 4; frame++) yield return null;
+                string said = Root.NativeTrouble != null ? Ui.Q<Label>("troubleText").text : Root.BannerMessage;
+                TestContext.WriteLine("Said: " + said);
+                Assert.That(said, Does.Contain("Windows").And.Not.Contain("fine.").And.Not.Contain("{"));
+            }
+            if (Root.NativeTrouble != null) Click("troubleRetry");
+            yield return Until(() => Root.Native != null && Live.Status == FineLiveDungeon.State.Running, "the old dungeon");
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "Nothing was lost.");
+        }
+
+        // From an empty dungeon to the first loss: why nobody comes, then the visit, then who died in it.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator TheActivityTellsWhyNobodyComesAndWhoDied()
+        {
+            startingMana = 700;
+            yield return Boot();
+            yield return BuildFirstRoom();
+            string Activity() => Ui.Q<Label>("foregroundActivity").text;
+            yield return Until(() => Activity().Contains(Message("ui.native.visitors.no_monster")), "the hint about monsters");
+            yield return Edit();
+            // Strong enough to win against somebody: two Goblins of the highest level that can be bought at once.
+            foreach (var (x, y) in new[] { (0, 0), (8, 8) })
+            {
+                controller.TapWorld(new TileCoordinate(SelectedFloor.Layout.Rooms.Single().Anchor.X + 1, SelectedFloor.Layout.Rooms.Single().Anchor.Y + 1));
+                Click("monstersCategory");
+                while (Ui.Q<Button>("raiseMonsterLevel").enabledInHierarchy) Click("raiseMonsterLevel");
+                Choose(Message("ui.dungeon.fine.buy_item", Name(MvpDungeonPlacementIds.GoblinOptionId), "|").Split('|')[0]);
+                TapPlace(x, y);
+                yield return AddProposal("a strong Goblin");
+            }
+            yield return SaveDraft();
+            yield return Until(() => Root.NativePicture.NoVisitors == null, "somebody who wants to come");
+            yield return Until(() => !Activity().Contains(Message("ui.native.visitors.no_monster")), "a screen without the hint");
+            string seen = null;
+            for (int visit = 0; visit < 12; visit++)
+            {
+                yield return FinishedVisit(seen);
+                var outcome = Root.Save.runHistory.LatestOutcome; seen = outcome.RunId;
+                yield return null; yield return null;
+                string said = Activity();
+                Assert.That(said, Does.Not.Contain("ui.").And.Not.Contain("{"));
+                TestContext.WriteLine(seen + " deaths " + outcome.SurvivalSummary.DeathCount + ": " + said.Replace("\n", " / "));
+                Assert.That(said, Does.Contain(Message("ui.living.latest", seen, outcome.SurvivalSummary.SurvivorCount, outcome.SurvivalSummary.DeathCount)));
+                if (outcome.SurvivalSummary.DeathCount > 0) yield break;
+            }
+            Assert.Fail("No adventurer died in twelve visits against two strong Goblins.");
+        }
+    }
+}
+#endif
