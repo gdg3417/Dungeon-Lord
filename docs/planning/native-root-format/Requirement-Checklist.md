@@ -362,10 +362,10 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | L5. Each death costs 20% of the loot and adds 0.75 Heat | Step 7 |
 | L6. The loot bonus also counts when the party carries the loot out | Step 7 |
 | L7. The report holds attraction, interest forecast, demand and feedback tags | Step 7 |
-| L8. Trap damage depends on what the party reached in the room | Step 11, owner decides |
-| L9. A used-up trap has no effect and stops nobody | Step 8 for traps that are gone, step 11 for used ones |
-| L10. Mages and rangers reach 4 tiles, not 15 feet | Step 11, owner decides |
-| L11. Allies do not block a ranger's shot | Step 11, owner decides |
+| L8. Trap damage depends on what the party reached in the room | **Not carried over for now** (owner, 2026-12-26) |
+| L9. A used-up trap has no effect and stops nobody | Step 8 for traps that are gone, step 11b for used ones |
+| L10. Mages and rangers reach 4 tiles, not 15 feet | Step 11b (owner, 2026-12-26) |
+| L11. Allies do not block a ranger's shot | Step 11b (owner, 2026-12-26) |
 | **L12. A monster that nobody can reach** does not hold the party forever. It is passed without credit | Step 7, with A1 rule 2 |
 | L13. Heat, a crisis and mana decide whether a room is cleared | **Not carried over** (owner, 2026-12-23) |
 | L14. Reached loot adds its Heat | Step 7, with L5 |
@@ -376,7 +376,7 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | **L22. Adventurers who see the way on take it,** also when the hallway leads back toward the entrance (found in step 9b) | Step 9b |
 | **L25. The result of a visit always fits its record** (found in step 10). With both floors full the largest result was bigger than its limit, and the save would have been refused | Step 10, limits raised (owner, 2026-12-25) |
 | A fight that reaches 32 rounds must not leave a party in the dungeon for good. Tested with monsters of higher levels | Step 7 |
-| The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11 |
+| The mana balance is decided after monsters fight back and before the switch-over (owner, 2026-12-23) | Step 11. **Result of 2026-12-26:** it waits for Monsterology, Architecture and Core |
 
 **Added on 2026-12-23: Review 2** ([full text](PR_291_Review_2_Connection_And_Movement_2026-12-23.md), SHA-256 `bc24adf7c37056d951a5669072ce07914c7ffa6536ebb10ce698b7f482e85d3d`). Result: all three parts approved with corrections. The reviewer could not fully confirm High effort: the session setting says `high`, but the session also shows a number without a scale. Every correction was checked in the code and is right.
 
@@ -386,7 +386,7 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | **A1, rule 2, with L12.** Every visit ends: a fight at its limit of rounds, a fight that cannot begin, and a blocked landing | Step 7 |
 | A2. No busy loop after play has stopped | Step 6 |
 | A3. A save still opens when an event of the game fails | Step 6 |
-| **A4, open: owner decides.** A PC clock that was far ahead: tell the player until when no time counts, and decide whether the game forgives it | Before step 13 |
+| **A4, decided on 2026-12-26.** A PC clock that was far ahead: the message tells the player from when time counts again. The game does not forgive it | Step 11b |
 | A5. The file retry lasts until the dungeon really starts, and the reason is kept | Step 6 |
 | A6. Three gaps in the tests: the exact sum for many pauses, closing after an unknown save and after a failed event, a start with a clock far ahead that is then corrected | Step 6 |
 | L12, L14 and L15 | Step 7 |
@@ -395,7 +395,7 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | The placement check of A1 also for renovation | Step 9 |
 | How many traps fire, how much loot stays behind | Step 11 |
 | **Long play with a harmless, a balanced and a deadly dungeon, in the current game and in native play** (owner, 2026-12-23): how Heat develops, how often each tier is reached, what it does to mana and visitors. If a deadly dungeon never reaches a higher tier, the owner gets options. No balance changes | Step 11 |
-| **Open: owner decides.** Loot without loot nodes, and the start values: one second for a round, one second at a trap, 15 feet of sight | Step 11 |
+| **Decided on 2026-12-26.** No loot without loot nodes. One second for a round, one second at a trap, 20 feet of sight | Step 11b |
 | Rows of its section 5.3, and the comment at `NativePlay.BuildFirstRoom` (the first room is free) | Done |
 
 **Passive Heat decay (Spec 2) is not connected anywhere, in neither system** (checked 2026-12-23). `HeatSystem.Decay` and the value `decayPerTick` in `heat_runtime.json` exist. `GameRoot` reads the value, but only tests call the rule. Heat falls only through survivors and extracted loot, and never while the player is away. This is the same in both systems, so it is not a loss. Step 11 shows what it means.

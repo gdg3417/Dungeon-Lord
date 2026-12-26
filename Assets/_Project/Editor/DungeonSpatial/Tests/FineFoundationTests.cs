@@ -778,13 +778,27 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             }
         }
 
+        // Mages and rangers reach as far as in the current game, and see at least as far as they reach. A room tile is 5 feet.
+        [TestCase("adventurer.class.mage")]
+        [TestCase("adventurer.class.ranger")]
+        public void AdventurersReachAsFarAsInTheCurrentGameAndSeeThatFar(string profile)
+        {
+            string[] Row(string start) => File.ReadAllLines(FineGeometryAuthoring.InputPath).Single(line =>
+                line.StartsWith(start, StringComparison.Ordinal) && !line.Contains(",Actor,")).Split(',');
+            string combat = File.ReadAllText("Assets/_Project/Resources/actual_level_combat.json");
+            var range = System.Text.RegularExpressions.Regex.Match(combat.Substring(combat.IndexOf("\"" + profile + "\"", StringComparison.Ordinal)), "\"Range\": ([0-9]+)");
+            int reach = int.Parse(Row(profile + ",")[2]);
+            Assert.That(reach, Is.EqualTo(int.Parse(range.Groups[1].Value) * 5 * 4), "In quarter feet.");
+            Assert.That(int.Parse(Row("adventurer.sight,")[2]), Is.GreaterThanOrEqualTo(reach));
+        }
+
         // The values of walking monsters: each one missing, twice or not a number above zero is refused with a reason.
         [Test]
         public void WalkingValuesFailClosedWhenOneIsMissingOrInvalid()
         {
             string csv = File.ReadAllText(FineGeometryAuthoring.InputPath).Replace("\r\n", "\n");
             foreach (var (row, values) in new[] { ("placement.option.monster.goblin,Notice,", "60,,,,,,"), ("placement.option.monster.skeleton,Notice,", "60,,,,,,"),
-                ("adventurer.sight,Sight,", "60,,,,,,"), ("monster.return,MonsterReturn,", "3,1000,,,,,"), ("party.patience,PartyPatience,", "10000,,,,,,") })
+                ("adventurer.sight,Sight,", "80,,,,,,"), ("monster.return,MonsterReturn,", "3,1000,,,,,"), ("party.patience,PartyPatience,", "10000,,,,,,") })
             {
                 string line = row + values + "\n";
                 Assert.That(csv, Does.Contain(line));

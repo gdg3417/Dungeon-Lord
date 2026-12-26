@@ -682,7 +682,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     throw new InvalidDataException(RootInvalid);
                 state.Expeditions.Add(party.Sequence, party);
             }
-            foreach (var party in state.Expeditions.Values) result.FindMissingTraps(state, party);
+            foreach (var party in state.Expeditions.Values) result.FindIdleTraps(state, party);
             result.CheckAway(state);
             result.confirmed = state;
             result.nativeScheduleSeeded = root.Seeded;

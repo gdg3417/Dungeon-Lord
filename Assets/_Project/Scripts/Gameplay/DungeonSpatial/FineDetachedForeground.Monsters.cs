@@ -106,7 +106,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             {
                                 between[t] = new Dictionary<FineCell, int>();
                                 foreach (var other in bodies)
-                                    if (other.Id != id && other.Id != targets[t].Id)
+                                    if (other.Id != id && other.Id != targets[t].Id && !Friendly(attack, body, other))
                                         foreach (var cell in other.Mask.At(other.Anchor)) between[t][cell] = heights[other.Id];
                             }
                             if (FineDelivery.TrySelectPair(floor, attack, cells, targets[t].Mask.At(targets[t].Anchor), between[t], out _, visit.Solid)) return true;

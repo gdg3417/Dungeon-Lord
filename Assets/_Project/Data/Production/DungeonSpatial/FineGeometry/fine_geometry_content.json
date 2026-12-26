@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
     "Version": 5,
-    "SourceSha256": "b9694c2f875bb4c95315b2ac6e7ce584795d927f0ba8760875cde5b3ce0a8340",
+    "SourceSha256": "746e4f3d078f5a7303ac2e188fc9ee271b28589aaebab44761781ffaa518c52b",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -142,7 +142,7 @@
             "Kind": "Manifested",
             "ProfileId": "ordinary",
             "Values": [
-                60,
+                80,
                 18,
                 12
             ]
@@ -251,7 +251,7 @@
             "Kind": "Projectile",
             "ProfileId": "ordinary",
             "Values": [
-                60,
+                80,
                 18,
                 12
             ]
@@ -299,7 +299,7 @@
             "Kind": "Sight",
             "ProfileId": "",
             "Values": [
-                60
+                80
             ]
         },
         {

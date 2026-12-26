@@ -215,13 +215,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 option => option == MvpDungeonPlacementIds.SpikeTrapOptionId ? "Spike Trap" : option).Split('\n').Where(line => line.StartsWith("Spike Trap", StringComparison.Ordinal)).ToList();
         }
 
-        // A trap that is not restored yet does nothing, and the player is told why.
+        // A trap that is not restored yet does nothing and holds nobody up, as in the current game, and the player is told why.
+        // With `closing` the game is closed and opened again at every step.
         [Test, Timeout(600000)]
-        public void H1FineTheResultTellsWhyAUsedTrapDidNothing()
+        public void H1FineAUsedTrapDoesNothingAndTheResultTellsWhy([Values] bool closing)
         {
             var bench = OccupiedRootBench.Build(single: true);
             Spend(bench, 900);
-            bench.Saves = false;
+            bench.Saves = closing;
             Change(bench, BuyItems(bench, bench.First, Purchase(FirstRoom(bench), TrapCategory, MvpDungeonPlacementIds.SpikeTrapOptionId, 5, 5),
                 Purchase(FirstRoom(bench), LootCategory, Cache, 16, 16)));
             string trap = At(bench, bench.First, 5, 5);
@@ -231,7 +232,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 for (int second = 0; !bench.Admit(); second++) { Assert.That(second, Is.LessThan(600)); Next(); }
                 int run = RunOf(OnlyParty(bench));
                 Assert.That(bench.Dungeon.Core.Ready(trap), Is.EqualTo(visit == 0));
-                for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(300)); Next(); }
+                bool held = false;
+                for (int second = 0; Inside(bench, run); second++)
+                {
+                    Assert.That(second, Is.LessThan(300));
+                    held |= MotionOf(Party(bench, run)).InspectCommitted().Any(body => MotionOf(Party(bench, run)).Held(body.Id));
+                    Next();
+                }
+                Assert.That(held, Is.EqualTo(visit == 0), "Only a trap that is ready holds somebody up.");
+                if (closing) continue; // The lines about traps are only there while the game stays open.
                 string line = TrapLines(bench).Single();
                 TestContext.WriteLine(line);
                 Assert.That(line, visit == 0 ? (NUnit.Framework.Constraints.IResolveConstraint)Does.StartWith("Spike Trap: ") : Does.EndWith("unready"));

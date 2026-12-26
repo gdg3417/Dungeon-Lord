@@ -1,5 +1,7 @@
 # Step 11: the decisions for the owner
 
+**Decided on 2026-12-26** ([decision log](../decisions/gameplay-decision-log.md#2026-12-23-activation-pr-2), entry 14). The owner approved the new recommendations: 1 to 7 wait for the later milestones, 8 A, 9 A, 10 B, 11 B, 12 B, 13 A with a sight of 20 feet, 14 A, 15 B, 16 B, 300 mana for a new native dungeon, and a text that says why nobody comes. The rest of this file is the list as the owner saw it, with its numbers as the baseline for the later balance check.
+
 ## Correction of 2026-12-26: read this first
 
 The owner asked whether later milestones change mana, so that tuning it now is pointless. The check says yes. The list below did not take these approved texts into account:

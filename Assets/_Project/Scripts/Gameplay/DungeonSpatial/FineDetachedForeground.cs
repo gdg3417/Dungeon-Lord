@@ -1232,18 +1232,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (party.Floors.Skip(party.FloorOrdinal + 1).Any(floor => floor.Defenders.Any(defender => defender.Assignment == assignment)) ||
                  party.Motion.InspectCommitted().Any(body => body.Id == RunSimulationService.RunId(party.Sequence) + "/" + assignment)));
 
-        // Traps in the plan of a party that no longer stand there: moved to another tile, stored or given up. They hold nobody up.
-        // Inside one tile a moved trap still counts as the same one, as in the current game (`CapturedTrap.Identity`).
-        private void FindMissingTraps(State state, Expedition party)
+        // Traps in the plan of a party that can do nothing now: used and not restored yet, moved to another tile, stored or given
+        // up. They hold nobody up, as in the current game. Inside one tile a moved trap still counts as the same one
+        // (`CapturedTrap.Identity`). Asked again whenever a trap on the floor of a party changes, so a reopened save finds the same.
+        private void FindIdleTraps(State state, Expedition party)
         {
             if (party.Motion?.HasContacts != true) return;
-            party.Motion.IgnoreTraps(party.Floor.Deployments.Where(trap => IsGone(state, trap)).Select(trap => trap.Owner.AssignmentId));
-        }
-
-        private bool IsGone(State state, Deployment trap)
-        {
-            var found = state.Apparatus.Authorize(trap.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state));
-            return found == TrapAuthorization.Absent || found == TrapAuthorization.Moved;
+            party.Motion.IgnoreTraps(party.Floor.Deployments.Where(trap => state.Apparatus.Authorize(trap.Owner,
+                state.Runtime.validatedCanonicalSpatialState, Corridors(state)) != TrapAuthorization.Activated).Select(trap => trap.Owner.AssignmentId));
         }
 
         private CorridorContentAuthority Corridors(State state) =>
@@ -1310,7 +1306,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Lives(next.Continuity, defender.Assignment)).ToArray());
                     Keep(next, floor, item.Room, places, ProcessedThrough);
                 }
-                foreach (var party in next.Expeditions.Values) FindMissingTraps(next, party);
+                foreach (var party in next.Expeditions.Values) FindIdleTraps(next, party);
             }
             if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
                 next.FundingRevision = checked(next.FundingRevision + 1);
@@ -1689,6 +1685,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             };
             state.Expeditions.Add(nextSequence, expedition);
             state.Runtime.runHistory.NextRunSequence = checked(nextSequence + 1);
+            FindIdleTraps(state, expedition);
             Plan(state, expedition, origin);
             return expedition;
         }
@@ -2227,6 +2224,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     {
                         party.ReachedAssignments.Add(deployed.Owner.AssignmentId);
                         state.Apparatus = state.Apparatus.SetReady(deployed.Owner.AssignmentId, false);
+                        foreach (var other in state.Expeditions.Values) FindIdleTraps(state, other);
                     }
                     MarkDecision(party, cut.At);
                 }
@@ -2246,12 +2244,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (interval > 0) state.NextOpportunity = checked(now + interval);
         }
 
-        // A trap that is gone holds nobody up, but the player is told that the party would have met it.
+        // A trap that can do nothing holds nobody up, but the player is told that the party would have met it.
         private void NotePassedTraps(State state, Expedition party, IEnumerable<FineMotion.Arrival> arrivals)
         {
-            var gone = party.Motion.IgnoredTraps.ToHashSet(StringComparer.Ordinal);
-            if (gone.Count == 0) return;
-            foreach (var trap in party.Floor.Deployments.Where(trap => gone.Contains(trap.Owner.AssignmentId) &&
+            var idle = party.Motion.IgnoredTraps.ToHashSet(StringComparer.Ordinal);
+            if (idle.Count == 0) return;
+            foreach (var trap in party.Floor.Deployments.Where(trap => idle.Contains(trap.Owner.AssignmentId) &&
                 party.TrapResults.All(item => item.AssignmentId != trap.Owner.AssignmentId)))
                 if (arrivals.Any(arrival => arrival.Adventurer && Swept(arrival).Overlaps(trap.Trigger.Cells)))
                     party.NoteTrap(trap, state.Apparatus.Authorize(trap.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state)));
@@ -2441,7 +2439,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool KnowsCell(FineCell cell) => local.Cells.Contains(cell) || expedition.Known.Contains(cell);
                 var targets = knownEnemies.Where(enemy => attack.TargetHeightQuarterFeet <= ActorHeight(enemy.Profile))
                     .Select(enemy => (Cells: enemy.Body.Mask.At(enemy.Body.Anchor).ToArray(),
-                        Heights: PositioningBlockers(knownBodies, enemy.Body.Id))).ToArray();
+                        Heights: PositioningBlockers(knownBodies.Where(other => !Friendly(attack, actor, other.Body)), enemy.Body.Id))).ToArray();
                 bool AttackPosition(FineCell anchor)
                 {
                     if (targets.Length == 0) return false;
@@ -2692,6 +2690,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineAttackProfile(Enum.Parse<FineDeliveryKind>(attack.Kind),
                 attack.Values[0], attack.Values[1], attack.Values[2]);
         }
+
+        // An arrow passes allies, as in the current game. Enemies and solid things still stop it (`FineActualCombat.Eligible`).
+        private static bool Friendly(FineAttackProfile attack, FineMotion.ActorDefinition source, FineMotion.ActorDefinition other) =>
+            attack.Delivery == FineDeliveryKind.Projectile && source.Adventurer == other.Adventurer;
 
         private Dictionary<FineCell, int> PositioningBlockers(
             IEnumerable<(FineMotion.ActorDefinition Body, string Profile)> bodies, string target)
@@ -3351,7 +3353,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.FloorOrdinal = destination;
             party.LandedAt = party.ActiveAt = cut.At;
             party.ForgetMap();
-            FindMissingTraps(state, party);
+            FindIdleTraps(state, party);
             Plan(state, party, cut.At);
             Vacate(state, source, cut.At, checked(cut.Generation + 1));
         }
