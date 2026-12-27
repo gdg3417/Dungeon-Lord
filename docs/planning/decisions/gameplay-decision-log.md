@@ -162,6 +162,11 @@ The full regular suite replaced the separate impacted stage for the final tests 
     - The numbers while editing and the hint which research gives another trap place come back (L28, L29). The other three differences of that point stay for now and go on the list for the new screen (L26, L27, L30).
     - Editing on an upright tablet with large letters stays unsupported until the new screen.
     - Before the switch-over in step 13: a good save that is refused because the rules changed must offer a new dungeon and keep the old files (K6), and a general screen test with the table of old tests (K8). K9 is done in step 14.
+16. **Before the switch-over (owner, 2026-12-27).**
+    - **The play test of step 12 and the short one on the build of step 13 are skipped,** because nothing new for the player changed. The owner's play tests are about fun and clarity. Technical checks, such as crashes, are done by the developer and recorded.
+    - **The short pause after a building change (F12) is accepted for now.** It goes on the list for five floors and phones.
+    - **Until the Architecture milestone the normal game has one floor and no side branches,** as before. The test unlock of entry 3 must not reach a release build.
+    - **Step 13 and the tests of step 14 are approved.** The first start of the real game with the native dungeon is the owner's, after the merge. Until then no build and no test uses the normal product name, because that name leads to the owner's save.
 
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
