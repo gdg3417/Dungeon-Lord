@@ -567,12 +567,21 @@ Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review
 | K3. Closing waited twice, and a failed last save was hidden | Fixed, `76b5fa2c`. `H1FineClosingWaitsOnlyOnce`, `H1FineTheLastSaveCanBeTriedAgain`, `ALastSaveThatFailsIsToldAndThePlayerDecides` |
 | K4. The three long tests on the corrected code, in edit mode | Done, 3 of 3 passed on `ea753194` |
 | K5. A new dungeon for the play test, because a Preview 3b dungeon is refused by the new rules | Two dungeons are prepared for Preview 4. The start sheet says that the Preview 3b dungeon cannot be continued |
-| K6. A good save that is refused because the rules changed must offer a new dungeon and keep the old files | **Required before the switch-over in step 13** (owner). Not built yet |
+| K6. A good save that is refused because the rules changed must offer a new dungeon and keep the old files | Done before the switch-over, `2fd4d30d`. The save gets its own text, is copied byte for byte into `<save>.old-N` after the player has confirmed, and only then makes room. `H1FineAWholeSaveOfOtherRules...`, `H1FinePuttingAnotherVersionsSaveAwayCanEndAnywhere` (every step can be the last one), `H1FineADamagedSaveOfOtherRulesIsNotAWholeOne`, `ASaveOfOtherRulesIsToldKeptAndANewDungeonStarts` |
 | K7 a, b, e (L26, L27, L30) | Stay for now. On the list for the new screen |
 | K7 c, d (L28, L29). Numbers while editing, and the research for another trap place | Fixed, `ea753194` |
-| K8. `EveryScreenWorksOnEverySize` covers less than the old tests did, and 17 rows of the table name it. Needed: write its limits into the table, put the longer texts in before the screen starts, make a shorter list of buttons an error, and add the missing screens or list them for the new screen | **Required before the switch-over in step 13** (owner). Not built yet |
+| K8. `EveryScreenWorksOnEverySize` covers less than the old tests did, and 17 rows of the table name it | Done before the switch-over. The limits and the list for the new screen are in the [test table](Test-Migration-Table.md#limits-of-the-general-screen-test-k8). The corrected test found that the messages about the save had buttons too small for a finger: fixed. `MessagesAboutTheSaveWorkOnEverySize` |
 | K9. Compare the save bytes of the Editor and the Windows program again, on the final code | Step 14 (owner) |
 | K10. Mistakes in the packet | Corrected, with a list at the end of the [packet](Review-3-Packet-2026-12-26.md) |
+| N1. After Undo removed a room, the numbers while editing could stop the editor (full Review 3) | Fixed, `d983f2f7`. `ARoomThatIsGoneIsForgottenAndTheEditorGoesOn`, also with a kept draft of the other floor. Failed on the code before |
+| N2. "Try again" was named when that button was missing | Fixed, `08a70e6f`. `WithoutTryAgainTheTextDoesNotNameIt` |
+| N3. A change of the window while the game closes could start another pause and another save | Fixed, `08a70e6f`. `TheWindowMayChangeWhileTheGameIsClosing`, `H1FineAPauseWhileClosingChangesNothing` |
+
+**Known limits of K6:**
+
+- It recognises other rules only when the save is complete and has the same form of the records. A later change of `FineRecordKind.Version` needs its own recognition or a migration.
+- When the save and both older copies are damaged, the game still offers only "Try again" (as before). Whether a new dungeon should be offered there too is a question for the owner.
+- The kept folders (`.old-N`, `.refused-N`) are never deleted by the game.
 
 **The new screen (owner's plan).** These wait for it: L26, L27, L30, editing on an upright tablet with large letters, and the 7 old screen tests named in the [test table](Test-Migration-Table.md).
 

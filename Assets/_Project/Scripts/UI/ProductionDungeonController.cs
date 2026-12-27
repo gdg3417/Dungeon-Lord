@@ -683,7 +683,7 @@ namespace DungeonBuilder.M0
             if (!initialized) return;
             safe.EnableInClassList("large-text",size==DungeonTextSize.Large);
             float font = presentationPolicy.Text(size);
-            foreach (var text in document.rootVisualElement.Query<TextElement>().ToList()) text.style.fontSize = font;
+            SizeForReadingAndTouch(document.rootVisualElement);
             if (routeState != null)
             {
                 routeState.style.minHeight = font * 2.4f;
@@ -691,10 +691,17 @@ namespace DungeonBuilder.M0
                 routeMetrics.style.minHeight = font * 2.4f;
                 routeDetail.style.minHeight = font * 1.2f;
             }
+        }
+        // The letters that the player chose, and buttons that are big enough for a finger. Whatever is added later needs it too.
+        private void SizeForReadingAndTouch(VisualElement part)
+        {
+            float font = presentationPolicy.Text(textSize);
+            foreach (var text in part.Query<TextElement>().ToList()) text.style.fontSize = font;
             var platform = Application.platform == RuntimePlatform.Android ? DungeonTargetPlatform.Android :
                 Application.platform == RuntimePlatform.IPhonePlayer ? DungeonTargetPlatform.IOS : DungeonTargetPlatform.Desktop;
+            if (pixelsPerPhysicalUnit <= 0) pixelsPerPhysicalUnit = DungeonPhysicalUnits.PixelsPerUnit(); // A save that does not open at the start.
             float target = presentationPolicy.MinimumPanelUnitsFromNativeScale(platform, pixelsPerPhysicalUnit, document.panelSettings.scale);
-            foreach (var button in document.rootVisualElement.Query<Button>().ToList())
+            foreach (var button in part.Query<Button>().ToList())
             { button.style.minWidth = target; button.style.minHeight = target; }
         }
         public void ApplySafeArea(Rect area, Vector2 screenSize)

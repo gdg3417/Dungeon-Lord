@@ -51,6 +51,7 @@ namespace DungeonBuilder.M0.Tests
         private ProductionDungeonController controller;
         private bool expectSave;
         private double? startingMana;
+        private bool longerTexts;
 
         private GameRoot Root => GameRoot.Instance;
         private FineLiveDungeon Live => Root.Native.Live;
@@ -68,7 +69,7 @@ namespace DungeonBuilder.M0.Tests
                 yield return new EnterPlayMode();
             }
             filename = "phase7a4-scene-" + Guid.NewGuid().ToString("N") + ".json";
-            expectSave = true; startingMana = null;
+            expectSave = true; startingMana = null; longerTexts = false;
         }
 
         [UnityTearDown]
@@ -95,6 +96,11 @@ namespace DungeonBuilder.M0.Tests
                 Assert.That(changed, Is.Not.EqualTo(settings));
                 Root.fineFirstRoomJson = new TextAsset(changed);
             }
+            // As in a translation: every text is about a third longer, from the first moment of the start.
+            if (longerTexts)
+                Root.stringTableJson = new TextAsset(System.Text.RegularExpressions.Regex.Replace(Root.stringTableJson.text,
+                    @"(""text""\s*:\s*"")((?:[^""\\]|\\.){4,})""", text => text.Groups[1].Value + text.Groups[2].Value + " " + string.Concat(
+                        Enumerable.Repeat("länger ", Mathf.CeilToInt(text.Groups[2].Value.Length * .3f / 7))).TrimEnd() + "\""));
             Root.InjectSceneRecoveryClockForTests(clock, clock.Monotonic);
             Root.RequestNativePlayForTests();
         }
@@ -744,6 +750,9 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Ui.Q("troubleStartOver"), Is.Null, "A damaged save is not deleted.");
             string text = Ui.Q<Label>("troubleText").text;
             Assert.That(text, Does.Not.Contain("{").And.Not.Contain("ui.").And.Not.Contain("fine."));
+            // Also when no dungeon was ever shown: big enough for a finger.
+            yield return null; yield return null;
+            Assert.That(Ui.Q("troubleCopy").worldBound.height * controller.GetComponent<UIDocument>().panelSettings.scale, Is.GreaterThanOrEqualTo(47.9f));
             Click("troubleCopy");
             yield return Until(() => Root.Save != null && controller.World != null, "the dungeon from the copy");
             Assert.That(Ui.Q("nativeTrouble"), Is.Null); Assert.That(Shown("safeRoot"), Is.True);

@@ -31,7 +31,7 @@ namespace DungeonBuilder.M0
             var label = ui.Q<Label>(ClosingPanel);
             if (label == null)
             {
-                var panel = new VisualElement();
+                var panel = new VisualElement { name = "nativeClosingPanel" };
                 panel.AddToClassList("modal");
                 panel.style.display = DisplayStyle.Flex;
                 panel.Add(label = new Label { name = ClosingPanel });
@@ -39,6 +39,7 @@ namespace DungeonBuilder.M0
                 panel.Add(new Button(root.EndNativeUnsaved) { name = "closeUnsaved", text = Text("ui.native.saving.close_unsaved") });
                 ui.Q("safeRoot").style.display = DisplayStyle.None;
                 ui.Add(panel);
+                SizeForReadingAndTouch(panel);
             }
             bool failed = root.NativeCloseFailed;
             void Show(string name, bool shown) => ui.Q<Button>(name).style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
@@ -83,6 +84,7 @@ namespace DungeonBuilder.M0
                 });
             }
             ui.Add(panel);
+            SizeForReadingAndTouch(panel);
         }
 
         private void ChooseTrouble(Action action)

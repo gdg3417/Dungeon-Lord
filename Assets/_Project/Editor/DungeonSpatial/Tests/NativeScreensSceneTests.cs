@@ -42,7 +42,8 @@ namespace DungeonBuilder.M0.Tests
         }
 
         // Every button of this screen can be brought into view, is big enough for a finger and receives the tap. Every text is
-        // a text of the string table and stays inside the screen.
+        // a text of the string table and stays inside the screen. What it does not notice: text that is cut off or lies on other
+        // text, and a map that gets too small (see docs/planning/native-root-format/Test-Migration-Table.md).
         private IEnumerator CheckScreen(string what, Vector2Int size, List<string> problems, string part = null)
         {
             yield return Settle(size);
@@ -50,17 +51,20 @@ namespace DungeonBuilder.M0.Tests
             VisualElement Part() => part == null ? controller.SafeRoot : Ui.Q(part);
             List<Button> Buttons() => Part().Query<Button>().ToList().Where(Displayed).ToList();
             float scale = controller.GetComponent<UIDocument>().panelSettings.scale;
+            // The messages about the save cover the whole screen, also when no dungeon was ever shown.
+            Rect Safe() => Displayed(controller.SafeRoot) ? controller.SafeRoot.worldBound :
+                DungeonPresentationPolicy.SafePanelRect(new Rect(10, 18, size.x - 20, size.y - 36), size.y, scale);
             int count = Buttons().Count;
             if (count == 0) problems.Add(what + ": no button at all");
             for (int index = 0; index < count; index++)
             {
                 var button = Buttons().ElementAtOrDefault(index);
-                if (button == null) break;
+                if (button == null) { problems.Add(what + ": only " + index + " of " + count + " buttons are left"); break; }
                 for (var scroll = button.GetFirstAncestorOfType<ScrollView>(); scroll != null; scroll = scroll.GetFirstAncestorOfType<ScrollView>()) scroll.ScrollTo(button);
                 yield return null; yield return null;
                 button = Buttons().ElementAtOrDefault(index);
-                if (button == null) break;
-                var bounds = button.worldBound; var safe = controller.SafeRoot.worldBound;
+                if (button == null) { problems.Add(what + ": only " + index + " of " + count + " buttons are left"); break; }
+                var bounds = button.worldBound; var safe = Safe();
                 string name = what + ": " + button.name + " '" + button.text + "' " + bounds + " in " + safe;
                 if (bounds.width * scale < 47.9f || bounds.height * scale < 47.9f) problems.Add("too small " + name);
                 // A button may be higher than its list. Its middle and its sides have to be there.
@@ -72,10 +76,17 @@ namespace DungeonBuilder.M0.Tests
             {
                 if (label.text.StartsWith("ui.", StringComparison.Ordinal) || label.text.Contains("\nui.") || label.text.Contains("{0}"))
                     problems.Add(what + ": raw text " + label.name + " " + label.text);
-                if (label.GetFirstAncestorOfType<ScrollView>() == null && label.worldBound.width > 0 && label.worldBound.xMax > controller.SafeRoot.worldBound.xMax + 1)
+                if (label.GetFirstAncestorOfType<ScrollView>() == null && label.worldBound.width > 0 && label.worldBound.xMax > Safe().xMax + 1)
                     problems.Add(what + ": text leaves the screen " + label.name + " " + label.worldBound + " " + label.text);
             }
         }
+
+        // Where the present screens have no room for texts that are a third longer: something lies on a button or a button is
+        // partly outside. There is no translation yet and these screens will be redone, so this waits for the new screen.
+        private static readonly string[] NoRoomForLongerTexts = {
+            "1024x600 Default map", "1024x600 Default floors", "1280x720 Default floors", "1280x720 Large map", "1280x720 Large floors",
+            "1920x1080 Default floors", "1920x1080 Large map", "1920x1080 Large floors",
+            "1536x2048 Default a new room", "720x1280 Large monstersCategory", "720x1280 Large rooms" };
 
         // Every screen on a phone held upright and sideways, on a tablet and on a PC, with normal and large letters. Once with
         // the texts of the game and once with longer ones, as in a translation. The dungeon has two floors.
@@ -83,7 +94,7 @@ namespace DungeonBuilder.M0.Tests
         // phone only reading is checked, on an upright tablet building works with normal letters only, and on a very low screen
         // the map needs normal letters.
         [UnityTest, Timeout(1800000)]
-        public IEnumerator EveryScreenWorksOnEverySize([Values(false, true)] bool longerTexts)
+        public IEnumerator EveryScreenWorksOnEverySize([Values(false, true)] bool longer)
         {
             startingMana = 950;
             yield return Boot(1);
@@ -99,9 +110,10 @@ namespace DungeonBuilder.M0.Tests
             Click("manageFloors");
             string first = Root.Save.validatedCanonicalSpatialState.Floors[0].FloorInstanceId;
             string second = Root.Save.validatedCanonicalSpatialState.Floors[1].FloorInstanceId;
-            if (longerTexts)
-                foreach (var pair in Strings.Where(item => item.Key.StartsWith("ui.", StringComparison.Ordinal) && item.Value.Length > 3).ToArray())
-                    Strings[pair.Key] = pair.Value + " " + string.Concat(Enumerable.Repeat("länger ", Mathf.CeilToInt(pair.Value.Length * .3f / 7))).TrimEnd();
+            // The screens start with the longer texts, because fixed buttons get their text only then.
+            longerTexts = longer;
+            yield return Boot(1);
+            Assert.That(Ui.Q<Button>("edit").text.Contains("länger"), Is.EqualTo(longer));
             string layout = Root.NativePicture.Layout;
             var problems = new List<string>();
             foreach (var size in new[] { new Vector2Int(360, 640), new Vector2Int(720, 1280), new Vector2Int(1280, 720), new Vector2Int(1024, 600), new Vector2Int(1536, 2048), new Vector2Int(1920, 1080) })
@@ -117,7 +129,9 @@ namespace DungeonBuilder.M0.Tests
                     if (!smallest && !low) yield return CheckScreen(at + "map", size, problems);
                     Click("displaySettings");
                     yield return CheckScreen(at + "display", size, problems, "displayPopover");
-                    Click("closeDisplay");
+                    Click("startOver");
+                    yield return CheckScreen(at + "question", size, problems, "modal");
+                    Click("cancel");
                     controller.OpenAnalysis(); Assert.That(controller.IsAnalysis, Is.True);
                     yield return CheckScreen(at + "analysis", size, problems, "analysisScreen");
                     controller.ReturnToDungeon();
@@ -153,6 +167,83 @@ namespace DungeonBuilder.M0.Tests
                 }
             }
             Assert.That(Root.NativePicture.Layout, Is.EqualTo(layout), "Nothing was built.");
+            foreach (string problem in problems) TestContext.WriteLine(problem);
+            if (longer) problems.RemoveAll(problem => (problem.StartsWith("outside ", StringComparison.Ordinal) || problem.StartsWith("covered by ", StringComparison.Ordinal)) &&
+                NoRoomForLongerTexts.Any(place => problem.Contains(" " + place + ":")));
+            Assert.That(problems, Is.Empty, problems.Count + " problems, first: " + problems.FirstOrDefault());
+        }
+
+        // The messages that decide about the save, on every size and with longer texts: the save does not open, the question before
+        // a new dungeon, and the last save when the game closes. The player must be able to read and use them everywhere.
+        [UnityTest, Timeout(1800000)]
+        public IEnumerator MessagesAboutTheSaveWorkOnEverySize([Values(false, true)] bool longer)
+        {
+            longerTexts = longer;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            var files = (IFineStoreFileSystem)SpatialMigrationFileSystemSelector.Evaluate(SavePath).FileSystem;
+            var copy = ExactCompleteSaveAtomicPersistence.ReadFineCopy(SavePath, files, FineSaveCopy.Source.Previous);
+            Assert.That(copy, Is.Not.Null);
+            var troubles = new (string What, Func<NativePlay.Trouble> Trouble, int Buttons)[] {
+                ("an older copy", () => new NativePlay.Trouble { Reason = DetachedCanonicalWriteAuthority.RecoveryRequiredReason, Copy = copy }, 2),
+                ("no copy", () => new NativePlay.Trouble { Reason = DetachedCanonicalWriteAuthority.RecoveryRequiredReason }, 1),
+                ("refused by Windows", () => new NativePlay.Trouble { Reason = FineStoreReason.AccessDenied }, 1),
+                ("a deletion that ended early", () => new NativePlay.Trouble { Reason = FineStoreReason.DeletionPending, CanStartOver = true, DeletionPending = true }, 2),
+                ("other rules", () => new NativePlay.Trouble { Reason = FineStoreReason.OtherRules, CanStartOver = true, KeepsSave = true }, 2) };
+            var problems = new List<string>();
+            IEnumerator EverySize(Func<string, Vector2Int, IEnumerator> check)
+            {
+                foreach (var size in new[] { new Vector2Int(360, 640), new Vector2Int(720, 1280), new Vector2Int(1280, 720), new Vector2Int(1024, 600), new Vector2Int(1536, 2048), new Vector2Int(1920, 1080) })
+                {
+                    ProductionDungeonScreenshots.SetGameViewSize(size.x, size.y);
+                    for (int frame = 0; frame < 12; frame++) yield return null;
+                    foreach (var letters in new[] { DungeonTextSize.Default, DungeonTextSize.Large })
+                    {
+                        controller.SetTextSize(letters);
+                        yield return check(size.x + "x" + size.y + " " + letters + " ", size);
+                    }
+                }
+            }
+            IEnumerator Troubles(string at, Vector2Int size)
+            {
+                foreach (var (what, trouble, buttons) in troubles)
+                {
+                    typeof(GameRoot).GetProperty("NativeTrouble", Any).SetValue(Root, trouble());
+                    yield return null; yield return null;
+                    Assert.That(Ui.Q("nativeTrouble").Query<Button>().ToList().Count, Is.EqualTo(buttons), what);
+                    yield return CheckScreen(at + what, size, problems, "nativeTrouble");
+                    if (what != "other rules") continue;
+                    Click("troubleStartOver");
+                    yield return CheckScreen(at + what + ", the question", size, problems, "nativeTrouble");
+                }
+                typeof(GameRoot).GetProperty("NativeTrouble", Any).SetValue(Root, null);
+                yield return null; yield return null;
+                Assert.That(Shown("safeRoot"), Is.True);
+            }
+            yield return EverySize(Troubles);
+
+            Focus(true);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Running, "the dungeon");
+            LogAssert.ignoreFailingMessages = true;
+            // Other programs may read the file, but Windows does not let it be replaced.
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                yield return Until(() => { Assert.That(Root.NativeMayEnd(), Is.False); return Root.NativeCloseFailed; }, "the message", 60);
+                yield return null;
+                IEnumerator Closing(string at, Vector2Int size)
+                {
+                    // As the player sees it: the message appears after the size of the letters was set.
+                    Ui.Q("nativeClosingPanel").RemoveFromHierarchy();
+                    yield return null; yield return null;
+                    yield return CheckScreen(at + "the last save", size, problems, "nativeClosingPanel");
+                }
+                yield return EverySize(Closing);
+                Click("closeUnsaved");
+                Assert.That(Root.NativeMayEnd(), Is.True);
+                Assert.That(Root.Native.Close(), Is.False);
+            }
             foreach (string problem in problems) TestContext.WriteLine(problem);
             Assert.That(problems, Is.Empty, problems.Count + " problems, first: " + problems.FirstOrDefault());
         }
