@@ -41,7 +41,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal volatile bool WallFails, TimeFails;
             static void Fail(bool now) { if (now && Thread.CurrentThread.Name == "Native dungeon") throw new TimeoutException("Test: the time cannot be read."); }
             internal LiveClock(double speed) { this.speed = speed; }
-            internal double Seconds { get { Fail(TimeFails); lock (watch) return watch.Elapsed.TotalSeconds * speed + added; } }
+            // Called when the saver asks for the time, so that a test can hold it at exactly that step.
+            internal volatile Action AtSaver;
+            internal double Seconds { get { Fail(TimeFails); if (Thread.CurrentThread.Name == "Native dungeon saver") AtSaver?.Invoke(); lock (watch) return watch.Elapsed.TotalSeconds * speed + added; } }
             internal void Jump(double seconds) { lock (watch) added += seconds; }
             public UnixTimePoint UtcNow() { Fail(WallFails); return new UnixTimePoint(Interlocked.Read(ref WallSeconds), 0); }
             public long UtcNowUnixSeconds() => Interlocked.Read(ref WallSeconds);
@@ -742,6 +744,114 @@ namespace DungeonBuilder.M0.Tests.EditMode
             else Until(live, () => !live.SavesSlowly, "a screen without the message");
             Assert.That(live.Close(), Is.True, live.Diagnostic);
             Assert.That(live.SavesSlowly, Is.False);
+            Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
+        }
+
+        // Longer than the limit for a hung thread, on the clock of the dungeon.
+        static void Wait(FineLiveDungeon live, double seconds)
+        {
+            var watch = Stopwatch.StartNew();
+            Until(live, () => watch.Elapsed.TotalSeconds > seconds, "the slow drive");
+        }
+
+        // The save has ended after a long wait, and the saver has not begun its next step yet (review 3, K2 a). Whatever moment the
+        // game looks at, the long wait is not taken for a failed thread.
+        [Test, Timeout(600000)]
+        public void H1FineASlowSaveThatHasJustEndedIsNoFailedThread()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var clock = new LiveClock(4);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, stall: 2, slow: 200), clock);
+            using var release = new ManualResetEventSlim();
+            using var held = new ManualResetEventSlim();
+            using var ended = new ManualResetEventSlim();
+            using var seen = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => { if (starting && kind == "durable write") { held.Set(); release.Wait(); } };
+            var action = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent,
+                Journal(bench, live.Latest.Layout, BuyItems(bench, bench.First, StarterItems(FirstRoom(bench))[0]).Command(1)), null, Paid);
+            Until(live, () => held.IsSet, "the write");
+            Wait(live, 1.5);
+            clock.AtSaver = () => { ended.Set(); seen.Wait(5000); };
+            bench.Files.Timed = null;
+            release.Set();
+            Until(live, () => ended.IsSet, "the end of the save");
+            for (int look = 0; look < 5; look++) { live.Watch(); Thread.Sleep(10); }
+            var stopped = live.Stopped;
+            clock.AtSaver = null;
+            seen.Set();
+            Assert.That(stopped, Is.EqualTo(FineLiveDungeon.StopReason.None), live.Diagnostic);
+            Until(live, () => action.State != FineLiveDungeon.ActionState.Waiting, "the answer");
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Done), live.Diagnostic);
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
+        }
+
+        // The draft of a saved action is deleted on the thread of the dungeon, and that waits for the drive too (review 3, K2 b).
+        [Test, Timeout(600000)]
+        public void H1FineADraftThatIsDeletedSlowlyIsNoFailedThread()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var opened = Reopen(bench);
+            var store = DetachedCanonicalWriteAuthority.OpenFineRoomContentDraft(bench.Path, bench.Files, opened.Session, bench.Context, bench.Profile);
+            var live = GoLive(bench, opened, TimedSettings(interval: 60, unsaved: 120, stall: 2, slow: 200), new LiveClock(4));
+            byte[] empty = Journal(bench, live.Latest.Layout);
+            var draft = DungeonDraftFormat.Parse(empty);
+            draft.PrefixSequence = 1; draft.Commands = new[] { BuyItems(bench, bench.First, StarterItems(FirstRoom(bench))[0]).Command(1) };
+            byte[] journal = DungeonDraftFormat.Encode(draft);
+            Assert.That(store.Write(null, empty) && store.Write(empty, journal), Is.True);
+            using var release = new ManualResetEventSlim();
+            using var held = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => {
+                if (starting && kind == "evidence retirement" && path.Contains(".draft-")) { held.Set(); release.Wait(); } };
+            var action = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, journal, store, Paid);
+            Until(live, () => held.IsSet, "the draft");
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Done), "It is saved already.");
+            Wait(live, 1.5);
+            Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.None), live.Diagnostic);
+            Assert.That(live.SavesSlowly, Is.True, "The player is told that the game is still saving.");
+            bench.Files.Timed = null;
+            release.Set();
+            Until(live, () => action.Shown && !live.SavesSlowly, "a picture with the action");
+            Assert.That(store.HasRetainedEvidence, Is.False, "The draft is gone.");
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
+        }
+
+        // Finding out what is on disk after an unknown save waits for the drive as well (review 3, K2 c). The reason that play has
+        // stopped stays the true one, the player is told that it takes long, and the action gets its true result.
+        [Test, Timeout(600000)]
+        public void H1FineAnUnknownSaveThatIsSettledSlowlyIsNoFailedThread([Values] bool closing)
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, stall: 2, slow: 200), new LiveClock(4));
+            bool dead = false;
+            bench.Files.Timed = (kind, path, starting) => {
+                if (dead && starting) throw new IOException("Test: the drive is gone.");
+                if (kind != "atomic replacement" || path != bench.Path || starting) return;
+                dead = true;
+                throw new IOException("Test: the drive is gone.");
+            };
+            var action = live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent,
+                Journal(bench, live.Latest.Layout, BuyItems(bench, bench.First, StarterItems(FirstRoom(bench))[0]).Command(1)), null, Paid);
+            Until(live, () => live.Status == FineLiveDungeon.State.Stopped, "the unknown save");
+            Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.SaveUnknown), live.Diagnostic);
+            using var release = new ManualResetEventSlim();
+            using var held = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => {
+                if (starting && Thread.CurrentThread.Name == "Native dungeon saver") { held.Set(); release.Wait(); } };
+            if (closing) live.BeginClose(); else live.Retry();
+            Until(live, () => held.IsSet, "the saver to look at the disk");
+            Until(live, () => live.SavesSlowly, "the message that the game is still saving");
+            Wait(live, 1.5);
+            Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.SaveUnknown), live.Diagnostic);
+            Assert.That(typeof(FineLiveDungeon).GetField("writing", TimedAny).GetValue(live), Is.EqualTo(1), "The saver says that it waits for the drive.");
+            bench.Files.Timed = null;
+            release.Set();
+            if (closing) Until(live, () => live.CloseFinished, "the last save");
+            else { Until(live, () => live.Status == FineLiveDungeon.State.Running, "retry"); Wait(live, 1.5); }
+            Assert.That(live.Stopped, Is.EqualTo(FineLiveDungeon.StopReason.None), live.Diagnostic);
+            Assert.That(action.State, Is.EqualTo(FineLiveDungeon.ActionState.Done));
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
             Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
         }
 

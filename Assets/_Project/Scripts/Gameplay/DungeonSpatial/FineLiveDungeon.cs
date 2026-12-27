@@ -177,6 +177,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private long playedThrough, savedThrough; // Dungeon milliseconds: the present, and the last completed save.
         private int dungeonBeats, saverBeats;
         private double savingSince = -1; // Since when the saver works on one save, or below zero.
+        private double deletingSince = -1; // Since when the dungeon thread deletes the draft of a saved action, or below zero.
         private int writing; // The saver waits for the drive.
         private volatile SaveTiming lastSave, slowSave;
 
@@ -308,8 +309,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             get
             {
-                double since = Volatile.Read(ref savingSince);
-                return since >= 0 && Status != State.Closed && (Now() - since) * 1000 > settings.SlowSaveMilliseconds;
+                if (Status == State.Closed) return false;
+                double now = Now();
+                bool Slow(double since) => since >= 0 && (now - since) * 1000 > settings.SlowSaveMilliseconds;
+                return Slow(Volatile.Read(ref savingSince)) || Slow(Volatile.Read(ref deletingSince));
             }
         }
 
@@ -323,6 +326,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             double seen = Math.Min(Math.Max(0, now - lastWatch), settings.ThreadStallSeconds / 4.0);
             lastWatch = now;
             if (Status != State.Running) { dungeonSilent = saverSilent = 0; return; }
+            // Whether a thread waits for the drive is read before its signs of life. A thread gives one before it says that the
+            // waiting is over, so the time it waited is never held against it.
+            bool writes = Volatile.Read(ref writing) != 0, deletes = Volatile.Read(ref deletingSince) >= 0;
             int beats = Volatile.Read(ref dungeonBeats);
             dungeonSilent = beats == seenDungeonBeats ? dungeonSilent + seen : 0;
             seenDungeonBeats = beats;
@@ -331,8 +337,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             seenSaverBeats = beats;
             // A drive that answers late is no failed thread: the save still ends well. Only the limit on unsaved play counts then.
             // A failed thread would cost the player the change that is being saved.
-            int saverLimit = Volatile.Read(ref writing) != 0 ? Math.Max(settings.ThreadStallSeconds, settings.MaximumUnsavedSeconds) : settings.ThreadStallSeconds;
-            if (!dungeonThread.IsAlive || !saverThread.IsAlive || dungeonSilent > settings.ThreadStallSeconds || saverSilent > saverLimit)
+            int Limit(bool drive) => drive ? Math.Max(settings.ThreadStallSeconds, settings.MaximumUnsavedSeconds) : settings.ThreadStallSeconds;
+            if (!dungeonThread.IsAlive || !saverThread.IsAlive || dungeonSilent > Limit(deletes) || saverSilent > Limit(writes))
                 Stop(StopReason.ThreadFailed, "A background thread ended or stopped responding.");
             else if (Interlocked.Read(ref playedThrough) - Interlocked.Read(ref savedThrough) > settings.MaximumUnsavedSeconds * 1000L)
                 Stop(StopReason.SavesFail, null);
@@ -682,7 +688,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             running.StartVisitors(() => validated ?? ValidateNow());
             // The draft of a finished action is no longer needed. If it cannot be deleted now, its baseline no longer
             // matches the layout, so it can only be discarded.
-            foreach (var action in applied) action.Draft?.Delete(action.Journal);
+            Volatile.Write(ref deletingSince, Now());
+            try
+            {
+                foreach (var action in applied) action.Draft?.Delete(action.Journal);
+            }
+            finally
+            {
+                Interlocked.Increment(ref dungeonBeats);
+                Volatile.Write(ref deletingSince, -1d);
+            }
             Publish(Now(), true);
         }
 
@@ -929,7 +944,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var outcome = TimedSaveOutcome.Failed;
                     try
                     {
-                        if (next.SettleOnly) outcome = writer.Settle();
+                        if (next.SettleOnly)
+                        {
+                            Volatile.Write(ref writing, 1);
+                            outcome = writer.Settle();
+                        }
                         else
                         {
                             next.Saved = next.Copy.BuildSave(next.Previous, next.Wall, limits, () => Checkpoint(next));
@@ -950,6 +969,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         next.Diagnostic = error.ToString();
                         if (next.Writing) outcome = TimedSaveOutcome.Unknown;
                     }
+                    Interlocked.Increment(ref saverBeats); // Before the mark goes, see Watch.
                     Volatile.Write(ref writing, 0);
                     Volatile.Write(ref savingSince, -1d);
                     next.Timing = new SaveTiming { Milliseconds = (Now() - began) * 1000, Slowest = windows?.TakeSlowestStep() };
