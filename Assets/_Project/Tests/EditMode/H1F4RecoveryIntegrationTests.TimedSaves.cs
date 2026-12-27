@@ -881,6 +881,43 @@ namespace DungeonBuilder.M0.Tests.EditMode
             release.Set();
         }
 
+        // Once the game is closing, a pause neither waits, nor starts a save, nor takes the closing back (review 3, N3).
+        [Test, Timeout(600000)]
+        public void H1FineAPauseWhileClosingChangesNothing([Values("no answer", "refusal", "saved")] string drive)
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, quit: 4), new LiveClock(1));
+            Until(live, () => live.Latest.At.Milliseconds > 1500, "some play");
+            using var release = new ManualResetEventSlim();
+            int writes = 0;
+            bench.Files.Timed = (kind, path, starting) => {
+                if (!starting || kind != "durable write") return;
+                Interlocked.Increment(ref writes);
+                if (drive == "refusal") throw new IOException("Test: disk full");
+                if (drive == "no answer") release.Wait();
+            };
+            void ChangeWindow()
+            {
+                var watch = Stopwatch.StartNew();
+                bool saved = live.ClosedSaved;
+                Assert.That(live.Pause(), Is.EqualTo(saved)); live.Resume(); live.Pause();
+                Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(.5), "Nothing waits.");
+            }
+            live.BeginClose();
+            if (drive == "no answer") ChangeWindow();
+            Until(live, () => live.CloseFinished, "the end of the waiting");
+            int before = Volatile.Read(ref writes);
+            ChangeWindow();
+            Wait(live, 1);
+            Assert.That(Volatile.Read(ref writes), Is.EqualTo(before), "No new save.");
+            Assert.That(live.CloseFinished, Is.True); Assert.That(live.ClosedSaved, Is.EqualTo(drive == "saved"));
+            bench.Files.Timed = null;
+            release.Set();
+            if (drive == "refusal") live.CloseAgain();
+            Until(live, () => live.ClosedSaved, "the last save");
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+        }
+
         // The player tries the last save once more: after a refusal, and while the drive still says nothing.
         [Test, Timeout(600000)]
         public void H1FineTheLastSaveCanBeTriedAgain([Values("no answer", "late answer", "refusal")] string drive)

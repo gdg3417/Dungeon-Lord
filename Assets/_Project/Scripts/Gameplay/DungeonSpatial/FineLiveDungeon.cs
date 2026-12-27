@@ -401,7 +401,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         /// <summary>Stops play and saves now. Waits for the save, up to the configured limit. True when everything is
-        /// saved.</summary>
+        /// saved. Once the game is closing, the last save is under way or has ended, so this changes nothing.</summary>
         internal bool Pause() => Flush(settings.PauseWaitSeconds, false);
 
         internal void Resume()
@@ -494,6 +494,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             lock (gate)
             {
                 if (closing) return false;
+                if (quitting && !quit) return flushed;
                 double until = closeUntil;
                 if (!quit || !quitting) // Otherwise BeginClose has asked, and nothing has moved since.
                 {

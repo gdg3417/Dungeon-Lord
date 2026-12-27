@@ -517,6 +517,59 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Numbers(), Does.Contain(line));
         }
 
+        // The window changes while the game is closing: minimized, another window in front, and back. The last save goes on, and
+        // the window never waits for it a second time (review 3, N3).
+        [UnityTest, Timeout(600000)]
+        public IEnumerator TheWindowMayChangeWhileTheGameIsClosing()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            LogAssert.ignoreFailingMessages = true;
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Assert.That(Root.NativeMayEnd(), Is.False);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                foreach (bool focused in new[] { false, true, false }) Focus(focused);
+                Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(.5), "The window does not wait.");
+                yield return Until(() => { Assert.That(Root.NativeMayEnd(), Is.False); return Root.NativeCloseFailed; }, "the message", 60);
+                int tried = Live.AutomaticSaves;
+                watch.Restart();
+                foreach (bool focused in new[] { true, false, true }) Focus(focused);
+                Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(.5), "The window does not wait.");
+                for (int frame = 0; frame < 20; frame++) yield return null;
+                Assert.That(Root.NativeMayEnd(), Is.False);
+                Assert.That(Root.NativeCloseFailed, Is.True, "The question stays until the player answers.");
+                Assert.That(Live.Status, Is.Not.EqualTo(FineLiveDungeon.State.Running), "Nothing plays behind the question.");
+            }
+            Click("closeAgain");
+            yield return Until(() => Root.NativeMayEnd(), "the last save");
+            Assert.That(Root.Native.Close(), Is.True, "Everything is saved.");
+        }
+
+        // A thread of the dungeon has failed, so trying again is not possible. The text does not offer it (review 3, N2).
+        [UnityTest, Timeout(600000)]
+        public IEnumerator WithoutTryAgainTheTextDoesNotNameIt()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            LogAssert.ignoreFailingMessages = true;
+            var ended = new System.Threading.Thread(() => { });
+            ended.Start(); ended.Join();
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                typeof(FineLiveDungeon).GetField("dungeonThread", Any).SetValue(Live, ended);
+                yield return Until(() => { Assert.That(Root.NativeMayEnd(), Is.False); return Root.NativeCloseFailed; }, "the message", 60);
+                yield return null; yield return null;
+                Assert.That(Displayed(Ui.Q("closeAgain")), Is.False); Assert.That(Displayed(Ui.Q("closeUnsaved")), Is.True);
+                string said = Ui.Q<Label>("nativeClosing").text;
+                TestContext.WriteLine("Said: " + said);
+                Assert.That(said, Does.Not.Contain(Message("ui.native.trouble.retry")).IgnoreCase); Assert.That(said, Does.Not.Contain("ui.").And.Not.Contain("{"));
+                Click("closeUnsaved");
+                Assert.That(Root.NativeMayEnd(), Is.True);
+                Root.Native.Close();
+            }
+        }
+
         // From an empty dungeon to the first loss: why nobody comes, then the visit, then who died in it.
         [UnityTest, Timeout(840000)]
         public IEnumerator TheActivityTellsWhyNobodyComesAndWhoDied()

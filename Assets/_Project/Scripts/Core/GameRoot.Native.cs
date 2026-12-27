@@ -289,7 +289,7 @@ namespace DungeonBuilder.M0
 
         private void ApplyNativePause()
         {
-            if (Native == null || Native.IsClosed) return;
+            if (Native == null || Native.IsClosed || NativeClosing) return;
             bool pause = foregroundApplicationPaused || !foregroundApplicationFocused || !isActiveAndEnabled;
             PauseLine = pause ? "Pause: Paused" : "Pause: Running";
             if (pause) Native.Live.Pause(); else Native.Live.Resume();
