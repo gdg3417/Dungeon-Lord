@@ -210,3 +210,86 @@ All parts A to G, S1 to S5 and the four extra points are answered. No part is le
 3. **In step 12, as planned:** is the pause of about half a second after a building change acceptable (F12)?
 
 This review is no approval to merge. The play test, the switch-over, the full tests and your own merge decision still follow.
+
+## 11. Check of the corrections (2026-12-27)
+
+Read only. Checked: only the changes from `385450e9147f20848160f7341be4901a789d1077` to `ea7531941db7ecfb4c52124d9d5539316938315c`, and the documents in `5437041b7c9598a9eebd2a2d004aaaa4527340a5`. That last commit changes documents only. Model: Opus 5.6 (`claude-opus-5-6`). The effort setting that I could read says High. I read the code and opened the raw test results on the PC. I ran nothing in Unity.
+
+### Result
+
+**The play test may begin with Preview 4 as it is.** K1, K2, K3 and K10 are complete. K4 and K5 are done too. K7 c and d work, but they brought one new small fault (N1). It damages no save and no draft. It must be fixed before step 13, not before the play test.
+
+### 11.1 Is each correction complete, and does its test fail on the old code?
+
+| Point | Complete? | Test on the old code |
+| --- | --- | --- |
+| **K1** `19780afb` | **Yes.** The list of traps is now renewed for every party after every change | **Yes, all 4 cases failed** with `save.timed.reload_differs`, the fault I described (`1226-212524-k1old2`). All 4 pass on the new code. An earlier run failed for another reason, a mistake in the test, and does not count |
+| **K2, end of a slow save** `8c91e7ea` | **Yes.** The sign of life now comes before the mark ends, and the check reads the mark first | **Yes,** it failed with "thread failed" (`1226-213006-k2old`) |
+| **K2, deleting the draft** `8c91e7ea` | **Yes.** It has its own mark and the longer limit, and the player sees the message about slow saving | **Yes,** in its final form (`1226-213231-k2oldc`). The two earlier failures came from the test itself |
+| **K2, extra case** `8c91e7ea` | Yes, as a precaution | It fails, but it does not show a fault of the old game. See 11.3 |
+| **K3** `76b5fa2c` | **Yes.** One waiting time. If the last save fails, the window says so and asks | **Partly shown.** "No answer" failed on the old code: 6.0 seconds instead of less than 3.5 (`1226-213422-k3old`). "Refusal" also passes on the old code, so it only guards against a later mistake. The tests for "Try again" and "Close without saving" use functions that did not exist before, so they cannot run on the old code |
+| **K7 c and d** `ea753194` | **Almost.** The numbers and the research hint are back. N1 is new | No run on the old code found. By reading, the test must fail there, because the text did not exist. For the normal game the text stays the same |
+| **K10** `5437041b` | **Yes.** The author also found and corrected more mistakes than I had named | Documents only |
+
+### 11.2 Did a correction cause a new fault?
+
+**Closing, trying again and closing without saving: no serious fault.** I followed every way through the code:
+
+- **Closing normally:** the program ends only when everything is saved, or when the player chose to close without saving.
+- **Try again:** starts the last save again, or waits longer if it is still under way. If a late save works after all, the game closes by itself.
+- **Close without saving:** ends at once and does not wait again. The save on the disk stays whole.
+- **Emergency end after 3 seconds:** it now starts only after a complete save or after the player's choice.
+
+Three small faults remain:
+
+**N1. The numbers while editing can stop the editor screen. Low to medium, before step 13.**
+
+- **How it happens:** add a room, tap **Monsters**, take the room back with **Undo**, and tap **Monsters**, **Traps** or **Loot** again. The editor still remembers the room that is gone. The new code looks for it and breaks off (`FineRoomEditor.RoomUse`, called by `FineCapacityText`). The screen is then only half updated.
+- **Other ways:** starting to edit with a kept draft that belongs to the other floor. For a moment it can also happen after a save that failed.
+- **Damage:** none to the save or the draft. Tapping a room that exists, or discarding the draft, helps. Before `ea753194` this did not happen.
+- **Correction:** leave the line out when the room is not there, and forget the room when Undo removes it. Add a test with exactly these steps.
+- I found this by reading. It was not tried in the game.
+
+**N2. A text names a button that is missing. Low, before step 13.** If a thread has really failed, the closing window offers only "Close without saving", but its text still says "Try again". Correction: a text without "Try again" for this case.
+
+**N3. Changing to another window while the question is shown. Low.** The game then tries the last save again by itself. If the drive does not answer, the window can freeze for up to 4 seconds, and the question is gone for up to 30 seconds. Nothing is lost, and the question comes back. Correction: do not start a pause while the game is closing. It can go together with N2.
+
+### 11.3 K2, extra case: who is right?
+
+**The author is right.** The case could not stop the old game, and the failed run does not contradict that.
+
+- An unknown save is settled only while play has already stopped. During that time the game does not judge the threads at all (`Watch` ends at once). Play starts again only after everything is saved.
+- A second reason to stop also cannot replace the first one (`Stop`).
+- The test failed on the old code at one line only: it asks whether the internal mark "waiting for the drive" is set. The old code did not set it. The player could not notice that.
+
+So this test protects the new mark. It is no proof of an old fault. The mark is still useful, in case somebody later changes when the threads are judged.
+
+### 11.4 Did the long tests run on the final game code?
+
+**Yes. All 3 passed on 2026-12-27, from 05:09 to 05:39 UTC** (`1226-230930-r3longE`), in edit mode as they require:
+
+| Test | Time |
+| --- | --- |
+| Full layout, storage and history at their limits | 4 min 46 s |
+| Long play, saved every second | 9 min 24 s |
+| Fifteen minutes on the real threads | 15 min 1 s |
+
+The result files do not name the commit, so I checked it in another way. The run started after `ea753194` and before the document commit. Unity's own logs show that the game code for the Editor was last built just before `ea753194` was recorded. The two large runs directly after the commit did not have to build it again, and neither did the long tests. Only a helper script for the Editor changed in between, to prepare your dungeon. So K4 is done.
+
+The two large runs also passed at the first try: 640 of 640 and 132 of 132. No earlier test is missing from them.
+
+**Correction to section 8:** the official runner on `385450e9` (124 and 3) and the tool tests (224) are now in the evidence folder. I opened them, and all passed. The repeat of the official runner on `5437041b` is **not confirmed**: I saw its preparation, but no result in the folder.
+
+### 11.5 What else must be done before step 13?
+
+Besides K6, K7 and K8:
+
+1. **N1 and N2 with their tests.** N3 fits in the same change.
+2. **Your play test:** your result, your decision about the pause (F12), and any corrections that follow from it.
+3. **A short independent check of K6** when it is built. It moves whole saves aside and offers a new dungeon, so a mistake there could cost a player the old dungeon.
+
+K7 itself is settled: c and d are back, a, b and e are recorded as L26, L27 and L30 with your decision. Only N1 is left of it.
+
+**Inside step 13, not before it:** the question about a failed last save and the certain end of the program exist only in the preview today. The plan already says that the normal game takes over the certain end and the message during the last save. Please add the new question with its two buttons to that list, and test closing in the Windows version of the normal game.
+
+**In step 14:** K9, the full tests, and the three long tests once more if code that they check changes again.
