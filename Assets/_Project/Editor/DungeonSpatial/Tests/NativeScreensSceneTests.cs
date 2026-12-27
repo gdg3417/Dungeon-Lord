@@ -43,7 +43,8 @@ namespace DungeonBuilder.M0.Tests
 
         // Every button of this screen can be brought into view, is big enough for a finger and receives the tap. Every text is
         // a text of the string table and stays inside the screen. What it does not notice: text that is cut off or lies on other
-        // text, and a map that gets too small (see docs/planning/native-root-format/Test-Migration-Table.md).
+        // text, and a map that gets too small (see docs/planning/native-root-format/Test-Migration-Table.md). Every text also has to
+        // be readable: light enough against what is behind it.
         private IEnumerator CheckScreen(string what, Vector2Int size, List<string> problems, string part = null)
         {
             yield return Settle(size);
@@ -79,6 +80,29 @@ namespace DungeonBuilder.M0.Tests
                 if (label.GetFirstAncestorOfType<ScrollView>() == null && label.worldBound.width > 0 && label.worldBound.xMax > Safe().xMax + 1)
                     problems.Add(what + ": text leaves the screen " + label.name + " " + label.worldBound + " " + label.text);
             }
+            foreach (var text in Part().Query<TextElement>().ToList().Where(item => Displayed(item) && item.enabledInHierarchy && !string.IsNullOrEmpty(item.text)))
+            {
+                double contrast = Contrast(text);
+                if (contrast < 4.5) problems.Add(what + ": hard to read, " + contrast.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " to 1: " + text.name + " " + text.text);
+            }
+        }
+
+        // The contrast of a text as the web rules for readable text (WCAG 2) count it: 1 is invisible, 21 is black on white.
+        private static double Contrast(TextElement text)
+        {
+            double Light(Color color)
+            {
+                double Part(float value) => value <= .04045f ? value / 12.92 : Math.Pow((value + .055) / 1.055, 2.4);
+                return .2126 * Part(color.r) + .7152 * Part(color.g) + .0722 * Part(color.b);
+            }
+            var behind = new List<Color>();
+            for (VisualElement item = text; item != null; item = item.parent)
+                if (item.resolvedStyle.backgroundColor.a > 0) { behind.Add(item.resolvedStyle.backgroundColor); if (behind[behind.Count - 1].a >= .99f) break; }
+            var back = Color.black;
+            for (int index = behind.Count - 1; index >= 0; index--) back = Color.Lerp(back, new Color(behind[index].r, behind[index].g, behind[index].b), behind[index].a);
+            var ink = text.resolvedStyle.color; ink = Color.Lerp(back, new Color(ink.r, ink.g, ink.b), ink.a);
+            double one = Light(ink), two = Light(back);
+            return (Math.Max(one, two) + .05) / (Math.Min(one, two) + .05);
         }
 
         // Where the present screens have no room for texts that are a third longer: something lies on a button or a button is

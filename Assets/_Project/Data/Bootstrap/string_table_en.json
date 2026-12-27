@@ -269,7 +269,7 @@
     {"key":"ui.dungeon.route.remove_room_contents","text":"Things in this room that go to storage: {0}"},
     {"key":"ui.dungeon.route.room_removed","text":"Room removed. Now connect the rooms that are left."},
     {"key":"fine.draft.change_without_place","text":"A change in this draft no longer has its place, because you changed the rooms. Take that change back, or put the item somewhere else."},
-    {"key":"ui.native.commit_review","text":"Save these changes together? Costs use your current mana. A floor can only be changed while no adventurers are inside."},
+    {"key":"ui.native.commit_review","text":"Save these changes together? Costs use your current mana. Adventurers who are inside still see the floor as it was."},
     {"key":"ui.native.leave_edit","text":"Save or discard your changes first."},
     {"key":"ui.native.not_opened","text":"The dungeon could not be opened. Your save was kept as it is. Close the game and try again."},
     {"key":"native.play.not_allowed","text":"This version cannot start here, because its name or its save file belongs to the normal game. Nothing was opened."},
