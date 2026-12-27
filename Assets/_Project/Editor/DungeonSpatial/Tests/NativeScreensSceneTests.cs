@@ -449,6 +449,74 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "The dungeon opens.");
         }
 
+        // The room that is chosen in the editor goes away: with a step back, or because the draft belongs to the other floor. The
+        // editor goes on without its numbers and forgets the room (review 3, N1).
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ARoomThatIsGoneIsForgottenAndTheEditorGoesOn([Values(false, true)] bool withADraft)
+        {
+            startingMana = 950;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            if (withADraft) yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            string first = SelectedFloor.Layout.Rooms.Single().RoomInstanceId;
+            Click("roomsCategory");
+            yield return Answered("the rooms");
+            Click(Ui.Q("roomChoices").Query<Button>().ToList().Single(item => Equals(item.userData, "spatial.room.rectangle")));
+            Click("keepInvalidPlacement");
+            yield return Answered("the new room");
+            string added = Drafted.Layout.Rooms.Single(item => item.RoomInstanceId != first).RoomInstanceId;
+            if (Ui.Q("cancelRoute") is VisualElement route && Displayed(route)) Click("cancelRoute");
+            TapRoom(added);
+            Click("lootCategory");
+            Assert.That(Field("fineRoom"), Is.EqualTo(added), Dock);
+            string Numbers() => Ui.Q<Label>("contentCapacity").text;
+            string line = Message("ui.dungeon.content.capacity", Message("ui.dungeon.category.loot"), "|", "").Split('|')[0];
+            Assert.That(Numbers(), Does.Contain(line));
+
+            Click("cancelContent");
+            if (Ui.Q<Button>("lootCategory").enabledInHierarchy) Click("lootCategory"); // At once, before the dungeon has answered.
+            yield return Answered("the step back");
+            Assert.That(Editor.Changes.Count, Is.EqualTo(withADraft ? 1 : 0));
+            Assert.That(Field("fineRoom"), Is.Null);
+            Assert.That(Numbers(), Does.Not.Contain(line));
+            Assert.That(Ui.Q<Button>("lootCategory").enabledSelf, Is.False, "Without a room there is nothing to choose.");
+            TapRoom(first);
+            Click("lootCategory");
+            Assert.That(Numbers(), Does.Contain(line), "The editor goes on.");
+            Click("discard");
+            if (Editor != null) Click("confirm");
+            yield return Until(() => Editor == null, "the end of the draft");
+            if (!withADraft) yield break;
+
+            // A draft for the second floor waits on disk. The player has chosen a room of the first floor and opens the editor.
+            string upper = SelectedFloor.FloorInstanceId;
+            Click("manageFloors");
+            yield return Until(() => Ui.Q<Button>("constructFloor").enabledSelf, "the offer of a floor");
+            Click("constructFloor");
+            yield return Settled("the new floor");
+            string lower = Root.Save.validatedCanonicalSpatialState.Floors.Single(floor => floor.FloorInstanceId != upper).FloorInstanceId;
+            controller.SelectFloor(lower);
+            if (!Shown("floorManagement")) Click("manageFloors");
+            yield return Until(() => Ui.Q("floorLayouts").Query<Button>("buildFloorLayout").ToList().Count == Root.Native.LayoutsFor(lower).Length &&
+                Ui.Q("floorLayouts").Query<Button>().ToList().All(item => item.enabledSelf), "the layouts to choose from");
+            Click(Ui.Q("floorLayouts").Query<Button>().ToList().First(item => (string)item.userData == "spatial.room.basic"));
+            yield return Settled("the layout");
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            yield return Boot(1);
+            controller.SelectFloor(upper);
+            TapRoom(SelectedFloor.Layout.Rooms.Single().RoomInstanceId);
+            yield return Edit();
+            Assert.That(Field("selectedFloor"), Is.EqualTo(lower), "The draft belongs to the second floor.");
+            if (Ui.Q<Button>("lootCategory").enabledInHierarchy) Click("lootCategory");
+            yield return Answered("the draft of the second floor");
+            Assert.That(Field("fineRoom"), Is.Null); Assert.That(Numbers(), Does.Not.Contain(line));
+            TapRoom(SelectedFloor.Layout.Rooms.Single().RoomInstanceId);
+            Click("lootCategory");
+            Assert.That(Numbers(), Does.Contain(line));
+        }
+
         // From an empty dungeon to the first loss: why nobody comes, then the visit, then who died in it.
         [UnityTest, Timeout(840000)]
         public IEnumerator TheActivityTellsWhyNobodyComesAndWhoDied()

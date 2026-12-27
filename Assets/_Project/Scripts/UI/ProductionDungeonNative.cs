@@ -200,8 +200,7 @@ namespace DungeonBuilder.M0
                     .SingleOrDefault(item => item.EdgeId == fineEdge && item.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
                 return edge == null ? null : CorridorTrapCapacityText(edge, false);
             }
-            if (fineRoom == null || fineCategory == null) return null;
-            var (used, maximum) = fineRoomEditor.RoomUse(selectedFloor, fineRoom, fineCategory);
+            if (fineRoom == null || fineCategory == null || !(fineRoomEditor.RoomUse(selectedFloor, fineRoom, fineCategory) is var (used, maximum))) return null;
             return Format("ui.dungeon.content.capacity", Text(fineCategory == MvpDungeonPlacementIds.MonsterCategoryId ? "ui.dungeon.category.monsters" :
                 fineCategory == MvpDungeonPlacementIds.TrapCategoryId ? "ui.dungeon.category.traps" : "ui.dungeon.category.loot"), used, maximum);
         }
@@ -401,8 +400,20 @@ namespace DungeonBuilder.M0
             RebuildFloor(false); Present();
         }
 
+        // The chosen room or hallway is not in the draft any more: a step back removed it, or it is on another floor.
+        private void ForgetMissingSite()
+        {
+            if (fineRoomEditor.Calculating || fineRoom == null && fineEdge == null) return;
+            var layout = fineRoomEditor.Spatial.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor)?.Layout;
+            if (layout != null && (fineRoom != null ? layout.Rooms.Any(item => item.RoomInstanceId == fineRoom) :
+                layout.Edges.Any(item => item.EdgeId == fineEdge))) return;
+            ClearFineSelection();
+            feedback = "ui.dungeon.fine.select_room";
+        }
+
         private void PresentFineRoomEdit()
         {
+            ForgetMissingSite();
             var ui = document.rootVisualElement;
             var proposal = fineRoomEditor.Proposal;
             bool saving = fineRoomEditor.Saving != null, editable = !saving && !fineRoomEditor.Unreadable;
