@@ -32,6 +32,8 @@
     {"key":"ui.native.mana.healing","text":"No mana is free: all of it is kept for healing your monsters. If this stays so, open the editor and return a monster to storage. That costs nothing, and mana builds up again."},
     {"key":"ui.native.saving.slow","text":"The game is still saving. This takes longer than usual, please wait."},
     {"key":"ui.native.saving.closing","text":"Saving your dungeon. The game then closes by itself."},
+    {"key":"ui.native.saving.close_failed","text":"Your last changes may not be saved: the game could not save the last {0} of play. Everything before that is saved. Try again, or close the game without them."},
+    {"key":"ui.native.saving.close_unsaved","text":"Close without saving"},
     {"key":"ui.living.unsupported_layout","text":"Automatic visitors support one or two Active floors, starting on Floor 1."},
     {"key":"ui.living.unsupported_profile","text":"This saved run uses a different scheduling contract. Automatic visitors are unavailable."},
     {"key":"ui.player_research.save_failed","text":"Research could not be saved. Your previous research state is unchanged."},

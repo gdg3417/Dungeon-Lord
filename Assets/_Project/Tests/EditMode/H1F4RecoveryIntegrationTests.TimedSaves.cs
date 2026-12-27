@@ -855,6 +855,65 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Reopen(bench).Validation.FinePublication.RoomPlacements.Count, Is.EqualTo(1));
         }
 
+        // The window waits for the last save with a message, for the configured time. After that nothing waits once more with a
+        // window that does not answer (review 3, K3), whether the drive says nothing or refuses.
+        [Test, Timeout(600000)]
+        public void H1FineClosingWaitsOnlyOnce([Values("no answer", "refusal")] string drive)
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, quit: 5), new LiveClock(1));
+            using var release = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => {
+                if (!starting || kind != "durable write") return;
+                if (drive == "refusal") throw new IOException("Test: disk full");
+                release.Wait();
+            };
+            var watch = Stopwatch.StartNew();
+            live.BeginClose();
+            Until(live, () => live.CloseFinished, "the end of the waiting");
+            if (drive == "no answer") Assert.That(watch.Elapsed.TotalSeconds, Is.GreaterThan(4.5));
+            Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(7));
+            // The game ends now. Only the two threads get a moment to end.
+            watch.Restart();
+            Assert.That(live.Close(), Is.False, "It says that the last moments are not saved.");
+            Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(3.5));
+            bench.Files.Timed = null;
+            release.Set();
+        }
+
+        // The player tries the last save once more: after a refusal, and while the drive still says nothing.
+        [Test, Timeout(600000)]
+        public void H1FineTheLastSaveCanBeTriedAgain([Values("no answer", "late answer", "refusal")] string drive)
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120, quit: 3), new LiveClock(1));
+            Until(live, () => live.Latest.At.Milliseconds > 1500, "some play");
+            using var release = new ManualResetEventSlim();
+            bench.Files.Timed = (kind, path, starting) => {
+                if (!starting || kind != "durable write") return;
+                if (drive == "refusal") throw new IOException("Test: disk full");
+                release.Wait();
+            };
+            live.BeginClose();
+            Until(live, () => live.CloseFinished, "the end of the waiting");
+            Assert.That(live.ClosedSaved, Is.False);
+            Assert.That(live.CanCloseAgain, Is.True);
+            Assert.That(live.UnsavedSeconds, Is.GreaterThan(1));
+            if (drive != "late answer") live.CloseAgain();
+            if (drive == "refusal") Until(live, () => live.CloseFinished, "the second refusal");
+            else if (drive == "no answer") Assert.That(live.CloseFinished, Is.False, "It waits once more.");
+            Assert.That(live.ClosedSaved, Is.False);
+            bench.Files.Timed = null;
+            release.Set();
+            if (drive == "refusal") live.CloseAgain();
+            Until(live, () => live.ClosedSaved, "the last save");
+            Assert.That(live.CloseFinished, Is.True);
+            Assert.That(live.UnsavedSeconds, Is.Zero);
+            var reached = live.Latest.At.Milliseconds;
+            Assert.That(live.Close(), Is.True, live.Diagnostic);
+            Assert.That(Proof(Reopen(bench)).Run().PlayedThrough, Is.GreaterThanOrEqualTo(reached), "Nothing that the player saw is lost.");
+        }
+
         // From the moment the dungeon runs it is the only writer: the lease of the same open save is refused, also with a
         // draft that was complete before, and the dungeon cannot be started twice.
         [Test, Timeout(600000)]

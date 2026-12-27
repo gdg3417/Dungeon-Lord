@@ -429,6 +429,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        /// <summary>Everything is saved since <see cref="BeginClose"/>. It can also become true after the waiting has ended.</summary>
+        internal bool ClosedSaved { get { lock (gate) return quitting && flushed; } }
+
+        /// <summary>Whether trying the last save once more makes sense.</summary>
+        internal bool CanCloseAgain => dungeonThread.IsAlive && saverThread.IsAlive && Stopped != StopReason.ThreadFailed;
+
+        /// <summary>The time played since the last completed save, in seconds.</summary>
+        internal double UnsavedSeconds => Math.Max(0, Interlocked.Read(ref playedThrough) - Interlocked.Read(ref savedThrough)) / 1000d;
+
+        /// <summary>The player wants the last save tried once more, or waited for longer when it is still under way.</summary>
+        internal void CloseAgain()
+        {
+            lock (gate)
+            {
+                if (closing || !quitting || flushed) return;
+                flushWanted = true;
+                closeUntil = Now() + settings.QuitWaitSeconds;
+                Monitor.PulseAll(gate);
+            }
+        }
+
         /// <summary>The last save has ended, or waiting for it longer makes no sense.</summary>
         internal bool CloseFinished
         {
@@ -440,7 +461,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         /// <summary>Saves now and ends both threads. A dungeon that had stopped finishes a save that is still open and tries
-        /// once more. True when everything is saved.</summary>
+        /// once more. After <see cref="BeginClose"/> it only waits for what is left of that time. True when everything is saved.</summary>
         internal bool Close()
         {
             bool saved = Flush(settings.QuitWaitSeconds, true);
@@ -473,12 +494,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             lock (gate)
             {
                 if (closing) return false;
-                if (quit && quitting && flushed) return true; // Already done since BeginClose, and nothing has moved since.
-                pauseWanted = flushWanted = true;
-                quitting = quit;
-                flushed = false;
-                Monitor.PulseAll(gate);
-                double until = Now() + seconds;
+                double until = closeUntil;
+                if (!quit || !quitting) // Otherwise BeginClose has asked, and nothing has moved since.
+                {
+                    pauseWanted = flushWanted = true;
+                    quitting = quit;
+                    flushed = false;
+                    Monitor.PulseAll(gate);
+                    until = Now() + seconds;
+                }
                 while (flushWanted && Now() < until && dungeonThread.IsAlive && saverThread.IsAlive &&
                     (Stopped == StopReason.None || quit && Stopped != StopReason.ThreadFailed)) Monitor.Wait(gate, 20);
                 return flushed;

@@ -22,7 +22,8 @@ namespace DungeonBuilder.M0
 
         private const string ClosingPanel = "nativeClosing";
 
-        // The last save when the player closes the game. It is usually too short to read.
+        // The last save when the player closes the game. It is usually too short to read. When it does not work, the player is
+        // told and decides.
         private void UpdateNativeClosing()
         {
             if (root == null || !root.NativeClosing || document == null) return;
@@ -34,10 +35,16 @@ namespace DungeonBuilder.M0
                 panel.AddToClassList("modal");
                 panel.style.display = DisplayStyle.Flex;
                 panel.Add(label = new Label { name = ClosingPanel });
+                panel.Add(new Button(() => Live.CloseAgain()) { name = "closeAgain", text = Text("ui.native.trouble.retry") });
+                panel.Add(new Button(root.EndNativeUnsaved) { name = "closeUnsaved", text = Text("ui.native.saving.close_unsaved") });
                 ui.Q("safeRoot").style.display = DisplayStyle.None;
                 ui.Add(panel);
             }
-            label.text = Text("ui.native.saving.closing") + (SavesSlowly ? "\n\n" + Text("ui.native.saving.slow") : string.Empty);
+            bool failed = root.NativeCloseFailed;
+            void Show(string name, bool shown) => ui.Q<Button>(name).style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            Show("closeAgain", failed && Live.CanCloseAgain); Show("closeUnsaved", failed);
+            label.text = failed ? Format("ui.native.saving.close_failed", Duration(TimeSpan.FromSeconds(Math.Max(1, Math.Ceiling(Live.UnsavedSeconds))))) :
+                Text("ui.native.saving.closing") + (SavesSlowly ? "\n\n" + Text("ui.native.saving.slow") : string.Empty);
         }
 
         private void PresentNativeTrouble(bool confirming)

@@ -408,6 +408,47 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "Nothing was lost.");
         }
 
+        // Windows refuses the last save. The player reads that and decides: once more, or without it. Nothing ends by itself.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ALastSaveThatFailsIsToldAndThePlayerDecides([Values("try again", "close")] string choice)
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            LogAssert.ignoreFailingMessages = true;
+            string failed = Message("ui.native.saving.close_failed", "|").Split('|')[0];
+            string Said() => Ui.Q<Label>("nativeClosing")?.text ?? string.Empty;
+            // Other programs may read the file, but Windows does not let it be replaced.
+            using (new FileStream(SavePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                yield return Until(() => { Assert.That(Root.NativeMayEnd(), Is.False); return Said().StartsWith(failed, StringComparison.Ordinal); }, "the message", 60);
+                yield return null;
+                TestContext.WriteLine("Said: " + Said());
+                Assert.That(Said(), Does.Not.Contain("ui.").And.Not.Contain("{"));
+                Assert.That(Root.NativeCloseFailed && Displayed(Ui.Q("closeAgain")) && Displayed(Ui.Q("closeUnsaved")), Is.True);
+                foreach (string name in new[] { "closeAgain", "closeUnsaved" })
+                    Assert.That(Ui.Q(name).worldBound.height * controller.GetComponent<UIDocument>().panelSettings.scale, Is.GreaterThan(47.9f), "Big enough for a finger.");
+                Click("closeAgain");
+                yield return Until(() => { Assert.That(Root.NativeMayEnd(), Is.False); return !Root.NativeCloseFailed; }, "another try", 10);
+                yield return Until(() => { Assert.That(Root.NativeMayEnd(), Is.False); return Root.NativeCloseFailed; }, "the message once more", 60);
+                yield return null; yield return null;
+                Assert.That(Said(), Does.StartWith(failed));
+                if (choice == "close")
+                {
+                    Click("closeUnsaved");
+                    Assert.That(Root.NativeMayEnd(), Is.True, "The player knows and ends the game.");
+                    Assert.That(Root.Native.Close(), Is.False);
+                }
+            }
+            if (choice == "try again")
+            {
+                Click("closeAgain");
+                yield return Until(() => Root.NativeMayEnd(), "the last save");
+                Assert.That(Root.Native.Close(), Is.True, "Everything is saved.");
+            }
+            yield return Boot(1);
+            Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "The dungeon opens.");
+        }
+
         // From an empty dungeon to the first loss: why nobody comes, then the visit, then who died in it.
         [UnityTest, Timeout(840000)]
         public IEnumerator TheActivityTellsWhyNobodyComesAndWhoDied()

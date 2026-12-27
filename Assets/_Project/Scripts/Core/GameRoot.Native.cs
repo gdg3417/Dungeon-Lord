@@ -187,15 +187,24 @@ namespace DungeonBuilder.M0
         /// <summary>The player closes the game. The last save has begun and the screen says so.</summary>
         internal bool NativeClosing { get; private set; }
 
+        /// <summary>The last save did not work, and the player has not yet said what to do.</summary>
+        internal bool NativeCloseFailed { get; private set; }
+        private bool nativeEndsUnsaved;
+
         /// <summary>Asked on every frame after the player closed the window. Starts the last save, and is true when the program
-        /// may end.</summary>
+        /// may end: everything is saved, or the player knows that it is not and ends the game all the same.</summary>
         internal bool NativeMayEnd()
         {
             if (Native == null || Native.IsClosed) return true;
             NativeClosing = true;
             Native.Live.BeginClose();
-            return Native.Live.CloseFinished;
+            bool saved = Native.Live.ClosedSaved;
+            NativeCloseFailed = !saved && !nativeEndsUnsaved && Native.Live.CloseFinished;
+            return saved || nativeEndsUnsaved;
         }
+
+        /// <summary>The player's choice after <see cref="NativeCloseFailed"/>.</summary>
+        internal void EndNativeUnsaved() => nativeEndsUnsaved = true;
 
         private void UpdateNativePlay()
         {
@@ -301,18 +310,21 @@ namespace DungeonBuilder.M0
 #endif
 
         /// <summary>Every way out ends here: first the dungeon, then its save.</summary>
-        private void CloseNativePlay(bool save)
+        private bool CloseNativePlay(bool save)
         {
-            if (Native == null) return;
-            if (!save) Native.Dispose();
-            else if (!Native.Close()) Logger?.Warn("The last moments of native play were not saved.");
+            if (Native == null) return true;
+            if (!save) { Native.Dispose(); return true; }
+            if (Native.Close()) return true;
+            Logger?.Warn("The last moments of native play were not saved.");
+            return false;
         }
 
         private void QuitNativePlay()
         {
-            CloseNativePlay(save: true);
+            bool saved = CloseNativePlay(save: true);
 #if DUNGEON_LORD_NATIVE_PREVIEW
-            var preview = NativePreviewSettings.Load(nativePreviewJson);
+            // Never while a save may still be under way that the player does not know about.
+            var preview = saved || nativeEndsUnsaved ? NativePreviewSettings.Load(nativePreviewJson) : null;
             if (preview != null) NativePreviewQuit.EndWithin(preview.EndAfterSavedSeconds);
 #endif
         }
