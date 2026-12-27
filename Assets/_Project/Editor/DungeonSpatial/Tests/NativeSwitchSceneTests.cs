@@ -57,7 +57,7 @@ namespace DungeonBuilder.M0.Tests
         // Then the dungeon stands still, and every method of the old save service and of the game is called, with values that make
         // sense where there are some: not one byte changes in the whole folder, and the old clock never exists. Last come the
         // methods of the native dungeon itself. They may save it, but the old save and the old clock stay out of their reach too.
-        [UnityTest, Timeout(900000)]
+        [UnityTest, Timeout(600000)]
         public IEnumerator NothingReachesTheOldSaveOrTheOldClock()
         {
             string folder = Application.persistentDataPath;

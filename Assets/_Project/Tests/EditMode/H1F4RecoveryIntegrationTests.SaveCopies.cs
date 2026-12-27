@@ -81,7 +81,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // Every kind of damage: nothing changes until the player chooses, the newest good copy is offered, and what did not
         // open is kept.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineADamagedSaveOffersTheNewestGoodCopyAndOnlyTheChoiceUsesIt()
         {
             var bench = Protected(out byte[] started);
@@ -129,7 +129,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // The game ends at every single step of a restore. The copy is there again every time, or the restore is finished.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineARestoreThatIsInterruptedAnywhereCanBeRepeated()
         {
             var bench = Protected(out byte[] started);
@@ -187,7 +187,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // The game ends at every single step of a backup. One complete backup exists every time, the old one or the new one.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineABackupThatIsInterruptedAnywhereLeavesACompleteOne()
         {
             var bench = Protected(out byte[] started);
@@ -250,7 +250,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // Windows really holds a file of the backup while the game opens a save: a moment is waited out. When it does not end, the
         // game goes on without a new backup, the old one still opens, and the save is not touched.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineARefusedBackupNeverHarmsTheSaveOrStopsTheDungeon()
         {
             var bench = Protected(out byte[] started);
@@ -287,7 +287,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine($"BACKUP held for a moment {retried} times");
         }
 
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineANewDungeonReplacesOnlyAValidSaveOrTheRestOfADeletionOrCreation()
         {
             var bench = Protected(out _, visitors: false);
@@ -457,7 +457,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // The game data or the version of the rules changed: the player is told, nothing changes before the choice, and the
         // new dungeon leaves every byte of the old one in a folder of its own.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineAWholeSaveOfOtherRulesIsKeptAndANewDungeonStarts([Values("game data", "version")] string change)
         {
             var bench = Protected(out _);
@@ -504,7 +504,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // The game ends at every single step of putting the old save away, also when that save was in the middle of its last
         // step. The old save is whole at its place or whole in its folder every time, and the player can go on.
-        [Test, Timeout(1800000)]
+        [Test, Timeout(600000)]
         public void H1FinePuttingAnotherVersionsSaveAwayCanEndAnywhere([Values("closed", "the document is new", "the document is old")] string moment)
         {
             var bench = Protected(out _);
@@ -575,7 +575,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // Damage is never taken for other rules, whatever the rules are: nothing is offered as whole, moved or deleted.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineADamagedSaveOfOtherRulesIsNotAWholeOne([Values("game data", "version")] string change)
         {
             var bench = Protected(out _);
@@ -631,7 +631,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // The game ended while it created a save, and the next version has other rules: the player is never stuck.
-        [Test, Timeout(900000)]
+        [Test, Timeout(600000)]
         public void H1FineAnUnfinishedCreationOfAnotherVersionNeverStopsThePlayer()
         {
             var bench = OccupiedRootBench.Build(single: true);

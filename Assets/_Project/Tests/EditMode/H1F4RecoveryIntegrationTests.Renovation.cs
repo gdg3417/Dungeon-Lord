@@ -1080,7 +1080,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Both floors as full as a player can make them, and nothing recovers, as after a night without mana. No visit may leave a larger
         // result than FineLargestVisit calculates, and no record may pass half of its limit. The sizes that this test prints are the
         // measured ones in FineRootLimitDerivationTests.
-        [Test, Timeout(1500000)]
+        [Test, Timeout(600000)]
         public void H1FineTheLargestVisitResultFitsItsRecord()
         {
             var bench = OccupiedRootBench.Build(single: true);

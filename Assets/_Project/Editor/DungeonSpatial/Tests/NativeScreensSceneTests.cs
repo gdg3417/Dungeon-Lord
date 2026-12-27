@@ -117,7 +117,7 @@ namespace DungeonBuilder.M0.Tests
         // Three limits of the present screens stay as they are, because the screens will be redone for phones: on the smallest
         // phone only reading is checked, on an upright tablet building works with normal letters only, and on a very low screen
         // the map needs normal letters.
-        [UnityTest, Timeout(1800000)]
+        [UnityTest, Timeout(600000)]
         public IEnumerator EveryScreenWorksOnEverySize([Values(false, true)] bool longer)
         {
             startingMana = 950;
@@ -199,7 +199,7 @@ namespace DungeonBuilder.M0.Tests
 
         // The messages that decide about the save, on every size and with longer texts: the save does not open, the question before
         // a new dungeon, and the last save when the game closes. The player must be able to read and use them everywhere.
-        [UnityTest, Timeout(1800000)]
+        [UnityTest, Timeout(600000)]
         public IEnumerator MessagesAboutTheSaveWorkOnEverySize([Values(false, true)] bool longer)
         {
             longerTexts = longer;
