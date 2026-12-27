@@ -2,6 +2,8 @@
 
 For an independent reviewer. The review covers all code built after Review 2 (steps 6 to 11b) and the comparison with the current game. It decides whether the owner's play test (step 12) may begin.
 
+**[Review 3](PR_291_Review_3_Full_Code_2026-12-26.md) is done (2026-12-26): the play test may begin after small corrections.** This packet had mistakes. They are corrected here and listed in [Corrections after the review](#corrections-after-the-review). The tables still describe the state that was reviewed, `385450e9`.
+
 **Before you start, please confirm that you run at High effort, and say where you read it.**
 
 ## The questions
@@ -20,7 +22,7 @@ Please answer each question with yes, yes with corrections (list them, with the 
 | --- | --- |
 | Repository, branch, draft PR | `gdg3417/Dungeon-Lord`, `claude/phase8-native-activation-2`, #291 |
 | Reviewed before | Review 1: design of step 4. Review 2: code up to `6b5951c8` and the design of walking monsters |
-| Start of this review | `a1a47f1037d9bb03316540eab7aecf481a601eea` (Review 2 recorded, no code after `6b5951c8`) |
+| Start of this review | `a1a47f1037d9bb03316540eab7aecf481a601eea` (Review 2 recorded. After `6b5951c8` only one comment in `NativePlay.cs` changed) |
 | Code to review | `385450e9147f20848160f7341be4901a789d1077`. A later commit on the branch changes documents only |
 | Author's model | Opus 5.6 (`claude-opus-5-6`), High. Class: Ambiguous or High-Risk |
 
@@ -40,14 +42,14 @@ Folder `Assets/_Project/Scripts/`, mostly `Gameplay/DungeonSpatial/`. `H1F4...X.
 ### Part B: progress and visits that always end (step 7)
 
 - **Commits:** `7659d0e1`, `343eb065`.
-- **Code:** `FineDetachedForeground.cs`, `RunSimulationService.cs`, `MonsterContinuity.cs`, `FineRoomEditor.cs`, `FineDungeonDraftFormat.cs`, `NativePreviewSettings.cs` (test unlock), `UI/ProductionDungeonNativeFloors.cs`, `UI/ProductionDungeonMonsterology.cs`, `UI/ProductionDungeonResearch.cs`, `fine_floor_layouts.json`.
+- **Code:** `FineDetachedForeground.cs`, `RunSimulationService.cs`, `MonsterContinuity.cs`, `FineRoomEditor.cs`, `FineDungeonDraftFormat.cs`, `NativePreviewSettings.cs` (test unlock), `DetachedCompleteSaveContract.cs`, `Core/GameRoot.Foreground.cs`, `UI/BootstrapOverlay.cs`, `UI/ProductionDungeonFloors.cs`, `UI/ProductionDungeonComposition.cs`, `UI/ProductionDungeonNativeFloors.cs`, `UI/ProductionDungeonMonsterology.cs`, `UI/ProductionDungeonResearch.cs`, `fine_floor_layouts.json`.
 - **Tests:** `H1F4...Progress.cs`, `H1F4...VisitsEnd.cs`.
 - **What to check:** a level bought on an empty floor while a party is on another one (C3). Every visit ends (A1, L12). The same deaths, survivors and loot give the same Heat as in the current game. The test unlock of `ac_100` and `ac_300` cannot reach a release build.
 
 ### Part C: save format, own floor plan, walking monsters, loot on the way (step 8)
 
 - **Commits:** `c2cdae07` format, `7c54b00f` own floor plan, `da408370` walking monsters, `cb62fc3d` loot and untouched traps.
-- **Code:** `FineCellSet.cs`, `FineDelivery.cs`, `FineDetachedForeground.OccupiedRoot.cs`, `FineDetachedForeground.cs`, `FineDetachedForeground.Monsters.cs`, `FineWalkGrid.cs`, `FineMotion.cs`, `FineActualCombat.cs`, `FineTrapContacts.cs`, `CanonicalSaveSchemaVersions.cs`, `fine_geometry_content.json`.
+- **Code:** `FineCellSet.cs`, `FineDelivery.cs`, `FineDetachedForeground.OccupiedRoot.cs`, `FineDetachedForeground.cs`, `FineDetachedForeground.Monsters.cs`, `FineWalkGrid.cs`, `FineMotion.cs`, `FineActualCombat.cs`, `FineTrapContacts.cs`, `CanonicalSaveSchemaVersions.cs`, `FineGeometry.cs`, `FineFloorProjection.cs`, `FineDetachedForeground.Running.cs`, `FineNativeBootstrap.Timed.cs`, `UI/DungeonFloorWorldView.cs`, `UI/DungeonFloorWorldForeground.cs`, `fine_geometry_content.json`.
 - **Tests:** `H1F4...OccupiedBuilding.cs`, `H1F4...WalkingMonsters.cs`, `H1F4...RootFormat.cs`, `FineCellSetTests.cs`, `FineExecutionTests.cs`.
 - **What to check:** which facts come from the plan of the party and which from the present floor? What happens to a trap, a monster or loot that was moved, stored or bought meanwhile? What does a monster on its way back do while its room moves, goes, or gets a new wall? Can two parties, walking monsters and used traps still block each other for ever?
 
@@ -63,13 +65,13 @@ Folder `Assets/_Project/Scripts/`, mostly `Gameplay/DungeonSpatial/`. `H1F4...X.
 - **Commits:** `a3ea0749` measuring, `a571902c` number form, `fc2217aa` limits, `1ae8f98d` closing, `ee6ea707` (results of the step, and one line in `NativePreviewQuit.cs`).
 - **Code:** `SaveNumber.cs`, `SaveJson.cs`, `FineLargestVisit.cs`, `FineStoreLimits.cs`, `fine_store_limits.json`, `Core/NativePreviewQuit.cs`, `Core/GameRoot.Native.cs`.
 - **Tests:** `SaveNumberTests.cs`, `H1F4...Numbers.cs`, `H1F4...CurrentGameNumbers.cs`, `FineRootLimitDerivationTests.cs`.
-- **What to check:** separate points S2 and S3. Does any number still reach a native save, a hash or a comparison in another way? Windows ends the program 3 seconds after everything is saved. Can that ever happen before everything is saved?
+- **What to check:** separate points S2 and S3. Does any number still reach a native save, a hash or a comparison in another way? Windows ends the program 3 seconds after closing. **At `385450e9` that also happened when the last save had failed** (K3, corrected in `76b5fa2c`).
 
 ### Part F: comparison with the current game (step 11)
 
 - **Commits:** `cda9fc1a` (test), `a4e84731` trap lines, `07e270ea` speed check, `2567d3c0` visitors come back.
-- **Code:** `FineDetachedForeground.cs`, `TrapCheckpointCodec.cs`, `UI/ProductionDungeonPresenter.cs`, `Core/NativePreviewSpeedCheck.cs`, `Tools/Presentation/check_native_speed.py`, `native_speed_limits.json`.
-- **Documents:** [Action-Comparison-2026-12-25.md](Action-Comparison-2026-12-25.md), [Fight-And-Visit-Comparison-2026-12-23.md](Fight-And-Visit-Comparison-2026-12-23.md) (L1 to L24), [Step-11-Decisions-2026-12-25.md](Step-11-Decisions-2026-12-25.md).
+- **Code:** `FineDetachedForeground.cs`, `TrapCheckpointCodec.cs`, `FineRuntimeCodec.Generated.cs`, `RunTransientEvidence.cs`, `Util/Models.cs`, `Services/ProductionDungeonPresenter.cs`, `Core/NativePreviewSpeedCheck.cs`, `Tools/Presentation/check_native_speed.py`, `native_speed_limits.json`.
+- **Documents:** [Action-Comparison-2026-12-25.md](Action-Comparison-2026-12-25.md), [Fight-And-Visit-Comparison-2026-12-23.md](Fight-And-Visit-Comparison-2026-12-23.md) (L1 to L25), [Step-11-Decisions-2026-12-25.md](Step-11-Decisions-2026-12-25.md).
 - **What to check:** is the comparison complete, and is every open difference approved?
 
 ### Part G: approved small changes, hints, slow saves, new screen tests (step 11b)
@@ -78,10 +80,10 @@ Folder `Assets/_Project/Scripts/`, mostly `Gameplay/DungeonSpatial/`. `H1F4...X.
 - **Code:** `FineDetachedForeground.cs`, `FineDetachedForeground.OccupiedRoot.cs`, `FineActualCombat.cs`, `LivingDungeonForeground.cs`, `FineLiveDungeon.cs`, `WindowsSpatialMigrationFileSystem.cs`, `TimedSaveSettings.cs`, `Core/GameRoot.Native.cs`, `Core/NativePreviewQuit.cs`, `UI/ProductionDungeonForeground.cs`, `UI/ProductionDungeonNative.cs`, `UI/ProductionDungeonNativeTrouble.cs`.
 - **Tests:** `H1F4...NoDeadEnd.cs`, `H1F4...TimedSaves.cs`, `H1F4...Progress.cs`, `NativeScreensSceneTests.cs`.
 - **What to check:**
-  1. `IsGone` is now true for a trap that has fired and is not restored yet. Is it asked again everywhere: in the walk, at the admission of a party, when it is restored during a visit, and in the count of traps for the result?
+  1. A trap that has fired and is not restored yet now does nothing (`FindIdleTraps`). Is that asked again everywhere: in the walk, at the admission of a party, when it is restored during a visit, and in the count of traps for the result?
   2. A ranger or mage hits what the party can see within 20 feet. Allies no longer block a shot. Walls still do. Is that true at doorways and corners?
   3. **No permanent dead end** (owner decision of 2026-11-30: it blocks the merge). `H1F4...NoDeadEnd.cs` shows a way out without mana, without visitors, and without both, and the screen says what to do. Is there a third way to get stuck?
-  4. **A save that waits for Windows.** See "The long wait" below. A drive that answers late no longer counts as a failed thread, and closing waits for the last save. Can that hide a thread that has really failed, or lose a change?
+  4. **A save that waits for Windows.** See "The long wait" below. A drive that answers late no longer counts as a failed thread, and closing waits for the last save. **At `385450e9` this was not true in every case:** the end of a slow save and the deletion of a draft could still count as a failed thread (K2, corrected in `8c91e7ea`), and closing waited a second time with a frozen window (K3, corrected in `76b5fa2c`). Can that hide a thread that has really failed, or lose a change?
 
 ## Separate points
 
@@ -89,14 +91,14 @@ Folder `Assets/_Project/Scripts/`, mostly `Gameplay/DungeonSpatial/`. `H1F4...X.
 
 Commits `53cc8684`, `ff50c89b` and `d0da9dd7` changed rules that the current game runs today:
 
-- `TransactionalDungeonDraft.cs`, `TransactionalDungeonDraftCommit.cs` (`DungeonDraftFinalState`: one final state for both games), `StructuralEditService.cs`, `StructuralRouteRenovationService.cs`, `StructuralRouteInsertionService.cs`, `StructuralRenovationService.cs`, `StructuralRenovationEconomy.cs`, `CorridorRenovationConsequences.cs`, `FloorConstructionAuthority.cs`, `AutomaticRoomPlacement.cs` (moved out of the screen), `Save/SaveService.cs`.
+- `TransactionalDungeonDraft.cs`, `TransactionalDungeonDraftCommit.cs` (`DungeonDraftFinalState`: one final state for both games), `StructuralEditService.cs`, `StructuralRouteRenovationService.cs`, `StructuralRouteInsertionService.cs`, `StructuralRenovationService.cs`, `StructuralRenovationEconomy.cs`, `CorridorRenovationConsequences.cs`, `FloorConstructionAuthority.cs`, `AutomaticRoomPlacement.cs` (moved out of the screen), `Services/SaveService.cs`, `Services/SaveService.Foreground.cs`.
 - Screens: `UI/ProductionDungeonController.cs`, `UI/ProductionDungeonRenovation.cs`, `UI/ProductionDungeonConstruction.cs`, `UI/ProductionDungeonRouteAuthoring.cs`, `UI/ProductionDungeonForeground.cs`.
 
 Does the normal game still build, charge, refund, undo and save exactly as before?
 
 ### S2. The number form in `ActualLevelCombatRules` and `MonsterInvestment`
 
-Commit `a571902c`. Both classes are used by the current game too, and now read and write amounts through `SaveNumber`. `SaveNumberTests.cs` and `H1F4...CurrentGameNumbers.cs` (`cda9fc1a`) compare old and new results for all values in the game data and for many random amounts. The current game (schema 23) must write the same bytes as before. Is that proof complete?
+Commit `a571902c`. Both classes are used by the current game too, and now read and write amounts through `SaveNumber`. **They are not the only ones.** The same commit changed these shared classes: `StructuralInvestment.cs`, `MonsterContinuity.cs`, `TrapApparatusState.cs`, `PhaseFiveSaveContracts.cs`, `PhaseSixFloorKnowledge.cs`, `ActiveFloorRunSnapshot.cs`, `RunSimulationService.cs`, `CanonicalSpatialSaveSerializer.cs`, `DetachedCanonicalSaveSession.cs`, `DetachedCompleteSaveContract.cs`, `NativeCanonicalSaveCreator.cs` and `SpatialMigrationContractPrimitives.cs`. `SaveNumberTests.cs` and `H1F4...CurrentGameNumbers.cs` (`cda9fc1a`) compare old and new results for all values in the game data and for many random amounts. The current game (schema 23) must write the same bytes as before. Is that proof complete?
 
 ### S3. The raised limits
 
@@ -104,7 +106,7 @@ Commit `fc2217aa`: `fine_store_limits.json`, `FineStoreLimits.cs`, `SaveSpatialM
 
 ### S4. The older save copies
 
-Commits `83439d5d` and `fc2217aa`: `FineSaveCopies.cs`, `NativePlay.cs`, `UI/ProductionDungeonNativeTrouble.cs`, `H1F4...SaveCopies.cs`. When is a copy made, checked, offered and removed? Can going back to an older copy destroy a newer good save? Can a refused copy damage the save or stop the dungeon?
+Commits `83439d5d` and `fc2217aa`: `FineSaveCopies.cs`, `NativePlay.cs`, `UI/ProductionDungeonNativeTrouble.cs`, `H1F4...SaveCopies.cs`, `Tools/Presentation/fine_folder_set.py` and `qualification_supervisor.py`. When is a copy made, checked, offered and removed? Can going back to an older copy destroy a newer good save? Can a refused copy damage the save or stop the dungeon?
 
 ### S5. The table of old tests
 
@@ -116,11 +118,11 @@ Commits `83439d5d` and `fc2217aa`: `FineSaveCopies.cs`, `NativePlay.cs`, `UI/Pro
 | `ProjectileRequiresSideOrOverheadClearanceOfFriendlyBodies` | `AnArrowPassesFriendsAndNeedsClearancePastEnemies` | Allies no longer block a shot (`be53b8b4`, owner decision 12) |
 | `test_reserved_fallback_files_belong_to_the_set_but_not_to_its_identity` | `test_older_copies_belong_to_the_set_but_not_to_its_identity` | The older copies exist now (`83439d5d`) |
 
-In `H1FinePlayStopsWithAMessageWhenSavingFailsAnEventFailsOrAThreadHangs` a write that never returns now stops play at the limit for unsaved play and not after 10 seconds (step 11b). Please check a sample: does the named new test really cover what the old one covered? [Old-Code-Table.md](Old-Code-Table.md) does the same for the old code.
+In `H1FinePlayStopsWithAMessageWhenSavingFailsAnEventFailsOrAThreadHangs` a write that never returns now stops play at the limit for unsaved play and not after 10 seconds (step 11b). **The general screen test covers less than the old ones** (Review 3, K8): see the checklist. Please check a sample: does the named new test really cover what the old one covered? [Old-Code-Table.md](Old-Code-Table.md) does the same for the old code.
 
 ### The normal game
 
-Can it still not reach the native system? Look at `Core/GameRoot.cs`, `Core/GameRoot.Native.cs` and `Core/NativePreviewSettings.cs`.
+Can it still not reach the native system? Look at `Core/GameRoot.cs`, `Core/GameRoot.Native.cs` and `Gameplay/DungeonSpatial/NativePreviewSettings.cs`.
 
 ## Reading order
 
@@ -155,6 +157,7 @@ No restore point was made during these two runs, and no wait came near the limit
 ## Known and accepted
 
 - **The balance is not tuned.** The mana runs out in every dungeon without player actions. The owner decided on 2026-12-26 that mana, Heat, visitors and danger wait for Monsterology, Architecture and Core, because those milestones change them. A shortage always has a way out: storing monsters is free, mana then rises, and better loot brings visitors back. Permanent tests check it (part G).
+- **Not supported until the new screen (owner, 2026-12-26):** editing on an upright tablet with large letters. The screen tests also leave out editing on the smallest phone, and the map on a very low screen with large letters.
 - **Left out by the owner:** the detailed replay, and the 30-second undo after saving on the developer screen (L23).
 - **F12, the pause after a building change** (about 0.5 to 0.8 seconds). The owner decides in step 12.
 - **C12, splitting the save by floor,** is needed before five floors and gets its own version of the save format.
@@ -165,7 +168,7 @@ No restore point was made during these two runs, and no wait came near the limit
 
 Private evidence folder `PR-activation-2`, which the owner can attach: `runs` (test results), `step-10`, `step-11` and `step-11b` (measurements, equal bytes in Editor and Windows build, long play).
 
-All on the final code `385450e9`, 2026-12-26.
+2026-12-26. The two large runs of the new system were made on `50e892ac`, one commit before the final code `385450e9`. Only one expected value in a test file differs, so the game code is the same. The official runner used `385450e9`.
 
 | Group | Passed | Failed |
 | --- | --- | --- |
@@ -173,6 +176,8 @@ All on the final code `385450e9`, 2026-12-26.
 | Normal game, official runner: impacted edit mode | 124 of 124 | 0 |
 | Normal game, official runner: impacted play mode | 3 of 3 | 0 |
 | Tool tests (Python) | 224 of 224 | 0 |
+
+**Left out of this run: three long tests.** The author's runner leaves them out unless they are named, and this packet did not say so. `H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded`, `H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff` and `H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly` did not run on `385450e9`. They ran after the corrections: see below.
 
 **The four that failed first**
 
@@ -190,3 +195,46 @@ All on the final code `385450e9`, 2026-12-26.
 - The full regular suite did not run on the final code. It belongs to step 14.
 - Real phones, other platforms and IL2CPP. They are on the list for the phone version.
 - A crash of the real Windows program. It is part of the owner's play test.
+
+## Corrections after the review
+
+Mistakes 1 to 3, 5, 10 and 11 were found by the reviewer. The author checked the packet against the code again and found the others.
+
+| # | Mistake | Right |
+| --- | --- | --- |
+| 1 | Three long tests were left out of the last run, and the packet did not say so | Named under "Evidence". They ran on the corrected code, see below |
+| 2 | "A drive that answers late no longer counts as a failed thread" | Not in every case (K2) |
+| 3 | "Windows ends the program 3 seconds after everything is saved" | It also did so when the last save had failed (K3) |
+| 4 | S2 named two shared classes that now use the number form | There are fourteen. All are listed now |
+| 5 | Three paths did not exist: `Save/SaveService.cs`, `UI/ProductionDungeonPresenter.cs`, `Core/NativePreviewSettings.cs` | `Services/SaveService.cs`, `Services/ProductionDungeonPresenter.cs`, `Gameplay/DungeonSpatial/NativePreviewSettings.cs` |
+| 6 | Changed code files were missing in parts B, C, F, S1 and S4 | Added |
+| 7 | The list of differences goes to L25, not L24 | Corrected |
+| 8 | "No code after `6b5951c8`" | One comment changed |
+| 9 | The limit for upright tablets with large letters stood only in a comment of the test | Under "Known and accepted" |
+| 10 | "All on the final code `385450e9`" | The two large runs were made on `50e892ac`. The game code is the same |
+| 11 | `IsGone` does not exist in the code | The function is `FindIdleTraps` |
+
+The reviewer did not find the results of the official runner (124 and 3) and of the tool tests (224). They were in the worktree and in a scratch folder. They are now in the evidence folder: `step-11b/official-385450e9` and `step-11b/tool-tests-224.log`.
+
+Checked and right: the number of files and lines, all commits, the three renamed tests, and that no other test name disappeared.
+
+**The corrections of the code**
+
+| Point | Checked in the code | Commit |
+| --- | --- | --- |
+| K1. A ready trap on the closed second floor | Right. All four cases (moved, stored, given up, room moved) refused the save with `save.timed.reload_differs`. The save on the disk stayed good, the player's change was lost | `19780afb` |
+| K2. A slow save reported as a failed thread | Right for the end of a save and for deleting the draft. Settling an unknown save had no mark either, but it runs only while play has stopped, and the threads are not judged then. It has the mark and a test now | `8c91e7ea` |
+| K3. Closing waited twice, and a failed last save was hidden | Right. One waiting time now. When the last save fails, the window says so and offers "Try again" and "Close without saving" | `76b5fa2c` |
+| K7 c and d. Numbers while editing, and the research for another trap place | Back, with the texts and the calculation of the current game | `ea753194` |
+
+**Tests on the corrected code:** all on `ea753194`, 2026-12-26.
+
+| Group | Passed | Failed |
+| --- | --- | --- |
+| New system, play mode | 640 of 640 | 0 |
+| New system, edit mode with its screens | 132 of 132 | 0 |
+| `H1FineLongPlaySavedEverySecondCarriesEveryExpeditionStateAndStaysBounded` (9 minutes) | 1 of 1 | 0 |
+| `H1FineTheRunningDungeonPlaysFifteenMinutesOnItsThreadsAndLevelsOff` (15 minutes) | 1 of 1 | 0 |
+| `H1FineFullLayoutStorageAndRunHistoryAtTheirCapsSaveReopenAndContinueExactly` (5 minutes) | 1 of 1 | 0 |
+
+The screens of the normal game share the text for trap places now (`CorridorTrapCapacityText`), so the official runner ran again after this table was written. Its result is in the pull request. The Python tools did not change, so their tests did not run again.

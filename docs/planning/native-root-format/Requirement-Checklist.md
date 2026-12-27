@@ -556,6 +556,26 @@ Correction: during step 10 it was said that a player action builds and checks th
 | All affected tests on the final code of step 11b | New system 757 of 757 (4 of them on the second run, reasons in the packet), official runner 124 of 124 and 3 of 3, tool tests 224 of 224 |
 | Review 3 | [Review-3-Packet-2026-12-26.md](Review-3-Packet-2026-12-26.md) |
 
+**Review 3 and its corrections (2026-12-26)**
+
+Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review_3_Full_Code_2026-12-26.md)).
+
+| Point | State |
+| --- | --- |
+| K1. A change to a ready trap on the closed second floor could not be saved while a party was inside | Fixed, `19780afb`. `H1FineATrapOnTheClosedFloorChangesWhileAPartyIsInside` |
+| K2. A slow save could still count as a failed thread | Fixed, `8c91e7ea`. `H1FineASlowSaveThatHasJustEndedIsNoFailedThread`, `H1FineADraftThatIsDeletedSlowlyIsNoFailedThread`, `H1FineAnUnknownSaveThatIsSettledSlowlyIsNoFailedThread` |
+| K3. Closing waited twice, and a failed last save was hidden | Fixed, `76b5fa2c`. `H1FineClosingWaitsOnlyOnce`, `H1FineTheLastSaveCanBeTriedAgain`, `ALastSaveThatFailsIsToldAndThePlayerDecides` |
+| K4. The three long tests on the corrected code, in edit mode | Done, 3 of 3 passed on `ea753194` |
+| K5. A new dungeon for the play test, because a Preview 3b dungeon is refused by the new rules | Two dungeons are prepared for Preview 4. The start sheet says that the Preview 3b dungeon cannot be continued |
+| K6. A good save that is refused because the rules changed must offer a new dungeon and keep the old files | **Required before the switch-over in step 13** (owner). Not built yet |
+| K7 a, b, e (L26, L27, L30) | Stay for now. On the list for the new screen |
+| K7 c, d (L28, L29). Numbers while editing, and the research for another trap place | Fixed, `ea753194` |
+| K8. `EveryScreenWorksOnEverySize` covers less than the old tests did, and 17 rows of the table name it. Needed: write its limits into the table, put the longer texts in before the screen starts, make a shorter list of buttons an error, and add the missing screens or list them for the new screen | **Required before the switch-over in step 13** (owner). Not built yet |
+| K9. Compare the save bytes of the Editor and the Windows program again, on the final code | Step 14 (owner) |
+| K10. Mistakes in the packet | Corrected, with a list at the end of the [packet](Review-3-Packet-2026-12-26.md) |
+
+**The new screen (owner's plan).** These wait for it: L26, L27, L30, editing on an upright tablet with large letters, and the 7 old screen tests named in the [test table](Test-Migration-Table.md).
+
 **Kept for later versions (owner, 2026-12-25)**
 
 | Item | Needed for |

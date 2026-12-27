@@ -158,6 +158,10 @@ The full regular suite replaced the separate impacted stage for the final tests 
     - **New texts:** the screen says why nobody comes. After a wrong PC clock the message says from when time away counts again (A4).
     - **The old dungeon (D3):** native play uses a new save file name at the switch-over. The old file is not opened and not changed.
     - **The 30-second undo after saving is left out (L23).** This replaces D4 in entry 2. [Phase 7A0 Decision 83](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-83---legacy-30-second-renovation-undo) keeps it out of the player's editor, and the developer screen goes. Undo while drafting stays.
+15. **After Review 3 (owner, 2026-12-26).** The play test of step 12 may begin after small corrections.
+    - The numbers while editing and the hint which research gives another trap place come back (L28, L29). The other three differences of that point stay for now and go on the list for the new screen (L26, L27, L30).
+    - Editing on an upright tablet with large letters stays unsupported until the new screen.
+    - Before the switch-over in step 13: a good save that is refused because the rules changed must offer a new dungeon and keep the old files (K6), and a general screen test with the table of old tests (K8). K9 is done in step 14.
 
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
