@@ -320,10 +320,18 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(starting), "The starting mana of a new native dungeon.");
             yield return BuildFirstRoom();
             yield return Edit();
+            // The numbers follow the draft, as in the current game.
+            string Numbers() => Ui.Q<Label>("contentCapacity").text;
+            string Full(string category, int used) => Message("ui.dungeon.content.capacity", Message("ui.dungeon.category." + category), used, 2);
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
+            Assert.That(Numbers(), Does.Contain(Full("monsters", 1)));
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 10, 10);
+            Assert.That(Numbers(), Does.Contain(Full("monsters", 2)));
             yield return Place("lootCategory", CheapLoot, 5, 5);
+            Assert.That(Numbers(), Does.Contain(Full("loot", 1)));
             yield return Place("lootCategory", CheapLoot, 15, 15);
+            Click("trapsCategory");
+            Assert.That(Numbers(), Does.Contain(Full("traps", 0)));
             // Every refusal has its own text: here the room is full of loot.
             yield return Try("lootCategory", CheapLoot, 15, 5);
             Assert.That(Editor.Candidate, Is.Null);
@@ -1099,6 +1107,20 @@ namespace DungeonBuilder.M0.Tests
             Click(Ui.Q("contentChoices").Query<Button>().ToList().First(item => item.text.StartsWith(Name(CheapLoot), StringComparison.Ordinal)));
             TapMap(east.World.X + 3 + .3f, east.World.Y + .3f);
             yield return AddProposal("loot in the branch");
+            // A trap fills the hallway. The screen says so, and which research gives another place.
+            string Numbers() => Ui.Q<Label>("contentCapacity").text;
+            Assert.That(Numbers(), Does.Contain(Message("ui.dungeon.corridor.trap_capacity", 0, 1)).And.Not.Contain(Message("ui.dungeon.corridor.trap_claim_capacity", "|").Split('|')[0]));
+            Click("trapsCategory");
+            Choose(Name("placement.option.trap.spike"));
+            TapMap(east.World.X + 2 + .3f, east.World.Y + .3f);
+            yield return AddProposal("trap in the branch");
+            string full = Message("ui.dungeon.corridor.trap_capacity", 1, 1) + "\n" +
+                Message("ui.dungeon.corridor.trap_claim_capacity", Message("ui.research.corridor_trap_capacity_i.name"));
+            TestContext.WriteLine("Said: " + Numbers());
+            Assert.That(Numbers(), Does.Contain(full));
+            Click("cancelContent");
+            yield return Until(() => !Editor.Calculating, "the draft without the trap");
+            Assert.That(Numbers(), Does.Contain(Message("ui.dungeon.corridor.trap_capacity", 0, 1)));
             yield return SaveDraft();
             var saved = SelectedFloor.Layout.Edges.Single(edge => edge.EdgeId == branch);
             Assert.That(saved.CorridorTiles.Length, Is.EqualTo(3));

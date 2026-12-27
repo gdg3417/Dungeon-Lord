@@ -37,6 +37,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Load();
         }
 
+        /// <summary>How much of a room the items of one category take in the draft, and how much there is. The smallest item of
+        /// the category counts as one, so a large one can count as two.</summary>
+        internal (int Used, int Maximum) RoomUse(string floor, string room, string category)
+        {
+            sizes ??= UnityEngine.JsonUtility.FromJson<FineDetachedForeground.Manifest>(System.Text.Encoding.UTF8.GetString(context.GetFineManifest())).Rows;
+            var (kind, column) = category == MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId ? (FineCategory.Monster, 0) :
+                category == MvpDungeonPlacements.MvpDungeonPlacementIds.TrapCategoryId ? (FineCategory.Trap, 1) : (FineCategory.Loot, 2);
+            var items = sizes.Where(row => row.Kind == kind.ToString()).ToDictionary(row => row.Id, row => row.Values[0]);
+            int one = items.Values.Min();
+            var owner = Spatial.Floors.Single(item => item.FloorInstanceId == floor);
+            string definition = owner.Layout.Rooms.Single(item => item.RoomInstanceId == room).RoomDefinitionId;
+            return (owner.RoomContents.Assignments.Where(item => item.RoomInstanceId == room && item.CategoryId == category).Sum(item => items[item.OptionId]) / one,
+                sizes.Single(row => row.Kind == "Room" && row.Id == definition).Values[column] / one);
+        }
+        private FineDetachedForeground.Row[] sizes;
+
         internal string PriceIdentity => context.FineContentPricing?.Identity;
         /// <summary>The mana that a new item costs, from the same prices that the dungeon charges.</summary>
         internal bool TryPrice(string category, string option, out double mana)

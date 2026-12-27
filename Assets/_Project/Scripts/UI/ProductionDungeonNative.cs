@@ -184,11 +184,26 @@ namespace DungeonBuilder.M0
             bool selectedSite = fineRoom != null || fineEdge != null;
             // The hint is shown once: here, or as the message above.
             string hint = selectedSite ? "ui.dungeon.fine.choose" : "ui.dungeon.fine.select_room";
-            document.rootVisualElement.Q<Label>("contentCapacity").text = string.Join("\n", new[] { hint == feedback ? null : Text(hint),
+            document.rootVisualElement.Q<Label>("contentCapacity").text = string.Join("\n", new[] { hint == feedback ? null : Text(hint), FineCapacityText(),
                 Format("ui.dungeon.fine.usable_after_draft", Mana(Math.Max(0, fineRoomEditor.ManaAfterDraft - fineRoomEditor.HeldBack)),
                     Mana(fineRoomEditor.HeldBack)),
                 fineRoomEditor.Changes.Count == 0 ? null : Format("ui.dungeon.fine.draft_count", fineRoomEditor.Changes.Count) }
                 .Where(line => line != null));
+        }
+
+        // As in the current game: how full the room or hallway is, and which research gives another place for a trap.
+        private string FineCapacityText()
+        {
+            if (fineEdge != null)
+            {
+                var edge = renderState.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor)?.Layout.Edges
+                    .SingleOrDefault(item => item.EdgeId == fineEdge && item.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
+                return edge == null ? null : CorridorTrapCapacityText(edge, false);
+            }
+            if (fineRoom == null || fineCategory == null) return null;
+            var (used, maximum) = fineRoomEditor.RoomUse(selectedFloor, fineRoom, fineCategory);
+            return Format("ui.dungeon.content.capacity", Text(fineCategory == MvpDungeonPlacementIds.MonsterCategoryId ? "ui.dungeon.category.monsters" :
+                fineCategory == MvpDungeonPlacementIds.TrapCategoryId ? "ui.dungeon.category.traps" : "ui.dungeon.category.loot"), used, maximum);
         }
 
         private void RetryNative() { root.RetryNativePlay(); Present(); }
