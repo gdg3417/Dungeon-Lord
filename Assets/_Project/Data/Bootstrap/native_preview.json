@@ -18,5 +18,14 @@
       { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.hidden_cache", "Location": { "Segment": -1, "X": 5, "Y": 5 } }
     ],
     "MoveTo": { "Segment": -1, "X": 3, "Y": 3 }
+  },
+  "CrashCheck": {
+    "SaveFileName": "preview_crash_check.json",
+    "JournalFileName": "preview_crash_check.journal.json",
+    "RoomDefinitionId": "spatial.room.rectangle",
+    "SecondsBetweenChanges": 0.3,
+    "CategoryId": "placement.category.loot_node",
+    "OptionId": "placement.option.loot_node.hidden_cache",
+    "Places": [ { "X": 5, "Y": 5 }, { "X": 0, "Y": 0 }, { "X": 0, "Y": 5 }, { "X": 5, "Y": 0 } ]
   }
 }

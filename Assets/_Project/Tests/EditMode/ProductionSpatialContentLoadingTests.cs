@@ -628,6 +628,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNativeFloors.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonResearch.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs"] = 6,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs"] = 4,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 7,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 7,
                 // One of them checks an older copy before it is offered, and throws its dungeon away (step 6).
@@ -761,7 +762,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs",
                     "Assets/_Project/Scripts/Core/GameRoot.Native.cs", "Assets/_Project/Scripts/Core/NativePreviewQuit.cs",
-                    "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs",
+                    "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
                     "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
                     .SelectMany(root => Directory.GetFiles(root, "*.*", SearchOption.AllDirectories))

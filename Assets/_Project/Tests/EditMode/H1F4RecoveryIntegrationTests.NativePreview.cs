@@ -282,6 +282,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string valid = File.ReadAllText(NativePreviewSettings.ProductionPath);
             Assert.That(NativePreviewSettings.Load(new TextAsset(valid)), Is.Not.Null);
             foreach (var (from, to) in new[] { ("\"SpeedCheck\"", "\"Other\""), ("\"preview_speed_check.json\"", "\"preview_save.json\""),
+                ("\"CrashCheck\"", "\"Other\""), ("\"preview_crash_check.json\"", "\"preview_save.json\""),
                 ("\"Seconds\": 90", "\"Seconds\": 0"),
                 ("\"EndAfterSavedSeconds\": 3", "\"EndAfterSavedSeconds\": 0"), ("\"EndAfterSavedSeconds\"", "\"Other\""), ("\"placement.option.monster.goblin\"", "\"\"") })
             {

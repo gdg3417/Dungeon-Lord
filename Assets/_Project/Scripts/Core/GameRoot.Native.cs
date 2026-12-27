@@ -45,6 +45,7 @@ namespace DungeonBuilder.M0
 
 #if DUNGEON_LORD_NATIVE_PREVIEW
         private static bool RunsSpeedCheck => Environment.GetCommandLineArgs().Contains(NativePreviewSpeedCheck.Argument);
+        private static bool RunsCrashCheck => Environment.GetCommandLineArgs().Contains(NativePreviewCrashCheck.Argument);
 #endif
 
         // The save file of the normal game is never even named in native play.
@@ -54,7 +55,7 @@ namespace DungeonBuilder.M0
             string file, product;
 #if DUNGEON_LORD_NATIVE_PREVIEW
             var preview = NativePreviewSettings.Load(nativePreviewJson);
-            file = RunsSpeedCheck ? preview?.SpeedCheck.SaveFileName : preview?.SaveFileName; product = preview?.ProductName;
+            file = RunsSpeedCheck ? preview?.SpeedCheck.SaveFileName : RunsCrashCheck ? preview?.CrashCheck.SaveFileName : preview?.SaveFileName; product = preview?.ProductName;
 #else
             file = normal?.fileName; product = Application.productName;
 #endif
@@ -158,6 +159,7 @@ namespace DungeonBuilder.M0
                 Logger.Info("Native preview started.");
 #if DUNGEON_LORD_NATIVE_PREVIEW
                 if (RunsSpeedCheck) gameObject.AddComponent<NativePreviewSpeedCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).SpeedCheck);
+                if (RunsCrashCheck) gameObject.AddComponent<NativePreviewCrashCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).CrashCheck);
 #endif
                 return true;
             }

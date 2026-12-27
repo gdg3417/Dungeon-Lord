@@ -27,6 +27,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !string.IsNullOrEmpty(item.CategoryId) && !string.IsNullOrEmpty(item.OptionId));
         }
 
+        /// <summary>One building change after another, to end the program by force meanwhile. It has its own save.</summary>
+        [Serializable]
+        internal sealed class CrashCheckSettings
+        {
+            public string SaveFileName, JournalFileName, RoomDefinitionId, CategoryId, OptionId;
+            public double SecondsBetweenChanges;
+            public FineDraftLocation[] Places;
+
+            internal bool IsValid => IsFileName(SaveFileName) && IsFileName(JournalFileName) && SaveFileName != JournalFileName &&
+                SecondsBetweenChanges >= 0 && !string.IsNullOrEmpty(RoomDefinitionId) && Places?.Length > 0 &&
+                !string.IsNullOrEmpty(CategoryId) && !string.IsNullOrEmpty(OptionId);
+        }
+
         [Serializable]
         private sealed class Record
         {
@@ -36,9 +49,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public double EndAfterSavedSeconds;
             public string[] UnlockedResearch;
             public SpeedCheckSettings SpeedCheck;
+            public CrashCheckSettings CrashCheck;
         }
 
         internal SpeedCheckSettings SpeedCheck { get; private set; }
+        internal CrashCheckSettings CrashCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
         /// <summary>How long the program may still need to go away after everything is saved, before Windows ends it.</summary>
@@ -57,9 +72,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !(record.EndAfterSavedSeconds >= 1 && record.EndAfterSavedSeconds <= 60) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
-                record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName) return null;
+                record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName ||
+                record.CrashCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName }.Contains(record.CrashCheck.SaveFileName)) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                EndAfterSavedSeconds = record.EndAfterSavedSeconds, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck };
+                EndAfterSavedSeconds = record.EndAfterSavedSeconds, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck,
+                CrashCheck = record.CrashCheck };
         }
 
         internal static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && Path.GetFileName(name) == name &&

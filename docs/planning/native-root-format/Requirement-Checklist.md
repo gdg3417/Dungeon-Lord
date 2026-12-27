@@ -215,7 +215,7 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 | A purchase needs its permission, with the dungeon running or not | Found during the removal | Done | `FineActionRefusal` | H1 `H1FineBuyingWithoutPermissionIsRefusedWithTheDungeonRunningOrNot` |
 | Review findings F1 to F6, F13, F15 and F16 | Code review and owner, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md) | The record names each test |
 | N1 to N3 and N6: waiting clicks at Retry, false Done, opening a save twice, expedition size in long play | Second code review check, 2026-12-22 | Done | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 6 | The record names each test |
-| F12: adventurers freeze during an action save | Code review | The owner decides at the play test | | |
+| F12: adventurers freeze during an action save | Code review | Accepted for now (owner, 2026-12-27). On the list for five floors and phones | | |
 | F14: repeated checks in each save | Code review | Before the five-floor work | | |
 | Compact explored cells, sized for about 100 floors with about one party each | Owner, 2026-12-22 | Next save format version (P2) | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
 | Lock each floor when a party reaches it, instead of the whole dungeon at entry | Owner, 2026-12-22 | **Open question.** Decided with the five-floor design; amends Phase 7 Decisions 57 and 63 | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
@@ -257,7 +257,7 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | The schema-23 refusal with its bytes kept, and the reset rules. No reset while a recovery obligation exists | Owner, 2026-12-17; registry |
 | The shared recovery-evidence probe, and the wiring of the folder-set deletion | Owner, 2026-12-21 |
 | The supervisor's evidence copies the whole save set | Rev 2, 10.5 |
-| The Windows shutdown hang, and owner play testing with a forced crash. F12 is decided there: adventurers freeze during an action save | Carried |
+| The Windows shutdown hang, and owner play testing with a forced crash. F12 was to be decided there | Changed by the owner on 2026-12-27: this play test is skipped, the forced crashes are done by the developer, and F12 is accepted for now |
 
 **Progress after step 3 (2026-12-23), native preview only.** The normal game still cannot start native play (`NativeStartIsOnlyPossibleInThePreview`). A row is finished only when it holds for all of section 11, so this list names what works so far.
 
@@ -576,6 +576,11 @@ Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review
 | N1. After Undo removed a room, the numbers while editing could stop the editor (full Review 3) | Fixed, `d983f2f7`. `ARoomThatIsGoneIsForgottenAndTheEditorGoesOn`, also with a kept draft of the other floor. Failed on the code before |
 | N2. "Try again" was named when that button was missing | Fixed, `08a70e6f`. `WithoutTryAgainTheTextDoesNotNameIt` |
 | N3. A change of the window while the game closes could start another pause and another save | Fixed, `08a70e6f`. `TheWindowMayChangeWhileTheGameIsClosing`, `H1FineAPauseWhileClosingChangesNothing` |
+| Forced crashes while a building change is saved (owner, 2026-12-27) | Done. The Windows test program was ended by force 120 times, at moments spread evenly over the whole save: 88 times in the middle of writing a file. At the next start the change was completely there (41) or completely missing (79), never in between. Everything reported as saved was there (21 of 21). No mana and no item was lost or doubled: the largest difference to the expected mana was 0.018, with prices from 10 to 120. A change that was not saved was still there as a draft, a saved one was not offered again. Check: `Tools/Presentation/check_native_crashes.py`, only in the preview (`NativePreviewCrashCheck`) |
+
+**Limits of the forced crash check:** it ends the program, not Windows. A power cut can also lose what Windows has not yet written to the disk. That cannot be tested on this PC without cutting its power. The save asks Windows to write each file through before the next step.
+
+**Two lists of known places were out of date since step 11b** and were not part of the test runs of that round: `InactiveNativeSuccessorHasNoNewProductionCaller` (the message about a slow save) and `EveryOtherWayToWriteANumberIsKnown` (the time shown after a wrong PC clock). Both places are harmless. The lists are corrected.
 
 **Known limits of K6:**
 
@@ -590,5 +595,6 @@ Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review
 | Item | Needed for |
 | --- | --- |
 | **Write each thing only once in the result of a visit.** Today a result names every room and every thing on the way up to five times. The two copies of a result in the save hold the same facts | The save format version that splits the save by floor. **Needed before five floors:** with today's form the results of a dungeon with five floors do not fit |
+| **A shorter pause after a building change (F12).** The dungeon stands still while the change is saved. Possible later: do not read old visits again (they never change), write each thing once per visit result, do not apply the rules twice, or let play go on while the save is checked (high risk). Measured on 2026-12-25: usually 0.5 seconds in the owner's dungeon, 0.84 with both floors full | Five floors and phones (owner, 2026-12-27). Accepted for two floors on a PC |
 | Compare the save bytes of the Editor with an IL2CPP build | The phone version. IL2CPP is what Android uses. Its C++ tools are not installed on the reference PC, and nothing was installed for it |
 | The current game stores the same results in one document with a limit of 10,256 values and 5,392 list entries. With both floors full the calculation passes both. Not observed and not changed | Only if the current game stays in use. After the switch-over the native limits apply |

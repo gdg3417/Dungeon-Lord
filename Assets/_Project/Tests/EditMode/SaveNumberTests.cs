@@ -316,6 +316,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 Core/GameRoot.ForegroundSmoke.cs 5
 Core/GameRoot.Native.cs 1
 Core/H2PlayerQualification.cs 3
+Core/NativePreviewCrashCheck.cs 1
 Core/NativePreviewSpeedCheck.cs 1
 Economy/CanonicalOfflinePassiveManaService.cs 1
 Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs 2
@@ -348,6 +349,7 @@ Gameplay/RunSimulation/RunSimulationService.cs 3
 Gameplay/RunSimulation/RunStartCapture.cs 4
 Services/SaveService.cs 4
 UI/ProductionDungeonController.cs 2
+UI/ProductionDungeonNative.cs 1
 UI/ProductionDungeonNativePlacing.cs 2
 UI/ProductionDungeonNativeTrouble.cs 1
 ";
