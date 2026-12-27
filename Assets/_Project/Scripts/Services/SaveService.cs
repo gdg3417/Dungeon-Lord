@@ -876,6 +876,7 @@ namespace DungeonBuilder.M0
             };
             json = JsonUtility.ToJson(root, true);
 
+            RefuseInNativePlay();
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(SavePath) ?? Application.persistentDataPath);
@@ -948,7 +949,7 @@ namespace DungeonBuilder.M0
             return result;
         }
 
-        public FloorLifecyclePreview PreviewFloorLifecycle(SaveData current, FloorLifecycleAction action, string floorId) =>
+        public FloorLifecyclePreview PreviewFloorLifecycle(SaveData current, FloorLifecycleAction action, string floorId) => NativePlay ? null :
             CreateWriteAuthority().PreviewFloorLifecycle(_canonicalSession, current, action, floorId);
 
         public DetachedCanonicalWriteResult CommitFloorLifecycle(SaveData current, FloorLifecycleAction action, string floorId,
@@ -1134,8 +1135,16 @@ namespace DungeonBuilder.M0
         private LootConfig _runLoot;
         public void ConfigureRunLoot(LootConfig value) { _runLoot = value; FloorPreviewConfigurationVersion++; }
 
+        // The last lock, at every place where this service touches a file: whatever way leads there, it never writes, moves or
+        // deletes anything while the native dungeon owns the save.
+        private void RefuseInNativePlay()
+        {
+            if (NativePlay) throw new InvalidOperationException(RecoveryEpisode.Invalid);
+        }
+
         private DetachedCanonicalWriteAuthority CreateWriteAuthority()
         {
+            RefuseInNativePlay();
             var writer = new DetachedCanonicalWriteAuthority(_production, _compatibility,
                 _legacyGameplayConfiguration,
                 _validationContext, _limits, _removalPolicy, _economy, _economyModifiers, _acquisition,
@@ -1308,6 +1317,7 @@ namespace DungeonBuilder.M0
 
         private void ArchiveCorruptSave()
         {
+            RefuseInNativePlay();
             try
             {
                 if (!File.Exists(SavePath))
@@ -1333,6 +1343,7 @@ namespace DungeonBuilder.M0
 
         private void ReplaceFile(string tempPath, string finalPath)
         {
+            RefuseInNativePlay();
             if (File.Exists(finalPath))
             {
                 File.Delete(finalPath);
@@ -1342,6 +1353,7 @@ namespace DungeonBuilder.M0
 
         private void MaintainBackups()
         {
+            RefuseInNativePlay();
             int keep = _saveConfig != null ? Mathf.Max(0, _saveConfig.keepBackups) : 0;
             if (keep <= 0)
             {

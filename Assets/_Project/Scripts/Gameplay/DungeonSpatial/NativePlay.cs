@@ -12,7 +12,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     /// </summary>
     internal sealed class NativePlay : IDisposable
     {
-        // The normal game. These two names protect the player's real save, so they are not tuning.
+        // The normal game, and the save of the system before this one. These two names protect the player's real folder and the
+        // old save in it, so they are not tuning.
         internal const string NormalProduct = "Dungeon Lord", NormalSaveFile = "save_primary.json";
         internal const string NotAllowedReason = "native.play.not_allowed";
         internal const string NotOpenedReason = "native.play.not_opened";
@@ -37,7 +38,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal SimulationClock Clock;
             /// <summary>The mana of a new dungeon. Without a value it is the one of the shared price file.</summary>
             internal double? StartingMana;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
             /// <summary>The test unlock: permits that a new dungeon has from the start. A release build does not contain it.</summary>
             internal string[] UnlockedResearch;
 #endif
@@ -83,14 +84,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string SavePath { get; }
         internal bool IsClosed => closed;
 
+        /// <summary>The old save is never opened, by nobody. The real folder of the player belongs to the game alone: not to the
+        /// Editor, a preview or an automatic run.</summary>
         internal static bool IsAllowed(string product, string savePath)
         {
+            string file = Path.GetFileName(savePath);
+            if (string.IsNullOrWhiteSpace(product) || !NativePreviewSettings.IsFileName(file) ||
+                string.Equals(file, NormalSaveFile, StringComparison.OrdinalIgnoreCase)) return false;
+            bool real = string.Equals(product.Trim(), NormalProduct, StringComparison.OrdinalIgnoreCase);
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
-            return !string.IsNullOrWhiteSpace(product) && !string.Equals(product.Trim(), NormalProduct, StringComparison.OrdinalIgnoreCase) &&
-                NativePreviewSettings.IsFileName(Path.GetFileName(savePath)) &&
-                !string.Equals(Path.GetFileName(savePath), NormalSaveFile, StringComparison.OrdinalIgnoreCase);
+            return !real;
 #else
-            return false;
+            return !real || !UnityEngine.Application.isBatchMode;
 #endif
         }
 
@@ -127,7 +132,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (isNew)
                 {
                     var initial = new SaveData();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
                     if (setup.UnlockedResearch?.Length > 0)
                         initial.completedResearch = new CompletedResearchState { ProjectIds = (string[])setup.UnlockedResearch.Clone() };
 #endif

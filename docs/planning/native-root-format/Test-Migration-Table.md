@@ -2,7 +2,7 @@
 
 Owner correction 2 of 2026-12-23: before step 13 every test that depends on the old save system or the old screens is listed here as still valid, moved, or replaced by a named test. No test is deleted or skipped silently. This file grew with steps 3, 5, 7, 8 and 9. **Complete since step 11:** the last part lists every file.
 
-Until the switch-over (step 13) the normal game keeps the old system, so every old test below still runs and stays valid.
+**Since the switch-over (step 13, 2026-12-27) the game only starts the native dungeon.** No old test was deleted or skipped for it. Tests with their own product name (`... B3B2 Smoke ...`) can still start the system before it in the Editor and in development test programs, so groups C to H below still run until the old code is deleted. They then prove nothing about the game that a player starts. That is what the native tests are for. A release build does not contain the old start.
 
 New tests of step 3:
 
@@ -98,7 +98,7 @@ Made from the code by a script, then sorted by hand. It covers every test file t
 | G. Detailed replay | 3 | 33 | Goes. The owner approved on 2026-12-22 that native play has no detailed replay |
 | H. Buttons of the older developer screen | 4 | 29 | Go with these buttons |
 
-**No test is deleted or skipped before the switch-over.** At the switch-over the normal game no longer starts with an old save. From then on only group F can no longer run as it is. Every other group still runs.
+**No test is deleted or skipped before the switch-over.** The plan expected that group F can no longer run after it. **It can:** see the first paragraph of this file. So the replacement of each test was checked while the old test still ran.
 
 ### F. The screen tests, one by one
 
@@ -299,6 +299,15 @@ The official runner starts most of them under a second name in `PhaseSevenA4Prod
 
 `FineCodecInventoryTests` (1), `FineRootLimitDerivationTests` (1), `FineRootRecordsTests` (15), `FineRuntimeCodecTests` (8), `H1F4RecoveryIntegrationTests.ConcurrentSaves` (2), `H1F4RecoveryIntegrationTests.ExactRuntime` (6), `H1F4RecoveryIntegrationTests.FolderSet` (10), `H1F4RecoveryIntegrationTests.NativePlay` (6), `H1F4RecoveryIntegrationTests.NativePreview` (6), `H1F4RecoveryIntegrationTests.OccupiedBuilding` (7), `H1F4RecoveryIntegrationTests.Progress` (8), `H1F4RecoveryIntegrationTests.SaveCopies` (7), `H1F4RecoveryIntegrationTests.StoredItems` (5), `H1F4RecoveryIntegrationTests.SyntheticFloors` (2), `H1F4RecoveryIntegrationTests.TimeAway` (14), `H1F4RecoveryIntegrationTests.TimedSaves` (21), `H1F4RecoveryIntegrationTests.ZZCompare` (1), `NativePreviewSceneTests` (22), `NativeTouchSceneTests` (3), `SaveNumberTests` (12).
 
+### New tests of the switch-over (step 13)
+
+| Test | What it proves |
+| --- | --- |
+| `NothingReachesTheOldSaveOrTheOldClock` | In a played, paused native dungeon every method of the old save service and of the game is called (277). An old save with its side files lies beside it and is locked for everybody. Not one byte changes, no save is opened by the old service, and the old clock never exists |
+| `EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown` | Every place in the code that writes a file or makes the old clock is known, and each one in the old service is locked in native play |
+| `TheGameOnlyStartsTheNativeDungeonWithANewSave` | The names, the refusals, no old start and no test unlock in a release build. It replaces `NativeStartIsOnlyPossibleInThePreview`, whose rule the switch-over ended |
+| `TheNormalGameHasOneFloorAndNoSideBranches` | Without the test unlock: 300 mana, one floor, and a second one is refused on the screen and past it |
+
 ### Developer tools (plan row P28)
 
 | Tool of the older screen | In native play |
@@ -309,7 +318,7 @@ The official runner starts most of them under a second name in `PhaseSevenA4Prod
 | Finish research | Not on the screen |
 | Reset the save | "New dungeon", with a question first |
 
-These buttons exist only in development builds of the current game. On a native save the older screen only shows text (`BootstrapOverlay.ShowsTextOnly`), so all of them are hidden.
+These buttons exist only in development builds. On a native save the older screen only shows text (`BootstrapOverlay.ShowsTextOnly`), so all of them are hidden.
 
 ## Limits of the general screen test (K8)
 
@@ -324,7 +333,7 @@ Every row above that names the test has these limits:
 | Very low screen (1024x600) with large letters: no map and no list of floors | New screen |
 | Small letters are not checked, only normal and large ones | Small letters only need less room |
 | Texts a third longer than English: on 11 combinations of size and screen (named in the test, `NoRoomForLongerTexts`) a button is partly outside or something lies on it: the map and the list of floors on wide screens, a new room on an upright tablet, monsters and rooms on an upright phone with large letters | There is no translation yet. The test still visits these places, prints what it finds and fails for any other place. New screen |
-| Not noticed at all: text that is cut off or lies on other text, and a map that gets too small | Needs a person or a picture comparison. New screen |
+| Not noticed at all: text that is cut off or lies on other text, and a map that gets too small. Since step 13 the test does notice text that is too dark to read | Needs a person or a picture comparison. New screen |
 
 **For the new screen: a test now would be wasted.** The old tests looked at these on several sizes, and no native test does. What they do is tested, only their look on every size is not:
 

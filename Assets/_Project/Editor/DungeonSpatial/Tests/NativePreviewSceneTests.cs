@@ -51,7 +51,7 @@ namespace DungeonBuilder.M0.Tests
         private ProductionDungeonController controller;
         private bool expectSave;
         private double? startingMana;
-        private bool longerTexts;
+        private bool longerTexts, normalGame;
 
         private GameRoot Root => GameRoot.Instance;
         private FineLiveDungeon Live => Root.Native.Live;
@@ -69,7 +69,7 @@ namespace DungeonBuilder.M0.Tests
                 yield return new EnterPlayMode();
             }
             filename = "phase7a4-scene-" + Guid.NewGuid().ToString("N") + ".json";
-            expectSave = true; startingMana = null; longerTexts = false;
+            expectSave = true; startingMana = null; longerTexts = normalGame = false;
         }
 
         [UnityTearDown]
@@ -85,7 +85,8 @@ namespace DungeonBuilder.M0.Tests
         private void Isolate(Scene scene, LoadSceneMode mode)
         {
             var value = JsonUtility.FromJson<BuildConfig>(Root.buildConfigJson.text);
-            value.save.fileName = filename;
+            value.save.fileName = value.save.nativeFileName = filename;
+            if (normalGame) Root.nativePreviewJson = null; // Without the unlock for tests.
             config = new TextAsset(JsonUtility.ToJson(value));
             Root.buildConfigJson = config;
             if (startingMana.HasValue)

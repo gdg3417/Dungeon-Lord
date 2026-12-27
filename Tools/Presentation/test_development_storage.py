@@ -255,12 +255,20 @@ class RetirementTests(unittest.TestCase):
         self.assertTrue(save.path.exists() and save.store.exists())
 
     def test_owner_save_folder_set_is_always_protected(self):
+        self.assert_owner_save_protected('save_primary.json')
+
+    def test_native_owner_save_folder_set_is_always_protected(self):
+        settings = json.loads((Path(storage.__file__).parents[2] / 'Assets/_Project/Data/Bootstrap/build_config.json').read_text(encoding='utf-8-sig'))
+        self.assertEqual(set(storage.OWNER_SAVES), {settings['save']['fileName'], settings['save']['nativeFileName']})
+        self.assert_owner_save_protected('dungeon_save.json')
+
+    def assert_owner_save_protected(self, name):
         save = self.native_save()
         for path in sorted(save.path.parent.iterdir()):
-            path.rename(path.with_name(path.name.replace('save.json', 'save_primary.json')))
-        store = save.path.with_name('save_primary.json.fine-records')
+            path.rename(path.with_name(path.name.replace('save.json', name)))
+        store = save.path.with_name(name + '.fine-records')
         self.assert_refused('protected-material-path')
-        for part in (store, next(store.iterdir()), save.path.with_name('save_primary.json.fine-input.receipt')):
+        for part in (store, next(store.iterdir()), save.path.with_name(name + '.fine-input.receipt')):
             self.assert_refused('protected-material-path', part)
         self.entry['path'] = str(self.cache)
         for path in save.path.parent.iterdir():

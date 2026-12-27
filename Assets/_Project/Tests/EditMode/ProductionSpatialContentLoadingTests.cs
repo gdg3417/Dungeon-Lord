@@ -651,7 +651,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["AdoptFineForeground|Assets/_Project/Scripts/Services/TimeService.Foreground.cs"] = 1,
                 ["NativePlay.Open|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 1,
                 ["FineRoomEditor|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
-                ["BeginNativePlay|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 1,
+                ["BeginNativePlay|Assets/_Project/Scripts/Core/GameRoot.cs"] = 1,
                 ["BeginNativePlay|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineAcceptedInputReceipt.cs"] = 1,
@@ -709,66 +709,114 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Does.Not.Match(@"\bCreateFinePrecise\b|\bOpenFineBootstrap\b|\bBindFineNative\b"));
         }
 
-        // Owner decision 2026-12-23: step 3 of activation PR 2 adds the native preview, and the normal game stays unable to
-        // start a native dungeon until the switch-over is approved.
+        // Step 13 of activation PR 2, the switch-over: the game only starts the native dungeon, with a new save file, and the save
+        // of the system before it is never opened (owner decision D3).
         [Test]
-        public void NativeStartIsOnlyPossibleInThePreview()
+        public void TheGameOnlyStartsTheNativeDungeonWithANewSave()
         {
-            // Neither the product nor the save file of the normal game is ever accepted, however they are written.
             string folder = Path.Combine(Path.GetTempPath(), "native-start-names");
-            Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, "preview_save.json")), Is.True);
+            var configured = JsonUtility.FromJson<BuildConfig>(File.ReadAllText("Assets/_Project/Data/Bootstrap/build_config.json")).save;
+            Assert.That(configured.fileName, Is.EqualTo(NativePlay.NormalSaveFile), "The old save keeps its name.");
+            Assert.That(configured.nativeFileName, Is.EqualTo("dungeon_save.json"));
+            Assert.That(configured.endAfterSavedSeconds, Is.InRange(1, 60));
+            // No side file of one save can be taken for one of the other.
+            foreach (var (one, other) in new[] { (configured.fileName, configured.nativeFileName), (configured.nativeFileName, configured.fileName) })
+                Assert.That(one.StartsWith(Path.GetFileNameWithoutExtension(other), StringComparison.OrdinalIgnoreCase), Is.False);
+
+            // The old save is refused for every program. The Editor, and so every test, is refused in the player's folder.
+            Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, configured.nativeFileName)), Is.True);
             foreach (string product in new[] { "Dungeon Lord", "dungeon lord", " Dungeon Lord ", "", null })
-                Assert.That(NativePlay.IsAllowed(product, Path.Combine(folder, "preview_save.json")), Is.False, product);
-            foreach (string file in new[] { "save_primary.json", "SAVE_PRIMARY.JSON", "save_primary", "", "preview_save.txt" })
+                Assert.That(NativePlay.IsAllowed(product, Path.Combine(folder, configured.nativeFileName)), Is.False, product);
+            foreach (string file in new[] { "save_primary.json", "SAVE_PRIMARY.JSON", "save_primary", "", "dungeon_save.txt" })
                 Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, file)), Is.False, file);
-            var normal = JsonUtility.FromJson<BuildConfig>(File.ReadAllText("Assets/_Project/Data/Bootstrap/build_config.json"));
-            Assert.That(normal.save.fileName, Is.EqualTo(NativePlay.NormalSaveFile));
             // Isolated test runs replace the product name with their own, which always starts with this.
             StringAssert.IsMatch("(?m)^  productName: " + NativePlay.NormalProduct + "( B3B2 Smoke .+)?\r?$",
                 File.ReadAllText("ProjectSettings/ProjectSettings.asset"));
             var preview = NativePreviewSettings.Load(AssetDatabase.LoadAssetAtPath<TextAsset>(NativePreviewSettings.ProductionPath));
             Assert.That(preview, Is.Not.Null);
-            Assert.That(NativePlay.IsAllowed(preview.ProductName, Path.Combine(folder, preview.SaveFileName)), Is.True);
-            Assert.That(NativePlay.IsAllowed(preview.ProductName, Path.Combine(folder, preview.SpeedCheck.SaveFileName)), Is.True);
+            foreach (string file in new[] { preview.SaveFileName, preview.SpeedCheck.SaveFileName, preview.CrashCheck.SaveFileName })
+                Assert.That(NativePlay.IsAllowed(preview.ProductName, Path.Combine(folder, file)), Is.True, file);
 
-            // Outside the Editor only the preview symbol compiles a way in, and only the preview build sets that symbol.
-            const string symbol = "DUNGEON_LORD_NATIVE_PREVIEW";
-            string entry = File.ReadAllText("Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs").Replace("\r\n", "\n");
-            StringAssert.Contains("#if UNITY_EDITOR || " + symbol + "\n            return !string.IsNullOrWhiteSpace(product)", entry);
-            StringAssert.Contains("#else\n            return false;\n#endif", entry);
-            string start = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.Native.cs").Replace("\r\n", "\n");
-            StringAssert.Contains("private bool StartsNative =>\n#if " + symbol + "\n            true;\n#elif UNITY_EDITOR\n" +
-                "            editorNativeRequested;\n#else\n            false;\n#endif", start);
+            const string symbol = "DUNGEON_LORD_NATIVE_PREVIEW", developer = "UNITY_EDITOR || DEVELOPMENT_BUILD";
             Assert.That(File.ReadAllText("ProjectSettings/ProjectSettings.asset"), Does.Not.Contain(symbol));
+            string entry = File.ReadAllText("Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs").Replace("\r\n", "\n");
+            string start = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.Native.cs").Replace("\r\n", "\n");
+            string root = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.cs").Replace("\r\n", "\n");
 
-            // The test unlock (owner decision 2026-12-23): every line of play that uses it is left out of a release build.
-            const string testBuilds = "#if UNITY_EDITOR || DEVELOPMENT_BUILD || " + symbol + "\n";
-            int uses = 0;
-            foreach (string source in new[] { entry, start })
-            {
-                bool inTestBuild = false;
-                foreach (string line in source.Split('\n'))
-                {
-                    if (line.TrimStart().StartsWith("#if")) inTestBuild = line.Trim() + "\n" == testBuilds;
-                    else if (line.TrimStart().StartsWith("#e")) inTestBuild = false; // #else, #elif, #endif
-                    if (!line.Contains("UnlockedResearch")) continue;
-                    Assert.That(inTestBuild, Is.True, line);
-                    uses++;
-                }
-            }
-            Assert.That(uses, Is.GreaterThan(0));
+            // Only tests with their own product name still start the system before it, and never in a release build.
+            StringAssert.Contains("private bool StartsNative =>\n#if " + symbol + "\n            true;\n#elif UNITY_EDITOR\n" +
+                "            editorNativeRequested || !IsTestOfTheOldSystem;\n#elif DEVELOPMENT_BUILD\n            !IsTestOfTheOldSystem;\n" +
+                "#else\n            true;\n#endif\n", start);
+            StringAssert.Contains("private static bool IsTestOfTheOldSystem => Application.productName.Contains(\"B3B2 Smoke\");", start);
+            Assert.That(NativePlay.NormalProduct, Does.Not.Contain("B3B2 Smoke"));
+            // Every line that opens, or could open, the old save is left out of a release build.
+            Assert.That(LinesOnlyIn(root, developer, "SaveService.LoadOrCreate(", "CompleteLoadedBoot(loaded", "StartOldPlay("), Is.EqualTo(5));
+            Assert.That(Regex.Matches(string.Concat(Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
+                .Select(File.ReadAllText)), @"\bSaveService\.LoadOrCreate\s*\(").Count, Is.EqualTo(2));
+
+            // The test unlock (owner decision 2026-12-23): also not in a development build of the game, which is what the build menu makes.
+            const string testBuilds = "UNITY_EDITOR || " + symbol;
+            Assert.That(LinesOnlyIn(entry, testBuilds, "UnlockedResearch") + LinesOnlyIn(start, testBuilds, "UnlockedResearch"), Is.GreaterThan(0));
             foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => File.ReadAllText(path).Contains("UnlockedResearch")))
                 Assert.That(Path.GetFileName(file), Is.EqualTo("NativePlay.cs").Or.EqualTo("GameRoot.Native.cs").Or.EqualTo("NativePreviewSettings.cs"));
             CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
-            CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs",
-                    "Assets/_Project/Scripts/Core/GameRoot.Native.cs", "Assets/_Project/Scripts/Core/NativePreviewQuit.cs",
+            CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
                     "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
-                    .SelectMany(root => Directory.GetFiles(root, "*.*", SearchOption.AllDirectories))
+                    .SelectMany(place => Directory.GetFiles(place, "*.*", SearchOption.AllDirectories))
                     .Where(path => path.EndsWith(".cs") || path.EndsWith(".asmdef") || path.EndsWith(".rsp"))
                     .Select(path => path.Replace('\\', '/')).Where(path => !path.Contains("/Tests/"))
                     .Where(path => File.ReadAllText(path).Contains(symbol)));
+        }
+
+        // Counts the lines with one of these words and makes sure that each of them is only compiled under this condition.
+        private static int LinesOnlyIn(string source, string condition, params string[] words)
+        {
+            var open = new Stack<bool>();
+            int found = 0;
+            foreach (string line in source.Split('\n'))
+            {
+                string directive = line.Trim();
+                if (directive.StartsWith("#if", StringComparison.Ordinal)) open.Push(directive == "#if " + condition);
+                else if (directive.StartsWith("#el", StringComparison.Ordinal)) { open.Pop(); open.Push(false); }
+                else if (directive.StartsWith("#endif", StringComparison.Ordinal)) open.Pop();
+                if (!words.Any(line.Contains)) continue;
+                Assert.That(open.Contains(true), Is.True, line);
+                found++;
+            }
+            return found;
+        }
+
+        // The old writer and the old clock are still in the code until they are deleted. This shows that every place where they
+        // can begin is known, so that a new one is noticed. NativeSwitchSceneTests shows that the known ones stay closed in play.
+        [Test]
+        public void EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown()
+        {
+            var files = Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
+                .Where(path => !path.Replace('\\', '/').Contains("/BuildTools/")).ToDictionary(path => path.Replace('\\', '/'), path => File.ReadAllText(path).Replace("\r\n", "\n"));
+            string Places(string pattern) => string.Join(", ", files.Select(file => (Path.GetFileName(file.Key), Regex.Matches(file.Value, pattern).Count))
+                .Where(item => item.Count > 0).OrderBy(item => item.Item1, StringComparer.Ordinal).Select(item => item.Item1 + " " + item.Count));
+            Assert.That(Places(@"\bnew TimeService\s*\("), Is.EqualTo("GameRoot.Recovery.cs 4, GameRoot.cs 3"));
+            string recovery = files.Single(file => file.Key.EndsWith("/GameRoot.Recovery.cs", StringComparison.Ordinal)).Value;
+            Assert.That(recovery.IndexOf("SaveService.ConfigureRecovery(inputs, null);\n                    recoveryRuntimeInputs = inputs;\n                    return true;", StringComparison.Ordinal),
+                Is.GreaterThan(0).And.LessThan(recovery.IndexOf("new TimeService(", StringComparison.Ordinal)), "Native play returns before the old clock is made.");
+            StringAssert.Contains("private set => _timeService = value == null || !IsNativePlay ? value : throw", files.Single(file => file.Key.EndsWith("/GameRoot.cs", StringComparison.Ordinal)).Value);
+            Assert.That(Places(@"\b_timeService = "), Is.EqualTo("GameRoot.cs 1"), "The clock is only set through this lock.");
+            Assert.That(Places(@"(?<!\.)\bnew DetachedCanonicalWriteAuthority\s*\((?!\s*\))"), Does.Contain("SaveService.cs 1"));
+            string service = files.Single(file => file.Key.EndsWith("/SaveService.cs", StringComparison.Ordinal)).Value;
+            foreach (string method in new[] { "CreateWriteAuthority()", "ReplaceFile(string tempPath, string finalPath)", "MaintainBackups()", "ArchiveCorruptSave()" })
+                StringAssert.Contains(method + "\n        {\n            RefuseInNativePlay();\n", service);
+            // The service writes files itself only in these methods. The way into each of them is closed first of all.
+            foreach (string method in new[] { "public SaveData LoadOrCreate(", "public SaveData RepairNarrowHallToBasicAndRetry(", "public bool DeleteSave(" })
+            {
+                string body = service.Substring(service.IndexOf(method, StringComparison.Ordinal), 500);
+                Assert.That(body.IndexOf("if (NativePlay)", StringComparison.Ordinal), Is.InRange(1, 330), method);
+            }
+            StringAssert.Contains("public bool Save(SaveData data, SaveReason reason)\n        {\n            if (!PrepareForegroundAction(ref data)) return false;", service);
+            // Every file that is written without the shared file system, which only the native store and the authority above use.
+            Assert.That(Places(@"\bFile\.(Write|Delete|Move|Copy|Replace|Create|Append)\w*\s*\("), Is.EqualTo(
+                "DetachedSpatialMigrationTransaction.cs 3, H2PlayerQualification.cs 1, NativePreviewCrashCheck.cs 1, NativePreviewSpeedCheck.cs 1, SaveService.cs 9, WindowsSpatialMigrationFileSystem.cs 1"));
         }
 
         [Test]

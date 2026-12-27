@@ -1384,7 +1384,12 @@ namespace DungeonBuilder.M0
     public class SaveConfig
     {
         public string slot;
+        /// <summary>The save of the system before the native one. The game never opens it any more (owner decision D3).</summary>
         public string fileName;
+        /// <summary>The save of the native dungeon, and so the save of the game.</summary>
+        public string nativeFileName;
+        /// <summary>How long the program may still need to go away after everything is saved, before Windows ends it.</summary>
+        public double endAfterSavedSeconds;
         public bool useAtomicWrites;
         public int keepBackups;
     }

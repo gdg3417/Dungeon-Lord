@@ -1,26 +1,30 @@
-#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
 using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
 namespace DungeonBuilder.M0
 {
-    /// <summary>Ends the preview one frame after it was asked to close. A click on the window's X arrives while Windows
+    /// <summary>Ends the game one frame after it was asked to close. A click on the window's X arrives while Windows
     /// still handles that click. When Unity quits at that moment, its last message is lost: the window goes away, but the
     /// program waits forever. Seen in Preview 1 with Unity 6000.3.2f1, after everything had been saved.</summary>
-    internal sealed class NativePreviewQuit : MonoBehaviour
+    internal sealed class NativeQuit : MonoBehaviour
     {
         private static bool asked, now;
+#if !UNITY_EDITOR
+        private static bool begun;
+#endif
         private static int code;
 
-#if !UNITY_EDITOR
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void Begin()
+        /// <summary>From the first moment of the game, so that a start that fails also ends well. Never in the Editor.</summary>
+        internal static void Begin()
         {
+#if !UNITY_EDITOR
+            if (begun) return;
+            begun = true;
             Application.wantsToQuit += Allow;
-            DontDestroyOnLoad(new GameObject(nameof(NativePreviewQuit), typeof(NativePreviewQuit)));
-        }
+            DontDestroyOnLoad(new GameObject(nameof(NativeQuit), typeof(NativeQuit)));
 #endif
+        }
 
         /// <summary>Ends the program with a result, for the speed check.</summary>
         internal static void End(int result) { code = result; Application.Quit(result); }
@@ -66,4 +70,3 @@ namespace DungeonBuilder.M0
         }
     }
 }
-#endif

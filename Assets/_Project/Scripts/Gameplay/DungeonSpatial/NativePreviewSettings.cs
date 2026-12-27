@@ -46,7 +46,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public string Schema;
             public int SchemaVersion;
             public string ProductName, SaveFileName;
-            public double EndAfterSavedSeconds;
             public string[] UnlockedResearch;
             public SpeedCheckSettings SpeedCheck;
             public CrashCheckSettings CrashCheck;
@@ -56,8 +55,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal CrashCheckSettings CrashCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
-        /// <summary>How long the program may still need to go away after everything is saved, before Windows ends it.</summary>
-        internal double EndAfterSavedSeconds { get; private set; }
         /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
         /// only: a release build does not contain the code that uses it.</summary>
         internal string[] UnlockedResearch { get; private set; }
@@ -69,13 +66,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch (ArgumentException) { record = null; }
             if (record == null || record.Schema != "native_preview" || record.SchemaVersion != 1 ||
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
-                !(record.EndAfterSavedSeconds >= 1 && record.EndAfterSavedSeconds <= 60) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName ||
                 record.CrashCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName }.Contains(record.CrashCheck.SaveFileName)) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                EndAfterSavedSeconds = record.EndAfterSavedSeconds, UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck,
+                UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck,
                 CrashCheck = record.CrashCheck };
         }
 

@@ -83,6 +83,12 @@ namespace DungeonBuilder.M0
                 ConfigureCanonicalPassiveMana(inputs.Passive, inputs.Economy, SaveSpatialMigrationLimits.Canonical.Spatial,
                     inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.activeSaveIntervalSeconds);
                 _offlineHeatConfiguration = inputs.Configuration;
+                if (StartsNative) {
+                    // The dungeon keeps its own time, so the old clock is never made.
+                    SaveService.ConfigureRecovery(inputs, null);
+                    recoveryRuntimeInputs = inputs;
+                    return true;
+                }
 #if UNITY_EDITOR
                 if (editorRecoveryClockInjected) {
                     if (!IsIsolatedSceneClockContext(Application.productName, Application.isBatchMode, editorRecoverySaveFile) ||

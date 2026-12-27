@@ -10,6 +10,8 @@
   "save": {
     "slot": "primary",
     "fileName": "save_primary.json",
+    "nativeFileName": "dungeon_save.json",
+    "endAfterSavedSeconds": 3,
     "useAtomicWrites": true,
     "keepBackups": 2
   },

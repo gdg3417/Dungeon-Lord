@@ -2,6 +2,8 @@
 
 Date: 2026-12-25. Written in step 11 of activation PR 2. "Old" means the save writer, the clock and the visits of the current game (save version 23). "Native" means the new system.
 
+**Done on 2026-12-27 (step 13):** the game no longer starts the old system. Rule 1 below is proven by `NothingReachesTheOldSaveOrTheOldClock` and `EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown`. The old start remains for its own tests, under product names with `B3B2 Smoke`, in the Editor and in development builds. It goes together with the old code, after the merge.
+
 ## The rule
 
 1. **At the switch-over (step 13)** the old writer and the old clock lose every way in. An automatic test proves it: with the native system on, no action, no timer, no pause and no closing reaches them.

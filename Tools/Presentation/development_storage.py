@@ -22,7 +22,8 @@ SAFE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}')
 SHA256 = re.compile(r'[a-f0-9]{64}')
 RESULT_ROOTS = {'TestResults', 'Builds', 'Logs', 'Temp'}
 RESERVATIONS = ('TestResults/qualification-supervisor-reservation', 'Temp/qualification-supervisor')
-OWNER_SAVE = 'save_primary.json'
+# The owner's saves: the one of the game since the native dungeon, and the one of the system before it.
+OWNER_SAVES = ('dungeon_save.json', 'save_primary.json')
 # The files beside a native save's document that make it one folder set. The rollback and candidate files of an
 # interrupted publication (.canonical-write-*) belong to the set too, but older saves also use that name.
 NATIVE_MEMBER = re.compile(r'(.+)\.(?:fine-records|fine-input\.(?:receipt|pending|prepare)|deleting|previous(?:\.receipt)?|opened-backup)', re.I)
@@ -263,7 +264,7 @@ def project_boundary(path, names=None):
 
 def owner_save(name):
     name = name.casefold()
-    return name == OWNER_SAVE or name.startswith(OWNER_SAVE + '.')
+    return any(name == save or name.startswith(save + '.') for save in OWNER_SAVES)
 
 
 def native_documents(directory, names):

@@ -7,10 +7,10 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0
 {
-    // The native preview: the same start and the same screens, but the running native dungeon owns the save.
+    // The game: the running native dungeon owns the save and the time.
     public partial class GameRoot
     {
-        [Header("Native preview (never used by the normal game)")]
+        [Header("Native dungeon. The first one is only used by the preview and by tests")]
         public TextAsset nativePreviewJson;
         public TextAsset fineGeometryManifestJson;
         public TextAsset fineFirstRoomJson;
@@ -34,13 +34,20 @@ namespace DungeonBuilder.M0
             editorNativeRequested = true;
         }
 #endif
+        // The game always plays the native dungeon. Until the code of the system before it is deleted, its own tests and test
+        // programs still start that one, only under their own product names. A release build does not contain that start.
         private bool StartsNative =>
 #if DUNGEON_LORD_NATIVE_PREVIEW
             true;
 #elif UNITY_EDITOR
-            editorNativeRequested;
+            editorNativeRequested || !IsTestOfTheOldSystem;
+#elif DEVELOPMENT_BUILD
+            !IsTestOfTheOldSystem;
 #else
-            false;
+            true;
+#endif
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private static bool IsTestOfTheOldSystem => Application.productName.Contains("B3B2 Smoke");
 #endif
 
 #if DUNGEON_LORD_NATIVE_PREVIEW
@@ -48,21 +55,20 @@ namespace DungeonBuilder.M0
         private static bool RunsCrashCheck => Environment.GetCommandLineArgs().Contains(NativePreviewCrashCheck.Argument);
 #endif
 
-        // The save file of the normal game is never even named in native play.
-        private bool TryNativeSaveConfig(SaveConfig normal, out SaveConfig native)
+        // The old save file is never even named here: from now on the save service only knows the new one.
+        private bool TryNativeSaveConfig(SaveConfig configured, out SaveConfig native)
         {
             native = null;
-            string file, product;
+            string file = configured?.nativeFileName;
 #if DUNGEON_LORD_NATIVE_PREVIEW
             var preview = NativePreviewSettings.Load(nativePreviewJson);
-            file = RunsSpeedCheck ? preview?.SpeedCheck.SaveFileName : RunsCrashCheck ? preview?.CrashCheck.SaveFileName : preview?.SaveFileName; product = preview?.ProductName;
-#else
-            file = normal?.fileName; product = Application.productName;
+            if (preview?.ProductName != Application.productName) return false;
+            file = RunsSpeedCheck ? preview.SpeedCheck.SaveFileName : RunsCrashCheck ? preview.CrashCheck.SaveFileName : preview.SaveFileName;
 #endif
-            if (file == null || product != Application.productName ||
-                !NativePlay.IsAllowed(product, System.IO.Path.Combine(Application.persistentDataPath, file))) return false;
-            native = normal == null ? new SaveConfig() : JsonUtility.FromJson<SaveConfig>(JsonUtility.ToJson(normal));
-            native.fileName = file;
+            if (file == null || !NativePlay.IsAllowed(Application.productName, System.IO.Path.Combine(Application.persistentDataPath, file)) ||
+                !(configured?.endAfterSavedSeconds >= 1 && configured.endAfterSavedSeconds <= 60)) return false;
+            native = JsonUtility.FromJson<SaveConfig>(JsonUtility.ToJson(configured));
+            native.fileName = native.nativeFileName = file;
             return true;
         }
 
@@ -85,14 +91,8 @@ namespace DungeonBuilder.M0
         private bool StartNativePlay(ContentAcquisitionEconomySnapshot acquisition, StructuralContentRemovalPolicySnapshot removalPolicy,
             TextAsset floorProfiles)
         {
-            // This start owns no foreground clock: the dungeon keeps its own time.
-            TimeService = null;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            qualificationObservationOwner = null; qualificationClockControl = null;
-#endif
             try
             {
-                SaveService.BeginNativePlay();
                 SaveService.NativeBuilding = () => Native == null ? null : Native.Building(NativePicture);
                 var rules = recoveryRuntimeInputs.Bootstrap;
                 ITimeSource utc = new SystemTimeSource();
@@ -100,8 +100,6 @@ namespace DungeonBuilder.M0
 #if UNITY_EDITOR
                 if (editorRecoveryClockInjected) { utc = editorRecoveryUtc; monotonic = editorRecoveryMonotonic; }
 #endif
-                var preview = NativePreviewSettings.Load(nativePreviewJson) ??
-                    throw new System.IO.InvalidDataException(NativePreviewSettings.InvalidReason);
                 var storeLimits = FineStoreLimitsLoader.Load(fineStoreLimitsJson?.bytes).Limits;
                 var firstRoom = FineFirstRoom.Load(fineFirstRoomJson?.bytes, out double startingMana);
                 nativeSetup = new NativePlay.Setup {
@@ -113,8 +111,8 @@ namespace DungeonBuilder.M0
                     FloorLayouts = FineFloorLayouts.Load(fineFloorLayoutsJson?.bytes),
                     StoreLimits = storeLimits,
                     StartingMana = startingMana,
-#if UNITY_EDITOR || DEVELOPMENT_BUILD || DUNGEON_LORD_NATIVE_PREVIEW
-                    UnlockedResearch = preview.UnlockedResearch,
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+                    UnlockedResearch = NativePreviewSettings.Load(nativePreviewJson)?.UnlockedResearch,
 #endif
                     Saves = TimedSaveSettingsLoader.Load(timedSaveJson?.bytes).Settings,
                     Clock = new SimulationClock(rules.tickSeconds, rules.timeRules.detectClockSkewSeconds, utc, monotonic)
@@ -156,7 +154,7 @@ namespace DungeonBuilder.M0
                 PublishCanonicalRuntime(Save);
                 foregroundApplicationFocused = Application.isFocused || Application.isBatchMode;
                 ApplyNativePause();
-                Logger.Info("Native preview started.");
+                Logger.Info("Native dungeon started.");
 #if DUNGEON_LORD_NATIVE_PREVIEW
                 if (RunsSpeedCheck) gameObject.AddComponent<NativePreviewSpeedCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).SpeedCheck);
                 if (RunsCrashCheck) gameObject.AddComponent<NativePreviewCrashCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).CrashCheck);
@@ -324,11 +322,8 @@ namespace DungeonBuilder.M0
         private void QuitNativePlay()
         {
             bool saved = CloseNativePlay(save: true);
-#if DUNGEON_LORD_NATIVE_PREVIEW
             // Never while a save may still be under way that the player does not know about.
-            var preview = saved || nativeEndsUnsaved ? NativePreviewSettings.Load(nativePreviewJson) : null;
-            if (preview != null) NativePreviewQuit.EndWithin(preview.EndAfterSavedSeconds);
-#endif
+            if (saved || nativeEndsUnsaved) NativeQuit.EndWithin(Content.BuildConfig.save.endAfterSavedSeconds);
         }
 
         private void OnDestroy() => CloseNativePlay(save: true);

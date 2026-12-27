@@ -259,7 +259,7 @@ This PR does not connect the native system to the game (owner decision, 2026-12-
 | The supervisor's evidence copies the whole save set | Rev 2, 10.5 |
 | The Windows shutdown hang, and owner play testing with a forced crash. F12 was to be decided there | Changed by the owner on 2026-12-27: this play test is skipped, the forced crashes are done by the developer, and F12 is accepted for now |
 
-**Progress after step 3 (2026-12-23), native preview only.** The normal game still cannot start native play (`NativeStartIsOnlyPossibleInThePreview`). A row is finished only when it holds for all of section 11, so this list names what works so far.
+**Progress after step 3 (2026-12-23), native preview only.** At that time the normal game could not start native play. Since step 13 it only starts native play. A row is finished only when it holds for all of section 11, so this list names what works so far.
 
 | Item | Works in the preview | Still open |
 | --- | --- | --- |
@@ -520,7 +520,7 @@ The logic is in `AutomaticRoomPlacement`, `FineDraftActions` and `FineRoomEditor
 | Limits for the largest visit result, and every size of the calculation measured or calculated again | Done, `fc2217aa`. The largest dungeon is a test |
 | Editor against the Windows build after 600 seconds | The same bytes in every file: a copy of the owner's dungeon (49 files) and both floors full (48 files). Each program opens the save of the other |
 | Measurements on Preview 3b | Done for a new dungeon, the owner's dungeon and both floors full. The owner approved the proposed limits on 2026-12-25 with one change (memory growth). They became an automatic check in step 11 |
-| The program ends after a click on the X and after Alt+F4 | Done, `1ae8f98d`. Before it, 1 of 70 clicks on the X still left the program waiting. Now Windows ends it 3 seconds after the save is complete. 20 of 20 programs frozen on purpose and 60 of 60 normal closings went away with a complete save. The normal game gets the correction with the switch-over (step 13) |
+| The program ends after a click on the X and after Alt+F4 | Done, `1ae8f98d`. Before it, 1 of 70 clicks on the X still left the program waiting. Now Windows ends it 3 seconds after the save is complete. 20 of 20 programs frozen on purpose and 60 of 60 normal closings went away with a complete save. The normal game has it since the switch-over (step 13) |
 | Tests that only the official runner can run | Done on `fc2217aa`: 124 of 124 screen tests of the normal game and 3 of 3 others |
 
 Correction: during step 10 it was said that a player action builds and checks the complete save twice. The measurement shows one complete save for each action. Its largest part is reading the finished save back in.
@@ -577,6 +577,24 @@ Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review
 | N2. "Try again" was named when that button was missing | Fixed, `08a70e6f`. `WithoutTryAgainTheTextDoesNotNameIt` |
 | N3. A change of the window while the game closes could start another pause and another save | Fixed, `08a70e6f`. `TheWindowMayChangeWhileTheGameIsClosing`, `H1FineAPauseWhileClosingChangesNothing` |
 | Forced crashes while a building change is saved (owner, 2026-12-27) | Done. The Windows test program was ended by force 120 times, at moments spread evenly over the whole save: 88 times in the middle of writing a file. At the next start the change was completely there (41) or completely missing (79), never in between. Everything reported as saved was there (21 of 21). No mana and no item was lost or doubled: the largest difference to the expected mana was 0.018, with prices from 10 to 120. A change that was not saved was still there as a draft, a saved one was not offered again. Check: `Tools/Presentation/check_native_crashes.py`, only in the preview (`NativePreviewCrashCheck`) |
+
+| Found in the Windows check of step 13: the messages about the save could not be read | Fixed, with its own commit before the switch-over. The light text color was only set inside the game screen, and these messages stand outside of it: dark text on a dark background, contrast 1.0 to 1. That was so for a save that does not open (since step 6), for "Saving your dungeon" and for the question after a failed last save (since step 11b). The tests looked at the words and the buttons, not at the color. Now `CheckScreen` measures the contrast of every text on every screen at every size (at least 4.5 to 1, as in the web rules for readable text). It failed 84 times before the correction |
+| The review before saving said that a floor can only be changed while no adventurers are inside. Since step 8 that is not true | Corrected: "Adventurers who are inside still see the floor as it was." |
+
+### Step 13, the switch-over (2026-12-27)
+
+| Point of the plan | State |
+| --- | --- |
+| The normal game uses only the new system, with the new save name `dungeon_save.json` | Done. `TheGameOnlyStartsTheNativeDungeonWithANewSave`. The old start does not exist in a release build |
+| The old save is never opened for writing, moved or changed | Done. `NothingReachesTheOldSaveOrTheOldClock`: the old save is locked for everybody while 277 methods are called, and no byte changes. In the Windows program an old save of version 23 lay in the same folder during every check below and kept every byte and its time |
+| No action, timer, pause or closing reaches the old writer or the old clock | Done. The same test, and `EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown`. The old service refuses in native play (`RefuseInNativePlay`), the old clock cannot be made |
+| 300 starting mana, the message during the last save, the question after a failed last save, the certain end of the program | Done, taken over from the preview. The time until Windows ends the program is now in `build_config.json` |
+| One floor and no side branches until the Architecture milestone | Done. `TheNormalGameHasOneFloorAndNoSideBranches`. The test unlock is only in the Editor and in previews, not in any normal build |
+| The cleanup tool protects the new save of the owner too | Done. `test_native_owner_save_folder_set_is_always_protected` |
+
+**Check in a Windows program** (the normal game, built as "Dungeon Lord Switch Test", never with the real name): new start with 300 mana, first room, second floor locked, closing with the X (0.4 to 0.5 seconds, 8 times), reopening, 10 forced ends while it starts and plays, "Start a new dungeon", a dungeon of other rules (every file kept, compared by content), a damaged save (offers the older copy, changes nothing before the choice), a last save that Windows refuses (question, then "Try again" saved and closed).
+
+**What stays on purpose:** the preview form of the build with the test unlock, the speed check and the crash check, because step 14 and later previews need it. The plan said that it goes in step 13. The old start stays for its own tests only (product names with `B3B2 Smoke`, Editor and development builds), so that no old test had to be deleted or skipped. It goes with the old code after the merge.
 
 **Limits of the forced crash check:** it ends the program, not Windows. A power cut can also lose what Windows has not yet written to the disk. That cannot be tested on this PC without cutting its power. The save asks Windows to write each file through before the next step.
 

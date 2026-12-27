@@ -52,7 +52,13 @@ namespace DungeonBuilder.M0
         public SimpleLogger Logger { get; private set; }
         public ContentService Content { get; private set; }
         public SaveService SaveService { get; private set; }
-        public TimeService TimeService { get; private set; }
+        /// <summary>The clock of the system before the native dungeon. In native play nobody can make one.</summary>
+        public TimeService TimeService
+        {
+            get => _timeService;
+            private set => _timeService = value == null || !IsNativePlay ? value : throw new InvalidOperationException(RecoveryEpisode.Invalid);
+        }
+        private TimeService _timeService;
         public ITelemetryService Telemetry { get; private set; }
         public IKpiService Kpi { get; private set; }
         public SaveData Save { get; private set; }
@@ -285,6 +291,7 @@ namespace DungeonBuilder.M0
 
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            if (StartsNative) NativeQuit.Begin();
 
             Logger = new SimpleLogger(includeTimestamps: true);
             Content = new ContentService();
@@ -591,6 +598,8 @@ namespace DungeonBuilder.M0
                 return false;
             }
             SaveService = new SaveService(Logger, saveConfig);
+            // From here on nothing in the old save service writes, reads or deletes a save.
+            if (StartsNative) SaveService.BeginNativePlay();
             SaveService.ConfigureCanonical(SaveSpatialMigrationLimits, Content.ProductionSpatialContent,
                 Content.SpatialLayoutCompatibilityProfiles, parsedRunConfig,
                 canonicalLegacyConfiguration, positionProfiles.Value, roomContentOccupancy);
@@ -631,14 +640,25 @@ namespace DungeonBuilder.M0
             if (Content.ProductionSpatialContent == null)
             {
                 if (StartsNative) { SetBanner(NativeMessage(NativePlay.NotOpenedReason)); return false; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 SaveService.LoadOrCreate(contentVersion, out string invalidSpatialSaveBanner);
                 if (!string.IsNullOrEmpty(invalidSpatialSaveBanner))
                     SetBanner(Content.GetString(invalidSpatialSaveBanner, invalidSpatialSaveBanner));
+#endif
                 return false;
             }
             if (UsesAtomicRecoveryRuntime ? !TryConfigureRecoveryRuntime(spatialLimits.Limits) : !TryConfigureCanonicalPassiveMana())
                 return false;
-            if (StartsNative) return StartNativePlay(acquisition, removalPolicy, floorConstructionAsset);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // The start of the old system, for its own tests only.
+            if (!StartsNative) return StartOldPlay(contentVersion);
+#endif
+            return StartNativePlay(acquisition, removalPolicy, floorConstructionAsset);
+        }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private bool StartOldPlay(string contentVersion)
+        {
             SaveService.CanonicalRuntimePublished += PublishCanonicalRuntime;
             SaveData loaded = SaveService.LoadOrCreate(contentVersion, out string saveBanner);
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD
@@ -647,6 +667,7 @@ namespace DungeonBuilder.M0
 #endif
             return CompleteLoadedBoot(loaded, saveBanner);
         }
+#endif
 
         private bool CompleteLoadedBoot(SaveData loaded, string saveBanner)
         {
@@ -680,7 +701,7 @@ namespace DungeonBuilder.M0
 
         private bool CompleteSuccessfulBoot(SaveData validatedSave, string saveBanner)
         {
-            if (_explicitSaveDeleteQuiesced || validatedSave == null ||
+            if (IsNativePlay || _explicitSaveDeleteQuiesced || validatedSave == null ||
                 !CanonicalMvpRouteProjection.IsCanonical(validatedSave) ||
                 _passiveManaService == null || _activePlaySaveScheduler == null ||
                 _configuredSimulationTickSeconds <= 0)

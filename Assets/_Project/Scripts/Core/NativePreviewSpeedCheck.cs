@@ -163,7 +163,7 @@ namespace DungeonBuilder.M0
             measuring = false;
             StopAllCoroutines();
             Write(failure);
-            NativePreviewQuit.End(failure == null ? 0 : 1);
+            NativeQuit.End(failure == null ? 0 : 1);
         }
 
         private IEnumerator Act(Func<FineLiveDungeon.PlayerAction> request, Action<FineLiveDungeon.PlayerAction> notDone)
