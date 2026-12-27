@@ -543,6 +543,19 @@ Correction: during step 10 it was said that a player action builds and checks th
 | Faults of the current game only | In 11 of 20 runs of one hour it refused to go on after a visit, because a number of its history came back with another last digit (`living.scheduler.invalid_state`). One longer run stopped after 2 hours and 47 minutes (`living.foreground.invalid_state`), cause not found. Unity Editor only, the Windows version was not tested. Not repaired, because the switch-over retires this code. Native play had no such stop in 24 runs of 4 hours |
 | All affected tests on the final code of step 11 | 734 of 734 Unity tests and 224 of 224 tool tests passed. No new "Access is denied" failure |
 
+**Progress: step 11b (2026-12-26)**
+
+| Part | Result |
+| --- | --- |
+| Owner decisions 8 to 13 (L8 to L11, loot nodes, times and sight) | Done, `be53b8b4`. A used trap does nothing until it is ready again, reach and sight are 20 feet, allies do not block a shot. `385450e9` pins the save text again: with only these rules taken back the old text came back exactly |
+| 300 starting mana, a hint when nobody comes, and the clock message (A4) | Done, `60945941` |
+| The 101 old screen tests | Done, `4950ce72`. 89 replaced, 7 wait for the owner's new screen, 5 go with the old save system: [Test-Migration-Table.md](Test-Migration-Table.md) |
+| No permanent dead end (owner, 2026-11-30: blocks the merge) | Done, `50e892ac`. `H1F4RecoveryIntegrationTests.NoDeadEnd.cs`: without mana, without visitors, and both at once. The screen says what to do: `TheScreenSaysWhatToDoWithoutManaAndWithoutVisitors` |
+| A save that takes long | Done, `50e892ac`. A message after 1.5 seconds, closing waits up to 30 seconds and says so, and a drive that answers late no longer counts as a failed thread. `H1FineADriveThatAnswersLateLosesNothing`, `ASlowSaveAndClosingTellThePlayer` |
+| Cause of the wait of 8845 ms | Strong evidence for the daily Windows restore point: the Windows log shows 8462 ms for rereading the free space of drive C, ending in the same moment. Not measured directly |
+| All affected tests on the final code of step 11b | New system 757 of 757 (4 of them on the second run, reasons in the packet), official runner 124 of 124 and 3 of 3, tool tests 224 of 224 |
+| Review 3 | [Review-3-Packet-2026-12-26.md](Review-3-Packet-2026-12-26.md) |
+
 **Kept for later versions (owner, 2026-12-25)**
 
 | Item | Needed for |
