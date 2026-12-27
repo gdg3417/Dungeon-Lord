@@ -75,25 +75,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 this.context = context;
                 candidate = (byte[])bytes.Clone();
                 var limits = context.Limits.Serialized;
-                var root = ReadRoot(candidate, limits, true);
-                var primary = root.Fields[2].Value;
-                var owner = root.Fields[3].Value;
-                var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
-                if (!ContractJson.ValidateShape(owner,
-                    OwnerFields, issues) ||
-                    !ContractJson.Int(owner.Fields[0].Value, out int registration) || registration != FineSuccessorRegistry.SpatialRegistration ||
-                    !ContractJson.String(owner.Fields[1].Value, out id) ||
-                    !long.TryParse(owner.Fields[2].Value.Text, System.Globalization.NumberStyles.None,
-                        System.Globalization.CultureInfo.InvariantCulture, out sequence) || sequence < 1 ||
-                    !ContractJson.String(owner.Fields[4].Value, out string encoded) || !NoStoreReferences(owner)) throw new InvalidDataException(Invalid);
-                origin = owner.Fields[3].Value;
-                if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded),
-                    limits, out reference) || reference.RootIdentity != Identity(origin, limits) ||
-                    reference.ConfirmedIdentity != Identity(primary, limits) || reference.RecoveryContext != context.FineRecoveryDigest ||
-                    !candidate.AsSpan().SequenceEqual(Encode(primary, origin, id, sequence, reference, limits)))
-                    throw new InvalidDataException(Invalid);
-                // The first document of a save is its creation. Every later one is a complete root.
-                if ((sequence == 1) != (reference.SegmentRoot == null)) throw new InvalidDataException(Invalid);
+                ReadEnvelope(candidate, limits, false, out origin, out id, out sequence, out reference);
+                if (reference.RecoveryContext != context.FineRecoveryDigest) throw new InvalidDataException(Invalid);
 
                 var rootPrimary = origin;
                 long funding = 0;
@@ -611,6 +594,65 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             writer.Token("}");
             return Parse(writer.Finish(), budget);
+        }
+
+        // The outside of a document, whose parts all name each other: the primary, the root, and the reference to both.
+        private static void ReadEnvelope(byte[] document, SpatialSerializedInputLimits limits, bool anyRules, out ContractJsonNode origin,
+            out string id, out long sequence, out FineForegroundReference reference)
+        {
+            var root = ReadRoot(document, limits, true);
+            var primary = root.Fields[2].Value;
+            var owner = root.Fields[3].Value;
+            var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
+            if (!ContractJson.ValidateShape(owner, OwnerFields, issues) ||
+                !ContractJson.Int(owner.Fields[0].Value, out int registration) || registration != FineSuccessorRegistry.SpatialRegistration ||
+                !ContractJson.String(owner.Fields[1].Value, out id) ||
+                !long.TryParse(owner.Fields[2].Value.Text, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out sequence) || sequence < 1 ||
+                !ContractJson.String(owner.Fields[4].Value, out string encoded) || !NoStoreReferences(owner)) throw new InvalidDataException(Invalid);
+            origin = owner.Fields[3].Value;
+            if (!FineForegroundReference.TryDecode(Convert.FromBase64String(encoded), limits, out reference, anyRules) ||
+                reference.RootIdentity != Identity(origin, limits) || reference.ConfirmedIdentity != Identity(primary, limits) ||
+                !document.AsSpan().SequenceEqual(Encode(primary, origin, id, sequence, reference, limits)))
+                throw new InvalidDataException(Invalid);
+            // The first document of a save is its creation. Every later one is a complete root.
+            if ((sequence == 1) != (reference.SegmentRoot == null)) throw new InvalidDataException(Invalid);
+        }
+
+        /// <summary>Whether this is a whole save that other rules wrote: another version of the game, or other game data. The
+        /// document, its receipt and every record are complete and name each other exactly, and only the rules are not the
+        /// present ones. Those rules checked the save before they wrote it. Anything damaged is not this case. Read-only.</summary>
+        internal static bool IsWholeUnderOtherRules(byte[] document, FineAcceptedInputReceipt receipt, DetachedCurrentTargetValidationContext context)
+        {
+            try
+            {
+                var limits = context.Limits.Serialized;
+                ReadEnvelope(document, limits, true, out var origin, out string id, out long sequence, out var reference);
+                if (reference.RecoveryContext == context.FineRecoveryDigest) return false;
+                // A new save has no root yet. Only its receipt holds the time of its creation in this form.
+                var binding = new FineSavePublicationBinding(id, sequence, reference, reference.SegmentRoot?.Wall ?? receipt.Wall,
+                    rootTransition: reference.SegmentRoot == null ? null : PriorOf(origin, context));
+                if (!receipt.Matches(document, binding, limits)) return false;
+                FineRecordClosure.Compute(RootReferences(document, context), context.FineStoreRecords, context.FineRootLimits.Store);
+                return true;
+            }
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
+                error is FormatException || error is OverflowException || error is InvalidOperationException ||
+                error is UnauthorizedAccessException || error is IndexOutOfRangeException || error is NullReferenceException)
+            { return false; }
+        }
+
+        // The save before, as a root of any rules names it.
+        private static FineReferenceRootTransition PriorOf(ContractJsonNode root, DetachedCurrentTargetValidationContext context)
+        {
+            if (root.Kind == ContractJsonKind.Object && root.Fields.Count > 0 && ContractJson.String(root.Fields[0].Value, out string kind) &&
+                kind == EmptyRootKind) return ReadEmptyRoot(root, out _, out _, context.Limits.Serialized);
+            var store = context.FineRootLimits.Store;
+            using var reader = new FineCodecReader(FineCodecFrame.Read(ReadManifestBytes(root, context), FineRecordKind.Manifest,
+                FineRecordKind.Version, store.ManifestBytes, FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store)));
+            int text = context.FineRootLimits.Codec.StringBytes;
+            reader.String(text); reader.String(text); // The rules that wrote it.
+            return new FineReferenceRootTransition(reader.String(text), reader.String(text));
         }
 
         // The root of a complete save. Unsupported root kinds fail closed.

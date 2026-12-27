@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Tests.EditMode
@@ -363,6 +364,307 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(trouble.Copy, Is.Null); Assert.That(trouble.CanStartOver, Is.False);
             Assert.That(NativePlay.StartOver(setup, out _), Is.Not.Null);
             AssertSameState(state, DirectoryState(directory));
+        }
+
+        // ---- A whole save of other rules -----------------------------------------------------------------
+
+        /// <summary>Turns a closed save into one that another version of the game wrote: another name of the rules, which every
+        /// part of the save names, and all fingerprints right.</summary>
+        internal static void WriteAsAnotherVersion(string path)
+        {
+            const string executable = "fine.foreground.starter.v1234";
+            string text = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
+            (int From, int Length) Between(string before, string after, int from = 0)
+            {
+                int start = text.IndexOf(before, from, StringComparison.Ordinal); Assert.That(start, Is.GreaterThanOrEqualTo(0), before);
+                start += before.Length;
+                return (start, text.IndexOf(after, start, StringComparison.Ordinal) - start);
+            }
+            void Put((int From, int Length) at, string value) => text = text.Substring(0, at.From) + value + text.Substring(at.From + at.Length);
+            string Sha(string value) => SpatialContractSha256.Compute(System.Text.Encoding.UTF8.GetBytes(value));
+            byte[] Payload(Action<BinaryWriter> write) => RunCheckpointCodec.Bytes(write);
+
+            string OldRoot() { var at = Between("\"RootPrimary\":", ",\"Reference\":"); return text.Substring(at.From, at.Length); }
+            string oldRoot = Sha(OldRoot());
+            var manifest = Between("\"Manifest\":\"", "\"");
+            byte[] bytes = Convert.FromBase64String(text.Substring(manifest.From, manifest.Length));
+            var frame = FineCodecFrame.Read(bytes, FineRecordKind.Manifest, FineRecordKind.Version, bytes.Length, 100000);
+            byte[] present = Payload(writer => writer.Write(FineSuccessorRegistry.Executable));
+            byte[] payload = null;
+            // The strings of this format have a length before them. The first one is the name of the rules.
+            for (int prefix = 0; prefix < 8 && payload == null; prefix++)
+                if (frame.Payload.Skip(prefix).Take(present.Length - 1).SequenceEqual(present.Skip(1)))
+                    payload = Rename(frame.Payload, prefix, present.Length - 1, executable);
+            Assert.That(payload, Is.Not.Null, "The name of the rules comes first.");
+            Put(manifest, Convert.ToBase64String(FineCodecFrame.Write(frame.Kind, frame.KindVersion, frame.References, payload)));
+            string newRoot = Sha(OldRoot());
+
+            byte[] Renamed(byte[] source, params (string Old, string New)[] digests)
+            {
+                byte[] scheduler = Payload(writer => writer.Write(FineSuccessorRegistry.Scheduler));
+                int at = Enumerable.Range(0, source.Length).First(i => source.Skip(i).Take(scheduler.Length).SequenceEqual(scheduler)) + scheduler.Length;
+                Assert.That(source.Skip(at).Take(present.Length).SequenceEqual(present), Is.True);
+                source = source.Take(at).Concat(Payload(writer => writer.Write(executable))).Concat(source.Skip(at + present.Length)).ToArray();
+                foreach (var (old, value) in digests)
+                {
+                    byte[] find = System.Text.Encoding.ASCII.GetBytes(old), put = System.Text.Encoding.ASCII.GetBytes(value);
+                    int found = 0;
+                    for (int i = 0; i + find.Length <= source.Length; i++)
+                        if (source.AsSpan(i, find.Length).SequenceEqual(find)) { put.CopyTo(source, i); found++; }
+                    Assert.That(found, Is.GreaterThan(0));
+                }
+                return source;
+            }
+            string receiptPath = path + ".fine-input.receipt";
+            byte[] receipt = File.ReadAllBytes(receiptPath);
+            var read = FineAcceptedInputReceipt.Read(receipt);
+            string otherContext = Sha("the rules of another version");
+            var at2 = Between("\"Reference\":\"", "\"");
+            byte[] reference = Renamed(Convert.FromBase64String(text.Substring(at2.From, at2.Length)), (oldRoot, newRoot), (read.RecoveryContext, otherContext));
+            Put(at2, Convert.ToBase64String(reference));
+            File.WriteAllBytes(receiptPath, Renamed(receipt, (read.Candidate, Sha(text)), (oldRoot, newRoot),
+                (read.Transcript, SpatialContractSha256.Compute(reference)), (read.RecoveryContext, otherContext)));
+            File.WriteAllBytes(path, System.Text.Encoding.UTF8.GetBytes(text));
+        }
+
+        // Puts another name in the place of the one at `at`. Its length stands before it, in the smallest form both writers know.
+        private static byte[] Rename(byte[] source, int at, int length, string name)
+        {
+            byte[] value = System.Text.Encoding.UTF8.GetBytes(name), result = source.Take(at).Concat(value).Concat(source.Skip(at + length)).ToArray();
+            int size = Enumerable.Range(0, at).First(i => source[i] == length);
+            result[size] = checked((byte)value.Length);
+            return result;
+        }
+
+        // The rules of the bench with one other number in the game data. The save on disk stays as it is.
+        static void ChangeRules(OccupiedRootBench bench, bool changed) =>
+            bench.Inputs = WithActiveMana(bench.Fixture, traps: true, monsterology: true, revival: RevivalConfiguration(changed));
+
+        static void RemoveKept(string directory)
+        { foreach (string folder in Directory.GetDirectories(directory, "save.json.old-*")) Directory.Delete(folder, true); }
+
+        static Dictionary<string, byte[]> WithoutKept(Dictionary<string, byte[]> state) =>
+            state.Where(pair => !pair.Key.StartsWith("save.json.old-", StringComparison.Ordinal)).ToDictionary(pair => pair.Key, pair => pair.Value);
+
+        // What is in such a folder, with the names that it had as a save.
+        static Dictionary<string, byte[]> Kept(string folder) => DirectoryState(folder).ToDictionary(pair => pair.Key
+            .Replace(FineStorePaths.OtherRulesRecords + "/", "save.json.fine-records/").Replace(FineStorePaths.OtherRulesBackup + "/", "save.json.opened-backup/"),
+            pair => pair.Value);
+
+        static bool IsKept(string directory, Dictionary<string, byte[]> save) =>
+            Directory.GetDirectories(directory, "save.json.old-*").Select(Kept).Any(kept => kept.Count == save.Count &&
+                save.All(pair => kept.TryGetValue(pair.Key, out byte[] bytes) && bytes.AsSpan().SequenceEqual(pair.Value)));
+
+        // The game data or the version of the rules changed: the player is told, nothing changes before the choice, and the
+        // new dungeon leaves every byte of the old one in a folder of its own.
+        [Test, Timeout(900000)]
+        public void H1FineAWholeSaveOfOtherRulesIsKeptAndANewDungeonStarts([Values("game data", "version")] string change)
+        {
+            var bench = Protected(out _);
+            string path = bench.Path, directory = Path.GetDirectoryName(path);
+            // A draft of the old dungeon goes along.
+            File.WriteAllBytes(path + ".fine-room-content-draft", new byte[] { 1, 2, 3 });
+            var setup = PreviewSetup(bench, new LiveClock(1));
+            var played = DirectoryState(directory);
+            if (change == "version") WriteAsAnotherVersion(path);
+            else { ChangeRules(bench, true); setup = PreviewSetup(bench, new LiveClock(1)); }
+            for (int time = 1; time <= 2; time++)
+            {
+                var old = WithoutKept(DirectoryState(directory));
+                var trouble = Trouble(setup);
+                Assert.That((trouble.Reason, trouble.CanStartOver, trouble.KeepsSave, trouble.DeletionPending, trouble.Copy == null),
+                    Is.EqualTo((FineStoreReason.OtherRules, true, true, false, true)), trouble.Diagnostic);
+                AssertSameState(old, WithoutKept(DirectoryState(directory)));
+                Assert.That(Directory.GetDirectories(directory, "save.json.old-*").Length, Is.EqualTo(time - 1), "Nothing moves before the choice.");
+                using (FineStoreSession.Acquire(path, bench.Files))
+                    Assert.That(NativePlay.StartOver(setup, out _), Is.EqualTo(FineStoreReason.InUse), "Another window has it.");
+                AssertSameState(old, WithoutKept(DirectoryState(directory)));
+
+                Assert.That(NativePlay.StartOver(setup, out string diagnostic), Is.Null, diagnostic);
+                AssertSameState(old, Kept(FineStorePaths.OtherRules(path, time)));
+                Assert.That(WithoutKept(DirectoryState(directory)), Is.Empty, "The place is free.");
+                var play = OpenPreview(setup);
+                Assert.That(play.IsNew, Is.True); Assert.That(play.StartTrouble, Is.Null);
+                Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
+                play = OpenPreview(setup);
+                Assert.That(play.IsNew, Is.False, "The new dungeon is a normal save.");
+                Assert.That(play.Close(), Is.True, play.Live.Diagnostic);
+                AssertSameState(old, Kept(FineStorePaths.OtherRules(path, time)));
+                // Once more: the first folder stays, and the next one gets its own number.
+                if (time == 1) RestoreDirectory(directory, old.Concat(DirectoryState(directory)
+                    .Where(pair => pair.Key.StartsWith("save.json.old-", StringComparison.Ordinal))).ToDictionary(pair => pair.Key, pair => pair.Value));
+            }
+            if (change == "version") return;
+            // The version that knows the old rules still opens what was kept.
+            RestoreDirectory(directory, Kept(FineStorePaths.OtherRules(path, 1)));
+            AssertSameState(played, DirectoryState(directory));
+            ChangeRules(bench, false);
+            AssertNoTrouble(bench, played["save.json"]);
+        }
+
+        // The game ends at every single step of putting the old save away, also when that save was in the middle of its last
+        // step. The old save is whole at its place or whole in its folder every time, and the player can go on.
+        [Test, Timeout(1800000)]
+        public void H1FinePuttingAnotherVersionsSaveAwayCanEndAnywhere([Values("closed", "the document is new", "the document is old")] string moment)
+        {
+            var bench = Protected(out _);
+            string path = bench.Path, directory = Path.GetDirectoryName(path), current = path + ".fine-input.receipt";
+            byte[] document = File.ReadAllBytes(path), receipt = File.ReadAllBytes(current);
+            var last = FineAcceptedInputReceipt.Read(receipt);
+            if (moment != "closed")
+            {
+                File.WriteAllBytes(path + ".fine-input.pending", receipt);
+                File.WriteAllBytes(current, File.ReadAllBytes(FineStorePaths.PreviousReceipt(path)));
+                if (moment == "the document is old")
+                {
+                    File.WriteAllBytes(path, File.ReadAllBytes(FineStorePaths.Previous(path)));
+                    File.WriteAllBytes(path + ".canonical-write-" + last.Predecessor.Substring(0, 16) + "-" + last.Candidate.Substring(0, 16) + ".candidate", document);
+                }
+            }
+            byte[] expected = File.ReadAllBytes(path);
+            var old = DirectoryState(directory);
+            var known = PreviewSetup(bench, new LiveClock(1)); var knownContext = bench.NewContext();
+            ChangeRules(bench, true);
+            var setup = PreviewSetup(bench, new LiveClock(1));
+            int evidence = bench.Profile.Canonical.Serialized.MaximumCollectionRecords, here = 0, kept = 0, crash = 0;
+            for (; ; crash++)
+            {
+                Assert.That(crash, Is.LessThan(600));
+                RemoveKept(directory); RestoreDirectory(directory, old);
+                var crashing = new CrashingStoreFileSystem(bench.Files, crash);
+                try
+                {
+                    ExactCompleteSaveAtomicPersistence.SetOtherRulesAside(path, crashing, Held(path, crashing), bench.NewContext(),
+                        FineRootTestLimits.Production.Store.StoreFiles, evidence);
+                }
+                catch (IOException) { Assert.That(crashing.Crashed, Is.True, moment); }
+                Release(path);
+                string what = $"{moment}, crash {crash}";
+                bool complete = IsKept(directory, old);
+                if (!crashing.Crashed) { Assert.That(complete, Is.True, what); break; }
+                var trouble = Trouble(setup);
+                Assert.That(trouble.CanStartOver, Is.True, what + ": " + trouble.Reason);
+                if (trouble.Reason == FineStoreReason.OtherRules)
+                {
+                    here++;
+                    CollectionAssert.AreEqual(expected, File.ReadAllBytes(path), what);
+                    // The version that wrote it opens it. A copy of the folder is used, so that this changes nothing here.
+                    var now = DirectoryState(directory);
+                    if (crash % 7 == 0 || complete)
+                    {
+                        var play = OpenPreview(known);
+                        Assert.That(play.IsNew, Is.False, what); Assert.That(play.StartTrouble, Is.Null, what);
+                        Assert.That(play.Close(), Is.True, what);
+                        RestoreDirectory(directory, now);
+                    }
+                }
+                else
+                {
+                    kept++;
+                    Assert.That(trouble.Reason, Is.EqualTo(FineStoreReason.DeletionPending), what);
+                    Assert.That(complete, Is.True, what + ": the whole save is in its folder.");
+                }
+                Assert.That(NativePlay.StartOver(setup, out string diagnostic), Is.Null, what + ": " + diagnostic);
+                Assert.That(WithoutKept(DirectoryState(directory)), Is.Empty, what);
+                Assert.That(IsKept(directory, old) || trouble.Reason == FineStoreReason.OtherRules && Directory.GetDirectories(directory, "save.json.old-*")
+                    .Any(folder => File.Exists(Path.Combine(folder, "save.json")) && File.ReadAllBytes(Path.Combine(folder, "save.json")).AsSpan().SequenceEqual(expected)),
+                    Is.True, what);
+            }
+            Assert.That(here, Is.GreaterThan(10)); Assert.That(kept, Is.GreaterThan(5));
+            TestContext.WriteLine($"OTHER RULES {moment}: crashPoints={crash} here={here} kept={kept}");
+        }
+
+        // Damage is never taken for other rules, whatever the rules are: nothing is offered as whole, moved or deleted.
+        [Test, Timeout(900000)]
+        public void H1FineADamagedSaveOfOtherRulesIsNotAWholeOne([Values("game data", "version")] string change)
+        {
+            var bench = Protected(out _);
+            string path = bench.Path, directory = Path.GetDirectoryName(path), receipt = path + ".fine-input.receipt";
+            string store = FineStorePaths.StoreDirectory(path);
+            string record = Path.Combine(store, FineNativeBootstrap.RecordNames(File.ReadAllBytes(path), bench.NewContext()).OrderBy(name => name, StringComparer.Ordinal).First());
+            if (change == "version") WriteAsAnotherVersion(path); else ChangeRules(bench, true);
+            var setup = PreviewSetup(bench, new LiveClock(1));
+            var whole = DirectoryState(directory);
+            void Flip(string file, int at) { byte[] bytes = File.ReadAllBytes(file); bytes[at] ^= 1; File.WriteAllBytes(file, bytes); }
+            int size = whole["save.json"].Length, evidence = whole["save.json.fine-input.receipt"].Length;
+            var cases = new List<(string What, Action Damage)> {
+                ("the document is empty", () => File.WriteAllBytes(path, Array.Empty<byte>())),
+                ("the document is gone", () => File.Delete(path)),
+                ("the document has a second end", () => File.WriteAllBytes(path, whole["save.json"].Concat(new byte[] { 32 }).ToArray())),
+                ("the document is the one before", () => File.WriteAllBytes(path, File.ReadAllBytes(FineStorePaths.Previous(path)))),
+                ("the receipt is gone", () => File.Delete(receipt)),
+                ("the receipt is the one before", () => File.WriteAllBytes(receipt, File.ReadAllBytes(FineStorePaths.PreviousReceipt(path)))),
+                ("a record is damaged", () => Flip(record, new FileInfo(record).Length > 200 ? 200 : 0)),
+                ("a record is gone", () => File.Delete(record)),
+                ("a stranger's last step", () => File.WriteAllBytes(path + ".canonical-write-" + new string('a', 16) + "-" + new string('b', 16) + ".candidate", new byte[] { 1 })) };
+            // Every byte of the receipt counts, except the two names of the save before: nothing here can prove those.
+            var named = FineAcceptedInputReceipt.Read(whole["save.json.fine-input.receipt"], anyRules: true);
+            string plain = System.Text.Encoding.GetEncoding(28591).GetString(whole["save.json.fine-input.receipt"]);
+            bool OfTheOneBefore(int at) => new[] { named.Predecessor, named.PreviousReceipt }.Any(name =>
+                plain.IndexOf(name, StringComparison.Ordinal) is var from && from >= 0 && at >= from && at < from + name.Length);
+            for (int part = 0; part < 24; part++)
+            {
+                int inDocument = (int)((size - 1L) * part / 23), inReceipt = (evidence - 1) * part / 23;
+                cases.Add(("the document is damaged at " + inDocument, () => Flip(path, inDocument)));
+                if (!OfTheOneBefore(inReceipt)) cases.Add(("the receipt is damaged at " + inReceipt, () => Flip(receipt, inReceipt)));
+            }
+            Assert.That(Trouble(setup).KeepsSave, Is.True, "Whole before the damage.");
+            foreach (var (what, damage) in cases)
+            {
+                RestoreDirectory(directory, whole);
+                damage();
+                var damaged = DirectoryState(directory);
+                var trouble = Trouble(setup);
+                Assert.That(trouble.Reason, Is.Not.EqualTo(FineStoreReason.OtherRules), what);
+                Assert.That((trouble.KeepsSave, trouble.CanStartOver), Is.EqualTo((false, false)), what);
+                Assert.That(NativePlay.StartOver(setup, out _), Is.Not.Null, what);
+                AssertSameState(damaged, DirectoryState(directory));
+                Assert.That(Directory.GetDirectories(directory, "save.json.old-*"), Is.Empty, what);
+            }
+            // A file of someone else in the folder of the records: whole, but nothing starts that could not be finished.
+            RestoreDirectory(directory, whole);
+            File.WriteAllBytes(Path.Combine(store, "notes.txt"), new byte[] { 1 });
+            var foreign = DirectoryState(directory);
+            Assert.That(NativePlay.StartOver(setup, out _), Is.Not.Null);
+            AssertSameState(foreign, DirectoryState(directory));
+            Assert.That(Directory.GetDirectories(directory, "save.json.old-*"), Is.Empty);
+        }
+
+        // The game ended while it created a save, and the next version has other rules: the player is never stuck.
+        [Test, Timeout(900000)]
+        public void H1FineAnUnfinishedCreationOfAnotherVersionNeverStopsThePlayer()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            Release(bench.Path);
+            string path = bench.Path, directory = Path.GetDirectoryName(path);
+            var known = bench.Inputs;
+            ChangeRules(bench, true);
+            var setup = PreviewSetup(bench, new LiveClock(1));
+            int set = 0, unfinished = 0, free = 0;
+            for (int crash = 0; ; crash++)
+            {
+                Assert.That(crash, Is.LessThan(50));
+                RemoveKept(directory); RestoreDirectory(directory, new Dictionary<string, byte[]>());
+                var crashing = new CrashingStoreFileSystem(bench.Files, crash);
+                CreateHeld(path, crashing, new SaveData(), bench.Fixture.Production, bench.Profile, bench.Acquisition, known,
+                    new UnixTimePoint(100, 0), bench.Manifest, bench.Floors);
+                Release(path);
+                var state = DirectoryState(directory);
+                var play = NativePlay.Open(setup, out NativePlay.Trouble trouble);
+                if (play != null) { liveDungeons.Add(play.Live); Assert.That(play.IsNew, Is.True); Assert.That(play.Close(), Is.True); free++; }
+                else
+                {
+                    Assert.That(trouble.CanStartOver, Is.True, $"crash {crash}: {trouble.Reason}");
+                    if (trouble.KeepsSave) set++; else unfinished++;
+                    Assert.That(NativePlay.StartOver(setup, out string diagnostic), Is.Null, $"crash {crash}: {diagnostic}");
+                    Assert.That(IsKept(directory, state), Is.EqualTo(trouble.KeepsSave), "crash " + crash);
+                    play = OpenPreview(setup);
+                    Assert.That(play.IsNew, Is.True); Assert.That(play.Close(), Is.True);
+                }
+                if (!crashing.Crashed) break;
+            }
+            TestContext.WriteLine($"CREATION of other rules: kept={set} unfinished={unfinished} nothing there={free}");
+            Assert.That(set, Is.GreaterThan(1)); Assert.That(unfinished, Is.GreaterThan(0));
         }
     }
 }

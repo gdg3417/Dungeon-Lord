@@ -55,6 +55,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool CanStartOver;
             /// <summary>The player has already decided to delete the save, and the game ended before that was finished.</summary>
             internal bool DeletionPending;
+            /// <summary>The save is whole, but other rules wrote it. A new dungeon does not delete it: it is kept in a folder.</summary>
+            internal bool KeepsSave;
         }
 
         private readonly Setup setup;
@@ -183,9 +185,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static void Examine(Trouble trouble, Setup setup, string path, ISpatialMigrationFileSystem files)
         {
             if (trouble.Reason == FineStoreReason.AccessDenied || trouble.Reason == RecoveryEpisode.ObsoleteDevelopmentSave) return;
+            int evidence = setup.Limits.Canonical.Serialized.MaximumCollectionRecords;
+            if (files is IFineStoreFileSystem fine && ExactCompleteSaveAtomicPersistence.IsSaveOfOtherRules(path, fine, NewContext(setup, path, files), evidence))
+            {
+                // Its older copies have the same rules or older ones, so none of them opens either.
+                trouble.Reason = FineStoreReason.OtherRules;
+                trouble.CanStartOver = trouble.KeepsSave = true;
+                return;
+            }
             trouble.DeletionPending = trouble.Reason == FineStoreReason.DeletionPending;
-            trouble.CanStartOver = trouble.DeletionPending || ExactCompleteSaveAtomicPersistence.IsUnfinishedFineCreation(path, files,
-                setup.Limits.Canonical.Serialized.MaximumCollectionRecords);
+            trouble.CanStartOver = trouble.DeletionPending || ExactCompleteSaveAtomicPersistence.IsUnfinishedFineCreation(path, files, evidence);
             if (!trouble.CanStartOver) trouble.Copy = FindCopy(setup, path, files, null);
         }
 
@@ -227,7 +236,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         });
 
         /// <summary>Deletes the save for a new dungeon, as the player confirmed: a valid save with its older copies, the rest of
-        /// a deletion that was interrupted, or a creation that never finished. Anything else is refused and kept.</summary>
+        /// a deletion that was interrupted, or a creation that never finished. A whole save of other rules is not deleted but kept
+        /// in a folder of its own. Anything else is refused and stays as it is.</summary>
         internal static string StartOver(Setup setup, out string diagnostic) => WhileClosed(setup, out diagnostic, (path, files, store) =>
         {
             int evidence = setup.Limits.Canonical.Serialized.MaximumCollectionRecords;
@@ -236,6 +246,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 reason = DetachedCanonicalWriteAuthority.ResumeFineFolderSetDeletion(path, files, setup.StoreLimits, setup.Limits, store);
             else if (ExactCompleteSaveAtomicPersistence.IsUnfinishedFineCreation(path, files, evidence))
                 ExactCompleteSaveAtomicPersistence.DiscardUnfinishedFineCreation(path, files, store, evidence);
+            else if (NewContext(setup, path, files) is var context && ExactCompleteSaveAtomicPersistence.IsSaveOfOtherRules(path, files, context, evidence))
+                ExactCompleteSaveAtomicPersistence.SetOtherRulesAside(path, files, store, context, setup.StoreLimits.StoreFiles, evidence);
             else reason = DetachedCanonicalWriteAuthority.DeleteFineFolderSet(path, files, NewContext(setup, path, files), setup.Limits, store);
             if (reason != null) return reason;
             // A draft names the layout it belongs to, so one that cannot be deleted now is never applied to the new dungeon.

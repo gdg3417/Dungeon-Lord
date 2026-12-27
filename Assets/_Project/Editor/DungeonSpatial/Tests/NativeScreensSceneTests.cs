@@ -449,6 +449,46 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Root.Save.validatedCanonicalSpatialState.Floors.Length, Is.EqualTo(1), "The dungeon opens.");
         }
 
+        // The rules changed since this dungeon was saved. The player reads that nothing is wrong with it, is asked, and starts a new
+        // dungeon. The old save stays as it is until then, and afterwards every byte is in a folder of its own (review 3, K6).
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ASaveOfOtherRulesIsToldKeptAndANewDungeonStarts()
+        {
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            Focus(false);
+            yield return Until(() => Live.Status == FineLiveDungeon.State.Paused, "the last save");
+            UnityEngine.Object.Destroy(Root.gameObject); yield return null;
+            EditMode.H1F4RecoveryIntegrationTests.WriteAsAnotherVersion(SavePath);
+            byte[] old = File.ReadAllBytes(SavePath);
+            LogAssert.ignoreFailingMessages = true;
+            expectSave = false;
+            yield return Boot(1);
+            yield return Until(() => Ui.Q("troubleStartOver") != null, "the message");
+            string Said() => Ui.Q<Label>("troubleText").text;
+            Assert.That(Said(), Is.EqualTo(Message("fine.store.other_rules")));
+            Assert.That(Ui.Q("troubleCopy"), Is.Null); Assert.That(Shown("safeRoot"), Is.False);
+            string[] Kept() => Directory.GetDirectories(Application.persistentDataPath, filename + ".old-*");
+            Click("troubleStartOver");
+            Assert.That(Said(), Is.EqualTo(Message("ui.native.other_rules.question")));
+            Assert.That(Ui.Q<Button>("troubleConfirm").text, Is.EqualTo(Message("ui.native.other_rules.confirm")));
+            Click("troubleBack");
+            Assert.That(Said(), Is.EqualTo(Message("fine.store.other_rules")));
+            Click("troubleRetry");
+            yield return null;
+            Assert.That(Said(), Is.EqualTo(Message("fine.store.other_rules")));
+            CollectionAssert.AreEqual(old, File.ReadAllBytes(SavePath)); Assert.That(Kept(), Is.Empty, "Nothing changes before the choice.");
+
+            Click("troubleStartOver");
+            Click("troubleConfirm");
+            yield return Until(() => Root.Save != null && Root.Native != null && controller.World != null, "the new dungeon");
+            Assert.That(Root.Native.IsNew, Is.True); Assert.That(Ui.Q("nativeTrouble"), Is.Null); Assert.That(Root.BannerMessage, Is.Null.Or.Empty);
+            CollectionAssert.AreEqual(old, File.ReadAllBytes(Path.Combine(Kept().Single(), filename)));
+            Focus(true);
+            yield return Until(() => Ui.Q<Button>("buildFirstRoom").enabledSelf && Shown("buildFirstRoom"), "the first room button");
+            yield return BuildFirstRoom();
+        }
+
         // The room that is chosen in the editor goes away: with a step back, or because the draft belongs to the other floor. The
         // editor goes on without its numbers and forgets the room (review 3, N1).
         [UnityTest, Timeout(600000)]

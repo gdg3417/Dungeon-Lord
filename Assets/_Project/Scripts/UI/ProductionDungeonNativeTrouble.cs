@@ -65,20 +65,20 @@ namespace DungeonBuilder.M0
             var content = new ScrollView(ScrollViewMode.Vertical);
             content.AddToClassList("modal-content");
             panel.Add(content);
-            content.Add(new Label { name = "troubleText", text = confirming ? Text("ui.native.start_over.question") : TroubleText(presentedTrouble) });
+            content.Add(new Label { name = "troubleText", text = confirming ? Text(presentedTrouble.KeepsSave ? "ui.native.other_rules.question" : "ui.native.start_over.question") : TroubleText(presentedTrouble) });
             void Choice(string name, string key, Action action) => content.Add(new Button(action) { name = name, text = Text(key) });
             if (confirming)
             {
-                Choice("troubleConfirm", "ui.native.start_over.confirm", () => ChooseTrouble(() => root.StartNewNativeDungeon()));
+                Choice("troubleConfirm", presentedTrouble.KeepsSave ? "ui.native.other_rules.confirm" : "ui.native.start_over.confirm", () => ChooseTrouble(() => root.StartNewNativeDungeon()));
                 Choice("troubleBack", "ui.native.trouble.back", () => PresentNativeTrouble(false));
             }
             else
             {
                 if (presentedTrouble.Copy != null) Choice("troubleCopy", "ui.native.trouble.use_copy", () => ChooseTrouble(() => root.UseNativeCopy()));
                 Choice("troubleRetry", "ui.native.trouble.retry", () => ChooseTrouble(root.RetryNativePlay));
-                // Only a dungeon that can still be opened is lost here, so only then the player is asked once more.
+                // The player is asked once more when a dungeon is there that would be deleted or put away.
                 if (presentedTrouble.CanStartOver) Choice("troubleStartOver", "ui.native.start_over", () => {
-                    if (root.Native != null) PresentNativeTrouble(true);
+                    if (root.Native != null || presentedTrouble.KeepsSave) PresentNativeTrouble(true);
                     else ChooseTrouble(() => root.StartNewNativeDungeon());
                 });
             }
@@ -94,7 +94,7 @@ namespace DungeonBuilder.M0
         private string TroubleText(NativePlay.Trouble trouble)
         {
             string text = root.NativeMessage(trouble.Reason);
-            if (trouble.CanStartOver && !trouble.DeletionPending && root.Native == null) text = Text("ui.native.trouble.unfinished");
+            if (trouble.CanStartOver && !trouble.DeletionPending && !trouble.KeepsSave && root.Native == null) text = Text("ui.native.trouble.unfinished");
             if (trouble.Copy == null) return trouble.CanStartOver || trouble.Reason == FineStoreReason.AccessDenied ||
                 trouble.Reason == FineStoreReason.InUse || trouble.Reason == FineStoreReason.DungeonRunning ||
                 trouble.Reason == RecoveryEpisode.ObsoleteDevelopmentSave ? text : text + "\n\n" + Text("ui.native.trouble.no_copy");

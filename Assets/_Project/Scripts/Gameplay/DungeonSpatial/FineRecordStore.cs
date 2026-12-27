@@ -52,6 +52,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string DeletionPending = "fine.store.deletion_pending";
         // The dungeon of this save is running, or a thread of it has not ended yet. The player can try again later.
         internal const string DungeonRunning = "fine.store.dungeon_running";
+        // A whole save that another version of the rules wrote. Nothing is wrong with it, but it cannot be continued.
+        internal const string OtherRules = "fine.store.other_rules";
     }
 
     /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 3: decimal
@@ -148,6 +150,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             name == NextBackupDocument || name == NextBackupReceipt || IsDigestName(name);
         /// <summary>The files of a save that did not open, kept when the player chose an older copy.</summary>
         internal static string Refused(string savePath, int number) => savePath + ".refused-" + Decimal(number);
+        /// <summary>A whole save of other rules, kept when the player chose a new dungeon. The names inside are short, so that no
+        /// path gets longer than the ones the save already has: Windows refuses paths that are too long.</summary>
+        internal static string OtherRules(string savePath, int number) => savePath + ".old-" + Decimal(number);
+        internal const string OtherRulesRecords = "records", OtherRulesBackup = "backup";
         internal static string Temporary(string storeDirectory, long sequence, int index) =>
             Path.Combine(storeDirectory, TemporaryPrefix + Decimal(sequence) + "-" + Decimal(index));
         internal static bool IsDigestName(string name)

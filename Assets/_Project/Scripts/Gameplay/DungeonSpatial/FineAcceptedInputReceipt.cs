@@ -83,11 +83,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long Closed { get; }
         internal UnixTimePoint Wall { get; }
         internal FineReferenceRootTransition RootTransition { get; }
+        // The rules that wrote it. They are always the present ones, except for recognising a whole save of other rules.
+        private readonly string scheduler, executable;
 
         private FineAcceptedInputReceipt(string saveId, long sequence, string predecessor, string previousReceipt,
             string candidate, string root, string transcript, string confirmed, string context, long accepted,
-            FineOuterTime processed, long closed, UnixTimePoint wall, FineReferenceRootTransition rootTransition)
+            FineOuterTime processed, long closed, UnixTimePoint wall, FineReferenceRootTransition rootTransition,
+            string scheduler = FineSuccessorRegistry.Scheduler, string executable = FineSuccessorRegistry.Executable)
         {
+            this.scheduler = scheduler;
+            this.executable = executable;
             bool initial = sequence == 1;
             if (!IsHex(saveId, 32) || sequence < 1 ||
                 (rootTransition == null) != initial || rootTransition?.PriorRoot == root ||
@@ -145,7 +150,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Candidate != SpatialContractSha256.Compute(active) ||
                 (RootTransition == null ? binding.RootTransition != null : !RootTransition.Matches(binding.RootTransition))) return false;
             var reference = binding.Reference;
-            return ReferenceRoot == reference.RootIdentity && Transcript == SpatialContractSha256.Compute(reference.Encode(limits)) &&
+            return reference.IsOfRules(scheduler, executable) && ReferenceRoot == reference.RootIdentity && Transcript == SpatialContractSha256.Compute(reference.Encode(limits)) &&
                 Confirmed == reference.ConfirmedIdentity && RecoveryContext == reference.RecoveryContext &&
                 Accepted == reference.AcceptedThrough && Processed.Equals(reference.ProcessedThrough) &&
                 Closed == reference.ClosedThrough && Wall.Equals(binding.AccountedWall);
@@ -154,7 +159,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal byte[] Encode() => RunCheckpointCodec.Bytes(writer =>
         {
             writer.Write(RootTransition == null ? Tag : TransitionTag);
-            writer.Write(FineSuccessorRegistry.Scheduler); writer.Write(FineSuccessorRegistry.Executable);
+            writer.Write(scheduler); writer.Write(executable);
             writer.Write(SaveId); writer.Write(Sequence); writer.Write(Predecessor); writer.Write(PreviousReceipt);
             writer.Write(Candidate); writer.Write(ReferenceRoot); writer.Write(Transcript); writer.Write(Confirmed);
             writer.Write(RecoveryContext); writer.Write(Accepted); writer.Write(Processed.Milliseconds);
@@ -166,18 +171,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         });
 
-        internal static FineAcceptedInputReceipt Read(byte[] bytes)
+        /// <summary>`anyRules` also accepts the receipt of a save that other rules wrote, only to recognise that save.</summary>
+        internal static FineAcceptedInputReceipt Read(byte[] bytes, bool anyRules = false)
         {
             if (bytes == null || bytes.Length > MaximumBytes) throw new InvalidDataException(Invalid);
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
             string tag = reader.ReadString();
-            if ((tag != Tag && tag != TransitionTag) || reader.ReadString() != FineSuccessorRegistry.Scheduler ||
-                reader.ReadString() != FineSuccessorRegistry.Executable) throw new InvalidDataException(Invalid);
+            if (tag != Tag && tag != TransitionTag) throw new InvalidDataException(Invalid);
+            string scheduler = reader.ReadString(), executable = reader.ReadString();
+            if (!anyRules && (scheduler != FineSuccessorRegistry.Scheduler || executable != FineSuccessorRegistry.Executable)) throw new InvalidDataException(Invalid);
             var result = new FineAcceptedInputReceipt(reader.ReadString(), reader.ReadInt64(), reader.ReadString(),
                 reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(),
                 reader.ReadString(), reader.ReadInt64(), new FineOuterTime(reader.ReadInt64(), reader.ReadInt32()),
                 reader.ReadInt64(), new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()),
-                tag == TransitionTag ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null);
+                tag == TransitionTag ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null, scheduler, executable);
             if (!ExactCompleteSaveAtomicPersistence.Same(bytes, result.Encode())) throw new InvalidDataException(Invalid);
             return result;
         }

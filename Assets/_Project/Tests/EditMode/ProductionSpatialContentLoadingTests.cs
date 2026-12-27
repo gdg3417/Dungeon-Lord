@@ -620,7 +620,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 5,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 6, // The message about a slow save since step 11b.
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
@@ -654,6 +654,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["BeginNativePlay|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineAcceptedInputReceipt.cs"] = 1,
+                // Makes room for a new dungeon after a whole save of other rules was copied, only after a question (review 3, K6).
+                ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineSaveCopies.cs"] = 1,
                 // The player's reset, only in native play and only after a question (step 6).
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,

@@ -42,10 +42,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal FineOuterTime ProcessedThrough { get; }
         internal long ClosedThrough { get; }
         internal RootBoundary SegmentRoot { get; }
+        // The rules that wrote it. They are always the present ones, except for recognising a whole save of other rules.
+        private readonly string scheduler, executable;
+        internal bool IsOfRules(string scheduler, string executable) => this.scheduler == scheduler && this.executable == executable;
 
         private FineForegroundReference(string root, string context, string confirmed,
-            long accepted, FineOuterTime processed, long closed, RootBoundary segmentRoot)
+            long accepted, FineOuterTime processed, long closed, RootBoundary segmentRoot, string scheduler, string executable)
         {
+            this.scheduler = scheduler;
+            this.executable = executable;
             RootIdentity = root;
             RecoveryContext = context;
             ConfirmedIdentity = confirmed;
@@ -58,14 +63,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // A reference without a boundary belongs to a new save. Any other is exactly the reference of its root: no time or
         // input may follow the root.
         internal static FineForegroundReference Create(string root, string context, string confirmed,
-            long accepted, FineOuterTime processed, long closed, SpatialSerializedInputLimits limits, RootBoundary segmentRoot = null)
+            long accepted, FineOuterTime processed, long closed, SpatialSerializedInputLimits limits, RootBoundary segmentRoot = null) =>
+            Create(root, context, confirmed, accepted, processed, closed, limits, segmentRoot, FineSuccessorRegistry.Scheduler, FineSuccessorRegistry.Executable);
+
+        private static FineForegroundReference Create(string root, string context, string confirmed, long accepted, FineOuterTime processed,
+            long closed, SpatialSerializedInputLimits limits, RootBoundary segmentRoot, string scheduler, string executable)
         {
             if (!limits.IsValid || !Digest(root) || !Digest(context) || !Digest(confirmed) ||
                 accepted < 0 || !processed.IsInitialized || closed != processed.Milliseconds ||
                 processed.CompareTo(new FineOuterTime(accepted, 0)) > 0 ||
                 segmentRoot != null && (accepted != segmentRoot.Accepted || !processed.Equals(segmentRoot.Processed)))
                 throw new InvalidDataException(Invalid);
-            return new FineForegroundReference(root, context, confirmed, accepted, processed, closed, segmentRoot);
+            return new FineForegroundReference(root, context, confirmed, accepted, processed, closed, segmentRoot, scheduler, executable);
         }
 
         private const string Invalid = "fine.foreground.reference_invalid";
@@ -80,8 +89,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 writer.Write(FineSuccessorRegistry.ForegroundReference);
                 writer.Write(SegmentRoot == null ? FineSuccessorRegistry.EnvelopeVersion : SegmentVersion);
-                writer.Write(FineSuccessorRegistry.Scheduler);
-                writer.Write(FineSuccessorRegistry.Executable);
+                writer.Write(scheduler);
+                writer.Write(executable);
                 writer.Write(RootIdentity);
                 writer.Write(RecoveryContext);
                 writer.Write(ConfirmedIdentity);
@@ -104,7 +113,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return bytes;
         }
 
-        internal static bool TryDecode(byte[] bytes, SpatialSerializedInputLimits limits, out FineForegroundReference reference)
+        /// <summary>`anyRules` also accepts the reference of a save that other rules wrote, only to recognise that save.</summary>
+        internal static bool TryDecode(byte[] bytes, SpatialSerializedInputLimits limits, out FineForegroundReference reference, bool anyRules = false)
         {
             reference = null;
             if (!limits.IsValid || bytes == null || bytes.Length > limits.MaximumInputBytes) return false;
@@ -113,9 +123,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
                 if (reader.ReadString() != FineSuccessorRegistry.ForegroundReference) return false;
                 int version = reader.ReadInt32();
-                if ((version != FineSuccessorRegistry.EnvelopeVersion && version != SegmentVersion) ||
-                    reader.ReadString() != FineSuccessorRegistry.Scheduler ||
-                    reader.ReadString() != FineSuccessorRegistry.Executable) return false;
+                if (version != FineSuccessorRegistry.EnvelopeVersion && version != SegmentVersion) return false;
+                string scheduler = reader.ReadString(), executable = reader.ReadString();
+                if (!anyRules && (scheduler != FineSuccessorRegistry.Scheduler || executable != FineSuccessorRegistry.Executable)) return false;
                 string root = reader.ReadString(), context = reader.ReadString(), confirmed = reader.ReadString();
                 long a = reader.ReadInt64();
                 var p = new FineOuterTime(reader.ReadInt64(), reader.ReadInt32());
@@ -125,7 +135,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()))
                     : null;
                 if (reader.ReadInt32() != 0) return false;
-                var parsed = Create(root, context, confirmed, a, p, c, limits, segmentRoot);
+                var parsed = Create(root, context, confirmed, a, p, c, limits, segmentRoot, scheduler, executable);
                 if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(parsed.Encode(limits)))
                     return false;
                 reference = parsed;

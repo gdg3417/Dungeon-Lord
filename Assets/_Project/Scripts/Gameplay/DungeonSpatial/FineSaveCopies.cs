@@ -188,6 +188,91 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
+        // The save that a receipt names, also when the game ended in the middle of its last step. The document of a new save can
+        // still have the name of its creation.
+        private static (string Document, bool Pending) SelectedOfOtherRules(FinePaths paths, IFineStoreFileSystem files,
+            DetachedCurrentTargetValidationContext context, int maximumEvidence)
+        {
+            FineAcceptedInputReceipt Receipt(string path) => files.Exists(path) ? FineAcceptedInputReceipt.Read(files.ReadAllBytes(path), anyRules: true) : null;
+            if (files.Exists(FineStorePaths.Tombstone(paths.Active))) return default;
+            var current = Receipt(paths.Current); var pending = Receipt(paths.Pending);
+            if (DiscoverOwnedEvidence(paths.Active, files, maximumEvidence).Any(path => !paths.OwnsEvidence(path, current) && !paths.OwnsEvidence(path, pending)))
+                return default;
+            string document = files.Exists(paths.Active) ? paths.Active :
+                current == null && pending?.Sequence == 1 ? paths.CreationCandidate(pending.Candidate) : null;
+            if (document == null || !files.Exists(document)) return default;
+            byte[] bytes = files.ReadAllBytes(document);
+            string identity = SpatialContractSha256.Compute(bytes);
+            var selected = current?.Candidate == identity ? current : pending?.Candidate == identity ? pending : null;
+            return selected != null && FineNativeBootstrap.IsWholeUnderOtherRules(bytes, selected, context) ? (document, ReferenceEquals(selected, pending)) : default;
+        }
+
+        /// <summary>Whether there is a whole save here that other rules wrote. `context` is bound to its records. Read-only.</summary>
+        internal static bool IsSaveOfOtherRules(string activePath, IFineStoreFileSystem files, DetachedCurrentTargetValidationContext context, int maximumEvidence)
+        {
+            try { return SelectedOfOtherRules(new FinePaths(activePath, files), files, context, maximumEvidence).Document != null; }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is InvalidDataException ||
+                error is ArgumentException || error is FormatException) { return false; }
+        }
+
+        /// <summary>Makes room for a new dungeon, as the player confirmed, and keeps the whole save of other rules. First every
+        /// file is copied to a folder of its own and read back, the document last. Only then the files here are deleted, in the
+        /// order of a normal deletion. When the game ends on the way, the save is either still whole here, or whole in that folder.</summary>
+        internal static void SetOtherRulesAside(string activePath, IFineStoreFileSystem files, FineStoreSession held,
+            DetachedCurrentTargetValidationContext context, int maximumStoreFiles, int maximumEvidence)
+        {
+            if (held?.Holds(activePath) != true) throw new FineStoreException(FineStoreReason.InUse);
+            if (held.DungeonRunning) throw new FineStoreException(FineStoreReason.DungeonRunning);
+            var paths = new FinePaths(activePath, files);
+            var (document, pending) = SelectedOfOtherRules(paths, files, context, maximumEvidence);
+            if (document == null) throw new IOException(DetachedCanonicalWriteAuthority.RecoveryRequiredReason);
+            string store = FineStorePaths.StoreDirectory(activePath), backup = FineStorePaths.OpenedBackup(activePath);
+            paths.RequireContained(files, store, backup);
+            string[] In(string folder) => !files.DirectoryExists(folder) ? Array.Empty<string>() : files.EnumerateFiles(folder, "*", int.MaxValue)
+                .Where(path => Path.GetFileName(path) != FineStorePaths.LockName).ToArray();
+            string[] records = In(store), copies = In(backup);
+            // A file of someone else would stop the deletion halfway, so then nothing starts.
+            if (records.Select(Path.GetFileName).Any(name => !FineStorePaths.IsDigestName(name) && !FineStorePaths.IsTemporaryName(name)) ||
+                copies.Select(Path.GetFileName).Any(name => !FineStorePaths.IsBackupName(name)) || records.Length >= maximumStoreFiles)
+                throw new IOException(FineStoreReason.Capacity);
+
+            int number = 1;
+            while (files.DirectoryExists(FineStorePaths.OtherRules(activePath, number)) || files.Exists(FineStorePaths.OtherRules(activePath, number))) number++;
+            string kept = FineStorePaths.OtherRules(activePath, number), prefix = Path.GetFileName(activePath) + ".";
+            paths.RequireContained(files, kept);
+            files.CreateDirectoryContained(paths.Directory, kept);
+            void Keep(string folder, IEnumerable<string> members)
+            {
+                foreach (string path in members)
+                {
+                    byte[] bytes = files.ReadAllBytes(path);
+                    string copy = Path.Combine(folder, Path.GetFileName(path));
+                    files.WriteAllBytesDurable(copy, bytes);
+                    if (!Same(files.ReadAllBytes(copy), bytes)) throw new IOException(FineStoreReason.RecordInvalid);
+                }
+                files.FlushDirectory(folder);
+            }
+            foreach (var (name, members) in new[] { (FineStorePaths.OtherRulesRecords, records), (FineStorePaths.OtherRulesBackup, copies) })
+            {
+                string target = Path.Combine(kept, name);
+                files.CreateDirectoryContained(kept, target);
+                Keep(target, members);
+            }
+            Keep(kept, files.EnumerateFiles(paths.Directory, prefix + "*", int.MaxValue).Where(path => path != document &&
+                Path.GetFileName(path).StartsWith(prefix, StringComparison.Ordinal)));
+            Keep(kept, new[] { document });
+            files.FlushDirectory(paths.Directory);
+
+            // Finishes the last step of the old save first. After each of these lines it is still whole.
+            if (document != paths.Active) files.MoveSameDirectoryAtomic(document, paths.Active);
+            foreach (string path in DiscoverOwnedEvidence(paths.Active, files, maximumEvidence)) files.DeleteFile(path);
+            if (pending) Put(files, paths.Pending, paths.Current);
+            else if (files.Exists(paths.Pending)) files.DeleteFile(paths.Pending);
+            if (files.Exists(paths.Preparation)) files.DeleteFile(paths.Preparation);
+            files.FlushDirectory(paths.Directory);
+            DeleteFineFolderSet(activePath, files, held, maximumStoreFiles, maximumEvidence, false);
+        }
+
         /// <summary>A new save that never became one: its first document was staged, and the game ended before any receipt
         /// named it. There is no save, no record and no older copy, so nothing can be lost.</summary>
         internal static bool IsUnfinishedFineCreation(string activePath, ISpatialMigrationFileSystem files, int maximumEvidence)
