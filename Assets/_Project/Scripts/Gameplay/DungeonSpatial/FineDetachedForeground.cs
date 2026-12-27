@@ -1329,8 +1329,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Lives(next.Continuity, defender.Assignment)).ToArray());
                     Keep(next, floor, item.Room, places, ProcessedThrough);
                 }
-                foreach (var party in next.Expeditions.Values) FindIdleTraps(next, party);
             }
+            // Also after a change on a closed floor: a party can still be inside it.
+            foreach (var party in next.Expeditions.Values) FindIdleTraps(next, party);
             if (next.Runtime.structureRuntime.ManaReserve != confirmed.Runtime.structureRuntime.ManaReserve)
                 next.FundingRevision = checked(next.FundingRevision + 1);
             confirmed = next;

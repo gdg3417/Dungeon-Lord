@@ -849,6 +849,58 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).sharedBranchKnowledge.Records, Is.Empty, "Nothing is learned about a branch that is gone.");
         }
 
+        // A ready trap on the closed second floor is changed while a party is still inside (review 3, K1). The change is saved, the
+        // party walks on as if nobody waited at the trap, and nothing is lost.
+        [Test, Timeout(840000)]
+        public void H1FineATrapOnTheClosedFloorChangesWhileAPartyIsInside([Values("moved", "stored", "retired", "room moved")] string what)
+        {
+            var bench = OccupiedRootBench.Build();
+            Spend(bench, 900);
+            string first = FirstRoom(bench), second = bench.Second + ".room.player.0000", spike = MvpDungeonPlacementIds.SpikeTrapOptionId;
+            Change(bench, BuyItems(bench, bench.First, Purchase(first, LootCategory, Cache, 16, 16)));
+            Change(bench, BuyItems(bench, bench.Second, Purchase(second, TrapCategory, spike, 10, 5)));
+            string left = At(bench, bench.Second, 2, 0), right = At(bench, bench.Second, 10, 5);
+            int run = 0;
+            for (int seconds = 0; run == 0 || !Inside(bench, run) || PartyField<int>(Party(bench, run), "FloorOrdinal") == 0; seconds++)
+            {
+                Assert.That(seconds, Is.LessThan(1200), "No party went down.");
+                Spend(bench, 900);
+                if (bench.Admit()) run = RunOf(OnlyParty(bench));
+                bench.Observe();
+            }
+            Assert.That(bench.Dungeon.Core.Ready(left) && bench.Dungeon.Core.Ready(right), Is.True, "Nobody has used the traps yet.");
+            Act(bench, FineNativeBootstrap.PlayerActionKind.FloorClosing);
+            string[] owned = Owned(bench);
+            double mana = WalletOf(bench);
+            if (what == "moved") Change(bench, Shift(bench, bench.Second, left, 0, 15), Shift(bench, bench.Second, right, 5, 15));
+            if (what == "stored") Change(bench, Store(bench, bench.Second, left, right));
+            if (what == "retired") Change(bench, GiveUp(bench, bench.Second, left, spike, 0), GiveUp(bench, bench.Second, right, spike, 0));
+            if (what == "room moved")
+            {
+                var build = new Builder(bench, bench.Second);
+                var before = build.Now.Layout.Rooms.Single(item => item.RoomInstanceId == second).Anchor;
+                build.Cut("entrance", second); build.Cut(second, "exit");
+                Assert.That(Enumerable.Range(0, 14 * 14).Select(index => (X: index % 14, Y: index / 14)).Any(place => (place.X != before.X || place.Y != before.Y) &&
+                    build.TryMove(second, place.X, place.Y, CardinalOrientation.Zero) == null && build.TryConnect("entrance", second)), Is.True);
+                build.ExitBehind(second, 0, 12);
+                Build(bench, build.Steps);
+            }
+            Assert.That(Owned(bench), Is.EqualTo(what == "retired" ? owned.Except(new[] { left, right }).ToArray() : owned));
+            if (what == "moved" || what == "stored") Assert.That(WalletOf(bench), Is.EqualTo(mana));
+            var asleep = bench.Twin();
+            bool held = false;
+            for (int seconds = 0; Inside(bench, run); seconds++)
+            {
+                Assert.That(seconds, Is.LessThan(600), Situation(Party(bench, run)));
+                held |= PartyField<int>(Party(bench, run), "FloorOrdinal") == 1 &&
+                    MotionOf(Party(bench, run)).InspectCommitted().Any(body => MotionOf(Party(bench, run)).Held(body.Id));
+                bench.Observe(); asleep.Observe();
+            }
+            Assert.That(held, Is.False, "A trap that is gone holds nobody up.");
+            bench.AssertSameExecution(asleep);
+            if (what != "retired") Assert.That(bench.Dungeon.Core.Ready(left) && bench.Dungeon.Core.Ready(right), Is.True, "Nobody used them.");
+        }
+
         // Closing the second floor and opening it again (design, 4.5): empty, with a party on it, and with a party on its way down.
         [Test, Timeout(840000)]
         public void H1FineTheSecondFloorClosesAndOpensAgain([Values("empty", "party inside", "party on its way down", "party above")] string when)
