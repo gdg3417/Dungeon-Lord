@@ -42,58 +42,25 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return inputs;
         }
 
-        // Explicit synthetic observation, bound to the exact source and horizons.
-        // This uses the same transition capability as SaveService, never a raw W
-        // assignment or a production bypass. An old A>C drain retains its W.
-        internal static DetachedCanonicalWriteResult PumpForeground(DetachedCanonicalWriteAuthorityTests.Fixture f,
-            LivingDungeonForegroundConfig policy, long through, long? wallSeconds = null,
-            string activePath = null, ISpatialMigrationFileSystem fileSystem = null,
-            System.Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared = null)
-        {
-            var prior = f.Runtime.timeProvenance;
-            long wall = wallSeconds ?? System.Math.Max(1000, prior.AccountedBoundary.Seconds);
-            var endpoint = new UnixTimePoint(wall, wall == prior.AccountedBoundary.Seconds ? prior.AccountedBoundary.Fraction100ns : 0);
-            var observation = ForegroundObservation.ForDeterministicServiceTest(f.Session.GetCurrentBytes(), through,
-                f.Runtime.livingDungeon.Scheduler?.AcceptedThrough ?? -1,
-                f.Runtime.livingDungeon.Scheduler?.ClosedThrough ?? -1, endpoint, ForegroundObservationContext.EligibleForeground);
-            var transition = f.Runtime.livingDungeon.IsClosed
-                ? CanonicalTimeTransition.Foreground(f.Session.GetCurrentBytes(), prior, observation, f.Runtime.livingDungeon) : null;
-            return PhaseSixA4Tests.Writer(f).AdvanceForeground(activePath ?? f.ActivePath, fileSystem ?? f.FileSystem, f.Session, f.Runtime,
-                policy, through, f.Context.RecoveryInputs.Bootstrap.tickSeconds, (_, __) => { },
-                transition?.Successor.AccountedBoundary.Seconds ?? prior.AccountedBoundary.Seconds, transition, candidatePrepared);
-        }
+        // The saved dungeon every test of the shared rules starts from. It was written once by the
+        // version 6 to 16 upgrades, which are gone. A test may add members of its own before it.
+        private const string StartingDungeon = "\"canonicalSpatialAuthority\":{\"CanonicalLayoutContractVersion\":1,\"CreationKind\":2,\"MigrationTransactionId\":\"gd66-b829333224e5e77d9ffa5c0e9f0c9a10e2171e4a3067b0e2d2db94c0af99bcc2\",\"MigrationDescriptorFingerprint\":\"1827d4e2cae39ece31f131ad9978d418613146c4adde8bba0addb3b27767d798\"}," +
+            "\"spatialFloors\":[]," +
+            "\"structuralLifecycleAndOwnership\":{\"Floors\":[],\"ReturnedContents\":[]}," +
+            "\"structuralInvestment\":[]," +
+            "\"corridorContent\":{\"Assignments\":[]}," +
+            "\"sharedBranchKnowledge\":{\"Records\":[]}," +
+            "\"sharedFloorKnowledge\":{\"Records\":[]}," +
+            "\"livingDungeon\":{\"FormatVersion\":1,\"Revision\":0,\"Scheduler\":null,\"Parties\":[]}," +
+            "\"monsterContinuity\":{\"FormatVersion\":1,\"Records\":[]}," +
+            "\"timeProvenance\":{\"FormatVersion\":1,\"Mode\":\"legacyWholeSeconds\",\"AccountedFraction100ns\":0}";
 
-        internal static bool Upgrade(byte[] source, CanonicalSpatialSerializationLimits limits, out byte[] current)
+        internal static byte[] FrozenStart(string primary = null, string root = null)
         {
-            current = null;
-            if (!UpgradeFrozenSixteen(source, limits, out var historical)) return false;
-            current = SyntheticCurrent(historical, limits); return true;
-        }
-
-        internal static bool UpgradeFrozenThirteen(byte[] source, CanonicalSpatialSerializationLimits limits, out byte[] thirteen)
-        {
-            source = WithTestTimestamp(source, limits);
-            thirteen = null;
-            if (!SchemaSevenToEightUpgrade.TryPrepare(source, limits, out byte[] eight))
-            { return false; }
-            if (!SchemaEightToNineUpgrade.TryPrepare(eight, limits, out byte[] nine))
-            { return false; }
-            if (!SchemaNineToTenUpgrade.TryPrepare(nine, limits, out byte[] ten))
-            { return false; }
-            if (!SchemaTenToElevenUpgrade.TryPrepare(ten, limits, out byte[] eleven))
-            { return false; }
-            if (!SchemaElevenToTwelveUpgrade.TryPrepare(eleven, limits, out byte[] twelve))
-            { return false; }
-            return SchemaTwelveToThirteenUpgrade.TryPrepare(twelve, limits, PositionProfiles(limits), out thirteen);
-        }
-
-        internal static bool UpgradeFrozenSixteen(byte[] source, CanonicalSpatialSerializationLimits limits, out byte[] current)
-        {
-            current = null;
-            return UpgradeFrozenThirteen(source, limits, out var thirteen) &&
-                SchemaThirteenToFourteenUpgrade.TryPrepare(thirteen, limits, out var fourteen) &&
-                SchemaFourteenToFifteenUpgrade.TryPrepare(fourteen, limits, MonsterRecoveryRules.EditorFallback(), out var fifteen) &&
-                SchemaFifteenToSixteenUpgrade.TryPrepareStructure(fifteen, limits, null, out current);
+            string own = string.IsNullOrEmpty(primary) ? "\"lastSavedUtcUnix\":1," :
+                primary.Contains("\"lastSavedUtcUnix\":") ? primary + "," : "\"lastSavedUtcUnix\":1," + primary + ",";
+            return System.Text.Encoding.UTF8.GetBytes("{\"schema\":\"save_root\",\"schemaVersion\":16,\"primary\":{" +
+                own + StartingDungeon + "}" + (string.IsNullOrEmpty(root) ? "" : "," + root) + "}");
         }
 
         // Explicitly synthetic current-schema fixtures, not migration or producer
@@ -164,49 +131,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             context.BindRecoveryInputs(inputs); return context;
         }
 
-        // Disposable older scaffolds omitted optional historical time. Supply an
-        // explicit fake test boundary before testing the new strict writable owner.
-        internal static byte[] WithTestTimestamp(byte[] source, CanonicalSpatialSerializationLimits limits)
-        {
-            var issues = new SpatialIssueCollector(limits.Serialized.MaximumDiagnostics);
-            if (!ContractJson.TryParse(source, limits.Serialized, issues, out var root)) return source;
-            var primary = root.Fields[2].Value;
-            if (primary.Fields.Any(f => f.Key == "lastSavedUtcUnix")) return source;
-            var w = new ContractJsonWriter(limits.Serialized); w.Node(); w.Token("{");
-            for (int i = 0; i < root.Fields.Count; i++) {
-                if (i != 0) w.Token(","); var f = root.Fields[i]; w.String(f.Key); w.Token(":");
-                if (f.Key != "primary") DetachedCompleteSaveContract.WriteCanonicalNode(w, f.Value);
-                else {
-                    w.Node(); w.Token("{"); bool first = true, added = false;
-                    foreach (var p in primary.Fields) {
-                        if (!added && p.Key != "saveVersion" && p.Key != "contentVersion" && p.Key != "createdUtcUnix") {
-                            if (!first) w.Token(","); w.String("lastSavedUtcUnix"); w.Token(":1"); first = false; added = true;
-                        }
-                        if (!first) w.Token(","); first = false; w.String(p.Key); w.Token(":"); DetachedCompleteSaveContract.WriteCanonicalNode(w, p.Value);
-                    }
-                    if (!added) { if (!first) w.Token(","); w.String("lastSavedUtcUnix"); w.Token(":1"); }
-                    w.Token("}");
-                }
-            }
-            w.Token("}"); return w.Finish();
-        }
-
-        internal static RoomContentPositionMigrationProfilesSnapshot PositionProfiles(
-            CanonicalSpatialSerializationLimits limits)
-        {
-            ProductionSpatialContentWorkloadLimitParseResult structural =
-                ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<
-                    UnityEngine.TextAsset>(
-                        "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json"));
-            Assert.That(structural.Success, Is.True);
-            RoomContentPositionMigrationProfilesResult parsed =
-                RoomContentPositionMigrationProfiles.ParseAndValidateFrozen(
-                    File.ReadAllBytes(RoomContentPositionMigrationProfiles.ProductionPath),
-                    structural.Limits, limits.Serialized, true);
-            Assert.That(parsed.Success, Is.True, string.Join(",", parsed.Diagnostics));
-            return parsed.Value;
-        }
-
         internal static RoomContentSpatialOccupancySnapshot Occupancy(
             CanonicalSpatialSerializationLimits limits)
         {
@@ -222,40 +146,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 RoomContentSpatialOccupancyAuthority.ProductionPath), structural.Limits, configuration,
                 out RoomContentSpatialOccupancySnapshot snapshot), Is.True);
             return snapshot;
-        }
-
-        // Test-only projection for fixtures that intentionally exercise frozen contracts.
-        internal static string FrozenTen(byte[] current)
-        {
-            string value = System.Text.Encoding.UTF8.GetString(FrozenThirteen(current));
-            int owner = value.LastIndexOf(",\"sharedFloorKnowledge\":", System.StringComparison.Ordinal);
-            if (owner >= 0)
-            {
-                int start = value.IndexOf('{', owner), depth = 0, end = -1;
-                bool quoted = false, escaped = false;
-                for (int index = start; index < value.Length; index++)
-                {
-                    char character = value[index];
-                    if (quoted)
-                    {
-                        if (escaped) escaped = false;
-                        else if (character == '\\') escaped = true;
-                        else if (character == '"') quoted = false;
-                    }
-                    else if (character == '"') quoted = true;
-                    else if (character == '{') depth++;
-                    else if (character == '}' && --depth == 0) { end = index + 1; break; }
-                }
-                if (start < owner || end < start) throw new System.ArgumentException("Invalid schema 12 test fixture");
-                value = value.Remove(owner, end - owner);
-            }
-            value = System.Text.RegularExpressions.Regex.Replace(value,
-                ",\"RoomLocalPosition\":\\{\"X\":-?[0-9]+,\"Y\":-?[0-9]+\\}", string.Empty);
-            return value.Replace("\"schemaVersion\":13", "\"schemaVersion\":10")
-                .Replace("\"schemaVersion\":12", "\"schemaVersion\":10")
-                .Replace("\"schemaVersion\":11", "\"schemaVersion\":10")
-                .Replace(",\"ActivationState\":1", "")
-                .Replace(",\"ActivationState\":2", "");
         }
 
         internal static byte[] FrozenTwelve(byte[] current)

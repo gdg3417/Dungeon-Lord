@@ -25,7 +25,7 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 [Step-11-Decisions-2026-12-25.md](Step-11-Decisions-2026-12-25.md) is the list of open owner decisions after the comparison of step 11.
 
-[Test-Migration-Table.md](Test-Migration-Table.md) shows which old tests stay valid, move or are replaced in activation PR 2. It is filled step by step.
+[Test-Migration-Table.md](Test-Migration-Table.md) shows which old tests stay valid, move or are replaced in activation PR 2. Its last part lists the tests that went with the old code.
 
 [List-Counts-And-Stored-Items-2026-12-21.md](List-Counts-And-Stored-Items-2026-12-21.md) holds the list counts for deviation D-3, the stored-items finding and the derivation of the native limits. [Step-10-Measurements-2026-12-21.md](Step-10-Measurements-2026-12-21.md) holds the record sizes, floor counts and save times. [Speed-Investigation-2026-12-22.md](Speed-Investigation-2026-12-22.md) holds the play speed, the comparison with `main` and the options, with its [harness](Speed-Investigation-Harness.cs.txt) and [table script](Speed-Investigation-Tables.py.txt) as text.
 
@@ -34,6 +34,14 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 **Activation PR 2, fights and visits (2026-12-23):** [Fight-And-Visit-Comparison-2026-12-23.md](Fight-And-Visit-Comparison-2026-12-23.md) lists every difference between the current game and native play as approved or as a loss. [Monster-Movement-Design-2026-12-23.md](Monster-Movement-Design-2026-12-23.md) is the design for monsters that walk, not reviewed yet.
 
 **Review 2 (connection of the game, and the design of walking monsters)?** Start with [Review-2-Packet-2026-12-23.md](Review-2-Packet-2026-12-23.md). Result: [PR_291_Review_2_Connection_And_Movement_2026-12-23.md](PR_291_Review_2_Connection_And_Movement_2026-12-23.md), approved with corrections.
+
+**Review 3 (the whole code of steps 6 to 11b)?** Start with [Review-3-Packet-2026-12-26.md](Review-3-Packet-2026-12-26.md). Result: [PR_291_Review_3_Full_Code_2026-12-26.md](PR_291_Review_3_Full_Code_2026-12-26.md).
+
+**Review 4 (the switch-over)?** Start with [Review-4-Packet-2026-12-27.md](Review-4-Packet-2026-12-27.md). Result: [PR_291_Review_4_Final_2026-12-27.md](PR_291_Review_4_Final_2026-12-27.md), approved with eight small points.
+
+**Review 5 (the clean-up after PR #291)?** Start with [Review-5-Packet-2026-12-27.md](Review-5-Packet-2026-12-27.md). No result yet.
+
+**The old code:** [Old-Code-Table.md](Old-Code-Table.md) shows what was deleted after the merge, what stays and why.
 
 **Timed saves (approved 2026-12-22):** [Timed-Save-Design-2026-12-22.md](Timed-Save-Design-2026-12-22.md) replaces a save at every event with one complete save every few seconds, and includes the corrections of its [independent check](Timed-Save-Design-Check-2026-12-22.md). For timed saves it supersedes revision 3 sections 3 and 4, revision 2 sections 7.2, 7.4 and 7.5, and the retention threshold. [Timed-Save-Early-Measurement-2026-12-22.md](Timed-Save-Early-Measurement-2026-12-22.md) holds the first measurement with the real screen. [Removed-Per-Event-Saving-2026-12-22.md](Removed-Per-Event-Saving-2026-12-22.md) records what the timed saves replaced and maps every removed test to the one that proves it now. The prototype is published as text ([1](Timed-Save-Prototype.cs.txt), [2](Timed-Save-Prototype-Core.cs.txt)).
 

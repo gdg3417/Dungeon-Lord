@@ -488,59 +488,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        [Test]
-        public void SchemaEightUpgradePreservesEverythingAndCreatesOnlyZeroInvestment()
-        {
-            var f = R1(); f.Accept(f.Execute(DetachedCanonicalMutationRequest.Construct(Build(f))));
-            // Keep both active assignment and retained custody in the source migration fixture.
-            f.State.LifecycleAndOwnership.ReturnedContents = new[] { new ReturnedStructuralContent {
-                AssignmentId = "content.returned.0001", CategoryId = MvpDungeonPlacementIds.MonsterCategoryId,
-                OptionId = MvpDungeonPlacementIds.SkeletonOptionId,
-                RemovalDisposition = StructuralContentRemovalDisposition.ReturnToPlayerCustody } };
-            f = f.Rebase(f.State);
-            f.Accept(f.Execute(DetachedCanonicalMutationRequest.Place(MvpDungeonPlacementIds.MonsterCategoryId,
-                MvpDungeonPlacementIds.SkeletonOptionId, f.State.Floors[0].Layout.Rooms[0].RoomInstanceId)));
-            f.Runtime.structureRuntime.ManaReserve = 123.5;
-            f.Accept(f.Authority.SaveRecognizedState(f.ActivePath, f.FileSystem, f.Session, f.Runtime));
-            string current = PhaseFourTestSupport.FrozenTen(f.Session.GetCurrentBytes());
-            int start = current.IndexOf(",\"structuralInvestment\":", StringComparison.Ordinal);
-            byte[] eight = Encoding.UTF8.GetBytes(current.Remove(start, current.Length - 2 - start)
-                .Replace("\"schemaVersion\":10", "\"schemaVersion\":8"));
-            Assert.That(SchemaEightToNineUpgrade.TryPrepare(eight, f.Profile.Canonical, out byte[] nine), Is.True);
-            Assert.That(SchemaEightToNineUpgrade.TryPrepare(eight, f.Profile.Canonical, out byte[] again), Is.True);
-            CollectionAssert.AreEqual(nine, again);
-            string upgraded = Encoding.UTF8.GetString(nine);
-            int investmentStart = upgraded.IndexOf(",\"structuralInvestment\":", StringComparison.Ordinal);
-            int investmentEnd = upgraded.IndexOf(']', investmentStart) + 1;
-            Assert.That(upgraded.Remove(investmentStart, investmentEnd - investmentStart)
-                .Replace("\"schemaVersion\":9", "\"schemaVersion\":8"), Is.EqualTo(Encoding.UTF8.GetString(eight)));
-            var restored = DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineAndRoundTrip(
-                nine, f.Profile.Canonical);
-            Assert.That(restored.IsValid, Is.True); Assert.That(restored.Investment.All(r => r.ConstructionMana == 0 && r.RenovationMana == 0), Is.True);
-            foreach (SavedSpatialFloor floor in restored.State.Floors)
-                floor.ActivationState = FloorActivationState.Active;
-            CollectionAssert.AreEqual(f.State.Floors[0].RoomContents.Assignments.Select(value =>
-                    value.AssignmentId + ":" + value.RoomInstanceId + ":" + value.CategoryId + ":" +
-                    value.OptionId + ":" + value.Sequence).ToArray(),
-                restored.State.Floors[0].RoomContents.Assignments.Select(value =>
-                    value.AssignmentId + ":" + value.RoomInstanceId + ":" + value.CategoryId + ":" +
-                    value.OptionId + ":" + value.Sequence).ToArray());
-            Assert.That(Encoding.UTF8.GetString(nine), Does.Contain("\"ManaReserve\":123.5"));
-            Assert.That(SchemaNineToTenUpgrade.TryPrepare(nine, f.Profile.Canonical, out byte[] ten), Is.True);
-            Assert.That(SchemaTenToElevenUpgrade.TryPrepare(ten, f.Profile.Canonical, out byte[] eleven), Is.True);
-            Assert.That(SchemaElevenToTwelveUpgrade.TryPrepare(eleven, f.Profile.Canonical, out eleven), Is.True);
-            Assert.That(SchemaTwelveToThirteenUpgrade.TryPrepare(eleven, f.Profile.Canonical,
-                f.PositionProfiles, out byte[] thirteen), Is.True);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaThirteenAndRoundTrip(thirteen, f.Profile.Canonical).IsValid, Is.True);
-            Assert.That(SchemaThirteenToFourteenUpgrade.TryPrepare(thirteen, f.Profile.Canonical, out thirteen), Is.True);
-            Assert.That(SchemaFourteenToFifteenUpgrade.TryPrepare(thirteen,f.Profile.Canonical,MonsterRecoveryRules.EditorFallback(),out thirteen),Is.True);
-            Assert.That(SchemaFifteenToSixteenUpgrade.TryPrepare(thirteen, f.Context, out thirteen), Is.True);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaSixteenAndRoundTrip(thirteen,f.Context).IsValid,Is.True);
-            Assert.That(DetachedCanonicalSaveSession.Open(thirteen,f.Context,f.Profile).IsSuccess,Is.False);
-            Assert.That(SchemaEightToNineUpgrade.TryPrepare(nine, f.Profile.Canonical, out _), Is.False);
-            Assert.That(StructuralEconomyService.Preview(Delete(f), f.State, restored.Investment, 123.5, f.Economy).Refund, Is.Zero);
-        }
-
         [TestCase("missing")][TestCase("duplicate")][TestCase("negative")][TestCase("unknown")][TestCase("order")][TestCase("numeric")]
         public void SchemaNineRejectsInvalidLedger(string corruption)
         {

@@ -22,16 +22,6 @@ namespace DungeonBuilder.M0
     {
         private readonly Dictionary<int, ISaveMigrationStep> _steps = new Dictionary<int, ISaveMigrationStep>();
 
-        public void Register(ISaveMigrationStep step)
-        {
-            if (step == null)
-            {
-                throw new ArgumentNullException(nameof(step));
-            }
-
-            _steps[step.FromVersion] = step;
-        }
-
         public bool Run(SaveRoot root, int targetVersion, out string error)
         {
             error = string.Empty;

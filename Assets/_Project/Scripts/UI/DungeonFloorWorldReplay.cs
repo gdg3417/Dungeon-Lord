@@ -80,8 +80,6 @@ namespace DungeonBuilder.M0
                 if(binding.Actor==actor && binding.Defeat.gameObject.activeSelf) { bounds=binding.Defeat.bounds; return true; }
             return false;
         }
-        public bool ReplayAttackVisible => replayAttack != null && replayAttack.gameObject.activeSelf;
-        public int ReplayDefenderCount => combatBindings.Count;
         public bool TryReplayCombatantBounds(DungeonRunReplay replay, int actor, out Bounds bounds)
         {
             bounds=default;
@@ -102,9 +100,7 @@ namespace DungeonBuilder.M0
             internal int Order;
             internal bool Canonical;
         }
-        public bool ReplayPartyVisible => replayParty != null && replayParty.gameObject.activeSelf;
         public Vector2 ReplayPartyPosition => replayParty != null ? (Vector2)replayParty.transform.localPosition : default;
-        public bool ReplayMarkerVisible => replayMarker != null && replayMarker.gameObject.activeSelf;
         public int ReplayCasualtyCount { get; private set; }
         public void HideReplay()
         {

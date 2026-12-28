@@ -729,6 +729,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(NativePlay.IsAllowed(product, Path.Combine(folder, configured.nativeFileName)), Is.False, product);
             foreach (string file in new[] { "save_primary.json", "SAVE_PRIMARY.JSON", "save_primary", "", "dungeon_save.txt" })
                 Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, file)), Is.False, file);
+            // Play in the Editor has its own name and its own folder. An automatic run never gets it.
+            string player = Path.Combine(folder, NativePlay.NormalProduct), editor = Path.Combine(folder, NativePlay.EditorProduct);
+            Assert.That(NativePlay.PlaceInEditor(NativePlay.NormalProduct, player, false), Is.EqualTo((NativePlay.EditorProduct, editor)));
+            Assert.That(NativePlay.IsAllowed(NativePlay.EditorProduct, Path.Combine(editor, configured.nativeFileName)), Is.True);
+            Assert.That(NativePlay.PlaceInEditor(NativePlay.NormalProduct, player, true), Is.EqualTo((NativePlay.NormalProduct, player)));
+            Assert.That(NativePlay.PlaceInEditor("Dungeon Lord Preview", player, false), Is.EqualTo(("Dungeon Lord Preview", player)));
             // Isolated test runs replace the product name with their own, which always starts with this.
             StringAssert.IsMatch("(?m)^  productName: " + NativePlay.NormalProduct + "( B3B2 Smoke .+)?\r?$",
                 File.ReadAllText("ProjectSettings/ProjectSettings.asset"));
@@ -743,16 +749,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string start = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.Native.cs").Replace("\r\n", "\n");
             string root = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.cs").Replace("\r\n", "\n");
 
-            // Only tests with their own product name still start the system before it, and never in a release build.
-            StringAssert.Contains("private bool StartsNative =>\n#if " + symbol + "\n            true;\n#elif UNITY_EDITOR\n" +
-                "            editorNativeRequested || !IsTestOfTheOldSystem;\n#elif DEVELOPMENT_BUILD\n            !IsTestOfTheOldSystem;\n" +
-                "#else\n            true;\n#endif\n", start);
-            StringAssert.Contains("private static bool IsTestOfTheOldSystem => Application.productName.Contains(\"B3B2 Smoke\");", start);
-            Assert.That(NativePlay.NormalProduct, Does.Not.Contain("B3B2 Smoke"));
-            // Every line that opens, or could open, the old save is left out of a release build.
-            Assert.That(LinesOnlyIn(root, developer, "SaveService.LoadOrCreate(", "CompleteLoadedBoot(loaded", "StartOldPlay("), Is.EqualTo(5));
-            Assert.That(Regex.Matches(string.Concat(Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
-                .Select(File.ReadAllText)), @"\bSaveService\.LoadOrCreate\s*\(").Count, Is.EqualTo(2));
+            // Nothing in the game opens the old save, in any build.
+            foreach (string gone in new[] { "SaveService.LoadOrCreate(", "StartOldPlay(", "StartsNative", "B3B2 Smoke\")" })
+                Assert.That(root + start, Does.Not.Contain(gone));
+            Assert.That(Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
+                .Count(path => Regex.IsMatch(File.ReadAllText(path), @"\bSaveService\.LoadOrCreate\s*\(")), Is.Zero);
 
             // The test unlock (owner decision 2026-12-23): also not in a development build of the game, which is what the build menu makes.
             const string testBuilds = "UNITY_EDITOR || " + symbol;
@@ -788,7 +789,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return found;
         }
 
-        // The old writer and the old clock are still in the code until they are deleted. This shows that every place where they
+        // The old writer and the old clock stay in the code for the tests of shared rules. This shows that every place where they
         // can begin is known, so that a new one is noticed. NativeSwitchSceneTests shows that the known ones stay closed in play.
         [Test]
         public void EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown()
@@ -797,10 +798,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 .Where(path => !path.Replace('\\', '/').Contains("/BuildTools/")).ToDictionary(path => path.Replace('\\', '/'), path => File.ReadAllText(path).Replace("\r\n", "\n"));
             string Places(string pattern) => string.Join(", ", files.Select(file => (Path.GetFileName(file.Key), Regex.Matches(file.Value, pattern).Count))
                 .Where(item => item.Count > 0).OrderBy(item => item.Item1, StringComparer.Ordinal).Select(item => item.Item1 + " " + item.Count));
-            Assert.That(Places(@"\bnew TimeService\s*\("), Is.EqualTo("GameRoot.Recovery.cs 4, GameRoot.cs 3"));
-            string recovery = files.Single(file => file.Key.EndsWith("/GameRoot.Recovery.cs", StringComparison.Ordinal)).Value;
-            Assert.That(recovery.IndexOf("SaveService.ConfigureRecovery(inputs, null);\n                    recoveryRuntimeInputs = inputs;\n                    return true;", StringComparison.Ordinal),
-                Is.GreaterThan(0).And.LessThan(recovery.IndexOf("new TimeService(", StringComparison.Ordinal)), "Native play returns before the old clock is made.");
+            Assert.That(Places(@"\bnew TimeService\s*\("), Is.Empty, "The game never makes the old clock.");
             StringAssert.Contains("private set => _timeService = value == null || !IsNativePlay ? value : throw", files.Single(file => file.Key.EndsWith("/GameRoot.cs", StringComparison.Ordinal)).Value);
             Assert.That(Places(@"\b_timeService = "), Is.EqualTo("GameRoot.cs 1"), "The clock is only set through this lock.");
             Assert.That(Places(@"(?<!\.)\bnew DetachedCanonicalWriteAuthority\s*\((?!\s*\))"), Does.Contain("SaveService.cs 1"));
@@ -808,15 +806,15 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (string method in new[] { "CreateWriteAuthority()", "ReplaceFile(string tempPath, string finalPath)", "MaintainBackups()", "ArchiveCorruptSave()" })
                 StringAssert.Contains(method + "\n        {\n            RefuseInNativePlay();\n", service);
             // The service writes files itself only in these methods. The way into each of them is closed first of all.
-            foreach (string method in new[] { "public SaveData LoadOrCreate(", "public SaveData RepairNarrowHallToBasicAndRetry(", "public bool DeleteSave(" })
+            foreach (string method in new[] { "public SaveData LoadOrCreate(", "public bool DeleteSave(" })
             {
                 string body = service.Substring(service.IndexOf(method, StringComparison.Ordinal), 500);
                 Assert.That(body.IndexOf("if (NativePlay)", StringComparison.Ordinal), Is.InRange(1, 330), method);
             }
             StringAssert.Contains("public bool Save(SaveData data, SaveReason reason)\n        {\n            if (!PrepareForegroundAction(ref data)) return false;", service);
             // Every file that is written without the shared file system, which only the native store and the authority above use.
-            Assert.That(Places(@"\bFile\.(Write|Delete|Move|Copy|Replace|Create|Append)\w*\s*\("), Is.EqualTo(
-                "DetachedSpatialMigrationTransaction.cs 3, H2PlayerQualification.cs 1, NativePreviewCrashCheck.cs 1, NativePreviewSpeedCheck.cs 1, SaveService.cs 9, WindowsSpatialMigrationFileSystem.cs 1"));
+            Assert.That(Places(@"\bFile\.(Write|Delete|Move|Copy|Replace|Create|Append|Open)\w*\s*\(|\bnew (FileStream|StreamWriter|FileInfo)\b"), Is.EqualTo(
+                "DetachedSpatialMigrationTransaction.cs 4, FileDungeonDraftStore.cs 1, NativePreviewCrashCheck.cs 1, NativePreviewSpeedCheck.cs 1, SaveService.cs 9, WindowsSpatialMigrationFileSystem.cs 2"));
         }
 
         [Test]
@@ -911,7 +909,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             StringAssert.DoesNotContain("productionSpatial", fallback);
             string initialization = source.Substring(
                 source.IndexOf("public bool InitializeServicesAndData", StringComparison.Ordinal),
-                source.IndexOf("private void InitializeStructureSimulationPass", StringComparison.Ordinal) -
+                source.IndexOf("internal void AttachSaveServiceForTests", StringComparison.Ordinal) -
                 source.IndexOf("public bool InitializeServicesAndData", StringComparison.Ordinal));
             StringAssert.DoesNotContain("diagnostic.ToString", initialization);
             StringAssert.DoesNotContain("Logger?.Warn", initialization);

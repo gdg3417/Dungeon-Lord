@@ -75,11 +75,6 @@ namespace DungeonBuilder.M0
             return new BootstrapConfigValidationResult(IsValidRunSimulationConfig(config));
         }
 
-        public static BootstrapConfigValidationResult ValidateStructureSimulationConfig(StructureSimulationConfig config)
-        {
-            return new BootstrapConfigValidationResult(IsValidStructureSimulationConfig(config));
-        }
-
         internal static bool IsValidRunSimulationConfig(RunSimulationConfig config)
         {
             if (config == null || !CombatC0Config.IsValid(config.CombatC0) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB) ||
@@ -241,7 +236,6 @@ namespace DungeonBuilder.M0
 
             return true;
         }
-
 
         private static bool HasValidAdventurerIntentConfig(RunSimulationConfig config)
         {
@@ -443,69 +437,5 @@ namespace DungeonBuilder.M0
 
             return false;
         }
-
-        internal static bool TryCreateStructureSimulationPass(
-            IHeatSystem heatSystem,
-            string configJson,
-            out StructureSimulationPass pass)
-        {
-            pass = null;
-
-            try
-            {
-                StructureSimulationConfig config = JsonUtility.FromJson<StructureSimulationConfig>(configJson);
-                if (!IsValidStructureSimulationConfig(config))
-                {
-                    return false;
-                }
-
-                pass = new StructureSimulationPass(heatSystem, config);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        internal static bool IsValidStructureSimulationConfig(StructureSimulationConfig config)
-        {
-            if (config == null || config.Structures == null || config.Structures.Length == 0)
-            {
-                return false;
-            }
-
-            if (config.HeatCrisisEnterThreshold <= config.HeatCrisisRecoveryThreshold)
-            {
-                return false;
-            }
-            if (config.CrisisEnterConsecutiveTicks < 1 ||
-                config.CrisisRecoveryConsecutiveTicks < 1 ||
-                config.CrisisManaDrainPerTick < 0d)
-            {
-                return false;
-            }
-
-            var required = new HashSet<string>(StringComparer.Ordinal)
-            {
-                StructureSimulationPass.ManaGeneratorBasicId,
-                StructureSimulationPass.HeatScrubberBasicId,
-                StructureSimulationPass.RiskLabBasicId
-            };
-
-            for (int i = 0; i < config.Structures.Length; i++)
-            {
-                StructureTuningEntry entry = config.Structures[i];
-                if (entry == null || string.IsNullOrWhiteSpace(entry.StructureId))
-                {
-                    return false;
-                }
-
-                required.Remove(entry.StructureId);
-            }
-
-            return required.Count == 0;
-        }
-
     }
 }

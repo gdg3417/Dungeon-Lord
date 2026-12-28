@@ -103,7 +103,6 @@ namespace DungeonBuilder.M0.Tests
                     @"(""text""\s*:\s*"")((?:[^""\\]|\\.){4,})""", text => text.Groups[1].Value + text.Groups[2].Value + " " + string.Concat(
                         Enumerable.Repeat("länger ", Mathf.CeilToInt(text.Groups[2].Value.Length * .3f / 7))).TrimEnd() + "\""));
             Root.InjectSceneRecoveryClockForTests(clock, clock.Monotonic);
-            Root.RequestNativePlayForTests();
         }
 
         private IEnumerator Boot(double speed = 4, long wallAdded = 0)
@@ -115,7 +114,6 @@ namespace DungeonBuilder.M0.Tests
             yield return SceneManager.LoadSceneAsync("Assets/_Project/Scenes/Bootstrap.unity");
             // A root that was destroyed still answers through ?. in C#, so ask Unity whether it is there.
             yield return Until(() => Root != null && Root.SaveService != null && (!expectSave || Root.Save != null), "the start");
-            Assert.Throws<InvalidOperationException>(() => Root.RequestNativePlayForTests(), "Only before the start.");
             controller = UnityEngine.Object.FindFirstObjectByType<ProductionDungeonController>();
             Assert.That(controller, Is.Not.Null);
             if (!expectSave) yield break;

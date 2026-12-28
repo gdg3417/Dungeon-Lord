@@ -4,6 +4,8 @@ Owner correction 2 of 2026-12-23: before step 13 every test that depends on the 
 
 **Since the switch-over (step 13, 2026-12-27) the game only starts the native dungeon.** No old test was deleted or skipped for it. Tests with their own product name (`... B3B2 Smoke ...`) can still start the system before it in the Editor and in development test programs, so groups C to H below still run until the old code is deleted. They then prove nothing about the game that a player starts. That is what the native tests are for. A release build does not contain the old start.
 
+**The old code is deleted now** (pull request after PR #291). Groups D to H are gone with it, and the part of group C that was about the old save. [The last part](#deleted-with-the-old-code-2026-12-27) says exactly what went.
+
 New tests of step 3:
 
 - Scene: `NativePreviewSceneTests` (real scene, real threads, real save folder of an isolated product).
@@ -343,3 +345,41 @@ Every row above that names the test has these limits:
 - the detailed layout of the cards, the theme and the colors
 
 The new screen gets its own tests for all sizes, for longer texts and for touch, together with K7 a, b and e of Review 3.
+
+## Deleted with the old code (2026-12-27)
+
+The owner approved it with the order for the pull request after PR #291: old code that nothing uses any more goes, together with its tests. Counted by a script from the difference of the code: **1098 test methods**. The same method often ran twice, in edit mode and in play mode.
+
+Every one of them checked the save, the clock, the visits, the replay or the start of the game before PR #291. What a player needs is checked by the native tests that the parts above name.
+
+| What | Files (number of test methods) |
+| --- | --- |
+| Whole files | `AdmissionStartBenchmark` (1), `AdmissionStartReconstructionPlayModeTests` (1), `AdmissionStartReconstructionTests` (9), `BootstrapMvpActionHandlerTests` (9), `CleanMvpValidationResetTests` (8), `CombatC0ProductionEvidenceSceneTests` (1), `CombatC1ReplaySceneTests` (6), `CombatC1ReplayTests` (17), `CombatC2ProductionSceneTests` (1), `CombatC2ReserveUiSceneTests` (4), `DetachedSpatialSaveLoadCoordinatorTests` (38), `ForegroundPerformanceDiagnosticSceneTests` (2), `ForegroundPerformanceInstrumentationTests` (9), `ForegroundPredecessorValidationTests` (8), `ForegroundSuccessorAdoptionTests` (5), `FrozenSchemaFifteenEditModeFixtures` (3), `FrozenSchemaFifteenTests` (13), `Gd66CanonicalRuntimeProjectionTests` (10), `Gd66DetachedCompleteSaveContractTests` (10), `Gd66DetachedCompleteSaveSemanticValidationTests` (11), `Gd66DetachedMigrationSemanticTests` (6), `Gd66DetachedSpatialMigrationPreparationTests` (9), `Gd66DetachedSpatialMigrationTransactionFailureMatrixTests` (3), `Gd66DetachedWholeSaveCandidateTests` (7), `Gd66GameRootBootIntegrationTests` (23), `Gd66SaveWorkloadMeasurementTests` (9), `Gd66SpatialMigrationContractCorrectionTests` (25), `Gd66SpatialMigrationContractTests` (6), `H1F2PairedObservationPlayModeTests` (1), `LivingDungeonB3B1PlayModeTests` (1), `LivingDungeonB3B1Tests` (20), `LivingDungeonB3B2PlayModeTests` (2), `LivingDungeonPhaseABaselineTests` (1), `LivingDungeonPhaseABoundaryTests` (8), `LivingDungeonPhaseAExecutionTests` (16), `LivingDungeonPhaseAPlayModeTests` (2), `LivingDungeonPhaseB1PlayModeTests` (1), `LivingDungeonPhaseB1Tests` (19), `LivingDungeonPhaseB2PlayModeTests` (2), `LivingDungeonPhaseB2Tests` (34), `LivingDungeonPhaseB3APlayModeTests` (1), `LivingDungeonPhaseB3ATests` (32), `LivingDungeonTwoFloorProductionProfileSceneTests` (5), `MigrationRunnerTests` (7), `MinimalMvpActionGameRootTests` (3), `MvpCanonicalJourneyIntegrationTests` (1), `MvpSaveLifecycleIntegrityTests` (4), `OrderedRouteSaveServiceTests` (3), `PairedForegroundObservationTests` (8), `PhaseFiveBTraversalTests` (8), `PhaseSevenA2PositionalCanonicalStateTests` (9), `PhaseSevenA3IntraroomTests` (29), `PhaseSevenA4ProductionSceneTests` (35), `PhaseSevenA4ProductionShellPlayModeTests` (122), `ProductionDungeonAnalysisSceneTests` (15), `ProductionDungeonCompositionSceneTests` (10), `ProductionDungeonFloorSceneTests` (7), `ProductionDungeonForegroundReadabilityTests` (4), `ProductionDungeonForegroundSceneTests` (18), `ProductionDungeonOverlaySceneTests` (3), `ProductionDungeonReplaySceneTests` (3), `ProductionDungeonRoomContentSceneTests` (17), `RecoveryEntryAndPrecisePassiveManaTests` (12), `ResearchPendingDevControlsTests` (9), `RoomContentPositionMigrationProfileTests` (14), `SchemaEightLifecycleOwnershipTests` (10), `StructureSimulationTests` (23), `TimeProvenanceTests` (19) |
+| All tests of the file. The file stays, because other tests use its helpers | `CombatC0IntegrationTests` (28), `DetachedCanonicalWriteAuthorityTests` (48), `Gd66DetachedSpatialMigrationTransactionTests` (64), `H1F4RecoveryClockTests` (22), `H1F4RecoveryContractTests` (11), `H1F4RecoveryIntegrationTests.CurrentGameNumbers` (1), `H1F4RecoveryTransitionTests` (9), `LivingDungeonB3B2Tests` (36), `LivingDungeonTwoFloorTests` (33), `ResearchDurableAcknowledgementTests` (10), `StructuralConstructionGameRootTests` (13), `VisualRunReplayTests` (10) |
+| Files without own tests, which only started others | `AdmissionStartReconstructionEditModeFixtures`, `CombatC1ReplayEditModeFixtures`, `ForegroundPredecessorValidationEditModeFixtures`, `LivingDungeonB3B1EditModeFixtures`, `LivingDungeonHistoricalCheckpointCapture`, `LivingDungeonPhaseAEditModeFixtures`, `LivingDungeonPhaseB1EditModeFixtures`, `LivingDungeonPhaseB2EditModeFixtures`, `LivingDungeonPhaseB3AEditModeFixtures`, `PhaseSevenA3EditModeFixtures`, `PhaseSevenA4SceneFixtures`, `RecoveryEntryEditModeFixtures`, `TimeProvenanceEditModeFixtures` |
+
+**Single tests** from files that stay:
+
+| File | Test | Why |
+| --- | --- | --- |
+| `BootstrapOverlayPagingTests` | `NarrowHallBlockedBootExposesRepairOnlyAndValidSaveRestoresGameplayPanel` | The repair of an old narrow hall is gone |
+| `CombatC2Tests` | `MigrationStageDiagnostics`, `MigrationAddsHealthyStateWithoutChangingAnyHistoricalOwner`, `WindowsFrozenFourteenMigrationAndNativeCurrentReopenUseIsolatedFiles` | Upgrades of old saves |
+| `Gd66WindowsSpatialMigrationFileSystemTests` | `EvidenceProbeAndTransactionShareExtensionlessSaveStemGrammar`, `WindowsTransactionExecutesLegacyFixtureToFinalizedAndReopens`, `WindowsPersistedReplacedRecoveryFinalizesWithoutRepeatingActiveReplacement` | They tested the file steps of an old upgrade. The tests of the file system itself stay |
+| `H1F4RecoveryIntegrationTests` | `RootDoesNotCreateRecoveryEpisodesEveryFrameWhileBootRemainsBackground` | The old start is gone |
+| `LivingDungeonTwoFloorPlayModeTests` | `WaitingReleaseAndSnapshotReconciliationUseTheCanonicalWriter` | It needs the old clock. The two native tests of the file stay |
+| `MvpFirstSessionObjectivePresenterTests` | `Resolve_CanonicalImplicitContainerDoesNotInventExplicitRoomCoverage` | Only an upgraded old save could have this state |
+| `PhaseFiveADurableBranchTests` | `SchemaNineUpgradesOnceToTenWithEmptyOwnersAndFrozenBytesOtherwisePreserved`, `FrozenSchemasRejectDeadEndWhileSchemaTenAcceptsItAndMigrationCannotSmuggleIt` | Upgrades of old saves |
+| `PhaseSixA5ATests` | `ElevenToTwelveAddsOnlyEmptyOwnerAndPreservesSourceBytes`, `ElevenToTwelveRejectsReservedPrimaryOwnerCollisionWithoutChangingSource` | Upgrades of old saves |
+| `PhaseSixAActivationTests` | `FrozenTenRetainsExactShapeAndRejectsSmuggledActivation`, `TenUpgradeIsLosslessDeterministicAndRejectsElevenSource`, `MigrationAddsActiveToEveryFloorWithoutCreatingOrReordering`, `MigratedOneFloorKeepsTheExistingPassiveRate`, `FrozenChainContinuesThroughEachHistoricalStepToThirteen`, `FrozenTenWithMissingShallowerFloorIsRejectedByUpgradeWithoutRepair` | Upgrades of old saves |
+| `StructuralEconomyTests` | `SchemaEightUpgradePreservesEverythingAndCreatesOnlyZeroInvestment` | Upgrades of old saves |
+
+Some files are not in the lists of step 11 by their own name:
+
+- `MvpCanonicalJourneyIntegrationTests`: one journey from a new game to the first goal with the old start. Native: `NewDungeonIsBuiltFilledVisitedLeftAndReopened`.
+- `StructuralConstructionGameRootTests`, `Gd66GameRootBootIntegrationTests` and the scene files (`ProductionDungeon...SceneTests`, `PhaseSevenA4ProductionSceneTests`, `CombatC2...SceneTests`): group F names them test by test.
+- `Gd66DetachedMigrationSemanticTests` and `Gd66DetachedSpatialMigrationTransactionFailureMatrixTests`: upgrades of old saves, group E.
+- `AdmissionStartReconstructionPlayModeTests`, `H1F2PairedObservationPlayModeTests`: second runs of group D in play mode.
+
+**The 7 tests that wait for the new screen are gone too** (`CompositionFloorLayoutSummary...`, `FloorHudStatesAndInput...`, `UatCorridorVisualCheckpointAndDisplayPopover`, `UatRoomBoundaries...`). They started the old game. What they looked at is still on the list for the new screen: walls, doorways, hallways, the summary and the top bar.
+
+**Changed, not made weaker:** tests of shared rules used to get their first dungeon by upgrading a very old save. Now it is written down once as a fixed dungeon (`PhaseFourTestSupport`). All starting dungeons were compared before and after. `EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown` also looks for `File.Open`, `new FileStream`, `new StreamWriter` and `new FileInfo` now (Review 4, R6). The comment of `AnObjectIsWrittenAndReadWithItsOwnNumbers` says what R4 found.

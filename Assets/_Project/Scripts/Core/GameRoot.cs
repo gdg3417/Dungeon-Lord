@@ -39,7 +39,6 @@ namespace DungeonBuilder.M0
         public TextAsset spatialLayoutCompatibilityProfilesJson;
         public TextAsset saveSpatialMigrationLimitsJson;
         public TextAsset structuralContentRemovalPolicyJson;
-        public TextAsset roomContentPositionMigrationProfilesJson;
         public TextAsset roomContentSpatialOccupancyJson;
 
         [Header("Production Research Content")]
@@ -216,9 +215,6 @@ namespace DungeonBuilder.M0
         public PlayerResearchActionResult StartConfiguredPlayerResearch() => StartProductionResearch();
 
 #if UNITY_EDITOR
-        // Synthetic free starts are used only by historical Editor fixtures.
-        internal PlayerResearchActionResult ResolveUnpaidResearchStateForTests() =>
-            CreatePlayerResearchActionHandler().ResolveState();
 
         internal PlayerResearchActionResult StartUnpaidResearchForTests() =>
             StartPlayerResearch(CreatePlayerResearchActionHandler());
@@ -291,7 +287,7 @@ namespace DungeonBuilder.M0
 
             Instance = this;
             DontDestroyOnLoad(gameObject);
-            if (StartsNative) NativeQuit.Begin();
+            NativeQuit.Begin();
 
             Logger = new SimpleLogger(includeTimestamps: true);
             Content = new ContentService();
@@ -384,9 +380,6 @@ namespace DungeonBuilder.M0
                 TimeService.AttachSave(null);
             }
             TimeService = null;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            qualificationObservationOwner = null; qualificationClockControl = null;
-#endif
             _structureSimulationPass = null;
             _runSimulationService = null;
             Save = null;
@@ -448,7 +441,6 @@ namespace DungeonBuilder.M0
                 }
             }
         }
-
 
         private void EnsureContentAssetsAssigned()
         {
@@ -570,17 +562,6 @@ namespace DungeonBuilder.M0
             _offlineHeatConfiguration = parsedRunConfig;
             byte[] canonicalLegacyConfiguration =
                 LegacyGameplayConfigurationContract.SerializeCanonical(parsedRunConfig);
-            RoomContentPositionMigrationProfilesResult positionProfiles =
-                RoomContentPositionMigrationProfiles.ParseAndValidateFrozen(
-                    roomContentPositionMigrationProfilesJson == null ? null :
-                        roomContentPositionMigrationProfilesJson.bytes,
-                    spatialLimits.Limits, SaveSpatialMigrationLimits.Canonical.Serialized, true);
-            if (!positionProfiles.Success)
-            {
-                string key = Gd66MigrationReasonRegistry.PlayerLocalizationKey("gd66.profile.invalid");
-                SetBanner(Content.GetString(key, key));
-                return false;
-            }
             if (!RoomContentSpatialOccupancyAuthority.TryParse(
                     roomContentSpatialOccupancyJson == null ? null : roomContentSpatialOccupancyJson.bytes,
                     spatialLimits.Limits, parsedRunConfig,
@@ -591,18 +572,21 @@ namespace DungeonBuilder.M0
                 return false;
             }
             SaveConfig saveConfig = Content.BuildConfig != null ? Content.BuildConfig.save : null;
-            if (StartsNative && !TryNativeSaveConfig(saveConfig, out saveConfig))
+            if (!TryNativeSaveConfig(saveConfig, out saveConfig))
             {
                 Logger.Error("Native start refused: " + NativePlay.NotAllowedReason);
                 SetBanner(NativeMessage(NativePlay.NotAllowedReason));
                 return false;
             }
-            SaveService = new SaveService(Logger, saveConfig);
+#if UNITY_EDITOR
+            System.IO.Directory.CreateDirectory(NativePlay.Folder);
+#endif
+            SaveService = new SaveService(Logger, saveConfig, NativePlay.Folder);
             // From here on nothing in the old save service writes, reads or deletes a save.
-            if (StartsNative) SaveService.BeginNativePlay();
+            SaveService.BeginNativePlay();
             SaveService.ConfigureCanonical(SaveSpatialMigrationLimits, Content.ProductionSpatialContent,
                 Content.SpatialLayoutCompatibilityProfiles, parsedRunConfig,
-                canonicalLegacyConfiguration, positionProfiles.Value, roomContentOccupancy);
+                canonicalLegacyConfiguration, roomContentOccupancy);
             SaveService.ConfigureRunLoot(TryParseLootConfig(lootConfigJson != null ? lootConfigJson.text : null));
             StructuralContentRemovalPolicySnapshot removalPolicy = null;
             if (structuralContentRemovalPolicyJson != null)
@@ -639,130 +623,11 @@ namespace DungeonBuilder.M0
             SaveService.ConfigureFloorConstruction(floorConstructionProfiles, floorConstructionResearch);
             if (Content.ProductionSpatialContent == null)
             {
-                if (StartsNative) { SetBanner(NativeMessage(NativePlay.NotOpenedReason)); return false; }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                SaveService.LoadOrCreate(contentVersion, out string invalidSpatialSaveBanner);
-                if (!string.IsNullOrEmpty(invalidSpatialSaveBanner))
-                    SetBanner(Content.GetString(invalidSpatialSaveBanner, invalidSpatialSaveBanner));
-#endif
+                SetBanner(NativeMessage(NativePlay.NotOpenedReason));
                 return false;
             }
-            if (UsesAtomicRecoveryRuntime ? !TryConfigureRecoveryRuntime(spatialLimits.Limits) : !TryConfigureCanonicalPassiveMana())
-                return false;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            // The start of the old system, for its own tests only.
-            if (!StartsNative) return StartOldPlay(contentVersion);
-#endif
+            if (!TryConfigureRecoveryRuntime(spatialLimits.Limits)) return false;
             return StartNativePlay(acquisition, removalPolicy, floorConstructionAsset);
-        }
-
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        private bool StartOldPlay(string contentVersion)
-        {
-            SaveService.CanonicalRuntimePublished += PublishCanonicalRuntime;
-            SaveData loaded = SaveService.LoadOrCreate(contentVersion, out string saveBanner);
-#if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD
-            if (loaded != null && H2PlayerQualification.UseStationaryClock)
-                H2PlayerQualification.Loaded(SaveService.CanonicalSession?.GetCurrentBytes());
-#endif
-            return CompleteLoadedBoot(loaded, saveBanner);
-        }
-#endif
-
-        private bool CompleteLoadedBoot(SaveData loaded, string saveBanner)
-        {
-            Save = loaded;
-            if (Save == null)
-            {
-                if (!string.IsNullOrEmpty(saveBanner)) SetBanner(Content.GetString(saveBanner, saveBanner));
-                return false;
-            }
-            if (UsesAtomicRecoveryRuntime) {
-                TimeService.BindLoadedForegroundHorizon(Save.livingDungeon?.Scheduler?.AcceptedThrough ?? -1);
-                TimeService.AttachSave(Save);
-                if (Save.timeProvenance.Episode != null || !SaveService.LastLoadCreatedNative) {
-                    SaveService.BeginCanonicalRecovery(Save);
-                    bootRecoveryPending = true; bootRecoveryBanner = saveBanner;
-                    return false;
-                }
-                if (TimeService.HasDeferredRecovery) {
-                    bootRecoveryPending = true; bootRecoveryBanner = saveBanner;
-                    return false;
-                }
-            }
-            else if (!TryApplyOfflinePassiveMana())
-            {
-                string key = OfflinePassiveManaPresenter.PersistenceFailureReasonKey;
-                SetBanner(Content.GetString(key, key));
-                return false;
-            }
-            return CompleteSuccessfulBoot(Save, saveBanner);
-        }
-
-        private bool CompleteSuccessfulBoot(SaveData validatedSave, string saveBanner)
-        {
-            if (IsNativePlay || _explicitSaveDeleteQuiesced || validatedSave == null ||
-                !CanonicalMvpRouteProjection.IsCanonical(validatedSave) ||
-                _passiveManaService == null || _activePlaySaveScheduler == null ||
-                _configuredSimulationTickSeconds <= 0)
-                return false;
-            Save = validatedSave;
-            _offlineSummaryResolver = new OfflineSummaryResolver(new SystemTimeSource());
-            CaptureOfflineSummaryDiagnostics();
-            RefreshOfflineSummaryLines();
-
-            if (!string.IsNullOrEmpty(saveBanner))
-            {
-                SetBanner(Content.GetString(saveBanner, saveBanner));
-            }
-
-            int tickSeconds = _configuredSimulationTickSeconds;
-            int skewSeconds = (Content.Bootstrap != null && Content.Bootstrap.timeRules != null)
-                ? Content.Bootstrap.timeRules.detectClockSkewSeconds
-                : 300;
-
-            if (TimeService != null && !UsesAtomicRecoveryRuntime) return false;
-            if (TimeService == null) {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            var qualificationClock = LivingDungeonForegroundDevelopmentSmoke.ReopenClock(
-                Environment.GetCommandLineArgs(), Application.productName, SaveService.SavePath);
-            qualificationClockControl = qualificationClock?.Target as PreboundForegroundQualificationClock;
-            TimeService = qualificationClock == null ? new TimeService(Logger, tickSeconds, skewSeconds) :
-                new TimeService(Logger, tickSeconds, skewSeconds, new SystemTimeSource(), qualificationClock);
-            qualificationObservationOwner = TimeService;
-#else
-            TimeService = new TimeService(Logger, tickSeconds, skewSeconds);
-#endif
-            }
-            TimeService.AttachSave(Save);
-            TimeService.OnTick += HandleSimulationTick;
-            TimeService.OnTick += HandleTickTelemetry;
-
-            Telemetry = new TelemetryService(Logger);
-            Kpi = new KpiService();
-
-            CurrentHeat = 0d;
-            HeatDecayPerTick = Content != null && Content.HeatRuntime != null
-                ? System.Math.Max(0d, Content.HeatRuntime.decayPerTick)
-                : 0.1d;
-
-            Save.lastKnownAppState = "Boot";
-            CurrentHeat = Save.structureRuntime != null ? Save.structureRuntime.Heat : 0d;
-            _selectedFloorIndex = 0;
-            _selectedSlotIndex = 0;
-            InitializeStructureSimulationPass();
-            InitializeRunSimulationService();
-            if (UsesAtomicRecoveryRuntime) InitializeForeground();
-            SaveService.Save(Save, SaveReason.Boot);
-            if (!UsesAtomicRecoveryRuntime) InitializeForeground();
-            overlay?.RefreshStructuralConstructionAuthority();
-            SaveLine = "Save: Boot";
-
-            Logger.Info("M0 init complete.");
-            RefreshDashboardState();
-            RefreshStructureRuntimeLines();
-            RefreshRunLine();
-            return true;
         }
 
 #if UNITY_EDITOR
@@ -772,18 +637,6 @@ namespace DungeonBuilder.M0
             SaveService = service;
             if (SaveService != null) SaveService.CanonicalRuntimePublished += PublishCanonicalRuntime;
         }
-
-        internal bool CompleteSuccessfulBootForTests(SaveData validatedSave, bool enterHome)
-        {
-            bool completed = CompleteSuccessfulBoot(validatedSave, string.Empty);
-            if (completed && enterHome) GoHomeStub();
-            return completed;
-        }
-
-        internal bool GameplayServicesInitializedForTests => TimeService != null &&
-            _structureSimulationPass != null && _runSimulationService != null &&
-            _passiveManaService != null && _activePlaySaveScheduler != null;
-        internal bool ExplicitSaveDeleteQuiescedForTests => _explicitSaveDeleteQuiesced;
 
         internal bool ConfigureCanonicalPassiveManaForTests(
             PassiveOnlineManaConfigurationSnapshot passiveMana,
@@ -803,33 +656,8 @@ namespace DungeonBuilder.M0
                 return false;
             }
         }
+
 #endif
-
-        private bool TryConfigureCanonicalPassiveMana()
-        {
-            TextAsset asset = Resources.Load<TextAsset>(
-                PassiveOnlineManaConfigurationSnapshot.ProductionResourcePath);
-            ContentBootstrap bootstrap = Content?.Bootstrap;
-            TimeRules timeRules = bootstrap?.timeRules;
-            PassiveOnlineManaConfigurationLoadResult loaded =
-                PassiveOnlineManaConfigurationSnapshot.Load(asset != null ? asset.bytes : null,
-                    SaveSpatialMigrationLimits != null
-                        ? SaveSpatialMigrationLimits.Canonical
-                        : default(CanonicalSpatialSerializationLimits));
-            if (!loaded.IsSuccess || _structuralEconomy == null ||
-                bootstrap == null || bootstrap.tickSeconds <= 0 ||
-                timeRules == null || timeRules.activeSaveIntervalSeconds <= 0)
-            {
-                string key = PassiveOnlineManaConfigurationSnapshot.ConfigurationUnavailableKey;
-                SetBanner(Content != null ? Content.GetString(key, string.Empty) : string.Empty);
-                return false;
-            }
-
-            ConfigureCanonicalPassiveMana(loaded.Value, _structuralEconomy,
-                SaveSpatialMigrationLimits.Canonical.Spatial, bootstrap.tickSeconds,
-                timeRules.activeSaveIntervalSeconds);
-            return true;
-        }
 
         private void ConfigureCanonicalPassiveMana(
             PassiveOnlineManaConfigurationSnapshot passiveMana,
@@ -880,22 +708,6 @@ namespace DungeonBuilder.M0
             RefreshOfflinePassiveManaLine();
             return !_latestOfflinePassiveManaResult.PersistenceRequired ||
                 _latestOfflinePassiveManaResult.Persisted;
-        }
-
-        private void InitializeStructureSimulationPass()
-        {
-            _structureSimulationPass = null;
-            string json = structureSimulationConfigJson != null ? structureSimulationConfigJson.text : string.Empty;
-            if (!TryCreateStructureSimulationPass(_heatSystem, json, out _structureSimulationPass))
-            {
-                SetBanner(Content.GetString("ui.banner.structure_sim_config_missing", "ui.banner.structure_sim_config_missing"));
-                return;
-            }
-
-            if (Save?.structureRuntime != null)
-            {
-                _structureSimulationPass.NormalizeRuntimeFlags(Save.structureRuntime);
-            }
         }
 
         private void PublishCanonicalRuntime(SaveData published)
@@ -1230,47 +1042,9 @@ namespace DungeonBuilder.M0
             return BootstrapConfigValidationService.IsValidRunSimulationConfig(config);
         }
 
-        internal static bool TryCreateStructureSimulationPass(
-            IHeatSystem heatSystem,
-            string configJson,
-            out StructureSimulationPass pass)
-        {
-            return BootstrapConfigValidationService.TryCreateStructureSimulationPass(heatSystem, configJson, out pass);
-        }
-
-        internal static bool IsValidStructureSimulationConfig(StructureSimulationConfig config)
-        {
-            return BootstrapConfigValidationService.IsValidStructureSimulationConfig(config);
-        }
-
         public void GoHomeStub()
         {
             _sm.SetState(new HomeStubState(this));
-        }
-
-        public bool TryRepairMigrationBlockedNarrowHall()
-        {
-            if (SaveService == null || !SaveService.NarrowHallRepairAvailable) return false;
-            string preRepairBlockedBanner = BannerMessage;
-            string contentVersion = Content?.Bootstrap?.contentVersion ?? "0.0.0";
-            SaveData repaired = SaveService.RepairNarrowHallToBasicAndRetry(contentVersion,
-                out string bannerKey);
-            if (repaired == null)
-            {
-                if (!string.IsNullOrEmpty(bannerKey))
-                    SetBanner(Content.GetString(bannerKey, bannerKey));
-                return false;
-            }
-            // A repaired legacy save must cross the same recovery barrier as an
-            // ordinary load. Accept the repair while the existing coordinator
-            // completes its episode; only FinishRecoveryBoot may enter Home.
-            bool completed = CompleteLoadedBoot(repaired, bannerKey);
-            if (!completed && !bootRecoveryPending) return false;
-            if (string.IsNullOrEmpty(bannerKey) && string.Equals(
-                    BannerMessage, preRepairBlockedBanner, System.StringComparison.Ordinal))
-                SetBanner(string.Empty);
-            if (completed) GoHomeStub();
-            return true;
         }
 
         public void SetBanner(string message)
@@ -1405,7 +1179,6 @@ namespace DungeonBuilder.M0
         {
             return TryPlaceSelectedStructure(structureId, allowReplace: false, out bannerKey);
         }
-
 
         public void CycleSelectedMvpRoomSlotTarget()
         {
@@ -2244,61 +2017,6 @@ namespace DungeonBuilder.M0
             return true;
         }
 
-        internal bool ClaimResearchCompletionScaffold()
-        {
-            if (Save == null || ResearchTimingRules.IsPaidReference(Save.researchProgress?.RuleSourceIdUsed))
-            {
-                return false;
-            }
-
-            ResearchCompletionClaimApplySummary summary = ResearchCompletionClaimApplyResolver.Resolve(
-                Save.researchPending,
-                Save.researchProgress,
-                Save.completedResearch,
-                GetResearchCompletionEligibilityScaffoldConfig(),
-                GetResearchCompletionClaimScaffoldConfig());
-            if (!summary.WouldRecordCompletedResearch)
-            {
-                RefreshOfflineSummaryLines();
-                return false;
-            }
-
-            CompletedResearchState completed = Save.completedResearch ?? new CompletedResearchState();
-            string[] source = completed.ProjectIds ?? Array.Empty<string>();
-            bool alreadyPresent = false;
-            for (int i = 0; i < source.Length; i++)
-            {
-                if (string.Equals(source[i], summary.ProjectId, StringComparison.Ordinal))
-                {
-                    alreadyPresent = true;
-                    break;
-                }
-            }
-
-            if (!alreadyPresent)
-            {
-                var appended = new string[source.Length + 1];
-                Array.Copy(source, appended, source.Length);
-                appended[source.Length] = summary.ProjectId;
-                completed.ProjectIds = appended;
-            }
-            else if (completed.ProjectIds == null)
-            {
-                completed.ProjectIds = source;
-            }
-
-            completed.LastCompletedProjectId = summary.ProjectId;
-            completed.LastCompletionRuleSourceId = summary.RuleSourceIdUsed;
-            Save.completedResearch = completed;
-            MvpFirstSessionObjectiveCompletionApplier.ApplyIfComplete(
-                Save, RunSimulationConfig, Content?.ProductionSpatialContent);
-            Save.researchPending = null;
-            Save.researchProgress = null;
-            SaveService?.Save(Save, SaveReason.ManualDev);
-            RefreshOfflineSummaryLines();
-            return true;
-        }
-
 #endif
 
         public void RefreshOfflineSummaryLines()
@@ -2509,7 +2227,6 @@ namespace DungeonBuilder.M0
                     statusPresentation.WouldUnlockContent,
                     statusPresentation.WouldChargeCosts,
                     statusPresentation.WouldProcessOfflineProgress);
-
 
             ResearchVerificationBoundarySummary verificationBoundary = ResearchVerificationBoundaryResolver.Resolve(
                 progressPendingState,
@@ -2920,7 +2637,6 @@ namespace DungeonBuilder.M0
             RunAdventurerInterestForecastLine = BuildAdventurerInterestForecastLine(outcome);
             RunAdventurerDemandBudgetLine = BuildAdventurerDemandBudgetLine(outcome);
         }
-
 
         private string BuildLootLine(RunOutcomeRecord outcome)
         {

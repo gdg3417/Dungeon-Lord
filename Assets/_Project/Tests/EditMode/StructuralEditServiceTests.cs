@@ -268,7 +268,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void Preview_DerivedIdentityCollisionFailsBeforeCandidatePublication()
         {
-            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             DetachedCompleteSaveValidationResult parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 CurrentBytes(fixture), PhaseFourTestSupport.CurrentContext(
                     fixture.Compatibility, fixture.Production, fixture.LegacyBytes, fixture.Limits));
@@ -307,7 +307,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CardinalOrientation orientation, int x, int y, string pointId, int terminalX,
             int terminalY, int used, int remaining)
         {
-            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             DetachedCompleteSaveValidationResult parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 CurrentBytes(fixture), PhaseFourTestSupport.CurrentContext(
                     fixture.Compatibility, fixture.Production, fixture.LegacyBytes, fixture.Limits));
@@ -344,7 +344,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void ConnectionPointTransforms_StayOnRotatedFacingBoundary()
         {
-            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             SpatialContentCatalog catalog = fixture.Production.Catalog;
             foreach (RoomSpatialDefinition room in catalog.Rooms)
             foreach (CardinalOrientation orientation in new[] { CardinalOrientation.Zero,
@@ -388,7 +388,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void NativeRoomAppend_UsesProductionGeometry(string definitionId,
             CardinalOrientation orientation, int x, int y, string terminalPoint, bool expectedValid)
         {
-            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             DetachedCompleteSaveValidationResult parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 CurrentBytes(fixture), PhaseFourTestSupport.CurrentContext(
                     fixture.Compatibility, fixture.Production, fixture.LegacyBytes, fixture.Limits));
@@ -417,7 +417,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void ApprovedBasicRoomPreview_IsDeterministicAndProducesCanonicalR2()
         {
-            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             DetachedCompleteSaveValidationResult parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 CurrentBytes(fixture), PhaseFourTestSupport.CurrentContext(
                     fixture.Compatibility, fixture.Production, fixture.LegacyBytes, fixture.Limits));
@@ -490,7 +490,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test]
         public void InvalidPlacement_DoesNotExposeCandidate()
         {
-            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var fixture = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             DetachedCompleteSaveValidationResult parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 CurrentBytes(fixture), PhaseFourTestSupport.CurrentContext(
                     fixture.Compatibility, fixture.Production, fixture.LegacyBytes, fixture.Limits));
@@ -814,7 +814,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             AssertMoveInvalidUnchanged(fixture, fixture.State.Floors[0].Layout.Rooms.Single(value =>
                 value.RoomInstanceId != "compat.floor.00.room.player.0000").Anchor,
                 StructuralEditService.RoomOverlapReason);
-
         }
 
         [Test]
@@ -1037,7 +1036,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "placement.option.trap.snare", targetId);
             AssertReplaceInvalidUnchanged(capacity, targetId, "spatial.room.rectangle",
                 StructuralEditService.ContentCapacityReason);
-
         }
 
         [Test]
@@ -1514,14 +1512,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         private static byte[] CurrentBytes(
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture source)
         {
-            Assert.That(PhaseFourTestSupport.Upgrade(
-                source.Result.Attempt.Candidate.GetBytes(), source.Limits, out byte[] current), Is.True);
-            return current;
+            return PhaseFourTestSupport.SyntheticCurrent(source.FrozenSixteen, source.Limits);
         }
 
         private static PreviewFixture CreateR1()
         {
-            var source = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
+            var source = Gd66DetachedSpatialMigrationTransactionTests.PrepareStart();
             DetachedCompleteSaveValidationResult parsed = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 CurrentBytes(source), PhaseFourTestSupport.CurrentContext(
                     source.Compatibility, source.Production, source.LegacyBytes, source.Limits));

@@ -15,6 +15,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // The normal game, and the save of the system before this one. These two names protect the player's real folder and the
         // old save in it, so they are not tuning.
         internal const string NormalProduct = "Dungeon Lord", NormalSaveFile = "save_primary.json";
+        /// <summary>Play in the Editor has a name and a folder of its own, beside the folder of the player.</summary>
+        internal const string EditorProduct = "Dungeon Lord Editor";
         internal const string NotAllowedReason = "native.play.not_allowed";
         internal const string NotOpenedReason = "native.play.not_opened";
         internal const string NotOpenedMessageKey = "ui.native.not_opened";
@@ -84,6 +86,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal string SavePath { get; }
         internal bool IsClosed => closed;
 
+        /// <summary>The name that the running game counts as, and the folder of its save.</summary>
+        internal static string Product => Place(Application.productName, Application.persistentDataPath).Product;
+        internal static string Folder => Place(Application.productName, Application.persistentDataPath).Folder;
+
+        private static (string Product, string Folder) Place(string product, string folder) =>
+#if UNITY_EDITOR
+            PlaceInEditor(product, folder, Application.isBatchMode);
+
+        /// <summary>Only somebody who presses Play in the Editor gets the folder of the Editor. An automatic run under the real
+        /// name keeps it and is refused.</summary>
+        internal static (string Product, string Folder) PlaceInEditor(string product, string folder, bool automatic) =>
+            !automatic && IsNormalProduct(product) ? (EditorProduct, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(folder)), EditorProduct)) :
+#endif
+            (product, folder);
+
+        private static bool IsNormalProduct(string product) => string.Equals(product?.Trim(), NormalProduct, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>The old save is never opened, by nobody. The real folder of the player belongs to the game alone: not to the
         /// Editor, a preview or an automatic run.</summary>
         internal static bool IsAllowed(string product, string savePath)
@@ -91,7 +110,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             string file = Path.GetFileName(savePath);
             if (string.IsNullOrWhiteSpace(product) || !NativePreviewSettings.IsFileName(file) ||
                 string.Equals(file, NormalSaveFile, StringComparison.OrdinalIgnoreCase)) return false;
-            bool real = string.Equals(product.Trim(), NormalProduct, StringComparison.OrdinalIgnoreCase);
+            bool real = IsNormalProduct(product);
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
             return !real;
 #else
@@ -119,7 +138,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try
             {
                 if (setup?.IsComplete != true) { reason = RecoveryEpisode.ContextMismatch; return null; }
-                if (!IsAllowed(Application.productName, setup.Path)) { reason = NotAllowedReason; return null; }
+                if (!IsAllowed(Product, setup.Path)) { reason = NotAllowedReason; return null; }
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(setup.Path);
                 if (!preflight.IsSupported) { reason = preflight.Reason ?? NotOpenedReason; return null; }
                 path = preflight.QualifiedActiveSavePath;
@@ -270,7 +289,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             try
             {
                 if (setup?.IsComplete != true) return RecoveryEpisode.ContextMismatch;
-                if (!IsAllowed(Application.productName, setup.Path)) return NotAllowedReason;
+                if (!IsAllowed(Product, setup.Path)) return NotAllowedReason;
                 var preflight = SpatialMigrationFileSystemSelector.Evaluate(setup.Path);
                 if (!preflight.IsSupported) return preflight.Reason ?? NotOpenedReason;
                 if (!(preflight.FileSystem is IFineStoreFileSystem files)) return FineStoreReason.DurabilityUnavailable;
@@ -289,7 +308,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// build with another. Nothing on disk changes. Null when the save does not open.</summary>
         internal static string[] PlayAhead(Setup setup, double seconds)
         {
-            if (setup?.IsComplete != true || !IsAllowed(Application.productName, setup.Path)) return null;
+            if (setup?.IsComplete != true || !IsAllowed(Product, setup.Path)) return null;
             var preflight = SpatialMigrationFileSystemSelector.Evaluate(setup.Path);
             if (!preflight.IsSupported) return null;
             string path = preflight.QualifiedActiveSavePath;

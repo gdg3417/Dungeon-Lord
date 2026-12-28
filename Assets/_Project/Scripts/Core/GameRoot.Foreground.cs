@@ -25,7 +25,7 @@ namespace DungeonBuilder.M0
             if (IsNativePlay)
                 return Native?.Live.Status == FineLiveDungeon.State.Running ? NativePicture?.At.Milliseconds : null;
             var scheduler = Save?.livingDungeon?.Scheduler;
-            if (_explicitSaveDeleteQuiesced || bootRecoveryPending || foregroundFailure != null || foregroundRetryPending ||
+            if (_explicitSaveDeleteQuiesced || foregroundFailure != null || foregroundRetryPending ||
                 TimeService?.HasForegroundClock != true || TimeService.RecoveryClockActive || TimeService.HasDeferredRecovery ||
                 SaveService == null || SaveService.CanonicalPublicationPending || SaveService.RequiresCanonicalRecovery ||
                 Save.timeProvenance?.Episode != null || scheduler == null || scheduler.ClosedThrough < 0 ||
@@ -60,21 +60,6 @@ namespace DungeonBuilder.M0
             }
         }
 
-        private void InitializeForeground()
-        {
-            if (SaveService?.ForegroundConfiguration == null || TimeService == null || !CanonicalMvpRouteProjection.IsCanonical(Save)) return;
-            if (Save.livingDungeon?.Scheduler != null && !LivingDungeonForegroundConfig.IsProduction(Save.livingDungeon.Scheduler.ProfileId)) return;
-            foregroundApplicationFocused = Application.isFocused;
-            TimeService.SetForegroundFocus(foregroundApplicationFocused && isActiveAndEnabled);
-            if (!TimeService.HasForegroundClock)
-                TimeService.BeginForeground(SaveService.ForegroundConfiguration.UnitsPerSecond, Save.livingDungeon?.Scheduler?.AcceptedThrough ?? -1);
-            SaveService.BeforeForegroundAction = FlushForeground;
-            SaveService.ForegroundCurrent = () => Save;
-            SaveService.CanonicalRuntimePublished += ForegroundPublished;
-            ForegroundActivity = SaveService.InspectForeground(Save, _configuredSimulationTickSeconds);
-            if (foregroundApplicationPaused || !foregroundApplicationFocused) ApplyPauseState(true);
-        }
-
         private void ForegroundPublished(SaveData projection)
         {
             if (SaveService?.ForegroundWriting != true) foregroundDirty = true;
@@ -106,7 +91,6 @@ namespace DungeonBuilder.M0
                         return;
                     }
                 }
-                if (bootRecoveryPending) { FinishRecoveryBoot(); return; }
                 long now = TimeService.SampleForeground();
                 if (foregroundDirty || ForegroundActivity == null || now >= ForegroundActivity.NextBoundary || Save.livingDungeon?.IsClosed == false)
                     PumpForeground(TimeService.CaptureForegroundObservation(SaveService.CanonicalSession));

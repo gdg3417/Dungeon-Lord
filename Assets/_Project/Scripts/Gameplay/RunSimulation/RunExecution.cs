@@ -42,7 +42,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public RunStepKind Kind { get; }
         public string RunId { get; }
         public long Ordinal { get; }
-        public string EventId => RunId + "/" + Ordinal.ToString(CultureInfo.InvariantCulture);
         public long LogicalTime { get; }
         public int FloorIndex { get; }
         public string RoomId { get; }

@@ -2,6 +2,7 @@
 using System.IO;
 using System.Linq;
 using DungeonBuilder.M0;
+using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
 using DungeonBuilder.M0.Tests.EditMode;
 using NUnit.Framework;
@@ -11,6 +12,35 @@ namespace DungeonBuilder.Tests.EditMode
 {
     public class MvpFirstSessionObjectivePresenterTests
     {
+        // One basic room for each group, with that group's content in it.
+        private static SaveData Published(params string[][] rooms)
+        {
+            var fixture = DetachedCanonicalWriteAuthorityTests.Fixture.Create(null);
+            foreach (string[] contents in rooms)
+            {
+                var before = fixture.State.Floors.SelectMany(floor => floor.Layout.Rooms)
+                    .Select(room => room.RoomInstanceId).ToArray();
+                if (before.Length == 0)
+                    fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
+                        MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+                else
+                {
+                    var preview = StructuralEditService.Preview(fixture.State, new StructuralConstructionRequest {
+                        RoomDefinitionId = "spatial.room.basic", Anchor = new TileCoordinate(0, 7),
+                        Orientation = CardinalOrientation.Zero, TerminalConnectionPointId = "east" },
+                        fixture.Production, fixture.Compatibility, fixture.Configuration, fixture.Profile.Canonical);
+                    Assert.That(preview.IsValid, Is.True, string.Join(",", preview.ReasonCodes));
+                    fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Construct(preview)));
+                }
+                string added = fixture.State.Floors.SelectMany(floor => floor.Layout.Rooms)
+                    .Select(room => room.RoomInstanceId).Except(before).Single();
+                for (int i = 0; i < contents.Length; i++)
+                    fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
+                        "placement.category." + contents[i].Split('.')[2], contents[i], added, null,
+                        new TileCoordinate(1 + i, 1))));
+            }
+            return fixture.Runtime;
+        }
 
         [Test]
         public void BootstrapConfig_FirstSessionLootTarget_MatchesTunedValue()
@@ -97,14 +127,8 @@ namespace DungeonBuilder.Tests.EditMode
         [Test]
         public void Resolve_CanonicalDuplicateRoomsAndMonstersCountDistinctRequiredCategories()
         {
-            const string members = "\"mvpRoomSlotAssignments\":{\"Rooms\":[" +
-                "{\"FloorIndex\":0,\"RoomIndex\":0,\"RoomOptionId\":\"placement.option.room.basic\"," +
-                "\"MonsterOptionIds\":[\"placement.option.monster.skeleton\"],\"TrapOptionIds\":[],\"LootNodeOptionIds\":[]}," +
-                "{\"FloorIndex\":0,\"RoomIndex\":1,\"RoomOptionId\":\"placement.option.room.basic\"," +
-                "\"MonsterOptionIds\":[\"placement.option.monster.goblin\"],\"TrapOptionIds\":[],\"LootNodeOptionIds\":[]}" +
-                "],\"NextRevision\":3}";
-            SaveData save = Gd66CanonicalRuntimeProjectionTests.PublishedProductionFixture(
-                members, out _);
+            SaveData save = Published(new[] { MvpDungeonPlacementIds.SkeletonOptionId },
+                new[] { MvpDungeonPlacementIds.GoblinOptionId });
 
             MvpFirstSessionObjectiveSummary summary =
                 MvpFirstSessionObjectivePresenter.Resolve(save, Config());
@@ -118,14 +142,8 @@ namespace DungeonBuilder.Tests.EditMode
         [Test]
         public void Resolve_CanonicalAllRequiredCategoriesRepresentedCompletesPathCoverage()
         {
-            const string members = "\"mvpRoomSlotAssignments\":{\"Rooms\":[" +
-                "{\"FloorIndex\":0,\"RoomIndex\":0,\"RoomOptionId\":\"placement.option.room.basic\"," +
-                "\"MonsterOptionIds\":[\"placement.option.monster.skeleton\"]," +
-                "\"TrapOptionIds\":[\"placement.option.trap.spike\"]," +
-                "\"LootNodeOptionIds\":[\"placement.option.loot_node.basic\"]}" +
-                "],\"NextRevision\":4}";
-            SaveData save = Gd66CanonicalRuntimeProjectionTests.PublishedProductionFixture(
-                members, out _);
+            SaveData save = Published(new[] { MvpDungeonPlacementIds.SkeletonOptionId,
+                MvpDungeonPlacementIds.SpikeTrapOptionId, MvpDungeonPlacementIds.BasicLootNodeOptionId });
 
             MvpFirstSessionObjectiveSummary summary =
                 MvpFirstSessionObjectivePresenter.Resolve(save, Config());
@@ -133,25 +151,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(summary.CurrentPathPlacementCount,
                 Is.EqualTo(MvpDungeonPlacementIds.OrderedCategoryIds.Length));
             Assert.That(summary.PathComplete, Is.True);
-        }
-
-        [Test]
-        public void Resolve_CanonicalImplicitContainerDoesNotInventExplicitRoomCoverage()
-        {
-            const string members = "\"mvpDungeonPlacements\":{\"Entries\":[" +
-                "{\"CategoryId\":\"placement.category.monster\"," +
-                "\"OptionId\":\"placement.option.monster.skeleton\",\"Revision\":1}" +
-                "],\"NextRevision\":2}";
-            SaveData save = Gd66CanonicalRuntimeProjectionTests.PublishedProductionFixture(
-                members, out _);
-
-            MvpFirstSessionObjectiveSummary summary =
-                MvpFirstSessionObjectivePresenter.Resolve(save, Config());
-
-            Assert.That(summary.CurrentPathPlacementCount, Is.EqualTo(1));
-            Assert.That(summary.PathComplete, Is.False);
-            Assert.That(MvpRoomSlotLayoutResolver.ResolveActivePlacements(save, Config())
-                .Any(value => value.CategoryId == MvpDungeonPlacementIds.RoomCategoryId), Is.False);
         }
 
         [Test]
@@ -200,8 +199,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(UnityEngine.JsonUtility.ToJson(first), Is.EqualTo(UnityEngine.JsonUtility.ToJson(second)));
             Assert.That(after, Is.EqualTo(before));
         }
-
-
 
         [Test]
         public void Resolve_CleanSaveAtNoticeBeforeCompletion_RemainsIncomplete()
@@ -336,8 +333,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(text, Does.Not.Contain("research.unlock"));
             Assert.That(text, Does.Not.Contain("ui.mvp_first_contract"));
         }
-
-
 
         [Test]
         public void BuildPanelText_IncompleteContract_DoesNotShowCompletionPayoffOrNextObjective()

@@ -57,7 +57,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
             string[] paths = ProductionSpatialGeneratedSetParser.RequiredPaths
                 .Concat(new[] { ProductionSpatialContentPublicationService.LimitsPath,
                     SpatialLayoutCompatibilityProfiles.ProductionPath,
-                    RoomContentPositionMigrationProfiles.ProductionPath,
                     RoomContentSpatialOccupancyAuthority.ProductionPath }).ToArray();
             byte[][] before = paths.Select(File.ReadAllBytes).ToArray();
             Assert.That(RealValidationWithoutRecovery().Validate(BootstrapOnly()).Success, Is.True);
@@ -429,7 +428,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
         [TestCase("language-null-entry")]
         [TestCase("limits")]
         [TestCase("compatibility")]
-        [TestCase("position-migration")]
         [TestCase("occupancy")]
         public void MissingAssignmentsAreClassified(string field)
         {
@@ -442,7 +440,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
                 if (field == "language-null-entry") root.productionSpatialLanguageTables = new TextAsset[] { null };
                 if (field == "limits") root.productionSpatialValidationLimits = null;
                 if (field == "compatibility") root.spatialLayoutCompatibilityProfilesJson = null;
-                if (field == "position-migration") root.roomContentPositionMigrationProfilesJson = null;
                 if (field == "occupancy") root.roomContentSpatialOccupancyJson = null;
                 return ProductionSpatialContentBuildGate.ValidateOpenSceneComposition(scene);
             });
@@ -454,7 +451,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
         [TestCase("english")]
         [TestCase("limits")]
         [TestCase("compatibility")]
-        [TestCase("position-migration")]
         [TestCase("occupancy")]
         public void ByteIdenticalCopiedRequiredAssignmentsAreRejected(string field)
         {
@@ -463,7 +459,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
                 field == "english" ? ProductionSpatialGeneratedSetParser.EnglishPath :
                 field == "limits" ? ProductionSpatialContentPublicationService.LimitsPath :
                 field == "compatibility" ? SpatialLayoutCompatibilityProfiles.ProductionPath :
-                field == "position-migration" ? RoomContentPositionMigrationProfiles.ProductionPath :
                 RoomContentSpatialOccupancyAuthority.ProductionPath;
             string copy = TestRoot + "/copied-" + field + ".json";
             Assert.That(AssetDatabase.CopyAsset(source, copy), Is.True);
@@ -475,7 +470,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
                 if (field == "english") root.productionSpatialLanguageTables = new[] { copied };
                 if (field == "limits") root.productionSpatialValidationLimits = copied;
                 if (field == "compatibility") root.spatialLayoutCompatibilityProfilesJson = copied;
-                if (field == "position-migration") root.roomContentPositionMigrationProfilesJson = copied;
                 if (field == "occupancy") root.roomContentSpatialOccupancyJson = copied;
                 return ProductionSpatialContentBuildGate.ValidateOpenSceneComposition(scene);
             });

@@ -18,8 +18,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         public RunExecution StartManualSnapshot(int sequence, ActiveFloorRunSnapshot snapshot)
             => StartCapturedSnapshot(sequence, snapshot, null, null, true);
-        internal RunExecution StartHistoricalCombatC0Snapshot(int sequence, ActiveFloorRunSnapshot snapshot)
-            => StartCapturedSnapshot(sequence, snapshot, null, null, true, false);
 
         // Explicit technical entry point. Existing manual/B2 callers retain their executables.
         public RunExecution StartTimedCombatSnapshot(int sequence, ActiveFloorRunSnapshot snapshot,
@@ -141,10 +139,6 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return state;
         }
         [Serializable] private sealed class RouteCapture { public MvpOrderedRouteRoom[] Rooms; }
-        internal RunExecution StartCombatC0Route(StructureRuntimeState runtime, long tick, int sequence,
-            string posture, MvpOrderedRouteRoom[] route, CombatC0RoomBounds[] bounds) =>
-            CreateExecution(runtime, tick, sequence, posture, route, null, null, null, null, null,
-                _config.CombatC0?.Capture() ?? throw new ArgumentException(CombatC0Kernel.InvalidState), bounds);
 
         private IEnumerable<RunStep> ExecuteAndFinish(RunExecution state, StructureRuntimeState runtime,
             long tickStarted, int sequence, string postureId, MvpOrderedRouteRoom[] route,

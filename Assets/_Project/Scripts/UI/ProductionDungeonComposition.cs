@@ -69,11 +69,7 @@ namespace DungeonBuilder.M0
             catalog.horizontalScrollerVisibility = LandscapeEditing ? ScrollerVisibility.Hidden : ScrollerVisibility.Auto;
             catalog.verticalScrollerVisibility = ScrollerVisibility.Hidden;
         }
-
-        public bool DetailsCollapsed => detailsCollapsed;
         public bool FloorRailCollapsed => railCollapsed;
-        public string SelectedFloorInstanceId => selectedFloor;
-        public RoomContentAssignment SelectedContent => selected;
         public DungeonViewport Viewport => viewport;
         public void FitFloor()
         {

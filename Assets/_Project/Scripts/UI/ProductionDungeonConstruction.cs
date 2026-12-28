@@ -15,7 +15,6 @@ namespace DungeonBuilder.M0
         private string constructionIntentId;
         private bool detailsCollapsed;
         public bool IsConstructing => constructionRequest != null && IsEditing;
-        public StructuralEditPreview ConstructionPreview => constructionPreview;
         private bool NeedsStarterSetup => renderState?.Floors.Length == 0 || renderState?.Floors.Any(f =>
             f.FloorInstanceId == selectedFloor && f.ActivationState == FloorActivationState.Active && f.Layout.Rooms.Length == 0) == true;
 
@@ -60,8 +59,6 @@ namespace DungeonBuilder.M0
             var language = tables.FirstOrDefault(t => t.language == root.Content.Strings?.language) ?? tables.Single(t => t.language == "en");
             return language.entries.FirstOrDefault(e => e.key == localizationKey)?.text ?? Text("ui.dungeon.unavailable");
         }
-
-        public bool SelectConstructionRoom(string definitionId) => SelectConstructionRoom(definitionId, false);
 
         private bool SelectConstructionRoom(string definitionId, bool independent)
         {

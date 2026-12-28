@@ -31,7 +31,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         InvalidCompatibilityProfile = 13,
         UnauthorizedActiveCompatibilitySelection = 14,
         InvalidFloorConstructionConfiguration = 15,
-        InvalidRoomContentPositionMigrationProfiles = 16,
         InvalidRoomContentSpatialOccupancy = 17,
         InvalidActualLevelCombatConfiguration = 18
     }
@@ -99,7 +98,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 ProductionSpatialGeneratedSetParser.RequiredPaths
                     .Concat(new[] { ProductionSpatialContentPublicationService.LimitsPath,
                         SpatialLayoutCompatibilityProfiles.ProductionPath,
-                        RoomContentPositionMigrationProfiles.ProductionPath,
                         RoomContentSpatialOccupancyAuthority.ProductionPath }), File.Exists);
             if (!paths.Success) return paths;
 
@@ -108,12 +106,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             TextAsset english = AssetDatabase.LoadAssetAtPath<TextAsset>(ProductionSpatialGeneratedSetParser.EnglishPath);
             TextAsset limits = AssetDatabase.LoadAssetAtPath<TextAsset>(ProductionSpatialContentPublicationService.LimitsPath);
             TextAsset compatibility = AssetDatabase.LoadAssetAtPath<TextAsset>(SpatialLayoutCompatibilityProfiles.ProductionPath);
-            TextAsset positionProfiles = AssetDatabase.LoadAssetAtPath<TextAsset>(
-                RoomContentPositionMigrationProfiles.ProductionPath);
             TextAsset occupancy = AssetDatabase.LoadAssetAtPath<TextAsset>(
                 RoomContentSpatialOccupancyAuthority.ProductionPath);
             if (manifest == null || catalog == null || english == null || limits == null || compatibility == null ||
-                positionProfiles == null || occupancy == null)
+                occupancy == null)
                 return Failure(ProductionSpatialBuildGateReason.MissingRequiredProductionFile, "AssetDatabaseImport");
 
             ProductionSpatialBuildGateResult loaded = ValidateLoadedAssets(manifest, catalog, new[] { english }, limits);
@@ -125,14 +121,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 ProductionSpatialContentWorkloadLimitParser.Parse(limits);
             SaveSpatialMigrationLimitsLoadResult saveLimits = SaveSpatialMigrationLimitsLoader.Load(
                 AssetDatabase.LoadAssetAtPath<TextAsset>(SaveSpatialMigrationLimitsLoader.ProductionPath));
-            ProductionSpatialBuildGateResult positionValidation = saveLimits.IsSuccess &&
-                parsedLimits.Success && spatial.Success
-                ? ValidatePositionMigrationProfiles(positionProfiles, spatial.Value,
-                    parsedLimits.Limits, saveLimits.Profile.Canonical.Serialized,
-                    CanonicalSaveSchemaVersions.CurrentWritableTarget)
-                : Failure(ProductionSpatialBuildGateReason.InvalidRoomContentPositionMigrationProfiles,
-                    "Dependency");
-            if (!positionValidation.Success) return positionValidation;
+            if (!parsedLimits.Success)
+                return Failure(ProductionSpatialBuildGateReason.LimitsFailure, "Dependency");
             ProductionSpatialBuildGateResult occupancyValidation =
                 ValidateRoomContentSpatialOccupancy(occupancy,
                     parsedLimits.Limits,
@@ -160,31 +150,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             { return Failure(ProductionSpatialBuildGateReason.InvalidActualLevelCombatConfiguration, ActualLevelCombatRules.Invalid); }
 
             return Success();
-        }
-
-        internal static ProductionSpatialBuildGateResult ValidatePositionMigrationProfiles(
-            TextAsset positionProfiles, ProductionSpatialContentSnapshot spatial,
-            SpatialContentValidationWorkloadLimits structuralLimits,
-            SpatialSerializedInputLimits serializedLimits, int currentWritableTarget)
-        {
-            RoomContentPositionMigrationProfilesResult frozen =
-                RoomContentPositionMigrationProfiles.ParseAndValidateFrozen(positionProfiles,
-                    structuralLimits, serializedLimits, true);
-            if (!frozen.Success)
-                return Failure(ProductionSpatialBuildGateReason.InvalidRoomContentPositionMigrationProfiles,
-                    "Frozen:" + StableDetail(null, frozen.Diagnostics));
-
-            if (currentWritableTarget != RoomContentPositionMigrationProfiles.FrozenSourceSaveSchemaVersion)
-                return Success();
-
-            RoomContentPositionMigrationSourceBoundaryConformanceResult conformance =
-                RoomContentPositionMigrationProfiles.ValidateSourceBoundaryConformance(
-                    frozen.Value, spatial,
-                    new SpatialValidationWorkloadLimits(structuralLimits.MaximumMaterializedTiles));
-            return conformance.Success
-                ? Success()
-                : Failure(ProductionSpatialBuildGateReason.InvalidRoomContentPositionMigrationProfiles,
-                    "SourceBoundary:" + StableDetail(null, conformance.Diagnostics));
         }
 
         internal static ProductionSpatialBuildGateResult ValidateRoomContentSpatialOccupancy(
@@ -272,7 +237,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 gameRoot.productionSpatialLanguageTables.Length == 0 ||
                 gameRoot.productionSpatialLanguageTables.Any(asset => asset == null) ||
                 gameRoot.spatialLayoutCompatibilityProfilesJson == null ||
-                gameRoot.roomContentPositionMigrationProfilesJson == null ||
                 gameRoot.roomContentSpatialOccupancyJson == null)
                 return Failure(ProductionSpatialBuildGateReason.MissingAssignment, "ProductionSpatialContent");
 
@@ -285,8 +249,6 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     .Distinct(StringComparer.Ordinal).Count() != gameRoot.productionSpatialLanguageTables.Length ||
                 !ExactPath(gameRoot.spatialLayoutCompatibilityProfilesJson,
                     SpatialLayoutCompatibilityProfiles.ProductionPath) ||
-                !ExactPath(gameRoot.roomContentPositionMigrationProfilesJson,
-                    RoomContentPositionMigrationProfiles.ProductionPath) ||
                 !ExactPath(gameRoot.roomContentSpatialOccupancyJson,
                     RoomContentSpatialOccupancyAuthority.ProductionPath))
                 return Failure(ProductionSpatialBuildGateReason.WrongAssetAssignment, "ProductionSpatialContent");

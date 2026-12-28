@@ -58,7 +58,7 @@ They are in the [decision log](../decisions/gameplay-decision-log.md), entries 1
 - **Code:** `FineSaveCopies.cs` (`SelectedOfOtherRules`, `IsSaveOfOtherRules`, `SetOtherRulesAside`), `FineNativeBootstrap.cs` (`IsWholeUnderOtherRules`), `FineAcceptedInputReceipt.cs` and `FineForegroundReference.cs` (reading a receipt and a reference of any rules), `NativePlay.cs` (`Trouble.KeepsSave`), `ProductionDungeonNativeTrouble.cs` (text and question).
 - **How it is recognised:** the document, its receipt and every record must fit together, and only the hash of the rules differs. Anything that does not fit is a damaged save and is refused as before.
 - **How it is kept:** only after the player confirmed. Every file is copied to `<save>.old-N` and read back, the document last. Only then the old files are deleted, in the order of a normal deletion.
-- **Tests:** `H1F4...SaveCopies.cs`: `H1FineAWholeSaveOfOtherRules...`, `H1FinePuttingAnotherVersionsSaveAwayCanEndAnywhere` (every step can be the last one), `H1FineADamagedSaveOfOtherRulesIsNotAWholeOne`. On the screen: `ASaveOfOtherRulesIsToldKeptAndANewDungeonStarts`. In the Windows program: 89 of 90 files were kept with the same content. The one that is not kept is the empty lock file.
+- **Tests:** `H1F4...SaveCopies.cs`: `H1FineAWholeSaveOfOtherRules...`, `H1FinePuttingAnotherVersionsSaveAwayCanEndAnywhere` (every step can be the last one), `H1FineADamagedSaveOfOtherRulesIsNotAWholeOne`. On the screen: `ASaveOfOtherRulesIsToldKeptAndANewDungeonStarts`. In the Windows program the folder was compared before and after by a script: 89 of 90 files were kept with the same content, and the one that is not kept is the empty lock file. *Corrected after Review 4 (R8): the evidence folder holds only the list from before. The list from after was not saved, so this number cannot be checked again. The automatic tests prove the same.*
 - **What to check:** can the game end at any point and leave neither a whole old save nor a whole kept one? Can something be deleted that was not copied?
 - **Known limits:** it recognises only the present form of the records. The kept folders are never deleted by the game.
 
@@ -70,7 +70,7 @@ They are in the [decision log](../decisions/gameplay-decision-log.md), entries 1
 - **Different from the plan:** the preview form of the build stays. The plan said that it goes in this step. The measurements of step 14 and later previews need it.
 - **The old start stays for its own tests only:** product names with `B3B2 Smoke`, in the Editor and in development builds. So no old test had to be deleted or skipped. A release build does not contain it (looked up in the built program).
 - **Going back:** the switch-over is one commit and can be reverted alone.
-- **Checked in a Windows program** (built as "Dungeon Lord Switch Test"): new start, reopening, closing with the X (0.4 to 0.5 seconds), 10 forced ends, "Start a new dungeon", a save of other rules, a damaged save, a last save that Windows refuses.
+- **Checked in a Windows program** (built as "Dungeon Lord Switch Test"): new start, reopening, closing with the X (0.4 to 0.5 seconds), 10 forced ends (*corrected after Review 4, R8: 9 logs of them are kept*), "Start a new dungeon", a save of other rules, a damaged save, a last save that Windows refuses.
 
 ## S3. The proof that the old writer cannot be reached
 
@@ -105,7 +105,7 @@ Every test of the project ran on the final code, except the ones under "Left out
 | Three play mode tests that need the official runner | official | `cae6cd02` | 3 of 3 |
 | Three long tests, edit mode | own quick runner | two on `cae6cd02`, one on `543123e3` | 3 of 3 |
 | Speed of visits on one and two floors in the old system (`LivingDungeonTwoFloorProductionProfileSceneTests`) | official, free PC | `6ce1dffb` | 5 of 5 |
-| Python tool tests | Python | `cae6cd02` | 228 of 228 (9 failed first, F5) |
+| Python tool tests | Python | `cae6cd02` | 228 of 228 (5 failed first, F5) |
 
 **Which commit counts.** After `cae6cd02` only test files changed, and no code of the game. So a result on `cae6cd02`, `5fbd64f7` or `543123e3` also holds for `6ce1dffb`. The corrected tests ran again. The 13 tests with a new time limit ran again on `6ce1dffb`: 14 of 14 cases, and 5 of 5 on the screen.
 
@@ -143,7 +143,7 @@ The Windows program closes its save and plays on from it for 600 seconds of game
 | What | Why |
 | --- | --- |
 | The three long tests in play mode | The policy runs long tests in edit mode only. In play mode they refuse to start |
-| `CurrentNonWindowsRuntimeFailsClosed` (both modes) and `WindowsStandalonePreflightAndNativeFilesystemQualification` (play mode) | They skip themselves here: the first is for other systems than Windows, the second runs only inside a Windows program |
+| `CurrentNonWindowsRuntimeFailsClosed` (both modes) and `WindowsStandalonePreflightAndNativeFilesystemQualification` (play mode) | They skip themselves here: the first is for other systems than Windows, the second runs only inside a Windows program. After the merge it ran there and passed, 1 of 1 (see [Review-5-Packet-2026-12-27.md](Review-5-Packet-2026-12-27.md), R7) |
 | 7 old screen tests | Nothing replaces them for the new system yet, see the [test table](Test-Migration-Table.md). They ran and passed on the old start |
 | IL2CPP and phones | Not installed. On the list for the phone version |
 | The whole suite in the official runner | It ran in parts with the quick runner, see above |
@@ -158,12 +158,14 @@ Every first result is kept in the evidence folder.
 | F2 | `TheCurrentGameKeepsItsBytes` | Unity wrote the last digit of one number differently than on the days before (`457.63424281433096` and `...097`). Both read back as the same number. The code of the day before fails today in the same way. **Why Unity does so is not known.** It concerns only the save of the old game. The new save writes numbers in its own form | Corrected in the test, `543123e3`: it accepts both spellings of this one number and compares everything else byte by byte. Passed in both modes |
 | F3 | 3 export tests, edit mode | Mistake of the author: they need the folders of the official runner | Official runner, 3 of 3 |
 | F4 | 115 of 122 tests of `PhaseSevenA4ProductionShellPlayModeTests` | The same mistake. They stopped before they checked anything | Official runner, 115 of 115 |
-| F5 | 9 tool tests | Mistake of the author: they ran at the same time as a Unity campaign that changes the project settings for a while | Alone, all passed |
+| F5 | 5 tool tests, with 9 messages (*corrected after Review 4, R8: the packet said 9 tests*) | Mistake of the author: they ran at the same time as a Unity campaign that changes the project settings for a while | Alone, all passed |
 | F6 | The long speed run, first try | Not a failure: stopped after 28.9 of 37 minutes, because somebody used the PC | Started again from the beginning |
 | F7 | The project check of long tests (`check_soak_manifest.py`) | 13 new tests, added since step 6, had a time limit of 15 minutes or more without a reviewed reason. They take 1 to 144 seconds. Found only now, because no other test runs this check | Limits lowered to 10 minutes, `6ce1dffb`. The check passes |
 | F8 | 5 speed tests of the old system | The mistake of F3 and F4 once more: they need the folders of the official runner and stopped before they measured anything | Official runner, 5 of 5 |
 
 **Please look at F2 closely.** It is the only place where a check became wider. Is it right to accept both spellings in the save of the old game?
+
+*Added after Review 4 (R4): it is wider than one number. Unity's own text does not give back 961 to 968 of 3,999 test numbers exactly, and the count differs a little from day to day. That is a property of that text. The new save does not use it. `TheCurrentGameKeepsItsBytes` was deleted together with the old game's writer.*
 
 ### Checks in Windows before the switch-over
 

@@ -153,7 +153,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public RawSaveMemberState State { get; }
         public RawJsonValueKind Kind { get; }
         public int ByteOffset { get; }
-        public int ByteLength => _bytes.Length;
         public byte[] GetRawValueBytes() => (byte[])_bytes.Clone();
     }
 
@@ -165,7 +164,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public string Name { get; }
         public RawJsonValueKind Kind { get; }
         public int ByteOffset { get; }
-        public int ByteLength => _bytes.Length;
         public byte[] GetRawValueBytes() => (byte[])_bytes.Clone();
     }
 

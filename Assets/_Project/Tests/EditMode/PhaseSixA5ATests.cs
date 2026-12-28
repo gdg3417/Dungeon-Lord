@@ -20,15 +20,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         private static DetachedCanonicalWriteAuthority Writer(Fixture f) => PhaseSixA4Tests.Writer(f);
         private static string FloorTwo(Fixture f) => PhaseSixA4Tests.FloorTwo(f);
         private static ActiveFloorRunSnapshot Snapshot(Fixture f) => PhaseSixA4Tests.Snapshot(f);
-        private static string FrozenEleven(byte[] bytes)
-        {
-            string value = Encoding.UTF8.GetString(PhaseFourTestSupport.FrozenThirteen(bytes))
-                .Replace("\"schemaVersion\":13", "\"schemaVersion\":11")
-                .Replace("\"schemaVersion\":12", "\"schemaVersion\":11")
-                .Replace(",\"sharedFloorKnowledge\":{\"Records\":[]}", "");
-            return System.Text.RegularExpressions.Regex.Replace(value,
-                ",\"RoomLocalPosition\":\\{\"X\":-?[0-9]+,\"Y\":-?[0-9]+\\}", string.Empty);
-        }
 
         private static FloorKnowledgeRecord Record(Fixture f, int floorIndex)
         {
@@ -50,51 +41,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 new SharedFloorKnowledgeAuthority { Records = records });
             Assert.That(update.IsSuccess, Is.True, update.Reason);
             return update.Update.GetBytes();
-        }
-
-        [Test]
-        public void ElevenToTwelveAddsOnlyEmptyOwnerAndPreservesSourceBytes()
-        {
-            var f = Eligible();
-            string source = FrozenEleven(f.Session.GetCurrentBytes());
-            source = source.Replace(",\"canonicalSpatialAuthority\":",
-                ",\"futurePrimaryExtension\":{\"v\":2},\"canonicalSpatialAuthority\":");
-            source = source.Substring(0, source.Length - 1) + ",\"futureExtension\":{\"v\":1}}";
-            byte[] eleven = Encoding.UTF8.GetBytes(source);
-            byte[] original = (byte[])eleven.Clone();
-            var frozen = DetachedCompleteSaveContract.ParseValidateFrozenSchemaElevenAndRoundTrip(eleven, f.Profile.Canonical);
-            Assert.That(frozen.IsValid, Is.True);
-            Assert.That(SchemaElevenToTwelveUpgrade.TryPrepare(eleven, f.Profile.Canonical, out byte[] first), Is.True);
-            Assert.That(SchemaElevenToTwelveUpgrade.TryPrepare(eleven, f.Profile.Canonical, out byte[] second), Is.True);
-            CollectionAssert.AreEqual(first, second); CollectionAssert.AreEqual(eleven, original);
-            Assert.That(Encoding.UTF8.GetString(first), Is.EqualTo(Encoding.UTF8.GetString(eleven)
-                .Replace("\"schemaVersion\":11", "\"schemaVersion\":12")
-                .Replace("\"sharedBranchKnowledge\":{\"Records\":[]}",
-                    "\"sharedBranchKnowledge\":{\"Records\":[]},\"sharedFloorKnowledge\":{\"Records\":[]}")));
-            var current = DetachedCompleteSaveContract.ParseValidateFrozenSchemaTwelveAndRoundTrip(
-                first, f.Profile.Canonical);
-            Assert.That(current.IsValid, Is.True);
-            Assert.That(current.FloorKnowledge.Records, Is.Empty);
-            Assert.That(JsonUtility.ToJson(current.State), Is.EqualTo(JsonUtility.ToJson(frozen.State)));
-            Assert.That(JsonUtility.ToJson(current.BranchKnowledge), Is.EqualTo(JsonUtility.ToJson(frozen.BranchKnowledge)));
-            Assert.That(SchemaElevenToTwelveUpgrade.TryPrepare(first, f.Profile.Canonical, out _), Is.False);
-        }
-
-        [Test]
-        public void ElevenToTwelveRejectsReservedPrimaryOwnerCollisionWithoutChangingSource()
-        {
-            var f = Eligible();
-            string source = FrozenEleven(f.Session.GetCurrentBytes()).Replace(
-                ",\"canonicalSpatialAuthority\":",
-                ",\"sharedFloorKnowledge\":{\"legacy\":true},\"canonicalSpatialAuthority\":");
-            byte[] eleven = Encoding.UTF8.GetBytes(source);
-            byte[] original = (byte[])eleven.Clone();
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaElevenAndRoundTrip(
-                eleven, f.Profile.Canonical).IsValid, Is.True);
-            Assert.That(SchemaElevenToTwelveUpgrade.TryPrepare(
-                eleven, f.Profile.Canonical, out byte[] candidate), Is.False);
-            Assert.That(candidate, Is.Null);
-            CollectionAssert.AreEqual(original, eleven);
         }
 
         [Test]

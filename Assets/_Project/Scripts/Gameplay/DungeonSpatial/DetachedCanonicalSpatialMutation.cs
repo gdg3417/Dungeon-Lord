@@ -55,11 +55,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 optionId, roomInstanceId, floorInstanceId,
                 categoryId == MvpDungeonPlacementIds.RoomCategoryId
                     ? (TileCoordinate?)null : EditorTestPosition(optionId));
-#endif
 
-        public static DetachedCanonicalMutationRequest RemoveRoom(string roomInstanceId, string floorInstanceId = null) =>
-            new DetachedCanonicalMutationRequest
-            { Kind = DetachedCanonicalMutationKind.RemoveRoom, RoomInstanceId = roomInstanceId, FloorInstanceId = floorInstanceId };
+#endif
 
         public static DetachedCanonicalMutationRequest Redeploy(string assignmentId, string roomInstanceId,
             string floorInstanceId, TileCoordinate? roomLocalPosition) =>

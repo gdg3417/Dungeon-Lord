@@ -51,15 +51,6 @@ namespace DungeonBuilder.M0
             false, false, null, null, null, null);
 
 #if UNITY_EDITOR
-        // Historical deterministic service tests supply explicit clock cuts. Live
-        // coordination must use TimeService.CaptureForegroundObservation instead.
-        internal DetachedCanonicalWriteResult AdvanceForeground(SaveData current, long through, int tickSeconds,
-            Action<SaveData, long> passiveTick, long? suspendedSaveUtc = null) => AdvanceForeground(current,
-                ForegroundObservation.ForDeterministicServiceTest(_canonicalSession.GetCurrentBytes(), through,
-                    current.livingDungeon?.Scheduler?.AcceptedThrough ?? -1, current.livingDungeon?.Scheduler?.ClosedThrough ?? -1,
-                    new UnixTimePoint(CaptureMonotonicSaveBoundary(current.lastSavedUtcUnix), 0),
-                    suspendedSaveUtc.HasValue ? ForegroundObservationContext.Suspended : ForegroundObservationContext.EligibleForeground),
-                tickSeconds, passiveTick, suspendedSaveUtc);
 #endif
 
         internal DetachedCanonicalWriteResult AdvanceForeground(SaveData current, ForegroundObservation observation, int tickSeconds, Action<SaveData, long> passiveTick,
@@ -76,29 +67,6 @@ namespace DungeonBuilder.M0
                 using (successor)
                     return reason == null ? AdoptForegroundSuccessor(writer, successor) : RejectForegroundSuccessor(reason);
             } finally { ForegroundWriting = false; }
-        }
-
-        internal string PrepareForegroundSuccessor(SaveData current, ForegroundObservation observation, int tickSeconds,
-            Action<SaveData, long> passiveTick, out DetachedCanonicalWriteAuthority.ForegroundSuccessor successor,
-            long? suspendedSaveUtc = null)
-        {
-            successor = null;
-            if (!CanPrepareForeground(current, observation)) return ForegroundBlocked().Reason;
-            ForegroundWriting = true;
-            try {
-                return PrepareForegroundSuccessor(CreateWriteAuthority(), current, observation, tickSeconds,
-                    passiveTick, suspendedSaveUtc, out successor);
-            } finally { ForegroundWriting = false; }
-        }
-
-        internal DetachedCanonicalWriteResult AdoptForegroundSuccessor(DetachedCanonicalWriteAuthority.ForegroundSuccessor successor)
-        {
-            using (successor) {
-                if (!CanStartForeground()) return ForegroundBlocked();
-                ForegroundWriting = true;
-                try { return AdoptForegroundSuccessor(CreateWriteAuthority(), successor); }
-                finally { ForegroundWriting = false; }
-            }
         }
 
         // Controlled successor execution has no route to Prepare/AdoptForegroundSuccessor.

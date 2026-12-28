@@ -33,11 +33,6 @@ namespace DungeonBuilder.M0
 
         public readonly struct PlacementAttempt
         {
-            public PlacementAttempt(bool succeeded, MvpDungeonPlacementEntry priorEntry, MvpDungeonPlacementEntry newEntry, string bannerKey)
-                : this(succeeded, priorEntry, newEntry, bannerKey, string.Empty, string.Empty)
-            {
-            }
-
             public PlacementAttempt(bool succeeded, MvpDungeonPlacementEntry priorEntry, MvpDungeonPlacementEntry newEntry, string bannerKey, string targetFeedback, string failureFeedback)
             {
                 Succeeded = succeeded;

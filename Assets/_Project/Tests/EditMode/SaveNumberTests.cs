@@ -160,7 +160,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Is.EqualTo((1d / 3, 1e-7, 0.1f, 1.1f, value.Text, long.MaxValue)));
             Assert.That(SaveJson.Write(again), Is.EqualTo(text));
 
-            // How often Unity's own text differs, and whether Unity reads its own text back exactly.
+            // Only a report. Unity's own text does not read back exactly for many numbers (961 to 968 of 3,999 in the runs of
+            // December 2026), which is why a save never uses it for a decimal number.
             var unity = JsonUtility.FromJson<Holder>(JsonUtility.ToJson(value));
             TestContext.WriteLine($"UNITY own text reads back changed: {numbers.Where((n, i) => BitConverter.DoubleToInt64Bits(unity.Many[i]) != BitConverter.DoubleToInt64Bits(n)).Count()} of {numbers.Length}");
             int digits = 0, r = 0, total = 0;
@@ -313,16 +314,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         private const string KnownPlaces = @"
-Core/GameRoot.ForegroundSmoke.cs 5
 Core/GameRoot.Native.cs 1
-Core/H2PlayerQualification.cs 3
 Core/NativePreviewCrashCheck.cs 1
 Core/NativePreviewSpeedCheck.cs 1
-Economy/CanonicalOfflinePassiveManaService.cs 1
 Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs 2
 Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs 1
 Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs 2
-Gameplay/DungeonSpatial/DetachedSpatialMigrationPreparation.cs 3
+Gameplay/DungeonSpatial/DetachedSpatialMigrationPreparation.cs 1
 Gameplay/DungeonSpatial/DungeonDraftFormat.cs 2
 Gameplay/DungeonSpatial/DurableSettlementHistory.cs 3
 Gameplay/DungeonSpatial/FileDungeonDraftStore.cs 1
@@ -334,7 +332,6 @@ Gameplay/DungeonSpatial/LivingDungeonScheduling.cs 4
 Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs 2
 Gameplay/DungeonSpatial/ProductionSpatialGeneratedSet.cs 1
 Gameplay/DungeonSpatial/RecoveryRuntimeInputs.cs 11
-Gameplay/DungeonSpatial/RoomContentPositionMigrationProfiles.cs 5
 Gameplay/DungeonSpatial/RoomContentSpatialOccupancyAuthority.cs 1
 Gameplay/DungeonSpatial/SaveJson.cs 1
 Gameplay/DungeonSpatial/SpatialContentValidation.cs 1

@@ -6,11 +6,8 @@ namespace DungeonBuilder.M0
 {
     public partial class GameRoot
     {
-        private static bool UsesAtomicRecoveryRuntime => CanonicalSaveSchemaVersions.HasPreciseTime(CanonicalSaveSchemaVersions.CurrentWritableTarget);
         private RecoveryRuntimeInputs recoveryRuntimeInputs;
         internal TrapRestorationRules TrapRestoration => recoveryRuntimeInputs?.TrapRestoration;
-        private bool bootRecoveryPending;
-        private string bootRecoveryBanner;
 #if UNITY_EDITOR
         private bool editorRecoveryStartEntered, editorRecoveryClockInjected;
         private IPreciseTimeSource editorRecoveryUtc;
@@ -83,42 +80,8 @@ namespace DungeonBuilder.M0
                 ConfigureCanonicalPassiveMana(inputs.Passive, inputs.Economy, SaveSpatialMigrationLimits.Canonical.Spatial,
                     inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.activeSaveIntervalSeconds);
                 _offlineHeatConfiguration = inputs.Configuration;
-                if (StartsNative) {
-                    // The dungeon keeps its own time, so the old clock is never made.
-                    SaveService.ConfigureRecovery(inputs, null);
-                    recoveryRuntimeInputs = inputs;
-                    return true;
-                }
-#if UNITY_EDITOR
-                if (editorRecoveryClockInjected) {
-                    if (!IsIsolatedSceneClockContext(Application.productName, Application.isBatchMode, editorRecoverySaveFile) ||
-                        System.IO.Path.GetFileName(SaveService.SavePath) != editorRecoverySaveFile)
-                        throw new ArgumentException(RecoveryEpisode.Invalid);
-                    // CreateNew's initial seconds and native S/Q's precise cut
-                    // consume the same injected UTC source before any save IO.
-                    SaveService.SetTimeSourceForTests(editorRecoveryUtc);
-                    TimeService = new TimeService(Logger, inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.detectClockSkewSeconds,
-                        editorRecoveryUtc, editorRecoveryMonotonic);
-                } else
-#endif
-                {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                var qualificationClock = LivingDungeonForegroundDevelopmentSmoke.ReopenClock(
-                    Environment.GetCommandLineArgs(), Application.productName, SaveService.SavePath);
-                qualificationClockControl = qualificationClock?.Target as PreboundForegroundQualificationClock;
-                TimeService = qualificationClock == null ? new TimeService(Logger, inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.detectClockSkewSeconds) :
-                    new TimeService(Logger, inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.detectClockSkewSeconds, new SystemTimeSource(), qualificationClock);
-#else
-                TimeService = new TimeService(Logger, inputs.Bootstrap.tickSeconds, inputs.Bootstrap.timeRules.detectClockSkewSeconds);
-#endif
-                }
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                qualificationObservationOwner = TimeService;
-#endif
-                TimeService.BeginRecoveryForeground(inputs.TwoFloor.UnitsPerSecond);
-                TimeService.SetForegroundFocus(foregroundApplicationFocused && isActiveAndEnabled && Application.isFocused);
-                if (foregroundApplicationPaused) TimeService.OnPause();
-                SaveService.ConfigureRecovery(inputs, TimeService);
+                // The dungeon keeps its own time, so the old clock is never made.
+                SaveService.ConfigureRecovery(inputs, null);
                 recoveryRuntimeInputs = inputs;
                 return true;
             } catch (Exception error) {
@@ -144,17 +107,8 @@ namespace DungeonBuilder.M0
                     return;
                 }
                 foregroundRetryPending = false; foregroundDirty = true;
-                if (!TimeService.RecoveryClockActive && !TimeService.HasDeferredRecovery && bootRecoveryPending) FinishRecoveryBoot();
             } catch { ForegroundFault(RecoveryEpisode.Invalid); }
             finally { foregroundPumping = false; }
-        }
-
-        private void FinishRecoveryBoot()
-        {
-            if (!bootRecoveryPending || TimeService.RecoveryClockActive || TimeService.HasDeferredRecovery) return;
-            bootRecoveryPending = false;
-            if (CompleteSuccessfulBoot(Save, bootRecoveryBanner)) GoHomeStub();
-            else ForegroundFault(RecoveryEpisode.Invalid);
         }
     }
 }

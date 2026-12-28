@@ -65,7 +65,6 @@ namespace DungeonBuilder.M0
         public IReadOnlyList<int> InteractionIndices { get; }
         public IReadOnlyList<DungeonReplayCorridorContent> CorridorContents { get; }
         public float Elapsed => elapsed;
-        public float CurrentDuration => Duration(Current);
         public float ApproachSeconds => Mathf.Max(0, Current.MonsterPath.Count - 1) * policy.ReplayMonsterTileSeconds;
         public bool DamageApplied => Current.Combat?.Kind == CombatC0EventKind.Attack || Current.Step.Encounter != null && elapsed >= ApproachSeconds;
         public bool DamageVisible => !Closed && !Complete && DamageApplied && elapsed < ApproachSeconds + policy.ReplayDamageSeconds;

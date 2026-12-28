@@ -101,7 +101,6 @@ namespace DungeonBuilder.Tests.EditMode
             Object.DestroyImmediate(_rootObject);
         }
 
-
         [Test]
         public void DiagnosticsGate_BlocksAndPermitsOverlayDiagnosticsAndSmokeCopy()
         {
@@ -178,7 +177,6 @@ namespace DungeonBuilder.Tests.EditMode
             string text = _overlay.BuildCurrentPlayerFacingSmokeText();
 
             Assert.That(_overlay.NormalGameplayActionsAvailable, Is.False);
-            Assert.That(_overlay.NarrowHallRepairOnlyVisible, Is.False);
             Assert.That(_overlay.MinimalMvpActionGuiVisible, Is.False);
             Assert.That(text, Is.EqualTo("The save location is unavailable."));
             Assert.That(text, Does.Not.Contain("gd66."));
@@ -187,37 +185,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(text, Does.Not.Contain("Run posture:"));
             Assert.That(_overlay.MvpStructurePlacementFeedback, Is.EqualTo(placementFeedback));
             Assert.That(_overlay.MvpRunResultFeedback, Is.EqualTo(runFeedback));
-        }
-
-        [Test]
-        public void NarrowHallBlockedBootExposesRepairOnlyAndValidSaveRestoresGameplayPanel()
-        {
-            SetSave(null);
-            var service = new SaveService(new SimpleLogger(false),
-                new SaveConfig { fileName = "narrow-repair-ui.json", useAtomicWrites = false });
-            typeof(SaveService).GetField("_narrowHallRepairAvailable",
-                BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(service, true);
-            typeof(SaveService).GetField("_narrowHallRepairTargets",
-                BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(service, new[] { 0 });
-            SetBackingField("<SaveService>k__BackingField", service);
-            _root.SetBanner("Replace Narrow Hall to continue safely.");
-
-            Assert.That(_overlay.NormalGameplayActionsAvailable, Is.False);
-            Assert.That(_overlay.NarrowHallRepairOnlyVisible, Is.True);
-            Assert.That(_overlay.MinimalMvpActionGuiVisible, Is.True);
-            Assert.That(_overlay.BuildCurrentPlayerFacingSmokeText(),
-                Is.EqualTo("Replace Narrow Hall to continue safely."));
-
-            SaveData canonical = DungeonBuilder.M0.Tests.EditMode.Gd66CanonicalRuntimeProjectionTests
-                .PublishedEmptyProductionFixture(out _);
-            SetSave(canonical);
-            _root.SetBanner(string.Empty);
-            Assert.That(CanonicalMvpRouteProjection.IsCanonical(canonical), Is.True);
-            Assert.That(_overlay.NormalGameplayActionsAvailable, Is.True);
-            Assert.That(_overlay.NarrowHallRepairOnlyVisible, Is.False);
-            Assert.That(_overlay.MinimalMvpActionGuiVisible, Is.True);
-            Assert.That(_overlay.BuildCurrentPlayerFacingSmokeText(), Does.Contain("== Action Controls =="));
-            Assert.That(_overlay.BuildCurrentPlayerFacingSmokeText(), Does.Not.Contain("Narrow Hall"));
         }
 
         [Test]
@@ -489,7 +456,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(smokeText, Does.Contain("Loot: Basic Loot Node 1/1"));
         }
 
-
         [Test]
         public void SameMonsterPlacementInRoomOne_ReportsAlreadySetFeedbackOnceWithoutBannerDuplication()
         {
@@ -595,7 +561,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(rectTransform.offsetMax.y, Is.EqualTo(-14f));
             Assert.That(_overlay.overlayText.alignment, Is.EqualTo(TextAlignmentOptions.TopLeft));
         }
-
 
         [TestCase(1280f, 720f)]
         [TestCase(720f, 1280f)]
@@ -957,7 +922,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(_overlay.DevPanelVisible, Is.False);
         }
 
-
         [Test]
         public void MvpLoopPanel_CompletionPendingResearch_UsesGameRootScaffoldConfigPath()
         {
@@ -1025,7 +989,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(text, Does.Not.Contain("ui.player_research"));
         }
 
-
         [Test]
         public void MinimalMvpActionPlacementBanner_UsesLocalizedPlacementNameInsteadOfRawId()
         {
@@ -1041,7 +1004,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(_overlay.MvpStructurePlacementFeedback, Does.Contain("Room 1 Room already set to Basic Room"));
             Assert.That(_root.BannerMessage, Does.Not.Contain(MvpDungeonPlacementIds.BasicRoomOptionId));
         }
-
 
         [TestCase(MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId, "Room", "Basic Room", "Basic Room")]
         [TestCase(MvpDungeonPlacementIds.MonsterCategoryId, MvpDungeonPlacementIds.SkeletonOptionId, "Monster", "Skeleton", "Empty")]
@@ -1232,7 +1194,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(_overlay.MvpRunResultFeedback, Does.Not.Contain(AdventurerPartyCompositionResolver.RogueClassId));
             Assert.That(_overlay.MvpRunResultFeedback, Does.Not.Contain("adventurer.class."));
         }
-
 
         [Test]
         public void DevPanelRunClearsCachedActionFeedbackSoF6LatestResultIsCoherent()
@@ -1540,7 +1501,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(RefreshText(), Does.Contain("research-pending-line"));
         }
 
-
         [Test]
         public void PageDownWhileDiagnosticsVisibleScrollsDiagnosticsOnlyAndKeepsPlayerFacingAtTop()
         {
@@ -1642,7 +1602,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(save.lastOfflineSummary.OfflineSecondsObserved, Is.EqualTo(12));
             Assert.That(save.lastOfflineSummary.WouldProcessOfflineProgress, Is.False);
         }
-
 
         [Test]
         public void ToggleDevPanel_PreservesF1DevPanelVisibilityToggleState()
@@ -2058,7 +2017,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(text, Does.Not.Contain("\n\n\n"));
         }
 
-
         private void MakePlayerFacingSmokeTextScrollable(string saveFileName)
         {
             _overlay.PlaceSelectedMvpStructure();
@@ -2074,7 +2032,6 @@ namespace DungeonBuilder.Tests.EditMode
         }
 
         private static int VisiblePlayerFacingScrollPageSizeForTest() => 28;
-
 
         private static SaveData NarrowHallTwoRoomSave(int selectedRoomIndex, bool includeRoomTwoLoot)
         {
@@ -2276,7 +2233,6 @@ namespace DungeonBuilder.Tests.EditMode
                 previousIndex = index;
             }
         }
-
 
         private static int CountOccurrences(string text, string value)
         {
@@ -2863,7 +2819,6 @@ namespace DungeonBuilder.Tests.EditMode
             Assert.That(comparisonLine, Is.GreaterThan(scrollStart));
             Assert.That(comparisonLine, Is.LessThan(scrollEnd));
         }
-
     }
 }
 #endif

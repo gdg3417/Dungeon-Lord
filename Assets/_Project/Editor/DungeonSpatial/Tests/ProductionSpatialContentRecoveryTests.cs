@@ -144,7 +144,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
         {
             if (replacement)
             {
-                Assert.That(Publish().Success, Is.True);
+                ProductionSpatialPublicationResult published = Publish();
+                Assert.That(published.Success, Is.True, Describe("publish", published));
                 ChangeTestLocalization();
             }
             byte[][] candidate = CandidateBytes();
@@ -152,7 +153,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
             File.WriteAllText(Staged(0), "corrupt");
 
             ProductionSpatialPublicationResult recovered = Recover();
-            Assert.That(recovered.Status, Is.EqualTo(ProductionSpatialPublicationStatus.RecoveryCompletedToNewSet));
+            Assert.That(recovered.Status, Is.EqualTo(ProductionSpatialPublicationStatus.RecoveryCompletedToNewSet), Describe("recover", recovered));
             AssertBytes(candidate);
             AssertCompleteSet(candidate);
             Assert.That(Directory.Exists(Workspace()), Is.False);

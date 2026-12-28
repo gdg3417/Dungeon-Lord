@@ -37,19 +37,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             f.FileSystem.Seed(f.ActivePath, update.Update.GetBytes()); f.Reopen();
         }
         private static MonsterContinuityRecord Monster(Fixture f) => f.Runtime.monsterContinuity.Records.Single();
-        [Test] public void MigrationStageDiagnostics()
-        {
-            var source=Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
-            var limits=source.Limits; var bytes=source.Result.Attempt.Candidate.GetBytes();
-            Assert.That(SchemaSevenToEightUpgrade.TryPrepare(bytes,limits,out bytes),Is.True,"7 to 8");
-            Assert.That(SchemaEightToNineUpgrade.TryPrepare(bytes,limits,out bytes),Is.True,"8 to 9");
-            Assert.That(SchemaNineToTenUpgrade.TryPrepare(bytes,limits,out bytes),Is.True,"9 to 10");
-            Assert.That(SchemaTenToElevenUpgrade.TryPrepare(bytes,limits,out bytes),Is.True,"10 to 11");
-            Assert.That(SchemaElevenToTwelveUpgrade.TryPrepare(bytes,limits,out bytes),Is.True,"11 to 12");
-            Assert.That(SchemaTwelveToThirteenUpgrade.TryPrepare(bytes,limits,PhaseFourTestSupport.PositionProfiles(limits),out bytes),Is.True,"12 to 13");
-            Assert.That(SchemaThirteenToFourteenUpgrade.TryPrepare(bytes,limits,out bytes),Is.True,"13 to 14");
-            Assert.That(SchemaFourteenToFifteenUpgrade.TryPrepare(bytes,limits,Rules,out bytes),Is.True,"14 to 15");
-        }
         private static DetachedCanonicalWriteResult Fund(Fixture f, double mana)
         {
             // Stage only the test-funded wallet. JsonUtility materializes null
@@ -64,17 +51,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, 10, 7)]
         public void ReadinessUsesExactConfiguredCeiling(string option, int maximum, int threshold)
         { Assert.That(Rules.MaximumHealth(option), Is.EqualTo(maximum)); Assert.That(Rules.Readiness(option), Is.EqualTo(threshold)); }
-
-        [Test] public void MigrationAddsHealthyStateWithoutChangingAnyHistoricalOwner()
-        {
-            var f = Deployed(); SetState(f, 2, true, 0.25);
-            byte[] fourteen = PhaseFourTestSupport.FrozenFourteen(f.Session.GetCurrentBytes());
-            Assert.That(SchemaFourteenToFifteenUpgrade.TryPrepare(fourteen, f.Profile.Canonical, Rules, out var current), Is.True);
-            CollectionAssert.AreEqual(fourteen, PhaseFourTestSupport.FrozenFourteen(current));
-            var validated = DetachedCompleteSaveContract.ParseValidateFrozenSchemaFifteenAndRoundTrip(current, f.Context);
-            Assert.That(validated.IsValid, Is.True); var r = validated.MonsterContinuity.Records.Single();
-            Assert.That(r.Health, Is.EqualTo(8)); Assert.That(r.Level, Is.EqualTo(1)); Assert.That(r.RevivalRequired, Is.False);
-        }
         [TestCase("missing")] [TestCase("duplicate")] [TestCase("orphan")] [TestCase("negative")]
         [TestCase("excess")] [TestCase("zero_living")] [TestCase("ready_reviving")] [TestCase("level")]
         [TestCase("alias")] [TestCase("fractional")]
@@ -411,51 +387,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(f.Runtime.runHistory.LatestOutcome.CombatMonsters,Is.Null);
             }
             finally { UnityEngine.Object.DestroyImmediate(policy); }
-        }
-        [Test] public void WindowsFrozenFourteenMigrationAndNativeCurrentReopenUseIsolatedFiles()
-        {
-            if(UnityEngine.Application.platform!=UnityEngine.RuntimePlatform.WindowsEditor) Assert.Ignore("Windows qualification only");
-            var f = Deployed();
-            string directory = Path.GetFullPath(Path.Combine(UnityEngine.Application.persistentDataPath,
-                "c2-" + Guid.NewGuid().ToString("N").Substring(0, 12)));
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "historical.json");
-            byte[] source = PhaseFourTestSupport.FrozenFourteen(f.Session.GetCurrentBytes());
-            File.WriteAllBytes(path, source);
-            var preflight = SpatialMigrationFileSystemSelector.Evaluate(path);
-            Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-            var legacy = LegacyGameplayConfigurationContract.SerializeCanonical(f.Configuration);
-            var coordinator = new DetachedSpatialSaveLoadCoordinator(f.Profile, f.Compatibility, f.Production, legacy,
-                new Dictionary<string, byte[]>(), new RawSaveEnvelopeVersionContract(1, 6),
-                Gd66DetachedSpatialMigrationTransactionTests.BlankFloorForCoordinator,
-                f.PositionProfiles, f.Occupancy, monsterRecovery: Rules);
-            var refused = coordinator.Load(path, preflight);
-            Assert.That(refused.Reason, Is.EqualTo(RecoveryEpisode.ObsoleteDevelopmentSave));
-            Assert.That(refused.Session, Is.Null);
-            Assert.That(refused.RuntimeProjection, Is.Null);
-            CollectionAssert.AreEqual(source, File.ReadAllBytes(path));
-
-            Assert.That(SchemaFourteenToFifteenUpgrade.TryPrepare(source, f.Profile.Canonical, Rules, out var fifteen), Is.True);
-            DetachedCompleteSaveValidationResult ReadFifteen(byte[] bytes) =>
-                DetachedCompleteSaveContract.ParseValidateFrozenSchemaFifteenAndRoundTrip(bytes, f.Context);
-            Assert.That(ExactCompleteSaveAtomicPersistence.Persist(path, preflight.FileSystem, source, fifteen,
-                f.Profile.Canonical.Serialized.MaximumCollectionRecords, bytes => ReadFifteen(bytes).IsValid), Is.Null);
-            byte[] bytes = File.ReadAllBytes(path);
-            var historical = ReadFifteen(bytes);
-            Assert.That(historical.IsValid, Is.True, historical.Reason);
-            Assert.That(historical.CurrentTargetValidated, Is.False);
-            Assert.That(historical.MonsterContinuity.Records.Single().Health, Is.EqualTo(8));
-            CollectionAssert.AreEqual(fifteen, historical.GetBytes());
-            CollectionAssert.AreEqual(source, PhaseFourTestSupport.FrozenFourteen(bytes));
-
-            string nativePath = Path.Combine(directory, "native.json");
-            var nativeFs = SpatialMigrationFileSystemSelector.Evaluate(nativePath);
-            Assert.That(nativeFs.IsSupported, Is.True, nativeFs.Reason);
-            var inputs = f.Context.RecoveryInputs;
-            var native=NativeCanonicalSaveCreator.CreatePrecise(nativePath,nativeFs.FileSystem,new SaveData(),f.Production,f.Profile,f.Acquisition,inputs,new UnixTimePoint(1000,0));
-            Assert.That(native.IsSuccess,Is.True,native.Reason); Assert.That(native.RuntimeProjection.monsterContinuity.Records,Is.Empty);
-            Assert.That(DetachedCanonicalSaveSession.Open(File.ReadAllBytes(nativePath),f.Context,f.Profile).IsSuccess,Is.True);
-            TestContext.WriteLine("Isolated Windows evidence: "+directory+"; migratedBytes="+bytes.Length);
         }
     }
 }

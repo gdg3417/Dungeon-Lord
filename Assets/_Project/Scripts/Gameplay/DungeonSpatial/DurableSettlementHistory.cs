@@ -23,14 +23,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expectedHistory = JsonUtility.ToJson(history); maximum = bound;
             this.activeMana = activeMana;
         }
+
 #if UNITY_EDITOR
-        internal static DurableSettlementHistory Create(byte[] before, LivingDungeonState retired,
-            RunHistoryState history, int maximum, SpatialSerializedInputLimits limits)
-        {
-            if (maximum <= 0) throw new InvalidOperationException("living.settlement.history_invalid");
-            var writer = new ContractJsonWriter(limits); LivingDungeonContracts.Write(writer, retired);
-            return new DurableSettlementHistory(before, writer.Finish(), history, maximum);
-        }
 #endif
         internal static DurableSettlementHistory CreateForeground(byte[] before, LivingDungeonState retired,
             RunHistoryState history, int maximum, SpatialSerializedInputLimits limits,

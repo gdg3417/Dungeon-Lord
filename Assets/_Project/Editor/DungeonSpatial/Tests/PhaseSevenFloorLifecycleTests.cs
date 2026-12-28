@@ -62,7 +62,7 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             Assert.That(preview.IsCommittable, Is.True, preview.Reason);
             int oldVersion = service.FloorPreviewConfigurationVersion;
             service.ConfigureCanonical(f.Profile, f.Production, f.Compatibility, f.Configuration,
-                LegacyGameplayConfigurationContract.SerializeCanonical(f.Configuration), f.PositionProfiles, f.Occupancy);
+                LegacyGameplayConfigurationContract.SerializeCanonical(f.Configuration), f.Occupancy);
             Assert.That(service.FloorPreviewConfigurationVersion, Is.GreaterThan(oldVersion));
             var bytes = f.Session.GetCurrentBytes();
             var rejected = service.CommitFloorLifecycle(f.Runtime, FloorLifecycleAction.Activate, id, preview);

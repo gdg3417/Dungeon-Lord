@@ -51,7 +51,6 @@ namespace DungeonBuilder.M0
         private const string AddBasicRoomSlotButtonKey = "ui.mvp_room_slots.add_basic_room_slot_button";
         private const string AddBasicRoomSlotSuccessKey = "ui.mvp_room_slots.add_basic_room_slot_success";
         private const string AddBasicRoomSlotAlreadyExistsKey = "ui.mvp_room_slots.add_basic_room_slot_already_exists";
-        private const string NarrowHallRepairActionKey = "save.migration.spatial.gd66.repair.narrow_hall_to_basic";
 
         private GameRoot _root;
         private bool _devPanelVisible;
@@ -102,10 +101,8 @@ namespace DungeonBuilder.M0
         private bool DiagnosticsAllowed => _root != null && _root.DevPanelEnabled;
         public bool PlayerFacingPanelsVisible => !_runDiagnosticsOnlyVisible;
         public bool NormalGameplayActionsAvailable => _root?.Save != null;
-        public bool NarrowHallRepairOnlyVisible => _root != null && _root.Save == null &&
-            _root.SaveService != null && _root.SaveService.NarrowHallRepairAvailable;
         public bool MinimalMvpActionGuiVisible => _root != null && PlayerFacingPanelsVisible &&
-            !_minimalMvpActionPanelCollapsed && (NormalGameplayActionsAvailable || NarrowHallRepairOnlyVisible);
+            !_minimalMvpActionPanelCollapsed && NormalGameplayActionsAvailable;
         public Vector2 MinimalMvpActionPanelScrollPosition => _minimalMvpActionPanelScrollPosition;
         public string SelectedMvpStructureId => _selectedMvpStructureId;
         public string SelectedMvpPlacementCategoryId => _selectedMvpPlacementCategoryId;
@@ -113,12 +110,6 @@ namespace DungeonBuilder.M0
         public string SelectedMvpRunPostureId => _selectedMvpRunPostureId;
         public string MvpStructurePlacementFeedback => _mvpStructurePlacementFeedback;
         public string MvpRunResultFeedback => _mvpRunResultFeedback;
-        public string SelectedStructuralRoomDefinitionId => _selectedStructuralRoomDefinitionId;
-        public TileCoordinate SelectedStructuralAnchor => _selectedStructuralAnchor;
-        public TileCoordinate SelectedRenovationAnchor => _selectedRenovationAnchor;
-        public CardinalOrientation SelectedStructuralOrientation => _selectedStructuralOrientation;
-        public string SelectedStructuralTerminalConnectionPointId => _selectedStructuralTerminalConnectionPointId;
-        public string StructuralFeedback => _structuralFeedback;
         public string LifecycleFeedback => _lifecycleFeedback;
         public bool StructuralConstructionControlsAvailable => ResolveCanonicalStructuralRooms().Length != 0;
         public bool StructuralConstructionControlsVisible => StructuralConstructionControlsAvailable &&
@@ -131,7 +122,6 @@ namespace DungeonBuilder.M0
         public bool StructuralMovementControlsAvailable => StructuralRenovationControlsAvailable &&
             DevelopmentDiagnosticsPolicy.AreDiagnosticsEnabled(DevelopmentDiagnosticsPolicy.IsCurrentBuildDevelopment(), _root?.DevPanelEnabled == true);
         public bool OptionalBranchControlsAvailable => ResolveBranchOriginNodeIds().Length != 0;
-        public string SelectedRenovationRoomInstanceId => _selectedRenovationRoomInstanceId;
         internal System.Func<bool> ResearchInteractionBlocked { get; set; }
 
         public PlayerResearchPanelPresentation ResolvePlayerResearchPanelPresentation()
@@ -150,12 +140,6 @@ namespace DungeonBuilder.M0
         }
 
 #if UNITY_EDITOR
-        internal PlayerResearchActionResult StartUnpaidResearchForTests()
-        {
-            PlayerResearchActionResult result = _root?.StartUnpaidResearchForTests();
-            PresentPlayerResearchFeedback(result);
-            return result;
-        }
 #endif
 
         public PlayerResearchActionResult ClaimPlayerResearch()
@@ -207,26 +191,12 @@ namespace DungeonBuilder.M0
             RefreshOverlayText();
             return changed;
         }
-
-        public string[] SelectableStructuralRoomDefinitionIds => ResolveCanonicalStructuralRooms()
-            .Select(value => value.RoomDefinitionId).ToArray();
-
-        public CardinalOrientation[] SelectableStructuralOrientations =>
-            (ResolveSelectedStructuralRoom()?.AllowedOrientations ?? Array.Empty<CardinalOrientation>())
-                .Distinct().OrderBy(value => value).ToArray();
-
-        public string[] SelectableStructuralConnectionPointIds => OrderedStructuralConnectionPoints()
-            .Select(value => value.ConnectionPointId).ToArray();
-
-        public string SelectedStructuralRoomDisplayName => ResolveStructuralRoomDisplayName(
-            ResolveSelectedStructuralRoom());
         public string StructuralAnchorDisplay => string.Format(CultureInfo.InvariantCulture,
             GetLocalizedString("ui.structural.anchor.format"), _selectedStructuralAnchor.X,
             _selectedStructuralAnchor.Y);
         public string RenovationAnchorDisplay => string.Format(CultureInfo.InvariantCulture,
             GetLocalizedString("ui.structural.anchor.format"), _selectedRenovationAnchor.X,
             _selectedRenovationAnchor.Y);
-        public string StructuralConnectionPointDisplay => BuildStructuralConnectionPointDisplay();
 
         public bool CycleStructuralRoom()
         {
@@ -1509,9 +1479,6 @@ namespace DungeonBuilder.M0
             if (ShowsTextOnly) return;
             DrawMinimalMvpActionPanel();
 
-            if (_root != null && _root.Save == null && _root.SaveService != null &&
-                _root.SaveService.NarrowHallRepairAvailable) return;
-
             if (_root == null || !_root.DevPanelEnabled || !_devPanelVisible)
             {
                 return;
@@ -1664,7 +1631,6 @@ namespace DungeonBuilder.M0
             GUILayout.EndArea();
         }
 
-
         private void DrawCollapsedMinimalMvpActionPanel()
         {
             GUIStyle compactBox = new GUIStyle(GUI.skin.box)
@@ -1727,35 +1693,6 @@ namespace DungeonBuilder.M0
         {
             if (_root == null || !PlayerFacingPanelsVisible)
             {
-                return;
-            }
-
-            if (NarrowHallRepairOnlyVisible)
-            {
-                GUILayout.BeginArea(GetMinimalMvpActionPanelRect(), GUI.skin.box);
-                GUILayout.Label(GetLocalizedString(
-                    Gd66MigrationReasonRegistry.PlayerLocalizationKey(
-                        DetachedSpatialMigrationPreparer.NarrowHallReason),
-                    Gd66MigrationReasonRegistry.PlayerLocalizationKey(
-                        DetachedSpatialMigrationPreparer.NarrowHallReason)), GUI.skin.label);
-                if (_root.SaveService.NarrowHallRepairTargets.Count > 1)
-                {
-                    foreach (int roomIndex in _root.SaveService.NarrowHallRepairTargets)
-                    {
-                        string key = roomIndex == 0
-                            ? "save.migration.spatial.gd66.repair.target_room_1"
-                            : "save.migration.spatial.gd66.repair.target_room_2";
-                        bool selected = roomIndex == _root.SaveService.NarrowHallRepairTargetRoomIndex;
-                        GUI.enabled = !selected;
-                        if (GUILayout.Button(GetLocalizedString(key, key), GUI.skin.button))
-                            _root.SaveService.SelectNarrowHallRepairTarget(roomIndex);
-                        GUI.enabled = true;
-                    }
-                }
-                if (GUILayout.Button(GetLocalizedString(NarrowHallRepairActionKey,
-                    NarrowHallRepairActionKey), GUI.skin.button))
-                    _root.TryRepairMigrationBlockedNarrowHall();
-                GUILayout.EndArea();
                 return;
             }
 

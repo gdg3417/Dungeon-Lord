@@ -6,15 +6,6 @@ using System.Text;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    public static class SpatialMigrationContractIdentity
-    {
-        public const string CanonicalSerializerId = "gd66.serializer.canonical_spatial_save";
-        public const int CanonicalSerializerVersion = 1;
-        public const int AuthorityMarkerContractVersion = 1;
-        public const int MigrationContractVersion = 1;
-        public const int JournalSchemaVersion = 1;
-    }
-
     public readonly struct SpatialSerializedInputLimits
     {
         public SpatialSerializedInputLimits(int maximumInputBytes, int maximumParsedNodes,
@@ -127,21 +118,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return false;
             return true;
         }
-
-        public static bool IsStableId(string value)
-        {
-            if (string.IsNullOrEmpty(value)) return false;
-            bool separator = true;
-            foreach (char character in value)
-            {
-                bool alpha = character >= 'a' && character <= 'z';
-                bool digit = character >= '0' && character <= '9';
-                if (alpha || digit) separator = false;
-                else if ((character == '.' || character == '_' || character == '-') && !separator) separator = true;
-                else return false;
-            }
-            return !separator;
-        }
     }
 
     internal sealed class ContractJsonWorkloadBudget
@@ -186,8 +162,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             this.budget = budget;
         }
 
-        internal ContractJsonWorkloadBudget Budget => budget;
-
         internal void Node()
         {
             if (!budget.TryNode()) throw new ContractJsonBudgetException(SpatialContractIssue.WorkloadExceeded);
@@ -221,11 +195,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!budget.TryBytes(byteCount))
                 throw new ContractJsonBudgetException(SpatialContractIssue.InputByteLimitExceeded);
             builder.Append(text);
-        }
-
-        internal void AppendPrecounted(string value)
-        {
-            builder.Append(value);
         }
 
         internal string FinishText() => builder.ToString();

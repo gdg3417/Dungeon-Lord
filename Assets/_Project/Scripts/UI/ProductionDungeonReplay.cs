@@ -35,7 +35,6 @@ namespace DungeonBuilder.M0
         private Rect replayRegionViewport;
         private bool showReplayPositions;
         private int actorTextIndex = -1;
-        public DungeonRunReplay Replay => replay;
         private void InitializeReplay()
         {
             Button("replayRun", () => StartReplay());

@@ -37,24 +37,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Directory.Delete(ownedTemporaryRoot);
         }
         [Test]
-        public void EvidenceProbeAndTransactionShareExtensionlessSaveStemGrammar()
-        {
-            SpatialContractResult<string> pattern =
-                SpatialMigrationSidecarPaths.EvidenceSearchPattern("save_primary.json");
-            Assert.That(pattern.IsValid, Is.True);
-            Assert.That(pattern.Value, Is.EqualTo("save_primary.gd66-*"));
-            string transaction = "gd66-" + new string('a', 64);
-            SpatialContractResult<SpatialMigrationSidecarNames> names =
-                SpatialMigrationSidecarPaths.Derive("save_primary.json", transaction);
-            Assert.That(names.IsValid, Is.True);
-            Assert.That(names.Value.Journal, Does.StartWith("save_primary.gd66-"));
-            Assert.That(names.Value.Journal, Does.Not.StartWith("save_primary.json.gd66-"));
-            Assert.That(SpatialMigrationSidecarPaths.IsOwnedEvidenceFilename(
-                "save_primary.json", names.Value.Journal), Is.True);
-            Assert.That(SpatialMigrationSidecarPaths.IsOwnedEvidenceFilename(
-                "save_primary.json", "save_primary.gd66-lookalike.journal.json"), Is.False);
-        }
-        [Test]
         public void UnsupportedPlatformSelectionFailsClosedWithoutFileSystem()
         {
             SpatialMigrationActivationPreflight result = SpatialMigrationFileSystemSelector.Evaluate(
@@ -201,7 +183,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "\"RoomOptionId\":\"placement.option.room.basic\"," +
                 "\"MonsterOptionIds\":[\"placement.option.monster.skeleton\"]," +
                 "\"TrapOptionIds\":[],\"LootNodeOptionIds\":[]}],\"NextRevision\":3}}}");
-            byte[] omittedResearchSource = original;
             // This inline synthetic migration fixture intends no Research state.
             // Preserve that explicitly; an omitted nullable object is not proof
             // that JsonUtility's historical projection represents no project.
@@ -209,8 +190,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "\"lastSavedUtcUnix\":1,", "\"lastSavedUtcUnix\":1,\"researchPending\":null,\"researchProgress\":null,"));
             var workload = PhaseFourTestSupport.ProductionProfile();
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture =
-                Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6, false, original,
-                    workload.Raw, workload.Whole, workload.Canonical);
+                Gd66DetachedSpatialMigrationTransactionTests.PrepareStart(null, null, workload.Whole, workload.Canonical);
             string fixtureId = Guid.NewGuid().ToString("N").Substring(0, 12);
             string filename = "gd66-" + fixtureId + ".json";
             string unityShapedPath = Path.GetFullPath(Path.Combine(Application.persistentDataPath, filename));
@@ -232,33 +212,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(Directory.GetFiles(Application.persistentDataPath,
                     Path.GetFileNameWithoutExtension(filename) + ".gd66-*"), Is.Empty);
                 Assert.That(Directory.GetFiles(Application.persistentDataPath, filename + ".canonical-write-*"), Is.Empty);
-
-                // Execute the historical transaction directly on the isolated file.
-                var preflight = SpatialMigrationFileSystemSelector.Evaluate(unityShapedPath);
-                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-                var historicalMigration = new DetachedSpatialMigrationTransaction(preflight.FileSystem,
-                    Gd66DetachedSpatialMigrationTransactionTests.Recovery(fixture));
-                var migrated = historicalMigration.Execute(unityShapedPath, fixture.Result.Attempt);
-                Assert.That(migrated.IsSuccess, Is.True, migrated.Reason);
-                Assert.That(migrated.Stage, Is.EqualTo(SpatialMigrationJournalStage.Finalized));
-                byte[] seven = preflight.FileSystem.ReadAllBytes(unityShapedPath);
-                CollectionAssert.AreEqual(fixture.Result.Attempt.Candidate.GetBytes(), seven);
-                var frozen = DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(seven, fixture.Limits);
-                Assert.That(frozen.IsValid, Is.True, frozen.Reason);
-                Assert.That(frozen.State.Floors.Single().RoomContents.Assignments, Has.Length.EqualTo(1));
-                Assert.That(historicalMigration.Recover(unityShapedPath).Reason,
-                    Is.EqualTo(DetachedSpatialMigrationTransaction.AlreadyCommittedReason));
-
-                var actualContext = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
-                    BindingFlags.Instance | BindingFlags.NonPublic).GetValue(refused);
-                var omitted = Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6, false, omittedResearchSource,
-                    workload.Raw, workload.Whole, workload.Canonical);
-                Assert.That(PhaseFourTestSupport.UpgradeFrozenSixteen(omitted.Result.Attempt.Candidate.GetBytes(),
-                    fixture.Limits, out var omittedSixteen), Is.True);
-                var historicalOmitted = DetachedCompleteSaveContract.ParseValidateFrozenSchemaSixteenAndRoundTrip(omittedSixteen, actualContext);
-                Assert.That(historicalOmitted.IsValid, Is.True, historicalOmitted.Reason);
-                Assert.That(DetachedCompleteSaveContract.ResearchStateValid(historicalOmitted, actualContext.RecoveryInputs), Is.False,
-                    "The old ambiguous Research fixture must not acquire current activation authority");
 
                 refused.DeleteSave(out string originalDeleteBanner);
                 Assert.That(File.Exists(unityShapedPath), Is.False, originalDeleteBanner);
@@ -287,9 +240,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Does.Contain("\"schemaVersion\":12").And.Not.Contain("RoomLocalPosition"));
                 var readerContext = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
                     BindingFlags.Instance | BindingFlags.NonPublic).GetValue(nativeService);
-                var historical = DetachedCompleteSaveContract.ParseValidateFrozenSchemaTwelveAndRoundTrip(frozenSchemaTwelve, fixture.Limits);
-                Assert.That(historical.IsValid, Is.True, historical.Reason);
-                Assert.That(historical.CurrentTargetValidated, Is.False, "Frozen reader proof is not current write authority");
                 Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(frozenSchemaTwelve, readerContext).IsValid,
                     Is.False, "The current reader must continue rejecting a frozen source as current write authority");
                 File.WriteAllBytes(schemaTwelvePath, frozenSchemaTwelve);
@@ -302,21 +252,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(twelveBanner, Is.EqualTo(RecoveryEpisode.PlayerLocalizationKey(RecoveryEpisode.ObsoleteDevelopmentSave)));
                 Assert.That(twelveService.CanonicalSession, Is.Null);
                 CollectionAssert.AreEqual(frozenSchemaTwelve, File.ReadAllBytes(schemaTwelvePath));
-
-                Assert.That(SchemaTwelveToThirteenUpgrade.TryPrepare(frozenSchemaTwelve, fixture.Limits,
-                    PhaseFourTestSupport.PositionProfiles(fixture.Limits), out var thirteen), Is.True);
-                var converted = DetachedCompleteSaveContract.ParseValidateFrozenSchemaThirteenAndRoundTrip(thirteen, fixture.Limits);
-                Assert.That(converted.IsValid, Is.True, converted.Reason);
-                Assert.That(converted.CurrentTargetValidated, Is.False);
-                CollectionAssert.AreEqual(thirteen, converted.GetBytes());
-                var assignment = converted.State.Floors.Single().RoomContents.Assignments.Single();
-                Assert.That(assignment.AssignmentId, Is.EqualTo(firstAssignment.AssignmentId));
-                Assert.That(assignment.RoomInstanceId, Is.EqualTo(firstAssignment.RoomInstanceId));
-                Assert.That(assignment.CategoryId, Is.EqualTo(firstAssignment.CategoryId));
-                Assert.That(assignment.OptionId, Is.EqualTo(firstAssignment.OptionId));
-                Assert.That(assignment.Sequence, Is.EqualTo(firstAssignment.Sequence));
-                Assert.That(assignment.RoomLocalPosition.X, Is.EqualTo(firstAssignment.RoomLocalPosition.X));
-                Assert.That(assignment.RoomLocalPosition.Y, Is.EqualTo(firstAssignment.RoomLocalPosition.Y));
 
                 SaveData reopened = LoadWindowsService(fixture, filename, out var reopenedService, out var reopenBanner);
                 Assert.That(reopened, Is.Not.Null, reopenBanner);
@@ -677,94 +612,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void WindowsTransactionExecutesLegacyFixtureToFinalizedAndReopens(bool populated)
-        {
-            if (Application.platform != RuntimePlatform.WindowsEditor)
-                Assert.Ignore("gd66.test.windows_only");
-            byte[] original = Encoding.UTF8.GetBytes(populated
-                ? "{\"schema\":\"save_root\",\"schemaVersion\":6,\"primary\":{\"mvpRoomSlotAssignments\":{\"Rooms\":[{\"FloorIndex\":0,\"RoomIndex\":0,\"RoomOptionId\":\"placement.option.room.basic\",\"MonsterOptionIds\":[\"placement.option.monster.skeleton\"],\"TrapOptionIds\":[],\"LootNodeOptionIds\":[]}],\"NextRevision\":3}}}"
-                : "{\"schema\":\"save_root\",\"schemaVersion\":6,\"primary\":{}}");
-            Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture =
-                Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6, false, original);
-            Assert.That(fixture.Result.IsSuccess, Is.True, fixture.Result.Reason);
-            string directory = Path.Combine(ownedTemporaryRoot, populated
-                ? "gd66-winfs-transaction-populated" : "gd66-winfs-transaction-empty");
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-            Directory.CreateDirectory(directory);
-            try
-            {
-                string active = Path.Combine(directory, "save.json");
-                Assert.That(active, Is.EqualTo(Path.GetFullPath(active)), "Recovery consumes a normalized absolute path");
-                SpatialMigrationActivationPreflight preflight = SpatialMigrationFileSystemSelector.Evaluate(active);
-                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-                File.WriteAllBytes(active, original);
-                var diagnostic = new DiagnosticFileSystem(preflight.FileSystem);
-                var transaction = new DetachedSpatialMigrationTransaction(diagnostic,
-                    Gd66DetachedSpatialMigrationTransactionTests.Recovery(fixture));
-                DetachedSpatialMigrationOutcome executed = transaction.Execute(active, fixture.Result.Attempt);
-                Assert.That(executed.IsSuccess, Is.True, executed.Reason + "\n" + diagnostic.Trace);
-                Assert.That(executed.Stage, Is.EqualTo(SpatialMigrationJournalStage.Finalized));
-                CollectionAssert.AreEqual(fixture.Result.Attempt.Candidate.GetBytes(), File.ReadAllBytes(active));
-                DetachedSpatialMigrationOutcome reopened = new DetachedSpatialMigrationTransaction(
-                    diagnostic, Gd66DetachedSpatialMigrationTransactionTests.Recovery(fixture)).Recover(active);
-                Assert.That(reopened.IsSuccess, Is.True, reopened.Reason + "\n" + diagnostic.Trace);
-                Assert.That(reopened.Reason, Is.EqualTo(DetachedSpatialMigrationTransaction.AlreadyCommittedReason));
-                CollectionAssert.AreEqual(fixture.Result.Attempt.Candidate.GetBytes(), File.ReadAllBytes(active));
-            }
-            finally
-            {
-                if (Directory.Exists(directory)) Directory.Delete(directory, true);
-            }
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void WindowsPersistedReplacedRecoveryFinalizesWithoutRepeatingActiveReplacement(bool includeBackup)
-        {
-            if (Application.platform != RuntimePlatform.WindowsEditor)
-                Assert.Ignore("gd66.test.windows_only");
-            Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture fixture =
-                Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6);
-            Assert.That(fixture.Result.IsSuccess, Is.True, fixture.Result.Reason);
-            // Reserved sidecar suffixes must fit the Windows path envelope too.
-            string directory = Path.Combine(ownedTemporaryRoot, includeBackup ? "rb" : "r");
-            if (Directory.Exists(directory)) Directory.Delete(directory, true);
-            Directory.CreateDirectory(directory);
-            try
-            {
-                string active = Path.Combine(directory, "save.json");
-                SpatialMigrationActivationPreflight preflight = SpatialMigrationFileSystemSelector.Evaluate(active);
-                Assert.That(preflight.IsSupported, Is.True, preflight.Reason);
-                var persisted = Gd66DetachedSpatialMigrationTransactionTests.BuildPersistedJournalFixture(
-                    fixture, active, SpatialMigrationJournalStage.Replaced);
-                Assert.That(Path.Combine(directory, persisted.Names.OriginalBackup + ".restore.intent").Length,
-                    Is.LessThanOrEqualTo(SpatialMigrationSidecarPaths.WindowsMaximumAbsolutePathCharacters));
-                byte[] candidate = fixture.Result.Attempt.Candidate.GetBytes();
-                File.WriteAllBytes(active, candidate);
-                preflight.FileSystem.WriteAllBytesDurable(Path.Combine(directory, persisted.Names.Journal),
-                    persisted.JournalBytes);
-                if (includeBackup) preflight.FileSystem.WriteAllBytesDurable(
-                    Path.Combine(directory, persisted.Names.OriginalBackup), fixture.Original);
-                preflight.FileSystem.FlushDirectory(directory);
-                var diagnostic = new DiagnosticFileSystem(preflight.FileSystem);
-                var counting = new CountingFileSystem(diagnostic, active);
-                DetachedSpatialMigrationOutcome recovered = new DetachedSpatialMigrationTransaction(counting,
-                    Gd66DetachedSpatialMigrationTransactionTests.Recovery(fixture)).Recover(active);
-                Assert.That(recovered.IsSuccess, Is.True, recovered.Reason + "\n" + diagnostic.Trace);
-                Assert.That(recovered.Stage, Is.EqualTo(SpatialMigrationJournalStage.Finalized));
-                Assert.That(recovered.TrustedPayload, Is.EqualTo(SpatialTrustedPayload.Candidate));
-                Assert.That(counting.ActiveReplacementCount, Is.Zero);
-                CollectionAssert.AreEqual(candidate, File.ReadAllBytes(active));
-                DetachedSpatialMigrationOutcome reopened = new DetachedSpatialMigrationTransaction(counting,
-                    Gd66DetachedSpatialMigrationTransactionTests.Recovery(fixture)).Recover(active);
-                Assert.That(reopened.Reason, Is.EqualTo(DetachedSpatialMigrationTransaction.AlreadyCommittedReason));
-                Assert.That(counting.ActiveReplacementCount, Is.Zero);
-            }
-            finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
-        }
-
         [TestCase(SpatialMigrationCapabilityReason.Ready, true)]
         [TestCase(SpatialMigrationCapabilityReason.PathRedirected, false)]
         [TestCase(SpatialMigrationCapabilityReason.VolumeUnsupported, false)]
@@ -815,18 +662,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             service = WindowsService(fixture, filename, out var time, out var inputs);
             var current = service.LoadOrCreate("gd66-live", out banner);
-            string diagnostic = banner;
-            if (current == null) {
-                var context = (DetachedCurrentTargetValidationContext)typeof(SaveService).GetField("_validationContext",
-                    BindingFlags.Instance | BindingFlags.NonPublic).GetValue(service);
-                if (PhaseFourTestSupport.UpgradeFrozenSixteen(fixture.Result.Attempt.Candidate.GetBytes(), fixture.Limits, out var bytes)) {
-                    var frozen = DetachedCompleteSaveContract.ParseValidateFrozenSchemaSixteenAndRoundTrip(bytes, context);
-                    diagnostic += "; frozen16=" + frozen.IsValid + "; reason=" + frozen.Reason +
-                        "; research=" + (frozen.IsValid && DetachedCompleteSaveContract.ResearchStateValid(frozen, inputs)) +
-                        "; W=" + frozen.TimeProvenance?.AccountedBoundary.Seconds + "; R=" + time.RetainedRecoveryEntry?.WallEndpoint.Seconds;
-                }
-            }
-            Assert.That(current, Is.Not.Null, diagnostic);
+            Assert.That(current, Is.Not.Null, banner);
             time.BindLoadedForegroundHorizon(current.livingDungeon.Scheduler?.AcceptedThrough ?? -1);
             time.AttachSave(current);
             service.CanonicalRuntimePublished += value => { current = value; time.AttachSave(value); };
@@ -860,7 +696,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     Gd66DetachedSpatialMigrationTransactionTests.RawLimitsForCoordinator,
                     fixture.Limits, fixture.WholeLimits), fixture.Production, fixture.Compatibility,
                 LegacyGameplayConfigurationContract.Parse(fixture.LegacyBytes), fixture.LegacyBytes,
-                PhaseFourTestSupport.PositionProfiles(fixture.Limits),
                 PhaseFourTestSupport.Occupancy(fixture.Limits));
             var contentLimits = ProductionSpatialContentWorkloadLimitParser.Parse(UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(
                 "Assets/_Project/Data/Production/DungeonSpatial/validation_limits.json")).Limits;
@@ -902,101 +737,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 string searchPattern, int maximumResults) => throw new NotSupportedException();
             public bool IsPathContainedWithoutRedirection(string directoryPath, string path) => false;
             public void MoveSameDirectoryAtomic(string sourcePath, string destinationPath) => throw new NotSupportedException();
-        }
-
-        private sealed class CountingFileSystem : ISpatialMigrationFileSystem
-        {
-            private readonly ISpatialMigrationFileSystem inner;
-            private readonly string activePath;
-            internal CountingFileSystem(ISpatialMigrationFileSystem inner, string activePath)
-            { this.inner = inner; this.activePath = Path.GetFullPath(activePath); }
-            internal int ActiveReplacementCount { get; private set; }
-            public bool Exists(string path) => inner.Exists(path);
-            public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
-            public void WriteAllBytesDurable(string path, byte[] bytes) => inner.WriteAllBytesDurable(path, bytes);
-            public void ReplaceSameDirectoryAtomic(string stagingPath, string destinationPath)
-            {
-                if (string.Equals(Path.GetFullPath(destinationPath), activePath,
-                    StringComparison.OrdinalIgnoreCase)) ActiveReplacementCount++;
-                inner.ReplaceSameDirectoryAtomic(stagingPath, destinationPath);
-            }
-            public void FlushDirectory(string directoryPath) => inner.FlushDirectory(directoryPath);
-            public System.Collections.Generic.IReadOnlyList<string> EnumerateFiles(string directoryPath,
-                string searchPattern, int maximumResults) => inner.EnumerateFiles(directoryPath,
-                    searchPattern, maximumResults);
-            public bool IsPathContainedWithoutRedirection(string directoryPath, string path) =>
-                inner.IsPathContainedWithoutRedirection(directoryPath, path);
-            public void MoveSameDirectoryAtomic(string sourcePath, string destinationPath) =>
-                inner.MoveSameDirectoryAtomic(sourcePath, destinationPath);
-            public void DeleteFile(string path) => inner.DeleteFile(path);
-        }
-
-        private sealed class DiagnosticFileSystem : ISpatialMigrationFileSystem
-        {
-            private readonly ISpatialMigrationFileSystem inner;
-            private readonly StringBuilder trace = new StringBuilder();
-            internal DiagnosticFileSystem(ISpatialMigrationFileSystem inner) { this.inner = inner; }
-            internal string Trace => trace.ToString();
-            public bool Exists(string path) => inner.Exists(path);
-            public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
-            public void WriteAllBytesDurable(string path, byte[] bytes) => Record("Write", path, null,
-                () => inner.WriteAllBytesDurable(path, bytes));
-            public void ReplaceSameDirectoryAtomic(string source, string destination) => Record("Replace",
-                source, destination, () => inner.ReplaceSameDirectoryAtomic(source, destination));
-            public void FlushDirectory(string directoryPath) => Record("Flush", directoryPath, null,
-                () => inner.FlushDirectory(directoryPath));
-            public System.Collections.Generic.IReadOnlyList<string> EnumerateFiles(string directoryPath,
-                string searchPattern, int maximumResults) => inner.EnumerateFiles(directoryPath,
-                    searchPattern, maximumResults);
-            public bool IsPathContainedWithoutRedirection(string directoryPath, string path) =>
-                inner.IsPathContainedWithoutRedirection(directoryPath, path);
-            public void MoveSameDirectoryAtomic(string source, string destination) => Record("Move", source,
-                destination, () => inner.MoveSameDirectoryAtomic(source, destination));
-            public void DeleteFile(string path) => inner.DeleteFile(path);
-
-            private void Record(string operation, string source, string destination, Action action)
-            {
-                bool destinationExisted = destination != null && SafeExists(destination);
-                try
-                {
-                    action();
-                    Append(operation, source, destination, destinationExisted, true, null);
-                }
-                catch (Exception exception)
-                {
-                    Append(operation, source, destination, destinationExisted, false, exception);
-                    throw;
-                }
-            }
-
-            private void Append(string operation, string source, string destination,
-                bool destinationExisted, bool completed, Exception exception)
-            {
-                var native = exception as System.ComponentModel.Win32Exception;
-                string line = operation + " source=" + source + " destination=" + (destination ?? "<none>") +
-                    " destinationExisted=" + destinationExisted + " completed=" + completed +
-                    " exception=" + (exception == null ? "<none>" : exception.GetType().FullName) +
-                    " nativeError=" + (native == null ? "<none>" : native.NativeErrorCode.ToString()) +
-                    " message=" + (exception == null ? "<none>" : exception.Message) +
-                    " sourceAfter=" + Snapshot(source) + " destinationAfter=" + Snapshot(destination);
-                trace.AppendLine(line);
-                TestContext.Progress.WriteLine(line);
-            }
-
-            private bool SafeExists(string path)
-            { try { return path != null && inner.Exists(path); } catch { return false; } }
-
-            private string Snapshot(string path)
-            {
-                if (string.IsNullOrEmpty(path)) return "<none>";
-                try
-                {
-                    if (!inner.Exists(path)) return "absent";
-                    byte[] bytes = inner.ReadAllBytes(path);
-                    return "present:" + bytes.Length + ":" + SpatialContractSha256.Compute(bytes);
-                }
-                catch (Exception exception) { return "unreadable:" + exception.GetType().Name; }
-            }
         }
     }
 }

@@ -30,7 +30,6 @@ namespace DungeonBuilder.M0
         private Dictionary<(string, TileCoordinate), int> roomPassages = new Dictionary<(string, TileCoordinate), int>();
         private readonly Dictionary<(Sprite, Color, float), Tile> cachedTiles = new Dictionary<(Sprite, Color, float), Tile>();
         public int ReconstructionCount { get; private set; }
-        public int PooledEntityCount => pool.Count + fixedPool.Count + connectionPool.Count + corridorContentPool.Count;
         private readonly SpriteRenderer[] floorBoundary = new SpriteRenderer[4];
         private Texture2D anchorTexture;
         private Sprite anchorSprite;
@@ -62,9 +61,7 @@ namespace DungeonBuilder.M0
         private Tile roomSelectionTile, invalidIntentTile, moveAnchorTile;
         private SpriteRenderer highlight;
         public Rect Bounds { get; private set; }
-        public int ActiveEntityCount => identities.Count;
         public bool GridVisible => grid != null && grid.gameObject.activeSelf;
-        public bool PreviewVisible => highlight != null && highlight.gameObject.activeSelf;
         public int ConstructionPreviewTileCount { get; private set; }
         private Tilemap roomPlacementGrid;
         public int RoomPlacementGridTileCount { get; private set; }

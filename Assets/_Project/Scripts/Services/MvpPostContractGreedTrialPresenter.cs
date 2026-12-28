@@ -23,11 +23,6 @@ namespace DungeonBuilder.M0
         public const string NextActionAddCounterplayKey = "ui.mvp_greed_trial.next_action.add_counterplay";
         public const string NextActionCompleteKey = "ui.mvp_greed_trial.next_action.complete";
 
-        public static MvpPostContractGreedTrialSummary Resolve(SaveData save, RunSimulationConfig config)
-        {
-            return Resolve(save, config, MvpFirstSessionObjectivePresenter.Resolve(save, config));
-        }
-
         public static MvpPostContractGreedTrialSummary Resolve(SaveData save, RunSimulationConfig config,
             ProductionSpatialContentSnapshot production)
         {

@@ -114,89 +114,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 catch { return null; } } }
     }
 
-    public sealed class DetachedUnfinishedAttemptValidationContext
-    {
-        private readonly byte[] legacyConfiguration;
-        private readonly Dictionary<string, byte[]> validationInputs;
-        public DetachedUnfinishedAttemptValidationContext(SpatialMigrationInputDescriptor descriptor,
-            string transactionId, string descriptorFingerprint, string expectedCandidateSha256,
-            CanonicalLayoutContractSelection selectedContract,
-            SpatialMigrationCompatibilityProfile profile, CompatibilityLayoutGeometryRecord geometry,
-            ProductionSpatialContentSnapshot production, byte[] legacyConfiguration,
-            IReadOnlyDictionary<string, byte[]> validationInputs,
-            CanonicalSpatialSerializationLimits limits)
-        {
-            Descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
-            TransactionId = transactionId; DescriptorFingerprint = descriptorFingerprint;
-            ExpectedCandidateSha256 = expectedCandidateSha256;
-            SelectedContract = selectedContract ?? throw new ArgumentNullException(nameof(selectedContract));
-            Profile = profile ?? throw new ArgumentNullException(nameof(profile));
-            Geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
-            Production = production ?? throw new ArgumentNullException(nameof(production));
-            this.legacyConfiguration = legacyConfiguration == null ? null : (byte[])legacyConfiguration.Clone();
-            this.validationInputs = validationInputs == null ? null : validationInputs.ToDictionary(
-                pair => pair.Key, pair => pair.Value == null ? null : (byte[])pair.Value.Clone(),
-                StringComparer.Ordinal);
-            if (!limits.IsValid) throw new ArgumentOutOfRangeException(nameof(limits)); Limits = limits;
-        }
-        public SpatialMigrationInputDescriptor Descriptor { get; }
-        public string TransactionId { get; }
-        public string DescriptorFingerprint { get; }
-        public string ExpectedCandidateSha256 { get; }
-        internal SpatialMigrationCompatibilityProfile Profile { get; }
-        internal CanonicalLayoutContractSelection SelectedContract { get; }
-        internal CompatibilityLayoutGeometryRecord Geometry { get; }
-        internal ProductionSpatialContentSnapshot Production { get; }
-        public CanonicalSpatialSerializationLimits Limits { get; }
-        internal RunSimulationConfig Configuration
-        { get { try { return LegacyGameplayConfigurationContract.Parse(legacyConfiguration); }
-                catch { return null; } } }
-
-        internal bool PinsAreValid()
-        {
-            if (!SpatialMigrationTransactionIdentity.IsCanonicalTransactionId(TransactionId) ||
-                !SpatialContractSha256.IsCanonical(DescriptorFingerprint) ||
-                !SpatialContractSha256.IsCanonical(ExpectedCandidateSha256) ||
-                SpatialMigrationDescriptorContracts.ComputeInputFingerprint(Descriptor,
-                    Limits.Serialized) != DescriptorFingerprint ||
-                SpatialMigrationTransactionIdentity.CreateTransactionId(
-                    SpatialMigrationTransactionIdentity.ComputeIdentity(
-                        Descriptor.OriginalPayloadSha256, DescriptorFingerprint)) != TransactionId ||
-                Descriptor.SelectedTargetSchemaVersion != DetachedWholeSaveCandidateSerializer.TargetSchemaVersion ||
-                Descriptor.CanonicalSerializerId != SpatialMigrationContractIdentity.CanonicalSerializerId ||
-                Descriptor.CanonicalSerializerVersion != SpatialMigrationContractIdentity.CanonicalSerializerVersion ||
-                Descriptor.AuthorityMarkerContractVersion != SpatialMigrationContractIdentity.AuthorityMarkerContractVersion ||
-                Descriptor.MigrationContractVersion != SpatialMigrationContractIdentity.MigrationContractVersion ||
-                Profile.ProfileId != Descriptor.MigrationProfileId ||
-                Profile.ProfileVersion != Descriptor.MigrationProfileVersion ||
-                (Profile.Lifecycle != CompatibilityProfileLifecycle.Active &&
-                    Profile.Lifecycle != CompatibilityProfileLifecycle.Retired) ||
-                Profile.CanonicalHash != Descriptor.MigrationProfileCanonicalHash ||
-                SpatialLayoutCompatibilityProfiles.ComputeMigrationProfileHash(Profile) !=
-                    Descriptor.MigrationProfileCanonicalHash ||
-                Descriptor.RawSourceSchemaVersion < Profile.MinimumSourceSchemaVersion ||
-                Descriptor.RawSourceSchemaVersion > Profile.MaximumSourceSchemaVersion ||
-                Profile.TargetSchemaVersion != Descriptor.SelectedTargetSchemaVersion ||
-                SelectedContract.Lifecycle != CompatibilityProfileLifecycle.Active ||
-                SelectedContract.TargetSchemaVersion != Descriptor.SelectedTargetSchemaVersion ||
-                Profile.TargetCanonicalLayoutContractVersion !=
-                    SelectedContract.CanonicalLayoutContractVersion ||
-                Geometry.GeometryId != Descriptor.SharedGeometryId ||
-                Geometry.GeometryVersion != Descriptor.SharedGeometryVersion ||
-                Geometry.CanonicalHash != Descriptor.SharedGeometryCanonicalHash ||
-                SpatialLayoutCompatibilityProfiles.ComputeGeometryHash(Geometry) !=
-                    Descriptor.SharedGeometryCanonicalHash ||
-                SpatialContractSha256.Compute(ProductionSpatialGeneratedSetParser.SerializeCanonical(
-                    Production.Manifest)) != Descriptor.ProductionManifestSha256 ||
-                SpatialContractSha256.Compute(ProductionSpatialGeneratedSetParser.SerializeCanonical(
-                    Production.Catalog)) != Descriptor.ProductionCatalogSha256 ||
-                legacyConfiguration == null || SpatialContractSha256.Compute(legacyConfiguration) !=
-                    Descriptor.LegacyGameplayConfigurationSha256) return false;
-            return DetachedRequiredValidationInputSpecification.Current.Validate(validationInputs,
-                Descriptor.ValidationInputHashes) == null;
-        }
-    }
-
     public sealed class DetachedCompleteSaveValidationResult
     {
         internal DetachedCompleteSaveValidationResult(byte[] bytes, string reason,
@@ -257,11 +174,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             DetachedCurrentTargetValidationContext context, FineNativeBootstrap.ColdValidation reconstruction) =>
             context?.IsFineNative != true || reconstruction == null ? Failure() :
                 ParseValidateContextAndRoundTrip(bytes, context, context.WritableSchema, true, reconstruction, recordsOnDisk: false);
-
-        // Historical context validation proves production semantics, but grants no writable session authority.
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaFifteenAndRoundTrip(
-            byte[] bytes, DetachedCurrentTargetValidationContext context) =>
-            ParseValidateContextAndRoundTrip(bytes, context, CanonicalSaveSchemaVersions.FrozenSchemaFifteen, false);
 
         // Frozen source validation is never a writable target/session capability.
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaSixteenAndRoundTrip(
@@ -405,85 +317,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             } catch { return false; }
         }
 
-        public static DetachedCompleteSaveValidationResult ParseValidateAndRoundTrip(byte[] bytes,
-            DetachedUnfinishedAttemptValidationContext context)
-        {
-            if (context == null || !context.PinsAreValid() || bytes == null ||
-                !string.Equals(SpatialContractSha256.Compute(bytes), context.ExpectedCandidateSha256,
-                    StringComparison.Ordinal)) return Failure();
-            DetachedCompleteSaveValidationResult result = ParseValidateFrozenSchemaSevenAndRoundTrip(
-                bytes, context.Limits, context.TransactionId, context.DescriptorFingerprint);
-            if (result.IsValid && !DetachedCanonicalProductionSemanticValidation.Validate(result.State,
-                context.Production, context.Configuration, context.Limits.Spatial).IsValid) return Failure();
-            return result.IsValid && result.LayoutContractVersion ==
-                context.SelectedContract.CanonicalLayoutContractVersion &&
-                ContextSemanticsValid(result.State, context) ? result : Failure();
-        }
-
-        public static DetachedCompleteSaveValidationResult ParseValidateAndRoundTrip(byte[] bytes,
-            CanonicalSpatialSerializationLimits limits, ProductionSpatialContentSnapshot production = null,
-            string expectedTransactionId = null, string expectedDescriptorFingerprint = null)
-        {
-            return ParseValidateAndRoundTripCore(bytes, limits,
-                CanonicalSaveSchemaVersions.CurrentWritableTarget, true,
-                expectedTransactionId, expectedDescriptorFingerprint);
-        }
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaSevenAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits,
-            string expectedTransactionId = null, string expectedDescriptorFingerprint = null)
-        {
-            return ParseValidateAndRoundTripCore(bytes, limits,
-                CanonicalSaveSchemaVersions.FrozenLegacyCanonicalMigrationTarget, false,
-                expectedTransactionId, expectedDescriptorFingerprint);
-        }
-
-#if UNITY_EDITOR
-        // Strict serializer measurements supply their own size envelope. The
-        // fixture's separate production-context validation still owns semantics.
-        internal static DetachedCompleteSaveValidationResult ParseValidateSchemaTwentyTwoForWorkloadMeasurement(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
-            ParseValidateAndRoundTripCore(bytes, limits, CanonicalSaveSchemaVersions.TrapApparatusIntroduction,
-                true, null, null);
-#endif
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaEightAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
-            ParseValidateAndRoundTripCore(bytes, limits, 8, true, null, null);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaNineAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
-            ParseValidateAndRoundTripCore(bytes, limits, 9, true, null, null);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaTenAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
-            ParseValidateAndRoundTripCore(bytes, limits, 10, true, null, null);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaElevenAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
-            ParseValidateAndRoundTripCore(bytes, limits, 11, true, null, null);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaTwelveAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
-            ParseValidateAndRoundTripCore(bytes, limits, 12, true, null, null);
-
         internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaThirteenAndRoundTrip(
             byte[] bytes, CanonicalSpatialSerializationLimits limits) =>
             ParseValidateAndRoundTripCore(bytes, limits, 13, true, null, null);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaFourteenAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits, IReadOnlyList<LivingDungeonProfile> profiles = null) =>
-            ParseValidateAndRoundTripCore(bytes, limits, 14, true, null, null, profiles);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaFifteenAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits, IReadOnlyList<LivingDungeonProfile> profiles = null) =>
-            ParseValidateAndRoundTripCore(bytes, limits, CanonicalSaveSchemaVersions.FrozenSchemaFifteen,
-                true, null, null, profiles);
-
-        internal static DetachedCompleteSaveValidationResult ParseValidateFrozenSchemaSixteenAndRoundTrip(
-            byte[] bytes, CanonicalSpatialSerializationLimits limits, IReadOnlyList<LivingDungeonProfile> profiles = null) =>
-            ParseValidateAndRoundTripCore(bytes, limits, CanonicalSaveSchemaVersions.FrozenSchemaSixteen,
-                true, null, null, profiles);
 
         private static DetachedCompleteSaveValidationResult ParseValidateAndRoundTripCore(byte[] bytes,
             CanonicalSpatialSerializationLimits limits, int schemaVersion, bool requireLifecycle,
@@ -675,95 +511,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                 field => field.Key == DetachedRecognizedSaveStateSnapshot.BlueprintMember).Value : null };
             }
             catch { return Failure(); }
-        }
-
-        private static bool ContextSemanticsValid(DetachedCanonicalSpatialSaveState state,
-            DetachedUnfinishedAttemptValidationContext context)
-        {
-            if (state?.Floors == null || state.Floors.Length == 0) return state?.Floors?.Length == 0;
-            if (state.Floors.Length != 1) return false;
-            const string floorId = "compat.floor.00";
-            SavedSpatialFloor floor = state.Floors[0];
-            if (floor == null || floor.Layout == null || floor.FloorInstanceId != floorId ||
-                floor.Layout.FloorId != floorId || floor.FloorDefinitionId != context.Geometry.FloorDefinitionId ||
-                floor.FloorIndex != context.Geometry.FloorIndex) return false;
-            RoomSpatialInstance[] rooms = floor.Layout.Rooms ?? Array.Empty<RoomSpatialInstance>();
-            CompatibilityLayoutVariant[] variants = (context.Geometry.Layouts ?? Array.Empty<CompatibilityLayoutVariant>())
-                .Where(value => value != null && (value.Placements ?? Array.Empty<CompatibilityLayoutPlacement>())
-                    .Count(placement => placement != null &&
-                    (placement.Role == CompatibilityRouteRole.BasicRoom0 ||
-                     placement.Role == CompatibilityRouteRole.BasicRoom1)) == rooms.Length).ToArray();
-            if (variants.Length != 1) return false;
-            CompatibilityLayoutVariant variant = variants[0];
-            CompatibilityLayoutPlacement[] placements = variant.Placements ?? Array.Empty<CompatibilityLayoutPlacement>();
-            SavedFixedSpatialStructure[] fixedValues = floor.FixedStructures ?? Array.Empty<SavedFixedSpatialStructure>();
-            FloorRouteNode[] nodes = floor.Layout.Nodes ?? Array.Empty<FloorRouteNode>();
-            FloorRouteEdge[] edges = floor.Layout.Edges ?? Array.Empty<FloorRouteEdge>();
-            if (rooms.Length != placements.Count(IsRoom) || fixedValues.Length != 2 ||
-                nodes.Length != placements.Length || edges.Length != (variant.Connections?.Length ?? 0)) return false;
-            foreach (CompatibilityLayoutPlacement placement in placements)
-            {
-                string role = Role(placement.Role);
-                string nodeId = floorId + ".node." + role;
-                bool roomRole = IsRoom(placement);
-                if (roomRole)
-                {
-                    int index = placement.Role == CompatibilityRouteRole.BasicRoom0 ? 0 : 1;
-                    string roomId = floorId + ".legacy-room." + index.ToString("D2");
-                    if (!ExactlyOne(rooms, value => value != null && value.RoomInstanceId == roomId,
-                        out RoomSpatialInstance room) || room.FloorId != floorId ||
-                        room.RoomDefinitionId != context.Geometry.BasicRoomDefinitionId ||
-                        !room.Anchor.Equals(placement.Anchor) || room.Orientation != placement.Orientation) return false;
-                    if (!ExactlyOne(nodes, value => value != null && value.NodeId == nodeId,
-                        out FloorRouteNode node) || node.FloorId != floorId || node.Kind != FloorRouteNodeKind.Room ||
-                        node.RoomInstanceId != roomId) return false;
-                }
-                else
-                {
-                    FixedSpatialStructureKind kind = placement.Role == CompatibilityRouteRole.Entrance ?
-                        FixedSpatialStructureKind.Entrance : FixedSpatialStructureKind.CompletionTerminal;
-                    string definition = placement.Role == CompatibilityRouteRole.Entrance ?
-                        context.Geometry.EntranceStructureDefinitionId : context.Geometry.CompletionStructureDefinitionId;
-                    string fixedId = floorId + ".fixed." + role;
-                    if (!ExactlyOne(fixedValues, value => value != null && value.FixedStructureInstanceId == fixedId,
-                        out SavedFixedSpatialStructure fixedValue) || fixedValue.Kind != kind ||
-                        fixedValue.FloorInstanceId != floorId || fixedValue.FixedStructureDefinitionId != definition ||
-                        !fixedValue.Anchor.Equals(placement.Anchor) || fixedValue.Orientation != placement.Orientation) return false;
-                    FloorRouteNodeKind nodeKind = placement.Role == CompatibilityRouteRole.Entrance ?
-                        FloorRouteNodeKind.Entrance : FloorRouteNodeKind.Completion;
-                    if (!ExactlyOne(nodes, value => value != null && value.NodeId == nodeId,
-                        out FloorRouteNode node) || node.FloorId != floorId || node.Kind != nodeKind ||
-                        !string.IsNullOrEmpty(node.RoomInstanceId)) return false;
-                }
-            }
-            foreach (CompatibilityLayoutConnection connection in variant.Connections ??
-                Array.Empty<CompatibilityLayoutConnection>())
-            {
-                string source = Role(connection.SourceRole), destination = Role(connection.DestinationRole);
-                string edgeId = floorId + ".edge.direct." + source + "." + destination;
-                if (!ExactlyOne(edges, value => value != null && value.EdgeId == edgeId,
-                    out FloorRouteEdge edge) || edge.FloorId != floorId ||
-                    edge.SourceNodeId != floorId + ".node." + source ||
-                    edge.DestinationNodeId != floorId + ".node." + destination ||
-                    edge.Classification != RouteClassification.Required ||
-                    edge.ConnectionKind != FloorRouteConnectionKind.DirectDoorway ||
-                    !string.IsNullOrEmpty(edge.CorridorDefinitionId) || edge.Footprint != null ||
-                    !string.IsNullOrEmpty(edge.OptionalBranchId)) return false;
-            }
-            return true;
-        }
-
-        private static bool IsRoom(CompatibilityLayoutPlacement value) => value != null &&
-            (value.Role == CompatibilityRouteRole.BasicRoom0 || value.Role == CompatibilityRouteRole.BasicRoom1);
-        private static string Role(CompatibilityRouteRole role) => role == CompatibilityRouteRole.Entrance ? "entrance" :
-            role == CompatibilityRouteRole.Completion ? "completion" : role == CompatibilityRouteRole.BasicRoom0 ?
-            "legacy-room.00" : "legacy-room.01";
-        private static bool ExactlyOne<T>(IEnumerable<T> values, Func<T, bool> predicate, out T result)
-        {
-            result = default(T); int count = 0;
-            foreach (T value in values ?? Enumerable.Empty<T>())
-                if (predicate(value)) { result = value; if (++count > 1) return false; }
-            return count == 1;
         }
 
         private static bool Field(ContractJsonNode node, int index, string name, ContractJsonKind kind) =>

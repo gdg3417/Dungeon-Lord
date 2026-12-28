@@ -46,6 +46,5 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             Array.AsReadOnly((CombatC0Event[])(outcome?.CombatEvents ?? Array.Empty<CombatC0Event>()).Clone());
         public static IReadOnlyList<CombatC0MonsterState> Monsters(RunOutcomeRecord outcome) =>
             Array.AsReadOnly((CombatC0MonsterState[])(outcome?.CombatMonsters ?? Array.Empty<CombatC0MonsterState>()).Clone());
-        public static long ChargedWork(RunOutcomeRecord outcome) => outcome?.CombatWork ?? 0;
     }
 }
