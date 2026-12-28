@@ -1697,6 +1697,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     new SaveConfig { fileName = "research-bootstrap-" + Guid.NewGuid().ToString("N") + ".json" }, Path.GetTempPath());
                 service.ConfigureCanonical(profile, fixture.Production, fixture.Compatibility, fixture.Configuration,
                     LegacyGameplayConfigurationContract.SerializeCanonical(fixture.Configuration), fixture.Occupancy);
+                service.BeginNativePlay();
                 root.AttachSaveServiceForTests(service);
                 var limits = ProductionSpatialContentWorkloadLimitParser.Parse(root.productionSpatialValidationLimits).Limits;
                 var selection = UnityEngine.Resources.Load<UnityEngine.TextAsset>(resourceName);
@@ -1707,7 +1708,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
                 var configure = typeof(GameRoot).GetMethod("TryConfigureRecoveryRuntime", BindingFlags.Instance | BindingFlags.NonPublic);
                 Assert.That(configure.Invoke(root, new object[] { limits }), Is.True);
-                Assert.That(root.TimeService, Is.Not.Null);
+                Assert.That(root.TimeService, Is.Null, "The game never makes the old clock.");
                 Assert.That(service.ResearchTiming.Select("research.project.m7_a2_scaffold", out _), Is.EqualTo(ResearchTimingRules.Disabled));
                 string reference = ReleaseKey + "." + SpatialContractSha256.Compute(File.ReadAllBytes(ResearchRulePath));
                 Assert.That(service.ResearchTiming.Resolve(reference, out _), Is.Null);

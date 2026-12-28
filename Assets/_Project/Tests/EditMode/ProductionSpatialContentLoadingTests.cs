@@ -909,7 +909,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             StringAssert.DoesNotContain("productionSpatial", fallback);
             string initialization = source.Substring(
                 source.IndexOf("public bool InitializeServicesAndData", StringComparison.Ordinal),
-                source.IndexOf("private void InitializeStructureSimulationPass", StringComparison.Ordinal) -
+                source.IndexOf("internal void AttachSaveServiceForTests", StringComparison.Ordinal) -
                 source.IndexOf("public bool InitializeServicesAndData", StringComparison.Ordinal));
             StringAssert.DoesNotContain("diagnostic.ToString", initialization);
             StringAssert.DoesNotContain("Logger?.Warn", initialization);

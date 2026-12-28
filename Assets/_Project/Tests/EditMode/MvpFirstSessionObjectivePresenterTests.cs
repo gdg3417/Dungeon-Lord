@@ -20,8 +20,18 @@ namespace DungeonBuilder.Tests.EditMode
             {
                 var before = fixture.State.Floors.SelectMany(floor => floor.Layout.Rooms)
                     .Select(room => room.RoomInstanceId).ToArray();
-                fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
-                    MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+                if (before.Length == 0)
+                    fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Place(
+                        MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId)));
+                else
+                {
+                    var preview = StructuralEditService.Preview(fixture.State, new StructuralConstructionRequest {
+                        RoomDefinitionId = "spatial.room.basic", Anchor = new TileCoordinate(0, 7),
+                        Orientation = CardinalOrientation.Zero, TerminalConnectionPointId = "east" },
+                        fixture.Production, fixture.Compatibility, fixture.Configuration, fixture.Profile.Canonical);
+                    Assert.That(preview.IsValid, Is.True, string.Join(",", preview.ReasonCodes));
+                    fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.Construct(preview)));
+                }
                 string added = fixture.State.Floors.SelectMany(floor => floor.Layout.Rooms)
                     .Select(room => room.RoomInstanceId).Except(before).Single();
                 for (int i = 0; i < contents.Length; i++)
