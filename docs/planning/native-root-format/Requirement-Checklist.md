@@ -571,7 +571,7 @@ Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review
 | K7 a, b, e (L26, L27, L30) | Stay for now. On the list for the new screen |
 | K7 c, d (L28, L29). Numbers while editing, and the research for another trap place | Fixed, `ea753194` |
 | K8. `EveryScreenWorksOnEverySize` covers less than the old tests did, and 17 rows of the table name it | Done before the switch-over. The limits and the list for the new screen are in the [test table](Test-Migration-Table.md#limits-of-the-general-screen-test-k8). The corrected test found that the messages about the save had buttons too small for a finger: fixed. `MessagesAboutTheSaveWorkOnEverySize` |
-| K9. Compare the save bytes of the Editor and the Windows program again, on the final code | Step 14 (owner) |
+| K9. Compare the save bytes of the Editor and the Windows program again, on the final code | Done in step 14. Both floors full: the same bytes in all 47 parts of the save. The owner's kind of dungeon: the same bytes in all 48 parts of the save |
 | K10. Mistakes in the packet | Corrected, with a list at the end of the [packet](Review-3-Packet-2026-12-26.md) |
 | N1. After Undo removed a room, the numbers while editing could stop the editor (full Review 3) | Fixed, `d983f2f7`. `ARoomThatIsGoneIsForgottenAndTheEditorGoesOn`, also with a kept draft of the other floor. Failed on the code before |
 | N2. "Try again" was named when that button was missing | Fixed, `08a70e6f`. `WithoutTryAgainTheTextDoesNotNameIt` |
@@ -603,8 +603,28 @@ Result: the owner's play test may begin after K1 to K5 ([Review 3](PR_291_Review
 **Known limits of K6:**
 
 - It recognises other rules only when the save is complete and has the same form of the records. A later change of `FineRecordKind.Version` needs its own recognition or a migration.
-- When the save and both older copies are damaged, the game still offers only "Try again" (as before). Whether a new dungeon should be offered there too is a question for the owner.
+- When the save and both older copies are damaged, the game still offers only "Try again" (as before). The owner accepts this for now (2026-12-27). It must be solved before the first public release, see the next list.
 - The kept folders (`.old-N`, `.refused-N`) are never deleted by the game.
+
+### Step 14, the last tests (2026-12-27)
+
+| Part | Result |
+| --- | --- |
+| The full regular suite, the affected tests and the three long tests on the final code | Every test of the inventory ran (3,420 edit mode, 4,887 play mode), except the three long tests in play mode, which run in edit mode only. The numbers, everything left out and everything that failed first are in the [packet for Review 4](Review-4-Packet-2026-12-27.md#s5-tests) |
+| K9, the same bytes in the Editor and in the Windows program | Both floors full: the same bytes in all 47 parts of the save. The owner's kind of dungeon: the same bytes in all 48 parts of the save |
+| The approved speed limits | All kept, with both floors full (90 seconds) and in the owner's kind of dungeon (30 minutes, memory did not grow). Usual wait after a building change: 0.5 seconds. Longest wait: 0.9 seconds, the limit is 1.5 |
+| Execution plan, roadmap and PR text | Updated: what is finished, what is left out, what comes next |
+| New "Access is denied" failures | None |
+
+**Needed before the first public release (owner, 2026-12-27).** Rare problems with a save or a drive that a player does not meet in normal play go on this list. They are not built during development.
+
+| Item | What is missing |
+| --- | --- |
+| **The save and both older copies are damaged** | The player must be able to start a new dungeon, and the damaged files must be kept. Today the only button is "Try again", so the player is stuck. The proposal is written down: the way of K6 (copy byte for byte into a kept folder after the player has confirmed, only then make room) can be used for this case too |
+| A save of other rules whose records have another form | K6 recognises only the present form. Every later change of `FineRecordKind.Version` needs its own recognition or a migration |
+| Which values may change without refusing a save | Every save holds the hash of the geometry and tuning file. A changed value means that the save is refused and a new dungeon is offered. That is allowed until the first public release |
+| A power cut while saving | Not tested. The forced crash check ends the program, not Windows |
+| Kept folders (`.old-N`, `.refused-N`) grow for ever | The game never deletes them. A player needs a way to see and remove them |
 
 **The new screen (owner's plan).** These wait for it: L26, L27, L30, editing on an upright tablet with large letters, and the 7 old screen tests named in the [test table](Test-Migration-Table.md).
 

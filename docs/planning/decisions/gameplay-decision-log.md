@@ -167,6 +167,11 @@ The full regular suite replaced the separate impacted stage for the final tests 
     - **The short pause after a building change (F12) is accepted for now.** It goes on the list for five floors and phones.
     - **Until the Architecture milestone the normal game has one floor and no side branches,** as before. The test unlock of entry 3 must not reach a release build.
     - **Step 13 and the tests of step 14 are approved.** The first start of the real game with the native dungeon is the owner's, after the merge. Until then no build and no test uses the normal product name, because that name leads to the owner's save.
+17. **Rules during development (owner, 2026-12-27).** They replace earlier rules where they differ.
+    - **Saves of the owner do not matter during development.** There are no live players. The checks of these saves by hash end. Protection that is already in the code stays, and nothing more is built for it. The game itself must save reliably for later players.
+    - **Known limit:** when the save and both older copies are damaged, the game offers only "Try again". This is accepted for now and must be solved before the first public release.
+    - **Very rare problems with a save or a drive** are not worked on, unless a player could meet them in normal play. They go on the [list for the first public release](../native-root-format/Requirement-Checklist.md#step-13-the-switch-over-2026-12-27).
+    - **Tests share the PC with its owner.** Tests without screen, mouse, focus or exact timing run in the background at low priority. All others start by themselves when nobody has used the PC for 20 minutes, and stop when somebody comes back. A test that fails because the PC was in use is noted and repeated alone, and the first result is kept. A test that has passed is not repeated on the same code.
 
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
