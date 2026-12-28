@@ -81,7 +81,7 @@ The final run of the regular suite, on the code of this pull request (`e1ebc242`
 - The inventory of this commit has 5,300 tests. Three long tests are left out of play mode on purpose. They ran and passed in edit mode.
 - PR #291 had 8,307 tests. All 3,007 that are missing now were checked by a script: each belongs to a deleted test or to a case of the deleted data file.
 - **Release build of the final code:** no errors. It was started twice under a test name, in a window, and closed with the X. Both times it saved, opened its save again, ended after 0.6 seconds and wrote no error into its log.
-- **Tool tests:** 228 of 228. `check_soak_manifest.py`: passed.
+- **Tool tests:** 228 of 228. `check_soak_manifest.py`: passed. **Corrected on 2026-12-28 (D5):** the logs of the 228 tool tests are from before this pull request. The tools did not change in it. The reviewer ran the 108 tests that need no Windows again, and all passed.
 - Most tests ran in the quick runner of the author, not in the official runner. No test needs the official runner any more.
 
 **Failed first**
@@ -104,4 +104,5 @@ The final run of the regular suite, on the code of this pull request (`e1ebc242`
 - The author built the real game and did not start it. Its first start belongs to the owner. "Build" here means the state of `08c29443`, before the deletion.
 - Play in the Editor was tested by tests, not by hand.
 - What stays of the old code, and why, is in [Old-Code-Table.md](Old-Code-Table.md).
-- The names of all deleted tests are in the [test table](Test-Migration-Table.md#deleted-with-the-old-code-2026-12-27).
+- The names of all deleted tests are in the [test table](Test-Migration-Table.md#deleted-with-the-old-code-2026-12-27). **Corrected on 2026-12-28 (D5):** for a whole deleted file the table gives the file and the number of its tests, not each name.
+- **Added on 2026-12-28 (D5):** the 24 files of the comparison of the starting dungeons are not in the evidence folder, so the reviewer could not check that comparison.

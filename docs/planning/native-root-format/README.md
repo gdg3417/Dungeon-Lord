@@ -39,7 +39,7 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 **Review 4 (the switch-over)?** Start with [Review-4-Packet-2026-12-27.md](Review-4-Packet-2026-12-27.md). Result: [PR_291_Review_4_Final_2026-12-27.md](PR_291_Review_4_Final_2026-12-27.md), approved with eight small points.
 
-**Review 5 (the clean-up after PR #291)?** Start with [Review-5-Packet-2026-12-27.md](Review-5-Packet-2026-12-27.md). No result yet.
+**Review 5 (the clean-up after PR #291)?** Start with [Review-5-Packet-2026-12-27.md](Review-5-Packet-2026-12-27.md). Result: [PR_292_Review_5_Clean-Up_2026-12-28.md](PR_292_Review_5_Clean-Up_2026-12-28.md), approved with six small points.
 
 **The old code:** [Old-Code-Table.md](Old-Code-Table.md) shows what was deleted after the merge, what stays and why.
 

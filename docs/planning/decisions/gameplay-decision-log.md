@@ -179,6 +179,20 @@ The full regular suite replaced the separate impacted stage for the final tests 
 
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
+## 2026-12-28 Milestone 3: Monsterology and combat progression
+
+The owner approved the [plan](../milestone-3-monsterology-plan-2026-12-28.md) with these decisions. They replace earlier texts where they differ.
+
+1. **No mana tuning in this milestone.** Healing, trap repair and the mana of fights keep their approved prices. Balance waits, because not all parts that create or use mana exist yet, and there are no live players. A normal dungeon that runs out of mana is known and blocks no step and no merge. Mana is measured once at the end of step 4 with the dungeons of step 11, and the numbers are recorded. This continues entry 14 of [activation PR 2](#2026-12-23-activation-pr-2).
+2. **Previews never end because of mana.** A preview has enough mana and a simple way to refill it. This exists only in preview builds and never in a release build.
+3. **Both monster families stay open and free until Core exists.** The approved reveal at Core 4 and purchase at Core 6 begin with the Core milestone and keep rightful ownership.
+4. **Stronger visitors come through reports (DL-GAME-037, DL-GAME-038).** Ordinary building does not erase the reputation. Only what really changed becomes less certain. A party that never returns makes the dungeon look dangerous without a reason.
+5. **Body sizes.** Every monster of this milestone uses a body of 2 by 2 feet and the present room space. Goblin classes are 3.5 feet tall, all others 6 feet. Width, depth, height, room space and picture size stay tunable for each monster in the data. Test-only monsters prove other sizes. A size that is written twice must not be able to disagree. If a size needs a bigger change, the limit is named and not built.
+6. **One change of the save format, in step 2.** Its check before the building covers steps 3 and 4 completely: reports, parties that never returned, reputation, elite visitors, and bodies of other sizes.
+7. **Pictures.** The owner approved all 23 monsters on 2026-12-22, and the traps and loot nodes including the Spike Trap. Still pictures only. Pictures change no rule. They are never enlarged when the map is zoomed out, markers with a shape and a color replace them. The triggered picture of a trap shows only briefly, and then the trap clearly looks used.
+8. **Model.** If Opus 5.6 is not available, the work pauses and the owner is asked. No automatic change of model.
+9. **Order.** Three pull requests: A with step 1, B with steps 2 and 3, C with step 4. The owner tries each preview before the independent review, for fun and clarity. The trial does not replace the review.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
