@@ -31,7 +31,7 @@ namespace DungeonBuilder.Tests.EditMode
         }
 
         [Test]
-        public void PlacementModel_InitializesWithExactlyFourCategoriesAndTenValidOptions()
+        public void PlacementModel_InitializesWithExactlyFourCategoriesAndElevenValidOptions()
         {
             Assert.That(MvpDungeonPlacementIds.OrderedCategoryIds, Is.EqualTo(new[]
             {
@@ -53,6 +53,7 @@ namespace DungeonBuilder.Tests.EditMode
                 MvpDungeonPlacementIds.NarrowHallOptionId,
                 MvpDungeonPlacementIds.SkeletonOptionId,
                 MvpDungeonPlacementIds.GoblinOptionId,
+                MvpDungeonPlacementIds.ZombieOptionId,
                 MvpDungeonPlacementIds.SpikeTrapOptionId,
                 MvpDungeonPlacementIds.SnareTrapOptionId,
                 MvpDungeonPlacementIds.ChillingSigilOptionId,

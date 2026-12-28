@@ -1391,6 +1391,139 @@ namespace DungeonBuilder.M0.Tests
             yield return Boot(1);
             Assert.That(Root.Save.completedResearch.ProjectIds, Does.Contain(project), "It is saved.");
         }
+
+        // What a play test of the Zombie needs: its research, and mana that never runs out.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ZombieIsResearchedAndPlacedAndAPreviewRefillsItsMana()
+        {
+            double Wallet() => Root.Save.structureRuntime.ManaReserve;
+            Button Project() => Ui.Q("researchCatalog").Query<Button>().ToList().Concat(Ui.Q("blueprintResearchCatalog").Query<Button>().ToList())
+                .Single(item => item.text.Contains(Name(MvpDungeonPlacementIds.ZombieOptionId)));
+            startingMana = 100;
+            yield return Boot();
+            Click("refillPreviewMana");
+            Assert.That(Field("nativeAction"), Is.Null, "There is no dungeon to refill yet.");
+            yield return BuildFirstRoom();
+            Click("openResearch");
+            Click(Project());
+            Assert.That(Ui.Q<Label>("researchPrerequisite").text, Is.EqualTo(Message("ui.research.family_met", Root.Content.GetString("monster.family.undead.name", "missing")) +
+                "\n" + Message("ui.research.no_prerequisite")));
+            yield return Until(() => Shown("researchStart"), "the offer to start");
+            Click("researchStart");
+            yield return Until(() => Field("waitingForResearch") == null, "the start");
+            Assert.That(Wallet(), Is.LessThan(60));
+            Click("researchDungeon");
+
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            Click("refillPreviewMana");
+            yield return Settled("the mana");
+            Assert.That(Wallet(), Is.EqualTo(1000));
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "The draft stays.");
+            Assert.That(Shown(), Does.Contain(Message("ui.native.preview.mana_refilled")));
+            yield return SaveDraft();
+
+            yield return Boot(4, clock.WallAdded + 3600);
+            yield return Until(() => Ui.Q("modal").style.display == DisplayStyle.Flex, "the report");
+            Click("confirm");
+            Click("openResearch");
+            Assert.That(Project().enabledSelf, Is.False, "What is researched now is chosen already.");
+            yield return Until(() => Shown("researchClaim"), "the finished research", 240);
+            Click("researchClaim");
+            yield return Until(() => Field("waitingForResearch") == null, "the claim");
+            Assert.That(Ui.Q<Label>("researchStatus").text, Does.Contain(Message("ui.research.monster_unlocked", Name(MvpDungeonPlacementIds.ZombieOptionId))));
+            Click("researchDungeon");
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.ZombieOptionId, 12, 12);
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.ZombieOptionId), Is.EqualTo(1));
+            yield return FinishedVisit();
+        }
+
+        // On the real map, where Unity draws many pictures in one go: each looks exactly as it does without the others.
+        // An adventurer keeps its look for the whole visit, and also when the game was closed in the meantime.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator PicturesOnTheMapAreTheirOwnAndAdventurersKeepTheirLook()
+        {
+            startingMana = 400;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 15);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 3, 3);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.BasicLootNodeOptionId, 15, 3);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 9, 9);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.ChillingSigilOptionId, 15, 15);
+            yield return SaveDraft();
+            EveryPictureIsItsOwn();
+
+            IEnumerable<DungeonFloorWorldView.Figure> Visitors() => controller.World.Figures.Where(figure => figure.ClassId != null);
+            yield return Until(() => Visitors().Count() == 5, "a party of five", 240);
+            var looks = new Dictionary<string, string>();
+            string Look(DungeonFloorWorldView.Figure figure) => ((DungeonPresentationPolicy)Field("presentationPolicy")).Visuals.FindClass(figure.ClassId).LookOf(figure.Identity).Sprite.name;
+            foreach (var visitor in Visitors()) looks.Add(visitor.Identity, Look(visitor));
+            // Near, everything is there to read. Further away the levels go, and then the symbols stand for the pictures.
+            int Seen(string name) => controller.World.GetComponentsInChildren<Transform>().Count(item => item.name == name);
+            foreach (var (pixels, pictures, symbols, levels) in new[] { (120f, 5, 5, 5), (64f, 5, 5, 0), (30f, 0, 0, 0) })
+            {
+                controller.World.PresentScale(pixels, 1, Time.unscaledTime, Root.Save.trapApparatus);
+                Assert.That((Visitors().Count(visitor => visitor.Pictured), Seen("AdventurerClass"), Seen("AdventurerLevel")), Is.EqualTo((pictures, symbols, levels)), pixels + " pixels");
+            }
+            yield return Boot(1);
+            yield return Until(() => Visitors().Any(), "the same party after a restart");
+            foreach (var visitor in Visitors()) Assert.That(Look(visitor), Is.EqualTo(looks[visitor.Identity]), visitor.Identity);
+        }
+
+        private void EveryPictureIsItsOwn()
+        {
+            const int width = 800, height = 800;
+            const float size = 2.4f;
+            var world = controller.World;
+            var camera = (Camera)Field("worldCamera");
+            var target = new RenderTexture(width, height, 24); var image = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            var (rect, place, before, old) = (camera.rect, camera.transform.position, camera.orthographicSize, camera.targetTexture);
+            var room = SelectedFloor.Layout.Rooms[0].Anchor;
+            var middle = new Vector2(room.X + 2, room.Y + 2);
+            Color32[] Drawn()
+            {
+                camera.Render(); RenderTexture.active = target;
+                image.ReadPixels(new Rect(0, 0, width, height), 0, 0); RenderTexture.active = null;
+                return image.GetPixels32();
+            }
+            try
+            {
+                camera.targetTexture = target; camera.rect = new Rect(0, 0, 1, 1); camera.orthographicSize = size;
+                camera.transform.position = new Vector3(middle.x, middle.y, place.z);
+                // From far away, where all are markers, straight to the pictures, as when the player zooms in.
+                world.PresentScale(5, 1, Time.unscaledTime, Root.Save.trapApparatus);
+                Drawn();
+                world.PresentScale(height / (2 * size), 1, Time.unscaledTime, Root.Save.trapApparatus);
+                var figures = world.Figures.ToArray();
+                Assert.That(figures.Length, Is.EqualTo(5)); Assert.That(figures.Any(figure => figure.Marker), Is.False);
+                var together = Drawn();
+                foreach (var figure in figures)
+                {
+                    foreach (var other in figures) other.View.enabled = other == figure;
+                    var alone = Drawn();
+                    var area = figure.View.bounds;
+                    int Pixel(float at, float center, int all) => Mathf.Clamp(Mathf.RoundToInt((at - center + size) * all / (2 * size)), 0, all);
+                    int different = 0;
+                    for (int y = Pixel(area.min.y, middle.y, height); y < Pixel(area.max.y, middle.y, height); y++)
+                        for (int x = Pixel(area.min.x, middle.x, width); x < Pixel(area.max.x, middle.x, width); x++)
+                        {
+                            Color32 a = alone[y * width + x], b = together[y * width + x];
+                            if (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) > 24) different++;
+                        }
+                    Assert.That(different, Is.LessThan(20), figure.Option + " is drawn as something else beside the others.");
+                }
+                foreach (var figure in figures) figure.View.enabled = true;
+            }
+            finally
+            {
+                camera.targetTexture = old; camera.rect = rect; camera.transform.position = place; camera.orthographicSize = before;
+                UnityEngine.Object.Destroy(image); UnityEngine.Object.Destroy(target);
+            }
+        }
     }
 }
 #endif

@@ -16,12 +16,35 @@ namespace DungeonBuilder.M0
         public int Padding;
     }
 
+    // One of the pictures of a class, for example a woman or a man. Only a look: it has no name, no stats and no save.
+    [Serializable]
+    public sealed class DungeonAdventurerLook
+    {
+        public Sprite Sprite;
+        public float HeightFeet = 6, FootX = .5f;
+        public int Padding;
+    }
+
     [Serializable]
     public sealed class DungeonClassVisual
     {
         public string ClassId;
+        // The symbol of the class.
         public Sprite Sprite;
         public float HeightFeet = 2.6f;
+        public DungeonAdventurerLook[] Looks = Array.Empty<DungeonAdventurerLook>();
+
+        // Chosen by the fixed identity of the adventurer alone, so that it is the same all the time and after a restart.
+        // The simulation and its random numbers do not take part. A missing picture gives nothing, and the symbol is shown.
+        public DungeonAdventurerLook LookOf(string identity)
+        {
+            if (Looks == null || Looks.Length == 0 || identity == null) return null;
+            uint mixed = 2166136261;
+            foreach (char letter in identity) mixed = unchecked((mixed ^ letter) * 16777619);
+            mixed = unchecked((mixed ^ mixed >> 16) * 2246822507); mixed = unchecked((mixed ^ mixed >> 13) * 3266489909); mixed ^= mixed >> 16;
+            var look = Looks[mixed % (uint)Looks.Length];
+            return look?.Sprite != null ? look : null;
+        }
     }
 
     /// <summary>Cosmetics only. Stable identity is independent of array ordering and gameplay data.</summary>

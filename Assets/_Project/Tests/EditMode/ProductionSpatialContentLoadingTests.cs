@@ -620,7 +620,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 6, // The message about a slow save since step 11b.
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 7, // The message about a slow save since step 11b, and the mana refill of previews.
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
@@ -760,10 +760,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(LinesOnlyIn(entry, testBuilds, "UnlockedResearch") + LinesOnlyIn(start, testBuilds, "UnlockedResearch"), Is.GreaterThan(0));
             foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => File.ReadAllText(path).Contains("UnlockedResearch")))
                 Assert.That(Path.GetFileName(file), Is.EqualTo("NativePlay.cs").Or.EqualTo("GameRoot.Native.cs").Or.EqualTo("NativePreviewSettings.cs"));
+            // The same for the button that refills the mana (owner decision 2026-12-28).
+            foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => !path.EndsWith("NativePreviewSettings.cs")))
+                LinesOnlyIn(File.ReadAllText(file).Replace("\r\n", "\n"), testBuilds, "RefillPreviewMana", "AddPreviewManaButton", "RefillMana", "ui.native.preview.");
+            Assert.That(LinesOnlyIn(start, testBuilds, "RefillMana"), Is.GreaterThan(0));
+            Assert.That(preview.RefillMana, Is.EqualTo(1000));
             CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
-                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs" },
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs", "Assets/_Project/Scripts/UI/ProductionDungeonNative.cs",
+                    "Assets/_Project/Scripts/UI/ProductionDungeonNativeBuilding.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
                     .SelectMany(place => Directory.GetFiles(place, "*.*", SearchOption.AllDirectories))
                     .Where(path => path.EndsWith(".cs") || path.EndsWith(".asmdef") || path.EndsWith(".rsp"))

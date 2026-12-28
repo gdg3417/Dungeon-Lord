@@ -40,7 +40,7 @@ namespace DungeonBuilder.M0
         public Vector2 ReplayMonsterDefeatOffset = new Vector2(.4f,.05f);
         public Color ReplayDefeatedMonsterColor = new Color(.32f,.32f,.4f,.65f);
         // Pictures on the map. Pixels are those of a screen with the default text size and grow with the text setting.
-        public float PictureMinimumPixels = 24, PictureReturnFactor = 1.2f, MarkerPixels = 14, ClassMinimumPixels = 18;
+        public float PictureMinimumPixels = 24, PictureReturnFactor = 1.2f, MarkerPixels = 14, ClassMinimumPixels = 18, AdventurerMinimumPixels = 52;
         public float PictureFallbackFeet = 4.5f, PictureFootInset = .25f;
         public float OutlinePixels = 1.5f;
         public Color OutlineColor = new Color(1, .96f, .84f, .85f);
@@ -50,8 +50,9 @@ namespace DungeonBuilder.M0
         public Color DefeatedMarkColor = new Color(1, .35f, .4f), UsedMarkColor = new Color(.8f, .8f, .84f);
         // A visit while it happens.
         public float LiveAttackSeconds = .5f, LiveDamageSeconds = 1.2f, LiveTrapSeconds = 1.5f, LiveStaggerSeconds = .12f;
-        public float LiveAttackPixels = 3, LiveDamagePixels = 22, LiveDamageRisePixels = 26, LiveBlockedPixels = 20;
-        public float LiveLevelPixels = 13, LiveHealthPixels = 4, LiveHealthMinimumPixels = 16;
+        public float LiveAttackPixels = 3, LiveDamagePixels = 26, LiveDamageRisePixels = 26, LiveBlockedPixels = 20;
+        public float LiveLevelPixels = 20, LiveHealthPixels = 4, LiveClassPixels = 15, LiveDetailPixels = 80, LiveHealthMinimumPixels = 16;
+        public Color LiveDamageColor = new Color(1, .08f, .1f);
         public Color LiveAdventurerAttackColor = new Color(.98f, .94f, .78f, .95f), LiveMonsterAttackColor = new Color(1, .45f, .3f, .95f);
         public float ReferenceShortSide = 720;
         public Color SelectionColor = new Color(.96f,.76f,.37f);

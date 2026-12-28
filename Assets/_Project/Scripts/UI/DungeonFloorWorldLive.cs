@@ -14,7 +14,7 @@ namespace DungeonBuilder.M0
         {
             internal SpriteRenderer Line, Shield;
             internal TextMesh Number, Shadow;
-            internal Vector2 From, To;
+            internal Vector2 From, To, Above;
             internal float Born;
             internal bool Active, Attack, Blow, Monster;
             internal int Damage;
@@ -22,7 +22,8 @@ namespace DungeonBuilder.M0
 
         private readonly List<LiveEffect> liveEffects = new List<LiveEffect>();
         private readonly List<(SpriteRenderer Track, SpriteRenderer Fill)> actorHealthPool = new List<(SpriteRenderer, SpriteRenderer)>();
-        private readonly List<TextMesh> levelPool = new List<TextMesh>();
+        private readonly List<(TextMesh Shadow, TextMesh Text)> levelPool = new List<(TextMesh, TextMesh)>();
+        private readonly List<SpriteRenderer> classPool = new List<SpriteRenderer>();
         private long? lastSight;
 
         internal int ActiveLiveEffects { get { int count = 0; foreach (var item in liveEffects) if (item.Active) count++; return count; } }
@@ -53,11 +54,14 @@ namespace DungeonBuilder.M0
             effect.Attack = sight.Source.Id != null; effect.Blow = sight.Damage > 0; effect.Damage = sight.Damage;
             effect.Monster = effect.Attack && !sight.Source.Adventurer;
             effect.To = MiddleOf(sight.Target);
+            // The number stands over the target, where no symbol and no health bar covers it.
+            effect.Above = new Vector2(effect.To.x, FigureOf(sight.Target)?.Top ?? effect.To.y);
             effect.From = effect.Attack ? MiddleOf(sight.Source) : effect.To;
         }
 
-        private Vector2 MiddleOf(FineMotion.ActorDefinition body) =>
-            fineBodies.TryGetValue(body.Id, out var view) && figures.TryGetValue(view, out var figure) ? figure.Middle : Bounding(body).center;
+        private Figure FigureOf(FineMotion.ActorDefinition body) =>
+            fineBodies.TryGetValue(body.Id, out var view) && figures.TryGetValue(view, out var figure) ? figure : null;
+        private Vector2 MiddleOf(FineMotion.ActorDefinition body) => FigureOf(body)?.Middle ?? Bounding(body).center;
 
         private void ClearLive()
         {
@@ -99,7 +103,7 @@ namespace DungeonBuilder.M0
 
                 float progress = age / policy.LiveDamageSeconds;
                 bool sign = progress < 1;
-                var at = effect.To + new Vector2(0, policy.LiveDamageRisePixels * unit * progress);
+                var at = effect.Above + new Vector2(0, ((policy.LiveDamagePixels * .5f + policy.LiveHealthPixels + policy.LiveClassPixels * .5f) * textScale + policy.LiveDamageRisePixels * progress) * unit);
                 if (effect.Blow)
                 {
                     if (effect.Number == null) { effect.Shadow = Label("LiveDamageShadow", 10); effect.Number = Label("LiveDamage", 11); }
@@ -108,7 +112,7 @@ namespace DungeonBuilder.M0
                     string text = effect.Damage.ToString(CultureInfo.InvariantCulture);
                     float alpha = progress < .6f ? 1 : 1 - (progress - .6f) / .4f;
                     Write(effect.Shadow, text, at + new Vector2(1.5f, -1.5f) * unit, policy.LiveDamagePixels, Faded(Color.black, alpha));
-                    Write(effect.Number, text, at, policy.LiveDamagePixels, Faded(policy.ReplayCombatDamageColor, alpha));
+                    Write(effect.Number, text, at, policy.LiveDamagePixels, Faded(policy.LiveDamageColor, alpha));
                 }
                 else if (policy.Visuals != null)
                 {
@@ -143,32 +147,61 @@ namespace DungeonBuilder.M0
             text.characterSize = size * textScale / (pixelsPerUnit * 6.4f);
         }
 
-        // Health and level of everybody in the visit that is shown.
+        // Health of everybody in the visit that is shown, and class and level of the adventurers. Far away there is less to read:
+        // health only of the hurt, and no levels. The class stays, because the classes look alike when they are small.
         private void PlaceActorHealth()
         {
-            int bars = 0, levels = 0;
+            int bars = 0, levels = 0, classes = 0;
+            bool near = pixelsPerUnit >= policy.LiveDetailPixels * textScale;
             if (fineView != null && pixelsPerUnit > 0)
                 foreach (var actor in fineView.Actors)
                 {
                     if (!fineBodies.TryGetValue(actor.Body.Id, out var view) || !figures.TryGetValue(view, out var figure) ||
                         !fineView.Figures.TryGetValue(actor.Body.Id, out var known)) continue;
                     float health = Mathf.Clamp01((float)actor.Body.Health / known.MaximumHealth);
-                    if (!figure.Marker || health < 1)
+                    bool bar = health < 1 || !figure.Marker && near;
+                    if (bar)
                     {
                         if (bars == actorHealthPool.Count) actorHealthPool.Add((Entity("LiveHealthTrack", 8), Entity("LiveHealthFill", 9)));
                         PlaceBar(actorHealthPool[bars++], figure, health, actor.Body.Adventurer ? policy.LiveAdventurerAttackColor : policy.ValidColor);
                     }
                     if (!actor.Body.Adventurer || figure.Marker) continue;
-                    if (levels == levelPool.Count) levelPool.Add(Label("AdventurerLevel", 9));
-                    var text = levelPool[levels++];
-                    text.gameObject.SetActive(true); text.anchor = TextAnchor.MiddleLeft;
-                    Write(text, known.Level.ToString(CultureInfo.InvariantCulture),
-                        new Vector2(figure.Middle.x + figure.Width * .5f + 1 / pixelsPerUnit, figure.Middle.y), policy.LiveLevelPixels, Color.white);
+                    if (figure.Pictured) PlaceClass(figure, bar, ref classes);
+                    if (!near) continue;
+                    if (levels == levelPool.Count) levelPool.Add((Label("AdventurerLevelShadow", 9), Label("AdventurerLevel", 10)));
+                    var (shadow, text) = levelPool[levels++];
+                    shadow.gameObject.SetActive(true); text.gameObject.SetActive(true);
+                    // On the lower right edge of the symbol, so that nobody who stands beside it hides the level.
+                    string level = known.Level.ToString(CultureInfo.InvariantCulture);
+                    float pixel = 1 / pixelsPerUnit;
+                    var corner = !figure.Pictured ? figure.Middle + new Vector2(.38f, -.38f) * figure.Width :
+                        new Vector2(figure.Middle.x + BarWidth(figure) * .5f + policy.LiveLevelPixels * textScale * .4f * pixel, BarHeight(figure));
+                    Write(shadow, level, corner + new Vector2(1.5f, -1.5f) / pixelsPerUnit, policy.LiveLevelPixels, Color.black);
+                    Write(text, level, corner, policy.LiveLevelPixels, Color.white);
                 }
             for (; bars < actorHealthPool.Count; bars++)
             { actorHealthPool[bars].Track.gameObject.SetActive(false); actorHealthPool[bars].Fill.gameObject.SetActive(false); }
-            for (; levels < levelPool.Count; levels++) levelPool[levels].gameObject.SetActive(false);
+            for (; classes < classPool.Count; classes++) classPool[classes].gameObject.SetActive(false);
+            for (; levels < levelPool.Count; levels++)
+            { levelPool[levels].Shadow.gameObject.SetActive(false); levelPool[levels].Text.gameObject.SetActive(false); }
         }
+
+        // The symbol of the class, small and left of the health bar, or alone above the head.
+        private void PlaceClass(Figure figure, bool bar, ref int used)
+        {
+            var art = policy.Visuals;
+            if (used == classPool.Count) classPool.Add(Entity("AdventurerClass", 9));
+            var view = classPool[used++];
+            view.gameObject.SetActive(true);
+            view.sprite = art.FindClass(figure.ClassId)?.Sprite ?? art.ClassFallback;
+            view.color = Color.white;
+            float size = policy.LiveClassPixels * textScale / pixelsPerUnit;
+            view.transform.localPosition = new Vector2(figure.Middle.x - (bar ? BarWidth(figure) * .5f + size * .5f : 0), BarHeight(figure));
+            view.transform.localScale = Vector3.one * (size / Mathf.Max(view.sprite.bounds.size.x, view.sprite.bounds.size.y));
+        }
+
+        private float BarWidth(Figure figure) => Mathf.Max(figure.Body.width, policy.LiveHealthMinimumPixels * textScale / pixelsPerUnit);
+        private float BarHeight(Figure figure) => figure.Top + policy.LiveHealthPixels * textScale / pixelsPerUnit;
 
         private void PlaceBar((SpriteRenderer Track, SpriteRenderer Fill) bar, Figure figure, float fraction, Color color)
         {

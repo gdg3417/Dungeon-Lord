@@ -207,6 +207,19 @@ namespace DungeonBuilder.M0
 
         private void RetryNative() { root.RetryNativePlay(); Present(); }
 
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+        // Only for play tests: a preview must not end because the mana is used up.
+        private void AddPreviewManaButton()
+        {
+            var refill = new Button { name = "refillPreviewMana", text = Text("ui.native.preview.refill_mana") };
+            refill.clicked += () =>
+            {
+                if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
+            };
+            document.rootVisualElement.Q<Button>("openResearch").parent.Insert(1, refill);
+        }
+#endif
+
         private void BuildNativeFirstRoom()
         {
             if (!CanActNative) return;

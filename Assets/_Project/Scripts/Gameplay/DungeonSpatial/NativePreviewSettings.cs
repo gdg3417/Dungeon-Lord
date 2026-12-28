@@ -47,6 +47,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int SchemaVersion;
             public string ProductName, SaveFileName;
             public string[] UnlockedResearch;
+            public double RefillMana;
             public SpeedCheckSettings SpeedCheck;
             public CrashCheckSettings CrashCheck;
         }
@@ -58,6 +59,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
         /// only: a release build does not contain the code that uses it.</summary>
         internal string[] UnlockedResearch { get; private set; }
+        /// <summary>How full the button for more mana makes the store. For play tests only, like the permits above.</summary>
+        internal double RefillMana { get; private set; }
 
         internal static NativePreviewSettings Load(TextAsset asset)
         {
@@ -68,10 +71,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
+                !(record.RefillMana > 0 && record.RefillMana <= double.MaxValue) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName ||
                 record.CrashCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName }.Contains(record.CrashCheck.SaveFileName)) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck,
+                UnlockedResearch = record.UnlockedResearch, RefillMana = record.RefillMana, SpeedCheck = record.SpeedCheck,
                 CrashCheck = record.CrashCheck };
         }
 

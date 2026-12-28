@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "corridor=spatial.corridor.straight_stone length=1-6 width=1 content=0/1/1 slotTiles=2 slots=1 tiers=2\n" +
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
-            "monsterLevel=5 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:8\n" +
+            "monsterLevel=5 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage and visit results excluded.

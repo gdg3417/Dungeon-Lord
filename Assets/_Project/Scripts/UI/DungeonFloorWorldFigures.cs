@@ -16,11 +16,13 @@ namespace DungeonBuilder.M0
         internal sealed class Figure
         {
             internal SpriteRenderer View, Badge;
-            internal string Assignment, Category, Option, ClassId;
+            internal string Assignment, Category, Option, ClassId, Identity;
             internal Rect Body, Site;
             internal FigureState State;
             // Shown as a marker now, because the picture would be too small.
             internal bool Marker;
+            // An adventurer with a picture. Without one, the symbol of the class stands in its place.
+            internal bool Pictured;
             // Middle and upper edge of what is drawn, for lines, numbers and health bars.
             internal Vector2 Middle;
             internal float Top, Width;
@@ -69,6 +71,7 @@ namespace DungeonBuilder.M0
             var figure = FigureOf(view);
             figure.Assignment = null; figure.Category = CanonicalSpatialSaveContracts.MonsterCategoryId;
             figure.Option = adventurer ? null : kind; figure.ClassId = adventurer ? kind ?? string.Empty : null;
+            figure.Identity = body.Id;
             figure.Body = Bounding(body); figure.Site = default;
             figure.State = defeated ? FigureState.Defeated : FigureState.Ready;
             Draw(figure);
@@ -114,29 +117,37 @@ namespace DungeonBuilder.M0
 
             var visual = token || art == null ? null : art.Find(figure.Category, figure.Option);
             var known = token && art != null ? art.FindClass(figure.ClassId) : null;
-            var picture = art == null ? sprite : token ? known != null ? known.Sprite : art.ClassFallback :
+            var look = known?.LookOf(figure.Identity);
+            float Pixels(Sprite of, int padding, float feetHigh) => pixelsPerUnit * feetHigh / feet *
+                Mathf.Max(1, (of.bounds.size.x * of.pixelsPerUnit - 2 * padding) / (of.bounds.size.y * of.pixelsPerUnit - 2 * padding));
+            bool Small(float drawnPixels, float limit) => pixelsPerUnit > 0 &&
+                drawnPixels < limit * textScale * (figure.Marker ? policy.PictureReturnFactor : 1);
+            // The symbol replaces the picture of an adventurer that would be too small. That is earlier than for a monster, because
+            // a party stands close together, and small adventurers look alike.
+            bool replaced = look != null && Small(Pixels(look.Sprite, look.Padding, look.HeightFeet), policy.AdventurerMinimumPixels);
+            if (replaced) look = null;
+            figure.Pictured = look != null;
+            var picture = art == null ? sprite : look != null ? look.Sprite : token ? known != null ? known.Sprite : art.ClassFallback :
                 figure.State == FigureState.Triggered && visual?.Triggered != null ? visual.Triggered : art.Resolve(figure.Category, figure.Option);
             if (picture == null) picture = sprite;
             Vector2 whole = picture.bounds.size;
-            float border = (visual?.Padding ?? 0) / picture.pixelsPerUnit;
+            float border = (look?.Padding ?? visual?.Padding ?? 0) / picture.pixelsPerUnit;
             var drawn = new Vector2(whole.x - 2 * border, whole.y - 2 * border);
             float longest = Mathf.Max(drawn.x, drawn.y), room = Mathf.Max(figure.Body.width, figure.Body.height);
-            float height = token ? known?.HeightFeet ?? policy.PictureFallbackFeet * .5f : !monster ? 0 :
+            float height = look != null ? look.HeightFeet : token ? known?.HeightFeet ?? policy.PictureFallbackFeet * .5f : !monster ? 0 :
                 visual == null ? Mathf.Max(policy.PictureFallbackFeet, room * feet) : visual.HeightFeet;
             float scale = height > 0 ? height / (feet * drawn.y) : room / longest;
 
             // Nothing is drawn larger than it is. A picture that gets too small becomes a marker of fixed size.
             float pixels = longest * scale * pixelsPerUnit;
-            if (token)
+            if (look != null) figure.Marker = false;
+            else if (token)
             {
-                figure.Marker = pixelsPerUnit > 0 && pixels < policy.ClassMinimumPixels * textScale;
-                if (figure.Marker) scale *= policy.ClassMinimumPixels * textScale / pixels;
+                bool small = pixelsPerUnit > 0 && pixels < policy.ClassMinimumPixels * textScale;
+                figure.Marker = replaced || small;
+                if (small) scale *= policy.ClassMinimumPixels * textScale / pixels;
             }
-            else
-            {
-                float limit = policy.PictureMinimumPixels * textScale * (figure.Marker ? policy.PictureReturnFactor : 1);
-                figure.Marker = pixelsPerUnit > 0 && pixels < limit;
-            }
+            else figure.Marker = Small(pixels, policy.PictureMinimumPixels);
 
             var center = figure.Body.center;
             Color color;
@@ -153,12 +164,12 @@ namespace DungeonBuilder.M0
             {
                 color = figure.State == FigureState.Defeated ? policy.DefeatedPictureColor : figure.State == FigureState.Used ? policy.UsedTrapColor : Color.white;
                 if (art == null) color *= token ? policy.ReplayPartyColor : monster ? policy.MonsterColor : trap ? policy.TrapColor : policy.LootColor;
-                outlined = !token && figure.State != FigureState.Used && figure.State != FigureState.Defeated;
+                outlined = (!token || look != null) && figure.State != FigureState.Used && figure.State != FigureState.Defeated;
                 if (token || height > 0)
                 {
                     // The feet stand a little inside the lower edge of the body.
                     float ground = figure.Body.yMin + figure.Body.height * policy.PictureFootInset;
-                    center = token ? center : new Vector2(center.x + (.5f - (visual?.FootX ?? .5f)) * drawn.x * scale, ground + drawn.y * scale * .5f);
+                    center = token && look == null ? center : new Vector2(center.x + (.5f - (look?.FootX ?? visual?.FootX ?? .5f)) * drawn.x * scale, ground + drawn.y * scale * .5f);
                 }
                 else if (figure.Site.width > 0)
                 {

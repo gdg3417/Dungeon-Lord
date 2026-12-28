@@ -64,6 +64,7 @@ MonoBehaviour:
   PictureReturnFactor: 1.2
   MarkerPixels: 14
   ClassMinimumPixels: 18
+  AdventurerMinimumPixels: 52
   PictureFallbackFeet: 4.5
   PictureFootInset: 0.25
   OutlinePixels: 1.5
@@ -81,12 +82,15 @@ MonoBehaviour:
   LiveTrapSeconds: 1.5
   LiveStaggerSeconds: 0.12
   LiveAttackPixels: 3
-  LiveDamagePixels: 22
+  LiveDamagePixels: 26
   LiveDamageRisePixels: 26
   LiveBlockedPixels: 20
-  LiveLevelPixels: 13
+  LiveLevelPixels: 20
   LiveHealthPixels: 4
+  LiveClassPixels: 15
+  LiveDetailPixels: 80
   LiveHealthMinimumPixels: 16
+  LiveDamageColor: {r: 1, g: 0.08, b: 0.1, a: 1}
   LiveAdventurerAttackColor: {r: 0.98, g: 0.94, b: 0.78, a: 0.95}
   LiveMonsterAttackColor: {r: 1, g: 0.45, b: 0.3, a: 0.95}
   ReferenceShortSide: 720

@@ -97,6 +97,9 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             Assert.That(catalog.Contents.Select(c=>(c.CategoryId,c.OptionId,c.Sprite.name,c.Triggered==null?"":c.Triggered.name,c.HeightFeet,c.FootX,c.Padding)),
                 Is.EqualTo(table.Pictures.Select(r=>(r.CategoryId,r.OptionId,r.Picture,r.Triggered??"",r.HeightFeet,r.FootX,r.Padding))));
             Assert.That(catalog.Classes.Select(c=>(c.ClassId,c.Sprite.name,c.HeightFeet)),Is.EqualTo(table.Classes.Select(r=>(r.ClassId,r.Picture,r.HeightFeet))));
+            Assert.That(catalog.Classes.SelectMany(c=>c.Looks.Select(l=>(c.ClassId,l.Sprite.name,l.HeightFeet,l.FootX,l.Padding))),
+                Is.EqualTo(table.Classes.SelectMany(r=>r.Looks.Select(l=>(r.ClassId,l.Picture,l.HeightFeet,l.FootX,l.Padding)))));
+            Assert.That(catalog.Classes.All(c=>c.Looks.Length==2&&c.Looks.All(l=>l.HeightFeet==6)),Is.True);
             Assert.That(catalog.Contents.Select(c=>c.OptionId),Is.EquivalentTo(Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.OrderedOptionIds.Where(o=>!o.Contains(".room."))));
             Assert.That(catalog.Contents.Where(c=>c.CategoryId==CanonicalSpatialSaveContracts.TrapCategoryId).All(c=>c.Triggered!=null),Is.True);
         }

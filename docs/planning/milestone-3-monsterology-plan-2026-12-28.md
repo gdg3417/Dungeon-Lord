@@ -8,7 +8,7 @@ Base: `main` at `3dcde6a4dae017d24ba2a397177a0cf6c97a5e8c`, after PR #292.
 
 | Step | What the player gets | Save format | Pull request |
 | --- | --- | --- | --- |
-| 1 | New still pictures, fights that can be followed, symbols for the visitor classes, the Zombie | No change | A |
+| 1 | New still pictures for monsters, traps, loot and adventurers, fights that can be followed, the Zombie | No change | A |
 | 2 | Goblin Archer, Spearman, Rogue and Shaman, Skeleton Warrior and Archer, Zombie Ravager and Bulwark, first helper ability, achievements | **The only change of this milestone** | B |
 | 3 | Levels up to 20, stronger and elite visitors through reports, Crossbowman with Precision Shot, Boneguard with Shield Brace, recovery research | No further change planned | B |
 | 4 | Hobgoblin, Tactician, Bugbear, Crusher, Wight, Sentinel, Reaper, Ghoul, and the two optional bosses with Rallying Order and Dread Presence | No further change planned | C |
@@ -88,6 +88,12 @@ All 23 monsters use a body of 2 by 2 feet and the same room space for now. Gobli
 
 Test-only monsters of 1 by 2, 3 by 3 and 5 by 5 feet show whether placing, turning, walking, fighting, doorways, drawing and saving work, or refuse clearly when a body does not fit. If a size is written in two places of the data, a check refuses files that disagree. If a size needs a bigger change, the limit is named here and not built now.
 
+**Result of step 1.** Bodies of 1 by 2, 3 by 3 and 5 by 5 feet can be placed, turned, saved and reopened, and they walk and fight in real visits. The sizes stand in one place (`fine_geometry.csv`). The export refuses rows that disagree. These limits stay:
+
+- A doorway and a hallway are 5 feet wide. A body that is wider in both directions stays in its room. Monsters do that anyway, so this matters only for a later monster that leaves its room.
+- A body that is not square keeps its direction while it walks. The player chooses the direction when placing it. Turning during a walk would be a bigger change.
+- A body that does not fit into a room is refused with a clear message.
+
 ## Pictures
 
 - **Source:** the owner's checkpoint `Dungeon_Lord_Visual_Workstream_Master_Checkpoint_2026-12-28_v1.0.zip`, SHA-256 `c2aa13531feedfda7b639209224b19060107565a35ff3db29e02072cec8d334b`. Only the cut-out pictures in use come into the repository. All 23 monsters, 3 traps and 3 loot nodes are approved by the owner.
@@ -96,7 +102,9 @@ Test-only monsters of 1 by 2, 3 by 3 and 5 by 5 feet show whether placing, turni
 - **Zoomed out.** Pictures are never enlarged. When a picture gets too small, a marker of fixed size replaces it: circle for a monster, triangle for a trap, square for loot, each with its own color.
 - **Outline.** A thin light outline makes monsters, resting traps and loot visible to the player. No rule reads a picture, so adventurers learn nothing.
 - **Traps.** The triggered picture shows only briefly. After that a used trap clearly looks used and not ready. This matters most for the glowing Sigil.
-- **Adventurers** have no pictures yet. Color, symbol and level number tell the classes apart. Needed later: one transparent PNG for each of the five classes, facing the viewer, at least 600 pixels high, the whole figure, feet at the bottom, without floor, shadow, text or effects.
+- **Adventurers** have pictures since the owner's addition of 2026-12-28: a woman and a man for each of the five classes, all ten approved by the owner. Source: the checkpoint `Dungeon_Lord_Visual_Workstream_Master_Checkpoint_2026-12-28_v1.1.zip`, SHA-256 `35a6bb00f1873c1af4171c75ee7a98826e3d0cd80682a80d8f809e99eb47a0d1`, and in it `Dungeon_Lord_Adventurer_Sprites_Checkpoint_v1.1.zip`, SHA-256 `eae9025eb1e572855bf17cb2c7a9b082ad7dec75ab9e70b343f1bd2951615220`. The men are about 360 pixels high in the source and the women about 620. That is fine.
+- **The look of an adventurer** is only a look. It comes from the fixed identity of the party member, which the save holds already. So it stays the same for the whole visit and after a restart. No rule, name, stat, save or random number of the simulation takes part.
+- **Class and level** stand small above the figure, beside the health bar: the symbol on the left, the level on the right. Zoomed out, the levels and the full health bars go first. Then the symbol replaces the picture. A missing picture also shows the symbol.
 - **Later animations** fit through the same two values per picture: the point of the feet and the height in feet. No animation system is built now.
 
 **Fights without animation:** a short line from attacker to target, a number for damage, a shield when an attack does nothing, health bars, and a gray picture with a cross for a defeated monster. Abilities add their name and a ring in steps 2 to 4.

@@ -144,7 +144,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var f = Room();
             Assert.That(f.Acquisition.StartingMana, Is.EqualTo(40));
-            Assert.That(f.Acquisition.OrderedOptionIds.Count, Is.EqualTo(8));
+            Assert.That(f.Acquisition.OrderedOptionIds.Count, Is.EqualTo(9));
             Assert.That(f.Acquisition.TryPrice(Category(option), option, out double price), Is.True);
             Assert.That(price, Is.EqualTo(approved));
             double before = f.Runtime.structureRuntime.ManaReserve;

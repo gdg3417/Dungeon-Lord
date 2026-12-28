@@ -270,6 +270,17 @@ namespace DungeonBuilder.M0
         }
 
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+        /// <summary>More mana for a play test (owner decision 2026-12-28). It is saved like every other action.</summary>
+        internal FineLiveDungeon.PlayerAction RefillPreviewMana()
+        {
+            double mana = Math.Min(NativePreviewSettings.Load(nativePreviewJson).RefillMana, _passiveManaService.ManaCapacity);
+            return Native.Live.Request(FineNativeBootstrap.PlayerActionKind.Research, research: runtime =>
+            {
+                runtime.structureRuntime.ManaReserve = Math.Max(runtime.structureRuntime.ManaReserve, mana);
+                return new PlayerResearchActionResult { Succeeded = true, StateChanged = true };
+            });
+        }
+
         /// <summary>Closes the dungeon and plays on from its save, or from a copy of another one, in memory only:
         /// see <see cref="NativePlay.PlayAhead"/>.</summary>
         internal double NativeCloseMs { get; private set; }

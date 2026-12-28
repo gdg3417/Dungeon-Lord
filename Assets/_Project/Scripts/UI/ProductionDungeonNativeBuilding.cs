@@ -20,6 +20,9 @@ namespace DungeonBuilder.M0
         {
             Button("undoBuilding", UndoBuilding);
             Button("removeRoom", ReviewRoomRemoval);
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+            if (IsNative) AddPreviewManaButton();
+#endif
         }
 
         private bool OpenNativeBuilding()

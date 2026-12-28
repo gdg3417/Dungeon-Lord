@@ -140,15 +140,60 @@ MonoBehaviour:
   - ClassId: adventurer.class.warrior
     Sprite: {fileID: 21300000, guid: 9540b3ba42e30c14d98f9c1dbcd6603f, type: 3}
     HeightFeet: 2.6
+    Looks:
+    - Sprite: {fileID: 21300000, guid: f2b4b84ecb2e298409c00d349ece5e3d, type: 3}
+      HeightFeet: 6
+      FootX: 0.595
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: b788c704979c96a48a4b87e690e14ae4, type: 3}
+      HeightFeet: 6
+      FootX: 0.593
+      Padding: 24
   - ClassId: adventurer.class.cleric
     Sprite: {fileID: 21300000, guid: 5694528be5fd69643989d80e6f9a769d, type: 3}
     HeightFeet: 2.6
+    Looks:
+    - Sprite: {fileID: 21300000, guid: 6876d4416bf31ae4980e520eb552cb06, type: 3}
+      HeightFeet: 6
+      FootX: 0.547
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: 10193350865aff6499347babd85ec13d, type: 3}
+      HeightFeet: 6
+      FootX: 0.527
+      Padding: 24
   - ClassId: adventurer.class.rogue
     Sprite: {fileID: 21300000, guid: 0a5571b9ab909974687b404f4dd29f37, type: 3}
     HeightFeet: 2.6
+    Looks:
+    - Sprite: {fileID: 21300000, guid: d2516bd04c1f51e4983d3a02dcb7d84b, type: 3}
+      HeightFeet: 6
+      FootX: 0.49
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: d32dc00aeaa5fce4694aeeb7c1cc815f, type: 3}
+      HeightFeet: 6
+      FootX: 0.505
+      Padding: 24
   - ClassId: adventurer.class.ranger
     Sprite: {fileID: 21300000, guid: e71b75bd75ea80540bcb5fae5410d858, type: 3}
     HeightFeet: 2.6
+    Looks:
+    - Sprite: {fileID: 21300000, guid: 1609395e9bb396c4184628bc9ea2125e, type: 3}
+      HeightFeet: 6
+      FootX: 0.436
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: 2e599262f6dab5f4a9de86a0fddbec92, type: 3}
+      HeightFeet: 6
+      FootX: 0.446
+      Padding: 24
   - ClassId: adventurer.class.mage
     Sprite: {fileID: 21300000, guid: 9486afd93c49b71459f580182cc47dc1, type: 3}
     HeightFeet: 2.6
+    Looks:
+    - Sprite: {fileID: 21300000, guid: f71aacd6bf1f5bb408c6a7cb7f8d92c9, type: 3}
+      HeightFeet: 6
+      FootX: 0.486
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: a4c37106177c35243b376ceaaccad9d4, type: 3}
+      HeightFeet: 6
+      FootX: 0.521
+      Padding: 24

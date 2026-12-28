@@ -17,14 +17,17 @@ namespace DungeonBuilder.M0.EditorTools
             public string CategoryId, OptionId, ClassId, Picture, Triggered;
             public float HeightFeet, FootX = .5f;
             public int Padding;
+            public LookRow[] Looks;
         }
+        [Serializable] internal sealed class LookRow { public string Picture; public float HeightFeet, FootX = .5f; public int Padding; }
         [Serializable] internal sealed class PictureTable { public PictureRow[] Pictures, Classes; }
         internal static PictureTable ReadPictures() => JsonUtility.FromJson<PictureTable>(File.ReadAllText(Root + "pictures.json"));
 
         // Pictures that are drawn much smaller than they are need smooth steps down. Each is one unit large, with the
         // whole border, because the outline is drawn there.
         internal static bool IsPicture(string path) => ReadPictures() is var table && table.Pictures.Concat(table.Classes)
-                .Any(row => row.Picture == Path.GetFileNameWithoutExtension(path) || row.Triggered == Path.GetFileNameWithoutExtension(path)) ||
+                .Any(row => row.Picture == Path.GetFileNameWithoutExtension(path) || row.Triggered == Path.GetFileNameWithoutExtension(path) ||
+                    row.Looks?.Any(look => look.Picture == Path.GetFileNameWithoutExtension(path)) == true) ||
             Path.GetFileName(path).StartsWith("class-") || Path.GetFileName(path).StartsWith("mark-") || Path.GetFileName(path).StartsWith("marker-");
         [MenuItem("Dungeon Lord/Production Dungeon/Author visual assets")]
         public static void Author()
@@ -81,8 +84,9 @@ namespace DungeonBuilder.M0.EditorTools
                 Sprite = Surface(row.Picture), Triggered = string.IsNullOrEmpty(row.Triggered) ? null : Surface(row.Triggered),
                 HeightFeet = row.HeightFeet, FootX = row.FootX, Padding = row.Padding }).ToArray();
             catalog.Classes = table.Classes.Select(row => new DungeonClassVisual { ClassId = row.ClassId, Sprite = Surface(row.Picture),
-                HeightFeet = row.HeightFeet }).ToArray();
-            if (catalog.Contents.Any(item => item.Sprite == null) || catalog.Classes.Any(item => item.Sprite == null))
+                HeightFeet = row.HeightFeet, Looks = (row.Looks ?? Array.Empty<LookRow>()).Select(look => new DungeonAdventurerLook {
+                    Sprite = Surface(look.Picture), HeightFeet = look.HeightFeet, FootX = look.FootX, Padding = look.Padding }).ToArray() }).ToArray();
+            if (catalog.Contents.Any(item => item.Sprite == null) || catalog.Classes.Any(item => item.Sprite == null || item.Looks.Any(look => look.Sprite == null)))
                 throw new InvalidOperationException("production.dungeon.visuals_missing");
             catalog.ClassFallback = Surface("class-unknown");
             catalog.MonsterMarker = Surface("marker-monster"); catalog.TrapMarker = Surface("marker-trap");
