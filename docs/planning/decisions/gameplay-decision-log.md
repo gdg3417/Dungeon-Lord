@@ -172,6 +172,10 @@ The full regular suite replaced the separate impacted stage for the final tests 
     - **Known limit:** when the save and both older copies are damaged, the game offers only "Try again". This is accepted for now and must be solved before the first public release.
     - **Very rare problems with a save or a drive** are not worked on, unless a player could meet them in normal play. They go on the [list for the first public release](../native-root-format/Requirement-Checklist.md#step-13-the-switch-over-2026-12-27).
     - **Tests share the PC with its owner.** Tests without screen, mouse, focus or exact timing run in the background at low priority. All others start by themselves when nobody has used the PC for 20 minutes, and stop when somebody comes back. A test that fails because the PC was in use is noted and repeated alone, and the first result is kept. A test that has passed is not repeated on the same code.
+18. **After the merge of PR #291 (owner, 2026-12-27).** The merge commit is `80b321d1`. [Review 4](../native-root-format/PR_291_Review_4_Final_2026-12-27.md) approved it with eight small points (R1 to R8). One small pull request follows:
+    - **The real game gets its own build step.** It is a release build, so Windows does not ask about the network. Play in the Unity Editor works again, with its own name and its own save.
+    - **The old code that nothing uses any more is deleted**, together with its tests. Nothing changes for a player. What is still needed stays, with the reason ([list](../native-root-format/Old-Code-Table.md)).
+    - R2 and R3 wait for the first public release ([list](../native-root-format/Requirement-Checklist.md#step-13-the-switch-over-2026-12-27)).
 
 The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 

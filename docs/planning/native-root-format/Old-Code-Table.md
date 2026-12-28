@@ -1,6 +1,47 @@
 # What happens to the old code
 
-Date: 2026-12-25. Written in step 11 of activation PR 2. "Old" means the save writer, the clock and the visits of the current game (save version 23). "Native" means the new system.
+Written in step 11 of activation PR 2 (2026-12-25). "Old" means the save writer, the clock and the visits of the game before PR #291 (save version 23). "Native" means the new system.
+
+## Done: the old code is deleted (2026-12-27)
+
+After the merge of PR #291 the owner ordered: delete what nothing uses any more, together with its tests. Nothing may change for a player. What is still needed or unclear stays and is listed.
+
+| | Lines less |
+| --- | --- |
+| Code of the game | 8,431 |
+| Editor tools | 239 |
+| Data | 870 |
+| Tests | 37,288 (1,098 test methods, [list](Test-Migration-Table.md#deleted-with-the-old-code-2026-12-27)) |
+
+**How it was found:** a tool compiled the game as a release, as a preview and for the Editor, and looked for code that nothing calls, again and again until it found nothing more. Every place that it cut by itself was compiled again. Tests count as users, except those that only test the old game.
+
+### Gone
+
+- The start of the old game, also in the Editor and in development builds. Every way to start the game starts the native dungeon now
+- The upgrades of old saves (versions 7 to 16, `Schema...Upgrade`), the change of a save with its journal, and the data and code that found positions for it (`RoomContentPositionMigrationProfiles`)
+- The repair of an old narrow hall (`LegacyNarrowHallRepair`) with its button
+- The test programs and speed tools of the old game (`GameRoot.ForegroundSmoke`, `GameRoot.ForegroundProfile`, `GameRoot.TwoFloorQualification`, `H2PlayerQualification`, `CombatCheckpointDevelopmentSmoke`, `CombatC0B1GoldenCapture`)
+- About 700 single functions and values in files that stay
+
+### Stays, and why
+
+| What | Lines | Why it stays |
+| --- | --- | --- |
+| The old save writer (`DetachedCanonicalWriteAuthority`) and what it needs (`DetachedCanonicalSaveSession`, `DetachedCompleteSaveContract`, `ExactCompleteSaveAtomicPersistence`) | about 2,700 | The native dungeon uses the reading and checking in the same files. The writing is used only by about 640 tests of rules that both systems share (prices, storage, floors, research). In the game every way to it is locked |
+| The old loader (`DetachedSpatialSaveLoadCoordinator`), from 733 to 299 lines | 299 | About 154 tests of shared rules open their dungeon with it. It still raises versions 19 to 22, only for these tests |
+| The old dungeon clock: `LivingDungeonForeground`, `LivingDungeonForegroundReconciliation`, `LivingDungeonLifetimeAssurance`, `DurableSettlementHistory`, `CanonicalTimeTransition`, `RecoveryEntryObservation`, parts of `TimeService`, `PumpForeground` and `PumpCanonicalRecovery` | about 1,300 | `LivingDungeonForeground` also calculates when the next party comes, and native play uses that. The rest hangs together with it and with the old writer |
+| Old visits and fights on tiles (`RunSimulationService`, `CombatC0...`, `RunExecution`) | partly | Native play shares the start values, the rules of a fight, mana, loot and Heat. Tests of these rules run whole old visits |
+| The detailed replay on the screen (`ProductionDungeonReplay`, `DungeonRunReplay`, `DungeonCombatReplay`, `DungeonFloorWorldReplay`) and other branches of the present screens for the old game (66 places ask "is this native?") | about 1,500 | A player never sees them. They are woven into the present screens, and the owner replaces these screens soon. Cutting them now would be risk and work for code that goes anyway. **Goes with the new screen** |
+| `ForegroundQualificationMetrics` | 150 | Measuring points in shared files |
+| `LootConfigValidator`, `ManaSystem`, `FineRegrouping`, `FineNavigation` | small | Only tests use them. They were not on the list, so they are only named here |
+| `SaveMigration`, `RawSavePayloadClassifier` | partly | Recognise an old save, so that it is refused and never changed |
+| Texts `save.migration.spatial.gd66.repair...` in the text table, and Python tools that name deleted tests | small | Harmless. The tools check old evidence, and changing the text table would change the packed game data |
+
+**What it means:** the rest of the old writer can go when the tests of the shared rules build their dungeon with the native system. That is a piece of work of its own (about 640 tests) and brings nothing for a player. It is best done file by file, whenever a milestone changes these rules anyway.
+
+---
+
+The text below is the table as it was before the deletion.
 
 **Done on 2026-12-27 (step 13):** the game no longer starts the old system. Rule 1 below is proven by `NothingReachesTheOldSaveOrTheOldClock` and `EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown`. The old start remains for its own tests, under product names with `B3B2 Smoke`, in the Editor and in development builds. It goes together with the old code, after the merge.
 

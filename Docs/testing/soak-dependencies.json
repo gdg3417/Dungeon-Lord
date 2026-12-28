@@ -170,26 +170,5 @@
       "no_counterpart_reason": null
     }
   ],
-  "reviewed_regular_long_timeouts": [
-    {
-      "case": "DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonTwoFloorEditorProductionProfile",
-      "file": "Assets/_Project/Editor/DungeonSpatial/Tests/LivingDungeonTwoFloorProductionProfileSceneTests.cs",
-      "reason": "Existing two-floor 68-run production profile with binding performance thresholds (1,389.54 s in the PR #275 evidence). Regular tier by the 2026-12-17 decision; it exceeds 300 s and is listed for the reclassification review the supervisor requires. Not moved to Soak in this PR."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonSingleFloorEditorProductionProfile",
-      "file": "Assets/_Project/Editor/DungeonSpatial/Tests/LivingDungeonTwoFloorProductionProfileSceneTests.cs",
-      "reason": "Existing single-floor 68-run production profile with binding thresholds (306.71 s in the PR #275 evidence). Regular tier; listed for reclassification review. Not moved to Soak in this PR."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.LivingDungeonTwoFloorProductionProfileSceneTests.LivingDungeonSingleFloorFocusedFourRuns",
-      "file": "Assets/_Project/Editor/DungeonSpatial/Tests/LivingDungeonTwoFloorProductionProfileSceneTests.cs",
-      "reason": "Focused four-run diagnostic. The 900,000 ms Timeout is an upper bound. Regular tier."
-    },
-    {
-      "case": "DungeonBuilder.M0.Tests.PhaseSevenA4ProductionSceneTests.ForegroundPerformanceSustainedProduction68Runs",
-      "file": "Assets/_Project/Editor/DungeonSpatial/Tests/ProductionDungeonForegroundSceneTests.cs",
-      "reason": "Existing distinct Foreground 68-run profile with binding thresholds (198.38 s in the PR #275 evidence). Regular tier."
-    }
-  ]
+  "reviewed_regular_long_timeouts": []
 }
