@@ -169,32 +169,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     field.Value.Kind == ContractJsonKind.Null);
         }
 
-        internal static SpatialContractResult<SerializedMembers> SerializeFrozenSchemaSevenMembers(
-            DetachedCanonicalSpatialSaveState source, CanonicalSpatialSerializationLimits limits)
-        {
-            var issues = new SpatialIssueCollector(limits.Serialized.MaximumDiagnostics);
-            try
-            {
-                ValidateAuthority(source?.Authority, issues);
-                if (!limits.IsValid || issues.Count != 0 || !DeclaredFieldsMatchSerializableFields() ||
-                    !CanonicalSpatialSaveContracts.TryCanonicalizeFrozenSchemaSeven(source,
-                        limits.Spatial, out DetachedCanonicalSpatialSaveState canonical) ||
-                    !CanonicalSpatialSaveContracts.ValidateFrozenSchemaSeven(canonical,
-                        limits.Spatial, true).IsValid)
-                    return new SpatialContractResult<SerializedMembers>(null,
-                        new[] { SpatialContractIssue.StructuralValidationFailed });
-                var authorityWriter = new ContractJsonWriter(limits.Serialized);
-                Write(authorityWriter, canonical.Authority, typeof(CanonicalSpatialAuthorityMarker), 7);
-                var floorsWriter = new ContractJsonWriter(limits.Serialized);
-                Write(floorsWriter, canonical.Floors, typeof(SavedSpatialFloor[]), 7);
-                return new SpatialContractResult<SerializedMembers>(new SerializedMembers(
-                    authorityWriter.Finish(), floorsWriter.Finish(), null),
-                    Array.Empty<SpatialContractIssue>());
-            }
-            catch { return new SpatialContractResult<SerializedMembers>(null,
-                new[] { SpatialContractIssue.StructuralValidationFailed }); }
-        }
-
         public static SpatialContractResult<DetachedCanonicalSpatialSaveState> Parse(byte[] bytes,
             CanonicalSpatialSerializationLimits limits) => ParseCore(bytes, limits, true,
                 CanonicalSaveSchemaVersions.CurrentWritableTarget);

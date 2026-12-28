@@ -729,12 +729,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Token("}"); return writer.Finish();
         }
 
-        internal DetachedCanonicalSaveSessionResult PrepareLivingDungeonReplacement(
-            DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCanonicalSpatialSaveState spatial,
-            LivingDungeonState livingDungeon) => recognized?.IsSuccess == true
-                ? PrepareReplacement(recognized.Snapshot, spatial, null, null, null, null, livingDungeon)
-                : Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
-
         internal DetachedCanonicalSaveSessionResult PrepareManualRunReplacement(
             DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCanonicalSpatialSaveState spatial,
             StructuralInvestmentRecord[] investment, CorridorContentAuthority corridor,
@@ -745,14 +739,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 : Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
 
 #if UNITY_EDITOR
-        internal DetachedCanonicalSaveSessionResult PrepareDurableSettlementReplacement(
-            DetachedRecognizedSaveStateSnapshotResult recognized, DetachedCompleteSaveValidationResult owned,
-            LivingDungeonState livingDungeon, SharedBranchKnowledgeAuthority branch,
-            SharedFloorKnowledgeAuthority floor, DurableSettlementHistory settlement) =>
-            recognized?.IsSuccess == true && settlement != null
-                ? PrepareReplacement(recognized.Snapshot, owned.State, null, null, branch, floor,
-                    livingDungeon, settlement: settlement)
-                : Failure("living.settlement.history_invalid");
 #endif
 
         internal DetachedCanonicalSaveSessionResult PrepareForegroundReplacement(

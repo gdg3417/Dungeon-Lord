@@ -9,6 +9,4 @@ namespace DungeonBuilder.M0.Editor.Tests
     public sealed class PhaseFiveBBranchDecision : DungeonBuilder.M0.Tests.EditMode.PhaseFiveBBranchDecisionTests { }
     [TestFixture]
     public sealed class PhaseFiveBBranchIntegration : DungeonBuilder.M0.Tests.EditMode.PhaseFiveBBranchIntegrationTests { }
-    [TestFixture]
-    public sealed class PhaseFiveBTraversal : DungeonBuilder.M0.Tests.EditMode.PhaseFiveBTraversalTests { }
 }

@@ -23,18 +23,6 @@ namespace DungeonBuilder.M0
         private RecoveryEntryObservation(UnixTimePoint wall, RecoveryEntryContext context)
         { WallEndpoint = wall; Context = context; }
 
-        internal static RecoveryEntryObservation Capture(IPreciseTimeSource clock,
-            TimeProvenance provenance, RecoveryEntryContext context)
-        {
-            if (clock == null || provenance == null ||
-                context != RecoveryEntryContext.KnownBackground && context != RecoveryEntryContext.UnknownPostCrash)
-                throw new ArgumentException("time.recovery.observation_invalid");
-            // Require one complete observation. A seconds-only source cannot
-            // manufacture a precise sample, nor may callers interpolate one.
-            UnixTimePoint wall = clock.UtcNow();
-            return FromCaptured(wall, provenance, context);
-        }
-
         internal static RecoveryEntryObservation FromCaptured(UnixTimePoint wall,
             TimeProvenance provenance, RecoveryEntryContext context)
         {

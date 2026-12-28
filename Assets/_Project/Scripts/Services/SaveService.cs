@@ -17,7 +17,6 @@ namespace DungeonBuilder.M0
         private readonly MigrationRunner _migrationRunner = new MigrationRunner();
         private SaveSpatialMigrationLimitsProfile _limits;
         private ProductionSpatialContentSnapshot _production;
-        private RoomContentPositionMigrationProfilesSnapshot _positionMigrationProfiles;
         private RoomContentSpatialOccupancySnapshot _roomContentOccupancy;
         private StructuralContentRemovalPolicySnapshot _removalPolicy;
         private StructuralEconomySnapshot _economy;
@@ -142,10 +141,6 @@ namespace DungeonBuilder.M0
         private ISpatialMigrationFileSystem _canonicalFileSystem;
         private SpatialMigrationActivationPreflight _canonicalPreflight;
         private bool _canonicalConfigured;
-        private bool _narrowHallRepairAvailable;
-        private string _narrowHallTrustedOriginalSha256;
-        private int[] _narrowHallRepairTargets = Array.Empty<int>();
-        private int _narrowHallRepairTargetPosition;
         private Func<string, SpatialMigrationActivationPreflight> _preflightEvaluator =
             SpatialMigrationFileSystemSelector.Evaluate;
 
@@ -532,24 +527,11 @@ namespace DungeonBuilder.M0
             { _undo = null; _canonicalSession = result.Session; CanonicalRuntimePublished?.Invoke(result.RuntimeProjection); }
             return result;
         }
+
 #if UNITY_EDITOR
-        internal SaveSpatialMigrationLimitsProfile CanonicalLimitsForTests => _limits;
-        internal StructuralEconomySnapshot StructuralEconomyForTests => _economy;
         internal void SetTimeSourceForTests(ITimeSource timeSource) =>
             _timeSource = timeSource ?? throw new ArgumentNullException(nameof(timeSource));
 #endif
-        public bool NarrowHallRepairAvailable => _narrowHallRepairAvailable;
-        public IReadOnlyList<int> NarrowHallRepairTargets => _narrowHallRepairTargets;
-        public int NarrowHallRepairTargetRoomIndex => _narrowHallRepairTargets.Length == 0 ? 0 :
-            _narrowHallRepairTargets[Math.Min(_narrowHallRepairTargetPosition,
-                _narrowHallRepairTargets.Length - 1)];
-
-        public void SelectNarrowHallRepairTarget(int roomIndex)
-        {
-            int position = Array.IndexOf(_narrowHallRepairTargets, roomIndex);
-            if (_narrowHallRepairAvailable && position >= 0) _narrowHallRepairTargetPosition = position;
-        }
-
         internal void SetPreflightEvaluatorForTests(
             Func<string, SpatialMigrationActivationPreflight> evaluator)
         { _preflightEvaluator = evaluator ?? SpatialMigrationFileSystemSelector.Evaluate; }
@@ -557,7 +539,6 @@ namespace DungeonBuilder.M0
         public void ConfigureCanonical(SaveSpatialMigrationLimitsProfile limits,
             ProductionSpatialContentSnapshot production, SpatialLayoutCompatibilitySnapshot compatibility,
             RunSimulationConfig legacyGameplayConfiguration, byte[] legacyConfiguration,
-            RoomContentPositionMigrationProfilesSnapshot positionMigrationProfiles = null,
             RoomContentSpatialOccupancySnapshot roomContentOccupancy = null)
         {
             FloorPreviewConfigurationVersion++;
@@ -565,7 +546,6 @@ namespace DungeonBuilder.M0
             _limits = limits; _production = production; _compatibility = compatibility;
             _legacyGameplayConfiguration = legacyGameplayConfiguration;
             _legacyConfiguration = legacyConfiguration == null ? null : (byte[])legacyConfiguration.Clone();
-            _positionMigrationProfiles = positionMigrationProfiles;
             _roomContentOccupancy = roomContentOccupancy;
             LivingDungeonProfile foregroundProfile = null;
             try {
@@ -575,7 +555,7 @@ namespace DungeonBuilder.M0
             }
             catch { ForegroundConfiguration = null; }
             _validationContext = limits == null || production == null || compatibility == null ||
-                legacyConfiguration == null || positionMigrationProfiles == null ||
+                legacyConfiguration == null ||
                 roomContentOccupancy == null ? null : new DetachedCurrentTargetValidationContext(
                     compatibility, production, legacyConfiguration, limits.Canonical,
                     roomContentOccupancy, livingDungeonProfiles: foregroundProfile == null ? null : new[] { foregroundProfile,
@@ -664,34 +644,13 @@ namespace DungeonBuilder.M0
                 return created.RuntimeProjection;
             }
             var coordinator = new DetachedSpatialSaveLoadCoordinator(_limits, _compatibility, _production,
-                _legacyConfiguration, new Dictionary<string, byte[]>(),
-                new RawSaveEnvelopeVersionContract(1, 6), CreateBlankFloorContract(),
-                _positionMigrationProfiles, _roomContentOccupancy,
+                _legacyConfiguration, CreateBlankFloorContract(), _roomContentOccupancy,
                 livingDungeonProfiles: _validationContext.LivingDungeonProfiles, monsterRecovery: _validationContext.MonsterRecovery);
             if (recoveryInputs != null) coordinator.ConfigureRecovery(recoveryInputs, recoveryTime, historicalRecoveryEvidence);
             bool resolvingNativePublication = pendingCandidate != null && pendingPredecessor == null && pendingRecoveryObservation?.Closure == true;
             DetachedSpatialSaveLoadResult loaded = coordinator.Load(SavePath, preflight);
             if (!loaded.IsSuccess)
             {
-                _narrowHallRepairAvailable = loaded.TrustedPayload == SpatialTrustedPayload.Original &&
-                    loaded.Reason == DetachedSpatialMigrationPreparer.NarrowHallReason;
-                _narrowHallTrustedOriginalSha256 = null;
-                if (_narrowHallRepairAvailable)
-                {
-                    try
-                    {
-                        byte[] trusted = _canonicalFileSystem.ReadAllBytes(SavePath);
-                        _narrowHallTrustedOriginalSha256 = SpatialContractSha256.Compute(trusted);
-                        RawSavePayloadClassification trustedClassification = RawSavePayloadClassifier.Classify(
-                            trusted, _limits.Raw, new RawSaveEnvelopeVersionContract(1, 6),
-                            CreateBlankFloorContract());
-                        _narrowHallRepairTargets = LegacyNarrowHallRepair.FindRepairTargets(
-                            trustedClassification).ToArray();
-                        _narrowHallRepairTargetPosition = 0;
-                        if (_narrowHallRepairTargets.Length == 0) ClearNarrowHallRepairAuthorization();
-                    }
-                    catch { ClearNarrowHallRepairAuthorization(); }
-                }
                 _logger.Error("GD66 load failed: " + loaded.Reason);
                 banner = RecoveryEpisode.PlayerLocalizationKey(loaded.Reason);
                 return null;
@@ -702,54 +661,7 @@ namespace DungeonBuilder.M0
                 AdoptRecoveryPublication(new DetachedCanonicalWriteResult(true, null, false, false, loaded.GetValidatedBytes(),
                     loaded.Session, loaded.Validation, loaded.RuntimeProjection));
             }
-            _narrowHallRepairAvailable = false;
-            _narrowHallTrustedOriginalSha256 = null;
             return loaded.RuntimeProjection;
-        }
-
-        public SaveData RepairNarrowHallToBasicAndRetry(string contentVersion, out string banner)
-        {
-            if (NativePlay) { banner = ForegroundBlocked().Reason; return null; }
-            banner = string.Empty;
-            if (!_narrowHallRepairAvailable || _canonicalFileSystem == null ||
-                !_canonicalFileSystem.Exists(SavePath))
-            { banner = Gd66MigrationReasonRegistry.PlayerLocalizationKey(
-                DetachedSpatialMigrationPreparer.NarrowHallReason); return null; }
-            byte[] original;
-            try { original = _canonicalFileSystem.ReadAllBytes(SavePath); }
-            catch { banner = Gd66MigrationReasonRegistry.PlayerLocalizationKey(
-                DetachedCanonicalWriteAuthority.RecoveryRequiredReason); return null; }
-            if (!SpatialContractSha256.IsCanonical(_narrowHallTrustedOriginalSha256) ||
-                SpatialContractSha256.Compute(original) != _narrowHallTrustedOriginalSha256)
-            {
-                ClearNarrowHallRepairAuthorization();
-                return LoadOrCreate(contentVersion, out banner);
-            }
-            RawLegacyBlankFloorContract blank = CreateBlankFloorContract();
-            var versions = new RawSaveEnvelopeVersionContract(1,
-                SaveMigration.LegacyCompatibilitySchemaVersion);
-            RawSavePayloadClassification classification = RawSavePayloadClassifier.Classify(
-                original, _limits.Raw, versions, blank);
-            LegacyNarrowHallRepairResult repaired = LegacyNarrowHallRepair.Prepare(original,
-                classification, _limits.Raw, versions, blank, NarrowHallRepairTargetRoomIndex);
-            if (!repaired.IsSuccess)
-            { banner = Gd66MigrationReasonRegistry.PlayerLocalizationKey(repaired.Reason); return null; }
-            byte[] candidate = repaired.GetBytes();
-            string persistenceReason = ExactCompleteSaveAtomicPersistence.Persist(SavePath,
-                _canonicalFileSystem, original, candidate,
-                _limits.Canonical.Serialized.MaximumCollectionRecords);
-            if (persistenceReason != null)
-            { banner = Gd66MigrationReasonRegistry.PlayerLocalizationKey(persistenceReason); return null; }
-            ClearNarrowHallRepairAuthorization();
-            return LoadOrCreate(contentVersion, out banner);
-        }
-
-        private void ClearNarrowHallRepairAuthorization()
-        {
-            _narrowHallRepairAvailable = false;
-            _narrowHallTrustedOriginalSha256 = null;
-            _narrowHallRepairTargets = Array.Empty<int>();
-            _narrowHallRepairTargetPosition = 0;
         }
 
         private SaveData LoadOrCreateLegacy(string contentVersion, out string banner)
@@ -1217,7 +1129,6 @@ namespace DungeonBuilder.M0
                             _canonicalFileSystem, maximum).Count != 0)
                         throw new IOException("GD66 explicit delete verification failed.");
                     _canonicalSession = null;
-                    ClearNarrowHallRepairAuthorization();
                     banner = "Save deleted.";
                     _logger.Warn("Save deleted by dev command.");
                     return true;

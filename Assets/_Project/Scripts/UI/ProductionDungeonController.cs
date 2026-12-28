@@ -52,13 +52,9 @@ namespace DungeonBuilder.M0
         private Vector2 lastResolution;
         private Action confirm;
         private bool quiesced;
-        public bool IsQuiesced => quiesced;
         public bool IsEditing => draft != null && !draft.IsClosed;
-        public bool IsMoving => moveMode || contentIntent?.Operation == DungeonDraftContentOperation.Reposition;
-        public TransactionalDungeonDraft Draft => draft;
         public DungeonFloorWorldView World => world;
         public VisualElement SafeRoot => safe;
-        public DungeonTextSize TextSize => textSize;
 
         private void Start() { root = GameRoot.Instance; }
         private void Update()

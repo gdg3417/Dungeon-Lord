@@ -1327,7 +1327,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var service = new SaveService(new SimpleLogger(false, (_, __) => { }),
                 new SaveConfig { fileName = Path.GetFileName(f.ActivePath), useAtomicWrites = true }, Path.GetDirectoryName(f.ActivePath));
             service.ConfigureCanonical(f.Profile, f.Production, inputs.Compatibility, inputs.Configuration,
-                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), f.PositionProfiles, inputs.Occupancy);
+                LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), inputs.Occupancy);
             service.ConfigureStructuralEconomy(inputs.Economy); service.ConfigureContentAcquisitionEconomy(f.Acquisition);
             service.SetPreflightEvaluatorForTests(path => new SpatialMigrationActivationPreflight(true,
                 SpatialMigrationCapabilityReason.Ready, SpatialMigrationPlatform.WindowsEditor, fileSystem ?? f.FileSystem, path));
@@ -1696,7 +1696,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var service = new SaveService(new SimpleLogger(false),
                     new SaveConfig { fileName = "research-bootstrap-" + Guid.NewGuid().ToString("N") + ".json" }, Path.GetTempPath());
                 service.ConfigureCanonical(profile, fixture.Production, fixture.Compatibility, fixture.Configuration,
-                    LegacyGameplayConfigurationContract.SerializeCanonical(fixture.Configuration), fixture.PositionProfiles, fixture.Occupancy);
+                    LegacyGameplayConfigurationContract.SerializeCanonical(fixture.Configuration), fixture.Occupancy);
                 root.AttachSaveServiceForTests(service);
                 var limits = ProductionSpatialContentWorkloadLimitParser.Parse(root.productionSpatialValidationLimits).Limits;
                 var selection = UnityEngine.Resources.Load<UnityEngine.TextAsset>(resourceName);
@@ -2422,7 +2422,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-
         [TestCase(MvpDungeonPlacementIds.GoblinOptionId, false, 1, false)]
         [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, false, 1, false)]
         [TestCase(MvpDungeonPlacementIds.GoblinOptionId, true, 1, false)]
@@ -2624,7 +2623,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-
         [TestCase(false)]
         [TestCase(true)]
         public void FineDetachedForegroundReconstructsAutonomousStarterExpedition(bool withLoot)
@@ -2677,7 +2675,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine($"endogenous cuts={replayCuts} evidence={projection} navigation queries={session.NavigationWork}");
             CollectionAssert.AreEqual(captured, h.Service.CanonicalSession.GetCurrentBytes());
         }
-
 
         [Test]
         public void FineDetachedForegroundHiddenStationDoesNotChangeUninformedMotion()
@@ -2938,7 +2935,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-
         [Test]
         public void FineDetachedForegroundReportsAnActuallyTraversedOptionalBranch()
         {
@@ -3025,8 +3021,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
-
-
         [TestCase(false)]
         [TestCase(true)]
         public void FineDetachedForegroundDeliberateExitDistinguishesBypassedThreats(bool bypassTrap)
@@ -3073,8 +3067,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
         }
-
-
 
         [Test]
         public void FineDetachedForegroundWipeDoesNotEarnRouteOrKnowledgeCredit()
@@ -3206,8 +3198,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
         }
 
-
-
         [Test]
         public void H1FineNativeBootstrapWindowsRetainsExactSaveAndReceipt()
         {
@@ -3237,7 +3227,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(DirectoryState(save.Directory).Keys, Is.EquivalentTo(new[] { "save.json", "save.json.fine-input.receipt",
                 "save.json.previous", "save.json.previous.receipt" }), "Without a room a save has no records. The save before it is kept.");
         }
-
 
         [TestCase(false)]
         [TestCase(true)]
@@ -4216,7 +4205,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal ExactCompleteSaveAtomicPersistence.FineOpenState Recover(out byte[] active, ISpatialMigrationFileSystem files = null) =>
                 ExactCompleteSaveAtomicPersistence.RecoverFine(Path, files ?? Files, Limits, Validate, out active);
         }
-
 
         private static Fixture AuthoredFineTrapFixture(string option, bool corridor, Fixture supplied = null)
         {
@@ -6222,14 +6210,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             readonly Harness harness;
             SaveService attached;
             internal readonly GameRoot Root;
-            internal RootScope(Harness h, bool bootPending = false)
+            internal RootScope(Harness h)
             {
                 harness = h; Root = host.AddComponent<GameRoot>();
                 var content = new ContentService(); content.BindRecoveryBootstrap(h.Inputs);
                 typeof(ContentService).GetProperty("ProductionSpatialContent").SetValue(content, h.F.Production);
                 Property("Logger", new SimpleLogger(false, (_, __) => { })); Property("Content", content);
                 Property("Save", h.Current); Property("TimeService", h.Time);
-                Field("recoveryRuntimeInputs", h.Inputs); Field("bootRecoveryPending", bootPending);
+                Field("recoveryRuntimeInputs", h.Inputs);
                 Field("_configuredSimulationTickSeconds", h.Inputs.Bootstrap.tickSeconds);
                 Field("_offlineHeatConfiguration", h.Inputs.Configuration); Field("_offlinePassiveManaService", h.Mana);
                 Field("_passiveManaConfiguration", h.Inputs.Passive); Field("_structuralEconomy", h.Inputs.Economy);
@@ -6440,18 +6428,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             scope.Pulse(120); scope.Pulse(121); scope.Pulse(122);
             Assert.That(scope.Root.Save.timeProvenance.Episode, Is.Null); Assert.That(h.Time.HasDeferredRecovery, Is.False);
             Assert.That(h.Time.ForegroundThrough, Is.EqualTo(1000), "Only the full foreground prefix before focus loss advances adventurers.");
-        }
-        [Test] public void RootDoesNotCreateRecoveryEpisodesEveryFrameWhileBootRemainsBackground()
-        {
-            var h = new Harness(); h.Start(); h.Time.SetForegroundFocus(false);
-            using var scope = new RootScope(h, bootPending: true);
-            scope.Pulse(100); scope.Pulse(102); scope.Pulse(105);
-            Assert.That(h.Time.HasDeferredRecovery, Is.True); Assert.That(h.Time.RecoveryClockActive, Is.False);
-            var before = h.F.FileSystem.ReadAllBytes(h.Service.SavePath);
-            scope.Pulse(110); scope.Pulse(120);
-            CollectionAssert.AreEqual(before, h.F.FileSystem.ReadAllBytes(h.Service.SavePath));
-            Assert.That(scope.Root.GameplayServicesInitializedForTests, Is.False);
-            Assert.That(h.Time.ForegroundThrough, Is.Zero);
         }
         [TestCase(false)]
         [TestCase(true)]

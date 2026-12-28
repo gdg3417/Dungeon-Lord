@@ -16,10 +16,7 @@ namespace DungeonBuilder.M0
         private DungeonDraftRoomContent contentIntent;
         private DungeonDraftContentPreview contentPreview;
         private bool contentBrowserOwned;
-        public bool ContentBrowserOwned => contentBrowserOwned;
-        public DungeonDraftContentPreview ContentPreview => contentPreview;
         public bool IsPlacingContent => IsEditing && contentIntent != null;
-        public string ContentCategory => contentCategory;
         private string ContentPreviewMessageKey => contentPreview?.Reason == DetachedSpatialMigrationPreparer.CapacityReason ? "ui.dungeon.content.category_full"
             : contentPreview?.Reason == DetachedCanonicalSpatialMutation.PositionInvalidReason ? "ui.dungeon.content.position_blocked"
             : contentPreview?.Reason;

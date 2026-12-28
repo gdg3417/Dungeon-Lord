@@ -16,53 +16,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
     public class PhaseFiveADurableBranchTests
     {
         [Test]
-        public void SchemaNineUpgradesOnceToTenWithEmptyOwnersAndFrozenBytesOtherwisePreserved()
-        {
-            var fixture = DetachedCanonicalWriteAuthorityTests.Fixture.Create(null);
-            string ten = PhaseFourTestSupport.FrozenTen(fixture.Session.GetCurrentBytes());
-            int owners = ten.IndexOf(",\"corridorContent\":", StringComparison.Ordinal);
-            string nineText = ten.Remove(owners, ten.Length - 2 - owners)
-                .Replace("\"schemaVersion\":10", "\"schemaVersion\":9");
-            byte[] nine = Encoding.UTF8.GetBytes(nineText);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineAndRoundTrip(
-                nine, fixture.Profile.Canonical).IsValid, Is.True);
-            Assert.That(SchemaNineToTenUpgrade.TryPrepare(nine, fixture.Profile.Canonical,
-                out byte[] upgraded), Is.True);
-            string current = Encoding.UTF8.GetString(upgraded);
-            Assert.That(current, Does.Contain("\"schemaVersion\":10"));
-            Assert.That(current, Does.Contain("\"corridorContent\":{\"Assignments\":[]}"));
-            Assert.That(current, Does.Contain("\"sharedBranchKnowledge\":{\"Records\":[]}"));
-            Assert.That(current.Replace("\"schemaVersion\":10", "\"schemaVersion\":9")
-                .Replace(",\"corridorContent\":{\"Assignments\":[]},\"sharedBranchKnowledge\":{\"Records\":[]}", ""),
-                Is.EqualTo(nineText));
-            Assert.That(SchemaNineToTenUpgrade.TryPrepare(upgraded, fixture.Profile.Canonical, out _), Is.False);
-        }
-
-        [Test]
-        public void FrozenSchemasRejectDeadEndWhileSchemaTenAcceptsItAndMigrationCannotSmuggleIt()
-        {
-            var fixture = BranchFixture(2, out OptionalBranchEditPreview preview);
-            fixture.Accept(fixture.Execute(DetachedCanonicalMutationRequest.ConstructBranch(preview)));
-            byte[] ten = Encoding.UTF8.GetBytes(PhaseFourTestSupport.FrozenTen(fixture.Session.GetCurrentBytes()));
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaTenAndRoundTrip(ten,
-                fixture.Profile.Canonical).IsValid, Is.True);
-            Assert.That(Encoding.UTF8.GetString(ten), Does.Contain("\"Kind\":6"));
-
-            byte[] nine = FrozenSchemaWithDeadEnd(ten, 9);
-            byte[] eight = FrozenSchemaWithDeadEnd(ten, 8);
-            byte[] seven = FrozenSchemaWithDeadEnd(ten, 7);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaNineAndRoundTrip(
-                nine, fixture.Profile.Canonical).IsValid, Is.False);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaEightAndRoundTrip(
-                eight, fixture.Profile.Canonical).IsValid, Is.False);
-            Assert.That(DetachedCompleteSaveContract.ParseValidateFrozenSchemaSevenAndRoundTrip(
-                seven, fixture.Profile.Canonical).IsValid, Is.False);
-            Assert.That(SchemaNineToTenUpgrade.TryPrepare(nine, fixture.Profile.Canonical, out _), Is.False);
-            Assert.That(SchemaEightToNineUpgrade.TryPrepare(eight, fixture.Profile.Canonical, out _), Is.False);
-            Assert.That(SchemaSevenToEightUpgrade.TryPrepare(seven, fixture.Profile.Canonical, out _), Is.False);
-        }
-
-        [Test]
         public void ResearchGateUsesAc300EffectAndFloorBound()
         {
             var fixture = DetachedCanonicalWriteAuthorityTests.Fixture.Create(null);
@@ -673,23 +626,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
             DetachedCanonicalWriteAuthorityTests.Fixture fixture) =>
             DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 fixture.Session.GetCurrentBytes(), fixture.Context);
-
-        private static byte[] FrozenSchemaWithDeadEnd(byte[] schemaTen, int schemaVersion)
-        {
-            string text = Encoding.UTF8.GetString(schemaTen);
-            text = RemovePrimaryTail(text, PhaseFiveSaveContracts.CorridorOwnerName);
-            if (schemaVersion < 9) text = RemovePrimaryTail(text, "structuralInvestment");
-            if (schemaVersion < 8) text = RemovePrimaryTail(text, "structuralLifecycleAndOwnership");
-            return Encoding.UTF8.GetBytes(text.Replace("\"schemaVersion\":10",
-                "\"schemaVersion\":" + schemaVersion));
-        }
-
-        private static string RemovePrimaryTail(string text, string member)
-        {
-            int start = text.IndexOf(",\"" + member + "\":", StringComparison.Ordinal);
-            Assert.That(start, Is.GreaterThanOrEqualTo(0), member);
-            return text.Remove(start, text.Length - 2 - start);
-        }
     }
 }
 #endif

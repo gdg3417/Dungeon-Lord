@@ -25,31 +25,6 @@ namespace DungeonBuilder.M0
         /// <summary>Why the dungeon does not play and what the player can do. The recovery screen shows it.</summary>
         internal NativePlay.Trouble NativeTrouble { get; private set; }
         private NativePlay.Setup nativeSetup;
-#if UNITY_EDITOR
-        private bool editorNativeRequested;
-        /// <summary>Lets a scene test with its own save file and product name start the native dungeon.</summary>
-        internal void RequestNativePlayForTests()
-        {
-            if (editorRecoveryStartEntered || SaveService != null) throw new InvalidOperationException(NativePlay.NotAllowedReason);
-            editorNativeRequested = true;
-        }
-#endif
-        // The game always plays the native dungeon. Until the code of the system before it is deleted, its own tests and test
-        // programs still start that one, only under their own product names. A release build does not contain that start.
-        private bool StartsNative =>
-#if DUNGEON_LORD_NATIVE_PREVIEW
-            true;
-#elif UNITY_EDITOR
-            editorNativeRequested || !IsTestOfTheOldSystem;
-#elif DEVELOPMENT_BUILD
-            !IsTestOfTheOldSystem;
-#else
-            true;
-#endif
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        private static bool IsTestOfTheOldSystem => Application.productName.Contains("B3B2 Smoke");
-#endif
-
 #if DUNGEON_LORD_NATIVE_PREVIEW
         private static bool RunsSpeedCheck => Environment.GetCommandLineArgs().Contains(NativePreviewSpeedCheck.Argument);
         private static bool RunsCrashCheck => Environment.GetCommandLineArgs().Contains(NativePreviewCrashCheck.Argument);
@@ -75,7 +50,6 @@ namespace DungeonBuilder.M0
         private void EnsureNativeAssetsAssigned()
         {
 #if UNITY_EDITOR
-            if (!StartsNative) return;
             var assigned = new System.Collections.Generic.List<string>();
             fineGeometryManifestJson = EnsureEditorFallbackAsset(fineGeometryManifestJson, nameof(fineGeometryManifestJson),
                 "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json", assigned);

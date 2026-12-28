@@ -35,7 +35,6 @@ namespace DungeonBuilder.M0.Economy
     /// </summary>
     public sealed class PassiveOnlineManaConfigurationSnapshot
     {
-        public const string ProductionResourcePath = "passive_online_mana";
         public const string ConfigurationUnavailableKey = "mana.passive_online.configuration_invalid";
         private const string ExpectedSchema = "passive_online_mana";
         private const int ExpectedSchemaVersion = 2;

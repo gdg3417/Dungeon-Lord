@@ -212,10 +212,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             CanonicalSpatialSaveWorkloadLimits limits, out DetachedCanonicalSpatialSaveState canonical) =>
             TryCanonicalizeCore(source, limits, true, out canonical) == CanonicalizationFailure.None;
 
-        internal static bool TryCanonicalizeFrozenSchemaSeven(DetachedCanonicalSpatialSaveState source,
-            CanonicalSpatialSaveWorkloadLimits limits, out DetachedCanonicalSpatialSaveState canonical) =>
-            TryCanonicalizeCore(source, limits, false, out canonical) == CanonicalizationFailure.None;
-
         public static CanonicalSpatialSaveValidationResult Validate(DetachedCanonicalSpatialSaveState state,
             CanonicalSpatialSaveWorkloadLimits limits, bool requireCanonicalOrdering = false)
             => ValidateCore(state, limits, requireCanonicalOrdering, true,

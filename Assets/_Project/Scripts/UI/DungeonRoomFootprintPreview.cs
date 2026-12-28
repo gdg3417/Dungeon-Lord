@@ -14,7 +14,6 @@ namespace DungeonBuilder.M0
         private readonly HashSet<TileCoordinate> occupied;
         private readonly Sprite stone;
         private readonly int commonSpan;
-        public IReadOnlyList<TileCoordinate> Cells => cells;
         public Rect RenderedFootprintRect { get; private set; }
         public DungeonRoomFootprintPreview(TileCoordinate[] resolvedCells, int commonSpan, Sprite stone)
         {

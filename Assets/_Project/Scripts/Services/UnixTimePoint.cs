@@ -42,24 +42,6 @@ namespace DungeonBuilder.M0
         public bool Equals(UnixTimePoint other) => other != null && Seconds == other.Seconds && Fraction100ns == other.Fraction100ns;
         public override bool Equals(object obj) => Equals(obj as UnixTimePoint);
         public override int GetHashCode() => HashCode.Combine(Seconds, Fraction100ns);
-        public string ToCanonicalJson() => "{\"Seconds\":" + Seconds.ToString(CultureInfo.InvariantCulture) +
-            ",\"Fraction100ns\":" + Fraction100ns.ToString(CultureInfo.InvariantCulture) + "}";
-        public static bool TryParseCanonicalJson(string text, out UnixTimePoint result)
-        {
-            result = null;
-            const string prefix = "{\"Seconds\":";
-            const string separator = ",\"Fraction100ns\":";
-            if (text == null || !text.StartsWith(prefix, StringComparison.Ordinal) || !text.EndsWith("}", StringComparison.Ordinal)) return false;
-            int split = text.IndexOf(separator, prefix.Length, StringComparison.Ordinal);
-            if (split < 0 || !long.TryParse(text.Substring(prefix.Length, split - prefix.Length), NumberStyles.AllowLeadingSign,
-                CultureInfo.InvariantCulture, out long seconds) || !int.TryParse(text.Substring(split + separator.Length,
-                    text.Length - split - separator.Length - 1), NumberStyles.None, CultureInfo.InvariantCulture, out int fraction)) return false;
-            try {
-                var point = new UnixTimePoint(seconds, fraction);
-                if (point.ToCanonicalJson() != text) return false;
-                result = point; return true;
-            } catch (ArgumentOutOfRangeException) { return false; }
-        }
     }
 
     public interface IPreciseTimeSource : ITimeSource

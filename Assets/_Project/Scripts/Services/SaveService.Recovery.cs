@@ -164,7 +164,7 @@ namespace DungeonBuilder.M0
             IHistoricalRecoveryEvidence historicalEvidence = null)
         {
             if (!_canonicalConfigured || _canonicalSession != null || recoveryInputs != null || inputs == null || observationOwner == null != NativePlay ||
-                _limits == null || _production == null || _positionMigrationProfiles == null)
+                _limits == null || _production == null)
                 throw new ArgumentException(RecoveryEpisode.Invalid);
             var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, _production,
                 LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), _limits.Canonical, inputs.Occupancy,

@@ -12,7 +12,6 @@ namespace DungeonBuilder.M0
         internal static bool Enabled;
         internal static readonly long[] Calls = new long[Enum.GetValues(typeof(Area)).Length],
             Ticks = new long[Enum.GetValues(typeof(Area)).Length], Allocated = new long[Enum.GetValues(typeof(Area)).Length];
-        internal static void Reset() { Array.Clear(Calls, 0, Calls.Length); Array.Clear(Ticks, 0, Ticks.Length); Array.Clear(Allocated, 0, Allocated.Length); ResetDetailed(); }
         internal static Scope Measure(Area area) => new Scope(area);
 
         // Separate from the historical inclusive Area counters. Main-thread diagnostic
@@ -58,7 +57,6 @@ namespace DungeonBuilder.M0
         private static int nesting, sequence = -1;
         private static long prefixDepth = -1;
         private static Origin origin;
-        internal static int ActiveDepth => nesting;
         private static class Markers
         {
             internal static readonly ProfilerMarker[] Values = Create();

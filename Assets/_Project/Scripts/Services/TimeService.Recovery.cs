@@ -20,7 +20,6 @@ namespace DungeonBuilder.M0
         private UnixTimePoint recoveryConditionalPrefixEnd;
 
         internal bool RecoveryClockActive => recoveryClockActive;
-        internal bool RecoveryFailureLatched => recoveryFailureLatched;
         internal bool RecoveryForegroundObserved => ObservedForeground;
         internal RecoveryEntryObservation RetainedRecoveryEntry => retainedRecoveryEntry;
         internal long RecoveryOriginalEligible100ns { get; private set; }
@@ -345,13 +344,8 @@ namespace DungeonBuilder.M0
         }
 
 #if UNITY_EDITOR
-        // Clock-only deterministic tests supply explicit durability disposition;
-        // they never claim a file write or grant authority from a digest alone.
-        internal void CompleteRecoveryPublicationForClockTest(RecoveryPublicationObservation observation) => CompleteRecoveryPublication(observation);
         internal long RecoveryEligible100nsForClockTest => recoveryEligible100ns;
-        internal UnixTimePoint RecoveryDeferredForegroundWallForClockTest => recoveryDeferredForegroundWall;
         internal long RecoveryDeferredEligible100nsForClockTest => recoveryDeferredEligible100ns;
-        internal void CompleteOrdinaryPublicationForClockTest(TimeProvenance proven, LivingDungeonState owner) => CompleteOrdinaryPublication(proven, owner);
 #endif
     }
 }

@@ -38,10 +38,6 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
             (save.canonicalSpatialAuthority != null || save.spatialFloors != null);
 
         internal static bool TryPublishValidated(DetachedCompleteSaveValidationResult validation,
-            out SaveData save, out string reason)
-            => TryPublishValidated(validation, null, out save, out reason);
-
-        internal static bool TryPublishValidated(DetachedCompleteSaveValidationResult validation,
             ProductionSpatialContentSnapshot production, out SaveData save, out string reason)
         {
             save = null;

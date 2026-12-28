@@ -9,18 +9,13 @@ namespace DungeonBuilder.M0
         private readonly SimulationClock _clock;
         private SaveData _save;
         private bool _isPaused;
+
 #if UNITY_EDITOR
-        internal SaveData AttachedSaveForTests => _save;
         internal bool IsPausedForTests => _isPaused;
 #endif
 
         public event Action<long> OnTick;
         public bool IsPaused => _isPaused;
-
-        public TimeService(SimpleLogger logger, int tickSeconds, int detectClockSkewSeconds)
-            : this(logger, tickSeconds, detectClockSkewSeconds, new SystemTimeSource())
-        {
-        }
 
         public TimeService(SimpleLogger logger, int tickSeconds, int detectClockSkewSeconds, ITimeSource timeSource)
             : this(logger, tickSeconds, detectClockSkewSeconds, timeSource, null) { }

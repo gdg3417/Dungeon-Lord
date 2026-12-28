@@ -48,11 +48,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             DetachedCanonicalSaveSessionResult reopened = DetachedCanonicalSaveSession.Open(
                 first.Update.GetBytes(), fixture.Context, fixture.Profile);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
-            DetachedCanonicalSaveSessionResult second = reopened.Session.PrepareSpatialOnlyReplacement(fixture.State, StructuralInvestment.Zero(fixture.State));
+            DetachedCanonicalSpatialSaveState oneRoom = WithOneRoom(fixture);
+            DetachedCanonicalSaveSessionResult second = reopened.Session.PrepareSpatialOnlyReplacement(oneRoom, StructuralInvestment.Zero(oneRoom));
             Assert.That(second.IsSuccess, Is.True, second.Reason);
             AssertSpatialOnlyEvidence(second.Update.GetBytes());
             Assert.That(second.Update.State.Floors, Has.Length.EqualTo(1));
-            Assert.That(reopened.Session.PrepareSpatialOnlyReplacement(fixture.State, StructuralInvestment.Zero(fixture.State)).Update.GetBytes(),
+            Assert.That(reopened.Session.PrepareSpatialOnlyReplacement(oneRoom, StructuralInvestment.Zero(oneRoom)).Update.GetBytes(),
                 Is.EqualTo(second.Update.GetBytes()));
             Assert.That(opened.Session.GetCurrentBytes(), Is.EqualTo(fixture.Bytes));
         }
@@ -248,23 +249,28 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     "\"ProgressUnits\":0.5,\"CompletionPending\":false,\"RuleSourceIdUsed\":\"" + progressRule + "\"}," +
                     "\"lastOfflineSummary\":{\"RuleResolved\":true},"
                 : string.Empty;
-            string json = "{\"rootUnknown\":{\"lexical\":1.00,\"items\":[true,null,{\"s\":\"a \\\" b \\\\ c\"}]}," +
-                "\"schema\":\"save_root\",\"schemaVersion\":6,\"primary\":{" +
-                "\"dungeonLayout\":{\"Slots\":[]}," + legacy + nullable +
-                "\"unknownPrimary\":[1,{\"n\":1.00}]}}";
             Gd66DetachedSpatialMigrationTransactionTests.PreparedFixture prepared =
-                Gd66DetachedSpatialMigrationTransactionTests.PrepareEmptyFixture(6, false,
-                    Encoding.UTF8.GetBytes(json), profile.Raw, profile.Whole, profile.Canonical);
-            Assert.That(prepared.Result.IsSuccess, Is.True, prepared.Result.Reason);
-            byte[] bytes = prepared.Result.Attempt.Candidate.GetBytes();
-            Assert.That(PhaseFourTestSupport.Upgrade(bytes, profile.Canonical,
-                out bytes), Is.True);
+                Gd66DetachedSpatialMigrationTransactionTests.PrepareStart("\"dungeonLayout\":{\"Slots\":[]}," + legacy + nullable +
+                    "\"unknownPrimary\":[1,{\"n\":1.00}]",
+                    "\"rootUnknown\":{\"lexical\":1.00,\"items\":[true,null,{\"s\":\"a \\\" b \\\\ c\"}]}",
+                    profile.Whole, profile.Canonical);
+            byte[] bytes = PhaseFourTestSupport.SyntheticCurrent(prepared.FrozenSixteen, profile.Canonical);
             var context = PhaseFourTestSupport.CurrentContext(prepared.Compatibility,
                 prepared.Production, prepared.LegacyBytes, profile.Canonical);
             DetachedCompleteSaveValidationResult validated =
                 DetachedCompleteSaveContract.ParseValidateAndRoundTrip(bytes, context);
             Assert.That(validated.IsValid, Is.True, validated.Reason);
             return new Fixture(bytes, context, profile, validated.State);
+        }
+
+        private static DetachedCanonicalSpatialSaveState WithOneRoom(Fixture fixture)
+        {
+            DetachedCanonicalMutationResult built = DetachedCanonicalSpatialMutation.Prepare(fixture.State,
+                DetachedCanonicalMutationRequest.Place(MvpDungeonPlacementIds.RoomCategoryId, MvpDungeonPlacementIds.BasicRoomOptionId),
+                fixture.Context.Production, fixture.Context.Compatibility, fixture.Context.Configuration,
+                fixture.Profile.Canonical, null, null, null, null, null, fixture.Context.RoomContentOccupancy);
+            Assert.That(built.IsSuccess, Is.True, built.Reason);
+            return built.State;
         }
 
         private static DetachedCanonicalSpatialSaveState State(CanonicalSpatialAuthorityMarker authority,

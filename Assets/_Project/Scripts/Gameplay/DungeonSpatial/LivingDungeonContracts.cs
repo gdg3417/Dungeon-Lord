@@ -40,21 +40,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             MaximumCombatWork = maximumCombatWork;
         }
         internal RunCheckpointLimits Checkpoints => new RunCheckpointLimits(MaximumCheckpointBytes, MaximumPartyReplay, MaximumCombatWork);
-        public static LivingDungeonProfile ParseQualificationProfile(byte[] bytes, SpatialSerializedInputLimits limits,
-            RunLogicalTiming qualificationTiming = null, string qualificationPostureId = null,
-            SpatialSerializedInputLimits baseBudget = default)
-        {
-            var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
-            if (!ContractJson.TryParse(bytes, limits, issues, out var root, true) || !ContractJson.ValidateShape(root,
-                new[] { "FormatVersion", "ProfileId", "MaximumActive", "MaximumRetained", "MaximumCheckpointBytes",
-                    "MaximumPartyReplay", "MaximumTotalReplay", "MaximumBaseSaveBytes", "MaximumOwnerBytes" }, issues) ||
-                !ContractJson.Int(root.Fields[0].Value, out var version) || version != 1 ||
-                !ContractJson.String(root.Fields[1].Value, out var id)) throw new ArgumentException("living.profile.invalid");
-            var v = new int[7];
-            for (int i = 0; i < v.Length; i++)
-                if (!ContractJson.Int(root.Fields[i + 2].Value, out v[i])) throw new ArgumentException("living.profile.invalid");
-            return new LivingDungeonProfile(id, v[0], v[1], v[2], v[3], v[4], v[5], v[6], qualificationTiming, qualificationPostureId, baseBudget);
-        }
     }
 
     // No Unity serialization of these authorities. Only the strict complete-save reader/writer owns them.
@@ -65,7 +50,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal List<LivingDungeonParty> Parties = new List<LivingDungeonParty>();
         public bool IsDormant => Scheduler == null;
         public bool IsClosed => Scheduler == null || Scheduler.AcceptedThrough == Scheduler.ClosedThrough;
-        public int RetainedCount => Parties.Count;
         internal static LivingDungeonState Empty() => new LivingDungeonState();
     }
     internal sealed class LivingDungeonScheduler
