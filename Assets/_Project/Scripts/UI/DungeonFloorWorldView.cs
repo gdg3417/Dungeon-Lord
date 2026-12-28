@@ -110,6 +110,7 @@ namespace DungeonBuilder.M0
             child.layer = gameObject.layer;
             child.transform.SetParent(transform, false);
             child.GetComponent<TilemapRenderer>().sortingOrder = order;
+            if (policy.Visuals?.Plain != null) child.GetComponent<TilemapRenderer>().sharedMaterial = policy.Visuals.Plain;
             return child.GetComponent<Tilemap>();
         }
         private SpriteRenderer Entity(string name, int order)
@@ -117,6 +118,8 @@ namespace DungeonBuilder.M0
             var child = new GameObject(name, typeof(SpriteRenderer)); child.transform.SetParent(transform, false);
             child.layer = gameObject.layer;
             var renderer = child.GetComponent<SpriteRenderer>(); renderer.sprite = sprite; renderer.sortingOrder = order;
+            // The material that Unity gives by itself can show the picture of another one after a change.
+            if (policy.Visuals?.Plain != null) renderer.sharedMaterial = policy.Visuals.Plain;
             return renderer;
         }
         private Tile Tile(Color color, float size, Sprite art = null)
@@ -140,7 +143,7 @@ namespace DungeonBuilder.M0
             this.maximumGridTiles = maximumGridTiles;
             rooms.ClearAllTiles(); fixedStructures.ClearAllTiles(); corridors.ClearAllTiles(); grid.ClearAllTiles();
             ClearMoveGuidance(); GridTileCount = 0;
-            perimeter.ClearAllTiles(); surrounding.ClearAllTiles(); identities.Clear();
+            perimeter.ClearAllTiles(); surrounding.ClearAllTiles(); identities.Clear(); walls.Clear();
             roomPassages.Clear();
             replayOccupiedRegions.Clear(); replayLocationRegions.Clear();
             ClearPreview();
@@ -218,6 +221,7 @@ namespace DungeonBuilder.M0
                     if(!visible.Contains(new TileCoordinate(cell.X+1,cell.Y))) mask|=2;
                     if(!visible.Contains(new TileCoordinate(cell.X,cell.Y-1))) mask|=4;
                     if(!visible.Contains(new TileCoordinate(cell.X-1,cell.Y))) mask|=8;
+                    walls[cell]=mask;
                     if(mask!=0) perimeter.SetTile(new Vector3Int(cell.X,cell.Y,0),Tile(Color.white,1,art.Boundaries[mask]));
                 }
                 // Individual stone lips distinguish touching rooms. Only saved graph edges expose
@@ -228,6 +232,7 @@ namespace DungeonBuilder.M0
                     {
                         int mask = ExposedEdges(cell, room.Value);
                         if (roomPassages.TryGetValue((room.Key, cell), out int open)) mask &= ~open;
+                        walls[cell] = mask;
                         perimeter.SetTile(new Vector3Int(cell.X, cell.Y, 0), mask == 0 ? null : Tile(Color.white, 1, art.Boundaries[mask]));
                     }
                 RenderCorridorBoundaries(selected, catalog, art.Boundaries);
@@ -408,8 +413,11 @@ namespace DungeonBuilder.M0
                 }
             }
 
-            void SetWall(TileCoordinate cell, int mask) => perimeter.SetTile(new Vector3Int(cell.X, cell.Y, 0),
-                mask == 0 ? null : Tile(Color.white, 1, boundaries[mask]));
+            void SetWall(TileCoordinate cell, int mask)
+            {
+                walls[cell] = mask;
+                perimeter.SetTile(new Vector3Int(cell.X, cell.Y, 0), mask == 0 ? null : Tile(Color.white, 1, boundaries[mask]));
+            }
         }
 
         private Dictionary<(string, TileCoordinate), int> RoomPassages(SavedSpatialFloor floor, SpatialContentCatalog catalog)
@@ -961,7 +969,7 @@ namespace DungeonBuilder.M0
             bounds=Rect.MinMaxRect(cells.Min(t=>t.X),cells.Min(t=>t.Y),cells.Max(t=>t.X)+1,cells.Max(t=>t.Y)+1); return true;
         }
         private void OnDestroy()
-        { foreach (Tile tile in ownedTiles) Release(tile); Release(sprite); Release(anchorSprite); Release(anchorTexture); Release(placementGridSprite); Release(placementGridTexture); Release(replayAttackMaterial); Release(outlineMaterial); }
+        { foreach (Tile tile in ownedTiles) Release(tile); Release(sprite); Release(anchorSprite); Release(anchorTexture); Release(placementGridSprite); Release(placementGridTexture); Release(replayAttackMaterial); foreach (var outline in outlines.Values) Release(outline); }
         private static void Release(UnityEngine.Object value)
         { if (value == null) return; if (Application.isPlaying) Destroy(value); else DestroyImmediate(value); }
     }

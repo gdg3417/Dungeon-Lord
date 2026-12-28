@@ -1401,6 +1401,7 @@ namespace DungeonBuilder.M0.Tests
                 .Single(item => item.text.Contains(Name(MvpDungeonPlacementIds.ZombieOptionId)));
             startingMana = 100;
             yield return Boot();
+            Assert.That(Ui.Q<Button>("refillPreviewMana").text, Is.EqualTo(Message("ui.native.preview.refill_mana")), "It says what it does.");
             Click("refillPreviewMana");
             Assert.That(Field("nativeAction"), Is.Null, "There is no dungeon to refill yet.");
             yield return BuildFirstRoom();
@@ -1440,8 +1441,9 @@ namespace DungeonBuilder.M0.Tests
             yield return FinishedVisit();
         }
 
-        // On the real map, where Unity draws many pictures in one go: each looks exactly as it does without the others.
-        // An adventurer keeps its look for the whole visit, and also when the game was closed in the meantime.
+        // On the real map, where Unity draws many pictures in one go: every symbol and picture on the screen is the right one,
+        // after zooming in both directions, before, during and after a visit. Nobody stands on a wall. The preview program
+        // makes the same comparison with -pictureCheck. An adventurer keeps its look, also when the game was closed meanwhile.
         [UnityTest, Timeout(600000)]
         public IEnumerator PicturesOnTheMapAreTheirOwnAndAdventurersKeepTheirLook()
         {
@@ -1454,14 +1456,27 @@ namespace DungeonBuilder.M0.Tests
             yield return Place("lootCategory", MvpDungeonPlacementIds.BasicLootNodeOptionId, 15, 3);
             yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 9, 9);
             yield return Place("trapsCategory", MvpDungeonPlacementIds.ChillingSigilOptionId, 15, 15);
+            // As close to the upper wall as the rules allow.
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.SkeletonOptionId, 9, 18);
             yield return SaveDraft();
-            EveryPictureIsItsOwn();
+            EverySymbolAndPictureIsItsOwn();
+            NobodyStandsOnAWall();
+            // Trying another size changes the drawing at once, and nothing else.
+            foreach (int percent in new[] { 50, 60, 70, 100, 40 })
+            {
+                Assert.That(Ui.Q<Button>("previewFigureSize").text, Is.EqualTo(Message("ui.native.preview.figure_size", percent)));
+                Assert.That(controller.World.FigureScale, Is.EqualTo(percent / 100f).Within(.001f));
+                NobodyStandsOnAWall();
+                Click("previewFigureSize");
+            }
+            Assert.That(controller.World.FigureScale, Is.EqualTo(.5f));
 
             IEnumerable<DungeonFloorWorldView.Figure> Visitors() => controller.World.Figures.Where(figure => figure.ClassId != null);
             yield return Until(() => Visitors().Count() == 5, "a party of five", 240);
             var looks = new Dictionary<string, string>();
             string Look(DungeonFloorWorldView.Figure figure) => ((DungeonPresentationPolicy)Field("presentationPolicy")).Visuals.FindClass(figure.ClassId).LookOf(figure.Identity).Sprite.name;
             foreach (var visitor in Visitors()) looks.Add(visitor.Identity, Look(visitor));
+            EverySymbolAndPictureIsItsOwn();
             // Near, everything is there to read. Further away the levels go, and then the symbols stand for the pictures.
             int Seen(string name) => controller.World.GetComponentsInChildren<Transform>().Count(item => item.name == name);
             foreach (var (pixels, pictures, symbols, levels) in new[] { (120f, 5, 5, 5), (64f, 5, 5, 0), (30f, 0, 0, 0) })
@@ -1472,56 +1487,31 @@ namespace DungeonBuilder.M0.Tests
             yield return Boot(1);
             yield return Until(() => Visitors().Any(), "the same party after a restart");
             foreach (var visitor in Visitors()) Assert.That(Look(visitor), Is.EqualTo(looks[visitor.Identity]), visitor.Identity);
+            yield return Until(() => !Visitors().Any(), "the end of the visit", 400);
+            EverySymbolAndPictureIsItsOwn();
         }
 
-        private void EveryPictureIsItsOwn()
+        private void EverySymbolAndPictureIsItsOwn()
         {
-            const int width = 800, height = 800;
-            const float size = 2.4f;
-            var world = controller.World;
-            var camera = (Camera)Field("worldCamera");
-            var target = new RenderTexture(width, height, 24); var image = new Texture2D(width, height, TextureFormat.RGBA32, false);
-            var (rect, place, before, old) = (camera.rect, camera.transform.position, camera.orthographicSize, camera.targetTexture);
-            var room = SelectedFloor.Layout.Rooms[0].Anchor;
-            var middle = new Vector2(room.X + 2, room.Y + 2);
-            Color32[] Drawn()
-            {
-                camera.Render(); RenderTexture.active = target;
-                image.ReadPixels(new Rect(0, 0, width, height), 0, 0); RenderTexture.active = null;
-                return image.GetPixels32();
-            }
-            try
-            {
-                camera.targetTexture = target; camera.rect = new Rect(0, 0, 1, 1); camera.orthographicSize = size;
-                camera.transform.position = new Vector3(middle.x, middle.y, place.z);
-                // From far away, where all are markers, straight to the pictures, as when the player zooms in.
-                world.PresentScale(5, 1, Time.unscaledTime, Root.Save.trapApparatus);
-                Drawn();
-                world.PresentScale(height / (2 * size), 1, Time.unscaledTime, Root.Save.trapApparatus);
-                var figures = world.Figures.ToArray();
-                Assert.That(figures.Length, Is.EqualTo(5)); Assert.That(figures.Any(figure => figure.Marker), Is.False);
-                var together = Drawn();
-                foreach (var figure in figures)
+            foreach (var (pixels, symbols) in new[] { (20f, true), (100f, false), (20f, true), (100f, false) })
+                using (var check = controller.CheckPictures(pixels))
                 {
-                    foreach (var other in figures) other.View.enabled = other == figure;
-                    var alone = Drawn();
-                    var area = figure.View.bounds;
-                    int Pixel(float at, float center, int all) => Mathf.Clamp(Mathf.RoundToInt((at - center + size) * all / (2 * size)), 0, all);
-                    int different = 0;
-                    for (int y = Pixel(area.min.y, middle.y, height); y < Pixel(area.max.y, middle.y, height); y++)
-                        for (int x = Pixel(area.min.x, middle.x, width); x < Pixel(area.max.x, middle.x, width); x++)
-                        {
-                            Color32 a = alone[y * width + x], b = together[y * width + x];
-                            if (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) > 24) different++;
-                        }
-                    Assert.That(different, Is.LessThan(20), figure.Option + " is drawn as something else beside the others.");
+                    var result = check.Compare(symbols);
+                    Assert.That(result.Wrong, Is.Empty, string.Join("; ", result.Wrong));
+                    Assert.That(result.Compared, Is.GreaterThan(3));
                 }
-                foreach (var figure in figures) figure.View.enabled = true;
-            }
-            finally
+        }
+
+        private void NobodyStandsOnAWall()
+        {
+            controller.World.PresentScale(100, 1, Time.unscaledTime, Root.Save.trapApparatus);
+            var room = SelectedFloor.Layout.Rooms[0].Anchor;
+            var monsters = controller.World.Figures.Where(figure => figure.Category == CanonicalSpatialSaveContracts.MonsterCategoryId).ToArray();
+            Assert.That(monsters.Length, Is.EqualTo(2));
+            foreach (var figure in monsters)
             {
-                camera.targetTexture = old; camera.rect = rect; camera.transform.position = place; camera.orthographicSize = before;
-                UnityEngine.Object.Destroy(image); UnityEngine.Object.Destroy(target);
+                Assert.That(figure.Top, Is.LessThanOrEqualTo(room.Y + 4 - .149f), figure.Option);
+                Assert.That(figure.Middle.y - figure.Height / 2, Is.GreaterThanOrEqualTo(room.Y + .149f), figure.Option);
             }
         }
     }

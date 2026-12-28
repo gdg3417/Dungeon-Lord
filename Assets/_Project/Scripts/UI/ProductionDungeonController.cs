@@ -182,6 +182,9 @@ namespace DungeonBuilder.M0
             foreach (var label in ui.Query<Label>().ToList())
                 if (!string.IsNullOrEmpty(label.tooltip)) { label.text = Text(label.tooltip); label.tooltip = label.text; }
             foreach (var button in ui.Query<Button>().ToList()) { button.text = Text(button.tooltip); button.tooltip = button.text; }
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+            if (IsNative) AddPreviewTools(); // After the line above, which gives every button of the screen its own text.
+#endif
             foreach(var scroll in ui.Query<ScrollView>().ToList())
             { scroll.verticalScrollerVisibility=ScrollerVisibility.Hidden; scroll.horizontalScrollerVisibility=ScrollerVisibility.Hidden; }
             foreach (var strip in new[] { ui.Q("constructionOptions").GetFirstAncestorOfType<ScrollView>(),

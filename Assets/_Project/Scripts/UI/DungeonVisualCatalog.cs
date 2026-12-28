@@ -56,8 +56,12 @@ namespace DungeonBuilder.M0
         public Sprite DoorwayThreshold, CorridorThreshold;
         public Sprite MonsterFallback, TrapFallback, LootFallback, ClassFallback;
         public Sprite MonsterMarker, TrapMarker, UsedTrapMarker, LootMarker;
-        public Sprite DefeatedMark, BlockedMark, UsedMark;
+        public Sprite DefeatedMark, BlockedMark, UsedMark, ArrowMark, TargetMark;
         public Shader Outline;
+        // For every picture without an outline.
+        public Material Plain;
+        // How large monsters and adventurers are drawn, compared with their height in feet: a map is seen from above.
+        public float FigureScale = 1;
         public DungeonContentVisual[] Contents = Array.Empty<DungeonContentVisual>();
         public DungeonClassVisual[] Classes = Array.Empty<DungeonClassVisual>();
         public DungeonContentVisual Find(string category, string option)
@@ -80,6 +84,6 @@ namespace DungeonBuilder.M0
             Entrance != null && Terminal != null && Selection != null && Invalid != null && Grid != null && Anchor != null && DoorwayThreshold != null && CorridorThreshold != null &&
             MonsterFallback != null && TrapFallback != null && LootFallback != null && ClassFallback != null &&
             MonsterMarker != null && TrapMarker != null && UsedTrapMarker != null && LootMarker != null &&
-            DefeatedMark != null && BlockedMark != null && UsedMark != null;
+            DefeatedMark != null && BlockedMark != null && UsedMark != null && ArrowMark != null && TargetMark != null && Plain != null && FigureScale > 0 && FigureScale <= 1;
     }
 }

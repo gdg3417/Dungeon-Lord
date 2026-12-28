@@ -6,18 +6,20 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0
 {
-    // What happens in a visit, while it happens: a line for an attack, a number for the damage, a shield for a blow that did
+    // What happens in a visit, while it happens: an arrow from the attacker to
+    // the target, both marked for a moment, a number for the damage, a shield for a blow that did
     // nothing, and the triggered picture of a trap. All of it is gone after a moment, and nothing in play knows of it.
     public sealed partial class DungeonFloorWorldView
     {
         private sealed class LiveEffect
         {
-            internal SpriteRenderer Line, Shield;
+            internal SpriteRenderer Edge, Line, Head, Target, Shield;
+            internal FineDetachedForeground.Sight Sight;
             internal TextMesh Number, Shadow;
-            internal Vector2 From, To, Above;
+            internal Vector2 Above;
             internal float Born;
             internal bool Active, Attack, Blow, Monster;
-            internal int Damage;
+            internal int Damage, Beside;
         }
 
         private readonly List<LiveEffect> liveEffects = new List<LiveEffect>();
@@ -53,14 +55,21 @@ namespace DungeonBuilder.M0
             effect.Active = true; effect.Born = liveNow + order * policy.LiveStaggerSeconds;
             effect.Attack = sight.Source.Id != null; effect.Blow = sight.Damage > 0; effect.Damage = sight.Damage;
             effect.Monster = effect.Attack && !sight.Source.Adventurer;
-            effect.To = MiddleOf(sight.Target);
-            // The number stands over the target, where no symbol and no health bar covers it.
-            effect.Above = new Vector2(effect.To.x, FigureOf(sight.Target)?.Top ?? effect.To.y);
-            effect.From = effect.Attack ? MiddleOf(sight.Source) : effect.To;
+            effect.Sight = sight;
+            effect.Above = MiddleOf(sight.Target);
+            // Several numbers over one target stand beside each other: middle, right, left.
+            int beside = 0;
+            foreach (var item in liveEffects) if (item != effect && item.Active && item.Sight.Target.Id == sight.Target.Id) beside++;
+            effect.Beside = beside % 3 == 2 ? -1 : beside % 3;
         }
 
-        private Figure FigureOf(FineMotion.ActorDefinition body) =>
-            fineBodies.TryGetValue(body.Id, out var view) && figures.TryGetValue(view, out var figure) ? figure : null;
+        // Also of somebody who has just been defeated.
+        private Figure FigureOf(FineMotion.ActorDefinition body)
+        {
+            foreach (var figure in figures.Values)
+                if (figure.Identity == body.Id && figure.View != null && figure.View.gameObject.activeInHierarchy) return figure;
+            return null;
+        }
         private Vector2 MiddleOf(FineMotion.ActorDefinition body) => FigureOf(body)?.Middle ?? Bounding(body).center;
 
         private void ClearLive()
@@ -69,9 +78,64 @@ namespace DungeonBuilder.M0
             triggeredUntil.Clear();
         }
 
+        // Who attacks at this moment.
+        private void CollectActing()
+        {
+            acting.Clear();
+            foreach (var effect in liveEffects)
+                if (effect.Active && effect.Attack && liveNow >= effect.Born && liveNow - effect.Born < policy.LiveAttackSeconds) acting.Add(effect.Sight.Source.Id);
+        }
+
+        private static void ShowArrow(LiveEffect effect, bool shown)
+        {
+            if (effect.Line == null) return;
+            foreach (var part in new[] { effect.Edge, effect.Line, effect.Head, effect.Target }) part.gameObject.SetActive(shown);
+        }
+
+        // Over the figures, from the attacker to the target. It follows both when they move.
+        private void PlaceArrow(LiveEffect effect, float age, float unit)
+        {
+            if (effect.Line == null)
+            {
+                effect.Edge = Entity("LiveAttackEdge", 12); effect.Line = Entity("LiveAttack", 13); effect.Head = Entity("LiveAttackHead", 14);
+                effect.Target = Entity("LiveTarget", 11);
+                if (policy.Visuals != null) { effect.Head.sprite = policy.Visuals.ArrowMark; effect.Target.sprite = policy.Visuals.TargetMark; }
+            }
+            ShowArrow(effect, true);
+            Figure source = FigureOf(effect.Sight.Source), target = FigureOf(effect.Sight.Target);
+            Vector2 from = MiddleOf(effect.Sight.Source), to = MiddleOf(effect.Sight.Target), way = to - from;
+            float length = way.magnitude, head = policy.LiveArrowPixels * textScale * unit;
+            var ahead = length > .001f ? way / length : Vector2.right;
+            // From the edge of the one to the edge of the other. When they stand very close, still long enough to see the direction.
+            from += ahead * Mathf.Min(length * .3f, (source?.Width ?? 0) * .4f); to -= ahead * Mathf.Min(length * .3f, (target?.Width ?? 0) * .3f);
+            float least = policy.LiveArrowMinimumPixels * textScale * unit;
+            if ((to - from).magnitude < least) { var middle = (from + to) / 2; from = middle - ahead * least / 2; to = middle + ahead * least / 2; }
+            float fade = Mathf.Clamp01((policy.LiveAttackSeconds - age) / (policy.LiveAttackSeconds * .25f));
+            var color = Faded(effect.Monster ? policy.LiveMonsterAttackColor : policy.LiveAdventurerAttackColor, fade);
+            var tip = Vector2.Lerp(from, to, Mathf.Max(least * .6f / (to - from).magnitude, Mathf.Clamp01(age / (policy.LiveAttackSeconds * .2f))));
+            var end = tip - ahead * head * .7f;
+            var turn = Quaternion.Euler(0, 0, Mathf.Atan2(ahead.y, ahead.x) * Mathf.Rad2Deg);
+            Stretch(effect.Edge, (policy.LiveAttackPixels + 3) * unit, Faded(Color.black, fade * .8f));
+            Stretch(effect.Line, policy.LiveAttackPixels * unit, color);
+            effect.Head.transform.localPosition = tip - ahead * head * .5f; effect.Head.transform.localRotation = turn;
+            effect.Head.transform.localScale = Vector3.one * head; effect.Head.color = color;
+            float size = Mathf.Max(target == null ? .5f : Mathf.Max(target.Width, target.Height), 0) + policy.LiveTargetPixels * textScale * unit;
+            effect.Target.transform.localPosition = MiddleOf(effect.Sight.Target); effect.Target.transform.localScale = Vector3.one * size; effect.Target.color = color;
+            // Several attackers on one target: one mark is enough, the newest.
+            foreach (var other in liveEffects)
+                if (other != effect && other.Active && other.Attack && other.Sight.Target.Id == effect.Sight.Target.Id && liveNow >= other.Born &&
+                    (other.Born > effect.Born || other.Born == effect.Born && other.Sight.Number > effect.Sight.Number)) effect.Target.gameObject.SetActive(false);
+
+            void Stretch(SpriteRenderer part, float wide, Color tint)
+            {
+                part.transform.localPosition = (from + end) / 2; part.transform.localRotation = turn;
+                part.transform.localScale = new Vector3(Mathf.Max(0, Vector2.Dot(end - from, ahead)), wide, 1); part.color = tint;
+            }
+        }
+
         private static void Hide(LiveEffect effect)
         {
-            if (effect.Line != null) effect.Line.gameObject.SetActive(false);
+            ShowArrow(effect, false);
             if (effect.Shield != null) effect.Shield.gameObject.SetActive(false);
             if (effect.Number != null) { effect.Number.gameObject.SetActive(false); effect.Shadow.gameObject.SetActive(false); }
         }
@@ -87,26 +151,16 @@ namespace DungeonBuilder.M0
                 if (age < 0) { Hide(effect); continue; }
                 if (age >= Mathf.Max(policy.LiveAttackSeconds, policy.LiveDamageSeconds)) { effect.Active = false; Hide(effect); continue; }
 
-                bool line = effect.Attack && age < policy.LiveAttackSeconds;
-                if (line && effect.Line == null) effect.Line = Entity("LiveAttack", 9);
-                if (effect.Line != null) effect.Line.gameObject.SetActive(line);
-                if (line)
-                {
-                    var way = effect.To - effect.From;
-                    // The line runs to its target first, so that the player sees who attacks whom.
-                    float reach = Mathf.Clamp01(age / (policy.LiveAttackSeconds * .35f));
-                    effect.Line.color = Faded(effect.Monster ? policy.LiveMonsterAttackColor : policy.LiveAdventurerAttackColor, 1 - age / policy.LiveAttackSeconds * .7f);
-                    effect.Line.transform.localPosition = effect.From + way * reach * .5f;
-                    effect.Line.transform.localRotation = Quaternion.Euler(0, 0, Mathf.Atan2(way.y, way.x) * Mathf.Rad2Deg);
-                    effect.Line.transform.localScale = new Vector3(way.magnitude * reach, policy.LiveAttackPixels * unit, 1);
-                }
+                if (effect.Attack && age < policy.LiveAttackSeconds) PlaceArrow(effect, age, unit); else ShowArrow(effect, false);
 
                 float progress = age / policy.LiveDamageSeconds;
                 bool sign = progress < 1;
-                var at = effect.Above + new Vector2(0, ((policy.LiveDamagePixels * .5f + policy.LiveHealthPixels + policy.LiveClassPixels * .5f) * textScale + policy.LiveDamageRisePixels * progress) * unit);
+                // Over the head of the target, where no symbol and no health bar covers it, also when the target walks on.
+                if (FigureOf(effect.Sight.Target) is Figure hit) effect.Above = new Vector2(hit.Middle.x, hit.Top);
+                var at = effect.Above + new Vector2(effect.Beside * policy.LiveDamagePixels * .65f * textScale * unit, ((policy.LiveDamagePixels * .5f + policy.LiveHealthPixels + policy.LiveClassPixels * .5f) * textScale + policy.LiveDamageRisePixels * progress) * unit);
                 if (effect.Blow)
                 {
-                    if (effect.Number == null) { effect.Shadow = Label("LiveDamageShadow", 10); effect.Number = Label("LiveDamage", 11); }
+                    if (effect.Number == null) { effect.Shadow = Label("LiveDamageShadow", 15); effect.Number = Label("LiveDamage", 16); }
                     if (effect.Shield != null) effect.Shield.gameObject.SetActive(false);
                     effect.Number.gameObject.SetActive(sign); effect.Shadow.gameObject.SetActive(sign);
                     string text = effect.Damage.ToString(CultureInfo.InvariantCulture);
@@ -116,7 +170,7 @@ namespace DungeonBuilder.M0
                 }
                 else if (policy.Visuals != null)
                 {
-                    if (effect.Shield == null) effect.Shield = Entity("LiveBlocked", 10);
+                    if (effect.Shield == null) effect.Shield = Entity("LiveBlocked", 15);
                     if (effect.Number != null) { effect.Number.gameObject.SetActive(false); effect.Shadow.gameObject.SetActive(false); }
                     effect.Shield.gameObject.SetActive(sign);
                     effect.Shield.sprite = policy.Visuals.BlockedMark;

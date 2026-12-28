@@ -52,8 +52,10 @@ Shader "Dungeon Lord/Picture Outline"
                 UNITY_SETUP_INSTANCE_ID(input);
                 SetUpSpriteInstanceProperties();
                 Varyings o;
-                o.positionCS = TransformObjectToHClip(UnityFlipSprite(input.positionOS, unity_SpriteProps.xy));
-                o.uv = input.uv;
+                // A little larger than the picture, so that a wide line has room around it. The added part is empty.
+                float3 position = float3(input.positionOS.xy * 1.4, input.positionOS.z);
+                o.positionCS = TransformObjectToHClip(UnityFlipSprite(position, unity_SpriteProps.xy));
+                o.uv = (input.uv - 0.5) * 1.4 + 0.5;
                 o.color = input.color * _Color * unity_SpriteColor;
                 return o;
             }

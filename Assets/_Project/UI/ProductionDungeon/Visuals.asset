@@ -71,7 +71,11 @@ MonoBehaviour:
   DefeatedMark: {fileID: 21300000, guid: a93767ba4679f944598fce82118a967b, type: 3}
   BlockedMark: {fileID: 21300000, guid: daa6dbf7faf93df4fba1274944dfe5f4, type: 3}
   UsedMark: {fileID: 21300000, guid: 1f4011e549e252d4d92895360285e45b, type: 3}
+  ArrowMark: {fileID: 21300000, guid: 3b7b99bab0a3c3b4da6d83390510ae08, type: 3}
+  TargetMark: {fileID: 21300000, guid: 8105303f19c2cf4409c753a899d6e6d3, type: 3}
   Outline: {fileID: 4800000, guid: f3acb71bb7a401942b62d53f4d9db13f, type: 3}
+  Plain: {fileID: 2100000, guid: 9dfc825aed78fcd4ba02077103263b40, type: 2}
+  FigureScale: 0.5
   Contents:
   - CategoryId: placement.category.monster
     OptionId: placement.option.monster.goblin
@@ -139,7 +143,7 @@ MonoBehaviour:
   Classes:
   - ClassId: adventurer.class.warrior
     Sprite: {fileID: 21300000, guid: 9540b3ba42e30c14d98f9c1dbcd6603f, type: 3}
-    HeightFeet: 2.6
+    HeightFeet: 2
     Looks:
     - Sprite: {fileID: 21300000, guid: f2b4b84ecb2e298409c00d349ece5e3d, type: 3}
       HeightFeet: 6
@@ -151,7 +155,7 @@ MonoBehaviour:
       Padding: 24
   - ClassId: adventurer.class.cleric
     Sprite: {fileID: 21300000, guid: 5694528be5fd69643989d80e6f9a769d, type: 3}
-    HeightFeet: 2.6
+    HeightFeet: 2
     Looks:
     - Sprite: {fileID: 21300000, guid: 6876d4416bf31ae4980e520eb552cb06, type: 3}
       HeightFeet: 6
@@ -163,7 +167,7 @@ MonoBehaviour:
       Padding: 24
   - ClassId: adventurer.class.rogue
     Sprite: {fileID: 21300000, guid: 0a5571b9ab909974687b404f4dd29f37, type: 3}
-    HeightFeet: 2.6
+    HeightFeet: 2
     Looks:
     - Sprite: {fileID: 21300000, guid: d2516bd04c1f51e4983d3a02dcb7d84b, type: 3}
       HeightFeet: 6
@@ -175,7 +179,7 @@ MonoBehaviour:
       Padding: 24
   - ClassId: adventurer.class.ranger
     Sprite: {fileID: 21300000, guid: e71b75bd75ea80540bcb5fae5410d858, type: 3}
-    HeightFeet: 2.6
+    HeightFeet: 2
     Looks:
     - Sprite: {fileID: 21300000, guid: 1609395e9bb396c4184628bc9ea2125e, type: 3}
       HeightFeet: 6
@@ -187,7 +191,7 @@ MonoBehaviour:
       Padding: 24
   - ClassId: adventurer.class.mage
     Sprite: {fileID: 21300000, guid: 9486afd93c49b71459f580182cc47dc1, type: 3}
-    HeightFeet: 2.6
+    HeightFeet: 2
     Looks:
     - Sprite: {fileID: 21300000, guid: f71aacd6bf1f5bb408c6a7cb7f8d92c9, type: 3}
       HeightFeet: 6
