@@ -208,10 +208,10 @@ namespace DungeonBuilder.M0
         private void RetryNative() { root.RetryNativePlay(); Present(); }
 
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
-        /// <summary>The whole floor as it looks when a tile has this many pixels, to compare what the screen shows.</summary>
-        internal DungeonPictureCheck CheckPictures(float pixelsPerTile)
+        /// <summary>The whole floor with its symbols or with its pictures, to compare what the screen shows.</summary>
+        internal DungeonPictureCheck CheckPictures(float pixelsPerTile, bool symbols)
         {
-            world.PresentScale(pixelsPerTile, 1, Time.unscaledTime, root.Save.trapApparatus);
+            world.PresentScale(pixelsPerTile, 1, Time.unscaledTime, root.Save.trapApparatus, symbols ? 1 : float.PositiveInfinity);
             var area = world.Bounds;
             return new DungeonPictureCheck(world, presentationPolicy, worldCamera, new Rect(area.x - 1, area.y - 1, area.width + 2, area.height + 2));
         }
@@ -220,6 +220,8 @@ namespace DungeonBuilder.M0
         // At the right edge of the map, so that they take no room from the buttons of the game.
         private void AddPreviewTools()
         {
+            // The normal game in the Editor has no preview settings and no such buttons.
+            if (root.PreviewFigureScales is not float[] sizes) return;
             var tools = new VisualElement { name = "previewTools", pickingMode = PickingMode.Ignore };
             tools.style.position = Position.Absolute; tools.style.right = 4; tools.style.top = 4; tools.style.alignItems = Align.FlexEnd;
             var refill = new Button { name = "refillPreviewMana", text = Text("ui.native.preview.refill_mana") };
@@ -228,7 +230,6 @@ namespace DungeonBuilder.M0
                 if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
             };
             tools.Add(refill);
-            var sizes = root.PreviewFigureScales;
             var size = new Button { name = "previewFigureSize" };
             void ShowSize() => size.text = Format("ui.native.preview.figure_size", Mathf.RoundToInt(world.FigureScale * 100));
             size.clicked += () =>

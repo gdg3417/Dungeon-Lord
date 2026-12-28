@@ -20,7 +20,7 @@ namespace DungeonBuilder.M0
             internal readonly List<string> Wrong = new List<string>();
         }
 
-        private const float PixelsPerTile = 96;
+        private const float PixelsPerTile = 192;
         private readonly DungeonFloorWorldView world;
         private readonly DungeonVisualCatalog art;
         private readonly DungeonPresentationPolicy policy;

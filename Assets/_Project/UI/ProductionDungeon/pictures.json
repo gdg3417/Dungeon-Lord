@@ -1,32 +1,31 @@
 {
-  "Comment": "Sizes of the pictures only. The rules never read this file. FigureScale is how large all monsters and adventurers are drawn, compared with their HeightFeet: a map is seen from above, and a figure must not cover more than its body. HeightFeet is the height of a figure; 0 means that the picture fills the space of the item. FootX is where the feet stand, as a part of the drawn width. Padding is the empty border in pixels. A class has a symbol and, if there are any, looks. A look never changes anything else, and each adventurer keeps the same one.",
-  "FigureScale": 0.5,
+  "Comment": "Sizes of the pictures only. The rules never read this file. A picture always fits into the space of its item, in width and in height, with true proportions. The space comes from the rules. Size is how large it is drawn, compared with the largest picture that fits: 1 fills the space, and nothing is above 1. FootX is where the feet stand, as a part of the drawn width. Padding is the empty border in pixels. A class has a symbol and, if there are any, looks. A look never changes anything else, and each adventurer keeps the same one.",
   "Pictures": [
-    { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.goblin", "Picture": "goblin", "Triggered": "", "HeightFeet": 4.2, "FootX": 0.471, "Padding": 24 },
-    { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.skeleton", "Picture": "skeleton", "Triggered": "", "HeightFeet": 5.5, "FootX": 0.505, "Padding": 24 },
-    { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.zombie", "Picture": "zombie", "Triggered": "", "HeightFeet": 5.3, "FootX": 0.467, "Padding": 24 },
-    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.spike", "Picture": "spike", "Triggered": "spike-triggered", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
-    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.snare", "Picture": "snare", "Triggered": "snare-triggered", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
-    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.chilling_sigil", "Picture": "chilling-sigil", "Triggered": "chilling-sigil-triggered", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
-    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.basic", "Picture": "basic-loot", "Triggered": "", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
-    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.hidden_cache", "Picture": "hidden-cache", "Triggered": "", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
-    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.glittering_hoard", "Picture": "glittering-hoard", "Triggered": "", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 }
+    { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.goblin", "Picture": "goblin", "Triggered": "", "Size": 0.76, "FootX": 0.471, "Padding": 24 },
+    { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.skeleton", "Picture": "skeleton", "Triggered": "", "Size": 1, "FootX": 0.505, "Padding": 24 },
+    { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.zombie", "Picture": "zombie", "Triggered": "", "Size": 1, "FootX": 0.467, "Padding": 24 },
+    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.spike", "Picture": "spike", "Triggered": "spike-triggered", "Size": 1, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.snare", "Picture": "snare", "Triggered": "snare-triggered", "Size": 1, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.chilling_sigil", "Picture": "chilling-sigil", "Triggered": "chilling-sigil-triggered", "Size": 1, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.basic", "Picture": "basic-loot", "Triggered": "", "Size": 1, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.hidden_cache", "Picture": "hidden-cache", "Triggered": "", "Size": 1, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.glittering_hoard", "Picture": "glittering-hoard", "Triggered": "", "Size": 1, "FootX": 0.5, "Padding": 16 }
   ],
   "Classes": [
-    { "ClassId": "adventurer.class.warrior", "Picture": "class-warrior", "HeightFeet": 2, "Looks": [
-      { "Picture": "adventurer-warrior-female", "HeightFeet": 6, "FootX": 0.595, "Padding": 24 },
-      { "Picture": "adventurer-warrior-male", "HeightFeet": 6, "FootX": 0.593, "Padding": 24 } ] },
-    { "ClassId": "adventurer.class.cleric", "Picture": "class-cleric", "HeightFeet": 2, "Looks": [
-      { "Picture": "adventurer-cleric-female", "HeightFeet": 6, "FootX": 0.547, "Padding": 24 },
-      { "Picture": "adventurer-cleric-male", "HeightFeet": 6, "FootX": 0.527, "Padding": 24 } ] },
-    { "ClassId": "adventurer.class.rogue", "Picture": "class-rogue", "HeightFeet": 2, "Looks": [
-      { "Picture": "adventurer-rogue-female", "HeightFeet": 6, "FootX": 0.490, "Padding": 24 },
-      { "Picture": "adventurer-rogue-male", "HeightFeet": 6, "FootX": 0.505, "Padding": 24 } ] },
-    { "ClassId": "adventurer.class.ranger", "Picture": "class-ranger", "HeightFeet": 2, "Looks": [
-      { "Picture": "adventurer-ranger-female", "HeightFeet": 6, "FootX": 0.436, "Padding": 24 },
-      { "Picture": "adventurer-ranger-male", "HeightFeet": 6, "FootX": 0.446, "Padding": 24 } ] },
-    { "ClassId": "adventurer.class.mage", "Picture": "class-mage", "HeightFeet": 2, "Looks": [
-      { "Picture": "adventurer-mage-female", "HeightFeet": 6, "FootX": 0.486, "Padding": 24 },
-      { "Picture": "adventurer-mage-male", "HeightFeet": 6, "FootX": 0.521, "Padding": 24 } ] }
+    { "ClassId": "adventurer.class.warrior", "Picture": "class-warrior", "Looks": [
+      { "Picture": "adventurer-warrior-female", "Size": 1, "FootX": 0.595, "Padding": 24 },
+      { "Picture": "adventurer-warrior-male", "Size": 1, "FootX": 0.593, "Padding": 24 } ] },
+    { "ClassId": "adventurer.class.cleric", "Picture": "class-cleric", "Looks": [
+      { "Picture": "adventurer-cleric-female", "Size": 1, "FootX": 0.547, "Padding": 24 },
+      { "Picture": "adventurer-cleric-male", "Size": 1, "FootX": 0.527, "Padding": 24 } ] },
+    { "ClassId": "adventurer.class.rogue", "Picture": "class-rogue", "Looks": [
+      { "Picture": "adventurer-rogue-female", "Size": 1, "FootX": 0.490, "Padding": 24 },
+      { "Picture": "adventurer-rogue-male", "Size": 1, "FootX": 0.505, "Padding": 24 } ] },
+    { "ClassId": "adventurer.class.ranger", "Picture": "class-ranger", "Looks": [
+      { "Picture": "adventurer-ranger-female", "Size": 1, "FootX": 0.436, "Padding": 24 },
+      { "Picture": "adventurer-ranger-male", "Size": 1, "FootX": 0.446, "Padding": 24 } ] },
+    { "ClassId": "adventurer.class.mage", "Picture": "class-mage", "Looks": [
+      { "Picture": "adventurer-mage-female", "Size": 1, "FootX": 0.486, "Padding": 24 },
+      { "Picture": "adventurer-mage-male", "Size": 1, "FootX": 0.521, "Padding": 24 } ] }
   ]
 }

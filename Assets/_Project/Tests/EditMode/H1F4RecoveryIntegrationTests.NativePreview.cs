@@ -283,7 +283,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(NativePreviewSettings.Load(new TextAsset(valid)), Is.Not.Null);
             foreach (var (from, to) in new[] { ("\"SpeedCheck\"", "\"Other\""), ("\"preview_speed_check.json\"", "\"preview_save.json\""),
                 ("\"CrashCheck\"", "\"Other\""), ("\"preview_crash_check.json\"", "\"preview_save.json\""),
-                ("\"PictureCheck\"", "\"Other\""), ("\"preview_picture_check.json\"", "\"preview_save.json\""), ("\"FigureScales\": [ 0.4", "\"FigureScales\": [ 0"),
+                ("\"PictureCheck\"", "\"Other\""), ("\"preview_picture_check.json\"", "\"preview_save.json\""), ("\"FigureScales\": [ 1.0", "\"FigureScales\": [ 0.9"), ("1.2 ]", "2.1 ]"),
                 ("\"Seconds\": 90", "\"Seconds\": 0"),
                 ("\"placement.option.monster.goblin\"", "\"\"") })
             {

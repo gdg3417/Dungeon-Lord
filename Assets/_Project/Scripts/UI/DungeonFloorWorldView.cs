@@ -143,7 +143,7 @@ namespace DungeonBuilder.M0
             this.maximumGridTiles = maximumGridTiles;
             rooms.ClearAllTiles(); fixedStructures.ClearAllTiles(); corridors.ClearAllTiles(); grid.ClearAllTiles();
             ClearMoveGuidance(); GridTileCount = 0;
-            perimeter.ClearAllTiles(); surrounding.ClearAllTiles(); identities.Clear(); walls.Clear();
+            perimeter.ClearAllTiles(); surrounding.ClearAllTiles(); identities.Clear();
             roomPassages.Clear();
             replayOccupiedRegions.Clear(); replayLocationRegions.Clear();
             ClearPreview();
@@ -221,7 +221,6 @@ namespace DungeonBuilder.M0
                     if(!visible.Contains(new TileCoordinate(cell.X+1,cell.Y))) mask|=2;
                     if(!visible.Contains(new TileCoordinate(cell.X,cell.Y-1))) mask|=4;
                     if(!visible.Contains(new TileCoordinate(cell.X-1,cell.Y))) mask|=8;
-                    walls[cell]=mask;
                     if(mask!=0) perimeter.SetTile(new Vector3Int(cell.X,cell.Y,0),Tile(Color.white,1,art.Boundaries[mask]));
                 }
                 // Individual stone lips distinguish touching rooms. Only saved graph edges expose
@@ -232,7 +231,6 @@ namespace DungeonBuilder.M0
                     {
                         int mask = ExposedEdges(cell, room.Value);
                         if (roomPassages.TryGetValue((room.Key, cell), out int open)) mask &= ~open;
-                        walls[cell] = mask;
                         perimeter.SetTile(new Vector3Int(cell.X, cell.Y, 0), mask == 0 ? null : Tile(Color.white, 1, art.Boundaries[mask]));
                     }
                 RenderCorridorBoundaries(selected, catalog, art.Boundaries);
@@ -277,11 +275,7 @@ namespace DungeonBuilder.M0
             if (footprints == null) return;
             for (int i = 0; i < identities.Count; i++)
                 if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
-                {
-                    var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
-                    ShowItem(pool[i], identities[i].AssignmentId, identities[i].CategoryId, identities[i].OptionId, cells,
-                        Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
-                }
+                    ShowItem(pool[i], identities[i].AssignmentId, identities[i].CategoryId, identities[i].OptionId, cells);
             PlaceMonsterHealth();
         }
 
@@ -299,9 +293,7 @@ namespace DungeonBuilder.M0
                 bool walks = walkers != null && walkers.TryGetValue(id, out cells);
                 if (!walks && (fineWalkers == null || !fineWalkers.ContainsKey(id))) continue;
                 if (!fineContentFootprints.TryGetValue(id, out var post)) continue;
-                var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
-                ShowItem(pool[i], id, identities[i].CategoryId, identities[i].OptionId, walks ? cells : post,
-                    Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+                ShowItem(pool[i], id, identities[i].CategoryId, identities[i].OptionId, walks ? cells : post);
             }
             fineWalkers = walkers;
             PlaceMonsterHealth();
@@ -348,7 +340,7 @@ namespace DungeonBuilder.M0
                 if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment.AssignmentId, out var cells))
                 {
                     trapState = state;
-                    ShowItem(view, assignment.AssignmentId, assignment.CategoryId, assignment.OptionId, cells, new[] { assignment.Tile });
+                    ShowItem(view, assignment.AssignmentId, assignment.CategoryId, assignment.OptionId, cells);
                     continue;
                 }
                 view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
@@ -415,7 +407,6 @@ namespace DungeonBuilder.M0
 
             void SetWall(TileCoordinate cell, int mask)
             {
-                walls[cell] = mask;
                 perimeter.SetTile(new Vector3Int(cell.X, cell.Y, 0), mask == 0 ? null : Tile(Color.white, 1, boundaries[mask]));
             }
         }

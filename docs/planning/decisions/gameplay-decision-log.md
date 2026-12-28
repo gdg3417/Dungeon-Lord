@@ -193,6 +193,17 @@ The owner approved the [plan](../milestone-3-monsterology-plan-2026-12-28.md) wi
 8. **Model.** If Opus 5.6 is not available, the work pauses and the owner is asked. No automatic change of model.
 9. **Order.** Three pull requests: A with step 1, B with steps 2 and 3, C with step 4. The owner tries each preview before the independent review, for fun and clarity. The trial does not replace the review.
 
+### 2026-12-28 Decisions after the two trials of step 1
+
+The owner tried the preview of step 1 twice before the review. The first trial showed that the figures were too large to see who attacks whom, and that some symbols were wrong. In the second trial the attacks were clear and the doorways were fine. The decisions after it:
+
+1. **A picture fits into the space of its item.** Every picture on the map (monsters, adventurers, traps and loot) fits completely inside the space that its item takes up, in width and in height, with true proportions. A body of 2 by 2 feet gets a picture of at most 2 by 2 feet, a chest of 3 by 2 feet at most 3 by 2 feet, a later giant of 5 by 5 feet at most 5 by 5 feet. The space is read from the data of the rules, so a changed body changes the picture. Outline, health bar, symbol, level and numbers may go beyond it.
+2. **The rule is a maximum.** Each figure has one relative size in the data, never above 1. Figures of human size fill their space, and a Goblin stays smaller than a Skeleton. This replaces the common size of 50 percent of the first correction, and the earlier wish to draw adventurers 6 feet tall. The heights that the rules use stay 6 and 3.5 feet.
+3. **Symbols only for the whole floor.** Pictures stay as long as possible. Symbols replace all of them together only at or close to the view of the whole floor (Fit Floor), without flickering. A small floor that shows large figures anyway may keep its pictures there. Looking at one room (Focus Room) always shows pictures. The text setting does not make symbols come earlier. The limit is a value in the data.
+4. **At medium zoom** the small class symbols stay beside the adventurers. Levels and full health bars are hidden first.
+5. **The size button of a preview** offers 100, 110 and 120 percent and starts at 100. A release build has none.
+6. **Open until it is needed:** the first body that is not square needs a decision of the owner: how its picture looks when the monster is placed turned by 90 degrees.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

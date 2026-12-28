@@ -426,6 +426,12 @@ namespace DungeonBuilder.M0.Tests
                     MvpDungeonPlacementIds.TryGetCategoryForOption(id, out string owner) && owner == category).ToArray())
                 {
                     if (!Editor.TryPrice(category, option, out double price)) continue;
+                    // What still needs research has no button to buy it.
+                    if (Editor.MissingResearch(option) != null)
+                    {
+                        Assert.That(Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.locked_item", Name(option))).enabledSelf, Is.False);
+                        continue;
+                    }
                     var mana = Editor.Afford(floor, category, option, price);
                     var offered = Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.buy_item", Name(option), Mana(price)));
                     var why = (Label)Choices[Choices.IndexOf(offered) + 1];
@@ -1460,16 +1466,16 @@ namespace DungeonBuilder.M0.Tests
             yield return Place("monstersCategory", MvpDungeonPlacementIds.SkeletonOptionId, 9, 18);
             yield return SaveDraft();
             EverySymbolAndPictureIsItsOwn();
-            NobodyStandsOnAWall();
+            EverythingIsInsideItsSpace();
             // Trying another size changes the drawing at once, and nothing else.
-            foreach (int percent in new[] { 50, 60, 70, 100, 40 })
+            foreach (int percent in new[] { 100, 110, 120 })
             {
                 Assert.That(Ui.Q<Button>("previewFigureSize").text, Is.EqualTo(Message("ui.native.preview.figure_size", percent)));
                 Assert.That(controller.World.FigureScale, Is.EqualTo(percent / 100f).Within(.001f));
-                NobodyStandsOnAWall();
                 Click("previewFigureSize");
             }
-            Assert.That(controller.World.FigureScale, Is.EqualTo(.5f));
+            Assert.That(controller.World.FigureScale, Is.EqualTo(1));
+            EverythingIsInsideItsSpace();
 
             IEnumerable<DungeonFloorWorldView.Figure> Visitors() => controller.World.Figures.Where(figure => figure.ClassId != null);
             yield return Until(() => Visitors().Count() == 5, "a party of five", 240);
@@ -1477,11 +1483,12 @@ namespace DungeonBuilder.M0.Tests
             string Look(DungeonFloorWorldView.Figure figure) => ((DungeonPresentationPolicy)Field("presentationPolicy")).Visuals.FindClass(figure.ClassId).LookOf(figure.Identity).Sprite.name;
             foreach (var visitor in Visitors()) looks.Add(visitor.Identity, Look(visitor));
             EverySymbolAndPictureIsItsOwn();
+            EverythingIsInsideItsSpace();
             // Near, everything is there to read. Further away the levels go, and then the symbols stand for the pictures.
             int Seen(string name) => controller.World.GetComponentsInChildren<Transform>().Count(item => item.name == name);
-            foreach (var (pixels, pictures, symbols, levels) in new[] { (120f, 5, 5, 5), (64f, 5, 5, 0), (30f, 0, 0, 0) })
+            foreach (var (pixels, pictures, symbols, levels) in new[] { (120f, 5, 5, 5), (64f, 5, 5, 0), (30f, 5, 5, 0), (20f, 0, 0, 0) })
             {
-                controller.World.PresentScale(pixels, 1, Time.unscaledTime, Root.Save.trapApparatus);
+                controller.World.PresentScale(pixels, 1, Time.unscaledTime, Root.Save.trapApparatus, pixels / 20);
                 Assert.That((Visitors().Count(visitor => visitor.Pictured), Seen("AdventurerClass"), Seen("AdventurerLevel")), Is.EqualTo((pictures, symbols, levels)), pixels + " pixels");
             }
             yield return Boot(1);
@@ -1494,7 +1501,7 @@ namespace DungeonBuilder.M0.Tests
         private void EverySymbolAndPictureIsItsOwn()
         {
             foreach (var (pixels, symbols) in new[] { (20f, true), (100f, false), (20f, true), (100f, false) })
-                using (var check = controller.CheckPictures(pixels))
+                using (var check = controller.CheckPictures(pixels, symbols))
                 {
                     var result = check.Compare(symbols);
                     Assert.That(result.Wrong, Is.Empty, string.Join("; ", result.Wrong));
@@ -1502,17 +1509,56 @@ namespace DungeonBuilder.M0.Tests
                 }
         }
 
-        private void NobodyStandsOnAWall()
+        // What is drawn stays inside the space of its item, so also inside the room, close to a wall too.
+        private void EverythingIsInsideItsSpace()
         {
             controller.World.PresentScale(100, 1, Time.unscaledTime, Root.Save.trapApparatus);
-            var room = SelectedFloor.Layout.Rooms[0].Anchor;
-            var monsters = controller.World.Figures.Where(figure => figure.Category == CanonicalSpatialSaveContracts.MonsterCategoryId).ToArray();
-            Assert.That(monsters.Length, Is.EqualTo(2));
-            foreach (var figure in monsters)
+            const float exact = .001f;
+            Assert.That(controller.World.Figures.Count(), Is.GreaterThanOrEqualTo(6));
+            foreach (var figure in controller.World.Figures)
             {
-                Assert.That(figure.Top, Is.LessThanOrEqualTo(room.Y + 4 - .149f), figure.Option);
-                Assert.That(figure.Middle.y - figure.Height / 2, Is.GreaterThanOrEqualTo(room.Y + .149f), figure.Option);
+                string name = figure.ClassId ?? figure.Option;
+                Assert.That(Mathf.Abs(figure.Middle.x - figure.Body.center.x) + figure.Width / 2, Is.LessThanOrEqualTo(figure.Body.width / 2 + exact), name);
+                Assert.That(Mathf.Abs(figure.Middle.y - figure.Body.center.y) + figure.Height / 2, Is.LessThanOrEqualTo(figure.Body.height / 2 + exact), name);
             }
+        }
+
+        // On the screen itself: symbols only at the view of the whole floor, pictures as soon as the player zooms in a little and
+        // always when looking at one room, with every text size and on a phone too.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator PicturesStayUntilTheWholeFloorIsShown([Values(DungeonTextSize.Default, DungeonTextSize.Large)] DungeonTextSize text, [Values(false, true)] bool phone)
+        {
+            startingMana = 400;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 15);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 3, 3);
+            yield return SaveDraft();
+            var size = phone ? new Vector2Int(720, 1280) : new Vector2Int(1280, 720);
+            EditorTools.ProductionDungeonScreenshots.SetGameViewSize(size.x, size.y);
+            yield return Settle(size);
+            controller.SetTextSize(text);
+            var view = controller.Viewport; var policy = (DungeonPresentationPolicy)Field("presentationPolicy");
+            IEnumerator Shows(bool symbols, string when)
+            {
+                yield return null; yield return null; yield return null;
+                float pixels = view.ScreenRect.height / (2 * view.Size);
+                Assert.That(controller.World.ShowsSymbols, Is.EqualTo(symbols), when + ", " + pixels + " pixels, whole floor " + view.FitSize + ", now " + view.Size);
+                Assert.That(controller.World.Figures.Count(), Is.EqualTo(2)); Assert.That(controller.World.Figures.All(figure => figure.Marker == symbols), Is.True, when);
+            }
+            controller.FitFloor();
+            bool small = view.ScreenRect.height / (2 * view.FitSize) >= policy.PictureTilePixels * policy.PictureReturnFactor;
+            yield return Shows(!small, "the whole floor");
+            view.Zoom(policy.WheelZoomRatio(1, false), view.ScreenRect.center);
+            typeof(ProductionDungeonController).GetMethod("ApplyCamera", Any).Invoke(controller, null);
+            typeof(ProductionDungeonController).GetField("autoFit", Any).SetValue(controller, false);
+            yield return Shows(false, "one step closer");
+            controller.FitFloor();
+            yield return Shows(!small, "the whole floor again");
+            typeof(ProductionDungeonController).GetField("selectedRoomId", Any).SetValue(controller, SelectedFloor.Layout.Rooms.Single().RoomInstanceId);
+            controller.FocusRoom();
+            yield return Shows(false, "one room");
         }
     }
 }

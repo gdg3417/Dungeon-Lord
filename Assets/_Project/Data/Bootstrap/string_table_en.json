@@ -95,7 +95,7 @@
     {"key":"ui.research.family_missing","text":"Needs the monster family {0}. You do not have it yet."},
     {"key":"ui.native.preview.refill_mana","text":"Refill mana (test)"},
     {"key":"ui.native.preview.mana_refilled","text":"Your mana store is full again. This button exists only in previews."},
-    {"key":"ui.native.preview.figure_size","text":"Figure size {0}% (test)"},
+    {"key":"ui.native.preview.figure_size","text":"Picture size {0}% (test)"},
     {"key":"ui.research.no_prerequisite","text":"No other research is needed."},
     {"key":"ui.player_research.blocked.first_room","text":"Build your first room before you start research."},
     {"key":"ui.research.monster_unlocked","text":"You can now buy this monster in the building menu: {0}."},

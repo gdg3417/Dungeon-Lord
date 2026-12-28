@@ -766,7 +766,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     "FigureScales", "TryFigureScale", "previewScale", "CheckPictures");
             Assert.That(LinesOnlyIn(start, testBuilds, "RefillMana"), Is.GreaterThan(0));
             Assert.That(preview.RefillMana, Is.EqualTo(1000));
-            Assert.That(preview.FigureScales, Is.EqualTo(new[] { .4f, .5f, .6f, .7f, 1 }));
+            Assert.That(preview.FigureScales, Is.EqualTo(new[] { 1, 1.1f, 1.2f }));
             CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",

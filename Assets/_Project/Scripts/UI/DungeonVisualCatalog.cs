@@ -9,8 +9,8 @@ namespace DungeonBuilder.M0
     {
         public string CategoryId, OptionId;
         public Sprite Sprite, Triggered;
-        // Height of the drawn figure in feet, or 0 for a picture that fills the space of its item.
-        public float HeightFeet;
+        // How large it is drawn, compared with the largest picture that fits into the space of its item. Never above 1.
+        public float Size = 1;
         // Where the feet stand, as a part of the drawn width, and the empty border of the picture in pixels.
         public float FootX = .5f;
         public int Padding;
@@ -21,7 +21,7 @@ namespace DungeonBuilder.M0
     public sealed class DungeonAdventurerLook
     {
         public Sprite Sprite;
-        public float HeightFeet = 6, FootX = .5f;
+        public float Size = 1, FootX = .5f;
         public int Padding;
     }
 
@@ -31,7 +31,6 @@ namespace DungeonBuilder.M0
         public string ClassId;
         // The symbol of the class.
         public Sprite Sprite;
-        public float HeightFeet = 2.6f;
         public DungeonAdventurerLook[] Looks = Array.Empty<DungeonAdventurerLook>();
 
         // Chosen by the fixed identity of the adventurer alone, so that it is the same all the time and after a restart.
@@ -60,8 +59,6 @@ namespace DungeonBuilder.M0
         public Shader Outline;
         // For every picture without an outline.
         public Material Plain;
-        // How large monsters and adventurers are drawn, compared with their height in feet: a map is seen from above.
-        public float FigureScale = 1;
         public DungeonContentVisual[] Contents = Array.Empty<DungeonContentVisual>();
         public DungeonClassVisual[] Classes = Array.Empty<DungeonClassVisual>();
         public DungeonContentVisual Find(string category, string option)
@@ -84,6 +81,8 @@ namespace DungeonBuilder.M0
             Entrance != null && Terminal != null && Selection != null && Invalid != null && Grid != null && Anchor != null && DoorwayThreshold != null && CorridorThreshold != null &&
             MonsterFallback != null && TrapFallback != null && LootFallback != null && ClassFallback != null &&
             MonsterMarker != null && TrapMarker != null && UsedTrapMarker != null && LootMarker != null &&
-            DefeatedMark != null && BlockedMark != null && UsedMark != null && ArrowMark != null && TargetMark != null && Plain != null && FigureScale > 0 && FigureScale <= 1;
+            DefeatedMark != null && BlockedMark != null && UsedMark != null && ArrowMark != null && TargetMark != null && Plain != null &&
+            Contents.All(v => Fits(v.Size)) && Classes.All(v => v.Looks?.All(look => Fits(look.Size)) != false);
+        private static bool Fits(float size) => size > 0 && size <= 1;
     }
 }

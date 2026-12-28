@@ -60,16 +60,15 @@ MonoBehaviour:
   ReplayCasualtyCountTextSize: 16
   ReplayMonsterDefeatOffset: {x: 0.4, y: 0.05}
   ReplayDefeatedMonsterColor: {r: 0.32, g: 0.32, b: 0.4, a: 0.65}
-  PictureTilePixels: 44
+  SymbolZoom: 1.1
+  PictureTilePixels: 70
   PictureReturnFactor: 1.1
   MarkerPixels: 14
   ClassMinimumPixels: 18
   ActingSymbolFactor: 1.35
-  PictureFallbackFeet: 4.5
-  WallWidth: 0.15
-  WallReach: 0.8
   OutlinePixels: 1.5
   ActingOutlinePixels: 2.5
+  OutlineShare: 0.04
   OutlineColor: {r: 1, g: 0.96, b: 0.84, a: 0.85}
   MonsterOutlineColor: {r: 1, g: 0.36, b: 0.3, a: 1}
   AdventurerOutlineColor: {r: 0.4, g: 0.78, b: 1, a: 1}
@@ -92,10 +91,11 @@ MonoBehaviour:
   LiveArrowPixels: 15
   LiveArrowMinimumPixels: 26
   LiveTargetPixels: 5
-  LiveLevelPixels: 20
+  LiveSmallestArrow: 0.6
+  LiveLevelPixels: 15
   LiveHealthPixels: 4
   LiveClassPixels: 13
-  LiveDetailPixels: 80
+  LiveDetailPixels: 100
   LiveHealthMinimumPixels: 16
   LiveDamageColor: {r: 1, g: 0.08, b: 0.1, a: 1}
   LiveAdventurerAttackColor: {r: 0.4, g: 0.78, b: 1, a: 1}

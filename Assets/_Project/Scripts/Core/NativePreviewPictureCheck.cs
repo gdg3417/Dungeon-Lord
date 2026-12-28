@@ -66,7 +66,7 @@ namespace DungeonBuilder.M0
             foreach (var (pixels, symbols) in new[] { (settings.FarPixels, true), (settings.NearPixels, false), (settings.FarPixels, true), (settings.NearPixels, false) })
             {
                 string name = when + (symbols ? " far" : " near");
-                using (var check = screen.CheckPictures(pixels))
+                using (var check = screen.CheckPictures(pixels, symbols))
                 {
                     var result = check.Compare(symbols);
                     compared += result.Compared; hidden += result.Hidden;

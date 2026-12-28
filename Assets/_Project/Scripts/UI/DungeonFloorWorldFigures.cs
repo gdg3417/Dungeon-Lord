@@ -6,10 +6,9 @@ using UnityEngine;
 
 namespace DungeonBuilder.M0
 {
-    // One rule draws every monster, trap, loot node and adventurer, at rest and during a visit: true proportions, one
-    // common size factor for all figures, feet on the ground of their own room, and symbols of fixed size instead of all
-    // pictures at once when the map is far away. The sizes here are those of the pictures.
-    // The body that the rules use never depends on them, and nothing in play reads this file.
+    // One rule draws every monster, trap, loot node and adventurer, at rest and during a visit: true proportions, and
+    // completely inside the space that the rules give it, in width and in height. Symbols of fixed size stand for all pictures
+    // at once when the whole floor is shown. The space never depends on a picture, and nothing in play reads this file.
     public sealed partial class DungeonFloorWorldView
     {
         internal enum FigureState { Ready, Triggered, Used, Defeated }
@@ -18,9 +17,10 @@ namespace DungeonBuilder.M0
         {
             internal SpriteRenderer View, Badge;
             internal string Assignment, Category, Option, ClassId, Identity;
-            internal Rect Body, Site;
+            // The space that the rules give it.
+            internal Rect Body;
             internal FigureState State;
-            // Shown as a marker now, because the picture would be too small.
+            // Shown as a marker now, because the whole floor is on the screen.
             internal bool Marker;
             // An adventurer with a picture. Without one, the symbol of the class stands in its place.
             internal bool Pictured;
@@ -35,26 +35,22 @@ namespace DungeonBuilder.M0
         private readonly Dictionary<SpriteRenderer, Figure> figures = new Dictionary<SpriteRenderer, Figure>();
         private readonly Dictionary<string, float> triggeredUntil = new Dictionary<string, float>(StringComparer.Ordinal);
         private readonly Dictionary<(Color, float), Material> outlines = new Dictionary<(Color, float), Material>();
-        private readonly Dictionary<TileCoordinate, int> walls = new Dictionary<TileCoordinate, int>();
         private readonly HashSet<string> acting = new HashSet<string>(StringComparer.Ordinal);
         private Material plainMaterial;
         private TrapApparatusState trapState;
         // The map is so far away that symbols stand for all pictures.
         internal bool ShowsSymbols { get; private set; }
 
-        // How large figures are drawn compared with their height. The same for monsters and adventurers.
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
-        private float previewScale;
-        internal float FigureScale => previewScale > 0 ? previewScale : policy.Visuals == null ? 1 : policy.Visuals.FigureScale;
-        // Only for play tests: tries another size. Nothing but the drawing changes, and nothing is saved.
+        // Only for play tests: tries pictures that are larger than their space. Nothing but the drawing changes, and nothing is saved.
+        private float previewScale = 1;
+        internal float FigureScale => previewScale;
         internal void TryFigureScale(float scale)
         {
             previewScale = scale;
             foreach (var figure in figures.Values) Draw(figure);
             PlaceMonsterHealth(); PlaceActorHealth();
         }
-#else
-        private float FigureScale => policy.Visuals == null ? 1 : policy.Visuals.FigureScale;
 #endif
         private float pixelsPerUnit, textScale = 1, liveNow;
 
@@ -70,22 +66,11 @@ namespace DungeonBuilder.M0
             return new Rect(area.x + body.Anchor.X / (float)FineProjection.Scale, area.y + body.Anchor.Y / (float)FineProjection.Scale, area.width, area.height);
         }
 
-        private static Rect Bounding(IEnumerable<TileCoordinate> site)
-        {
-            float left = float.MaxValue, bottom = float.MaxValue, right = float.MinValue, top = float.MinValue;
-            foreach (var tile in site)
-            {
-                left = Mathf.Min(left, tile.X); right = Mathf.Max(right, tile.X + 1);
-                bottom = Mathf.Min(bottom, tile.Y); top = Mathf.Max(top, tile.Y + 1);
-            }
-            return Rect.MinMaxRect(left, bottom, right, top);
-        }
-
-        internal void ShowItem(SpriteRenderer view, string assignment, string category, string option, IReadOnlyList<FineCell> cells, IEnumerable<TileCoordinate> site)
+        internal void ShowItem(SpriteRenderer view, string assignment, string category, string option, IReadOnlyList<FineCell> cells)
         {
             var figure = FigureOf(view);
             figure.Assignment = assignment; figure.Category = category; figure.Option = option; figure.ClassId = null; figure.Identity = null;
-            figure.Body = Bounding(cells); figure.Site = Bounding(site);
+            figure.Body = Bounding(cells);
             figure.State = ItemState(figure);
             Draw(figure);
         }
@@ -96,7 +81,7 @@ namespace DungeonBuilder.M0
             figure.Assignment = null; figure.Category = CanonicalSpatialSaveContracts.MonsterCategoryId;
             figure.Option = adventurer ? null : kind; figure.ClassId = adventurer ? kind ?? string.Empty : null;
             figure.Identity = body.Id;
-            figure.Body = Bounding(body); figure.Site = default;
+            figure.Body = Bounding(body);
             figure.State = defeated ? FigureState.Defeated : FigureState.Ready;
             Draw(figure);
         }
@@ -137,7 +122,6 @@ namespace DungeonBuilder.M0
             if (plainMaterial == null) plainMaterial = view.sharedMaterial;
             bool token = figure.ClassId != null, monster = !token && figure.Category == CanonicalSpatialSaveContracts.MonsterCategoryId;
             bool trap = figure.Category == CanonicalSpatialSaveContracts.TrapCategoryId;
-            const float feet = 5; // One tile is five feet wide.
 
             var visual = token || art == null ? null : art.Find(figure.Category, figure.Option);
             var known = token && art != null ? art.FindClass(figure.ClassId) : null;
@@ -151,12 +135,14 @@ namespace DungeonBuilder.M0
             Vector2 whole = picture.bounds.size;
             float border = (look?.Padding ?? visual?.Padding ?? 0) / picture.pixelsPerUnit;
             var drawn = new Vector2(whole.x - 2 * border, whole.y - 2 * border);
-            float longest = Mathf.Max(drawn.x, drawn.y), room = Mathf.Max(figure.Body.width, figure.Body.height);
-            float height = look != null ? look.HeightFeet * FigureScale : token ? known?.HeightFeet ?? policy.PictureFallbackFeet * .5f : !monster ? 0 :
-                visual == null ? Mathf.Max(policy.PictureFallbackFeet * FigureScale, room * feet) : visual.HeightFeet * FigureScale;
-            float scale = height > 0 ? height / (feet * drawn.y) : room / longest;
+            float longest = Mathf.Max(drawn.x, drawn.y);
+            // As large as its space allows in width and in height, and smaller when the data says so, never larger.
+            float scale = Mathf.Min(figure.Body.width / drawn.x, figure.Body.height / drawn.y) * Mathf.Min(1, look?.Size ?? visual?.Size ?? 1);
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+            scale *= previewScale;
+#endif
 
-            // Nothing is drawn larger than it is, except the symbols, which keep a size that can be read.
+            // Only the symbols keep a size that can be read.
             figure.Acting = figure.Identity != null && figure.State != FigureState.Defeated && acting.Contains(figure.Identity);
             float pixels = longest * scale * pixelsPerUnit;
             if (token && look == null && pixelsPerUnit > 0 && pixels < policy.ClassMinimumPixels * textScale) scale *= policy.ClassMinimumPixels * textScale / pixels;
@@ -177,22 +163,19 @@ namespace DungeonBuilder.M0
                 color = figure.State == FigureState.Defeated ? policy.DefeatedPictureColor : figure.State == FigureState.Used ? policy.UsedTrapColor : Color.white;
                 if (art == null) color *= token ? policy.ReplayPartyColor : monster ? policy.MonsterColor : trap ? policy.TrapColor : policy.LootColor;
                 outlined = (!token || look != null) && figure.State != FigureState.Used && figure.State != FigureState.Defeated;
-                // The figure covers its body, and its feet stand below the middle of it.
-                if (token || height > 0)
-                    center = token && look == null ? center : new Vector2(center.x + (.5f - (look?.FootX ?? visual?.FootX ?? .5f)) * drawn.x * scale, center.y);
-                else if (figure.Site.width > 0)
+                // A figure stands on the lower edge of its space, with its feet in the middle as far as the space allows it.
+                if (look != null || monster)
                 {
-                    float x = drawn.x * scale * .5f, y = drawn.y * scale * .5f;
-                    center = new Vector2(Mathf.Clamp(center.x, figure.Site.xMin + x, figure.Site.xMax - x),
-                        Mathf.Clamp(center.y, figure.Site.yMin + y, figure.Site.yMax - y));
+                    float free = Mathf.Max(0, figure.Body.width - drawn.x * scale) * .5f;
+                    center = new Vector2(center.x + Mathf.Clamp((.5f - (look?.FootX ?? visual?.FootX ?? .5f)) * drawn.x * scale, -free, free),
+                        figure.Body.yMin + drawn.y * scale * .5f);
                 }
             }
             if (figure.Marker && figure.Acting) scale *= policy.ActingSymbolFactor;
-            if (token || monster) center = InsideWalls(figure.Body, center, drawn * scale);
             view.sprite = picture;
             view.color = color;
             view.sharedMaterial = outlined && art?.Outline != null ? Outline(token ? policy.AdventurerOutlineColor : monster ? policy.MonsterOutlineColor : policy.OutlineColor,
-                figure.Acting ? policy.ActingOutlinePixels : policy.OutlinePixels) : plainMaterial;
+                (figure.Acting ? policy.ActingOutlinePixels : policy.OutlinePixels) * (token || monster ? Thin(drawn.y * scale * pixelsPerUnit) : 1)) : plainMaterial;
             // Who stands further down is in front.
             view.transform.localPosition = new Vector3(center.x, center.y, figure.Body.yMin * .001f);
             view.transform.localRotation = Quaternion.identity;
@@ -216,6 +199,10 @@ namespace DungeonBuilder.M0
             figure.Badge.transform.localScale = new Vector3(size, size, 1);
         }
 
+        // The line around a small figure is thinner, so that it does not cover the figure. Traps and loot keep theirs, because some
+        // of them are hard to see. In steps, for a few materials only.
+        private float Thin(float height) => pixelsPerUnit <= 0 ? 1 : Mathf.Clamp(Mathf.Round(height * policy.OutlineShare / policy.OutlinePixels * 8) / 8, .25f, 1);
+
         private Material Outline(Color color, float pixels)
         {
             if (outlines.TryGetValue((color, pixels), out var material) && material != null) return material;
@@ -225,63 +212,18 @@ namespace DungeonBuilder.M0
             return outlines[(color, pixels)] = material;
         }
 
-        // A figure is larger than its body, and the walls are drawn a little inside the room. Close to a wall it is moved away from
-        // it: the closer, the more, so that figures that stand behind each other stay apart and nobody jumps while walking.
-        private Vector2 InsideWalls(Rect body, Vector2 center, Vector2 size)
-        {
-            if (walls.Count == 0) return center;
-            float x = 0, y = 0, columns = 0, rows = 0, wideWall = 0, highWall = 0;
-            for (int column = Mathf.FloorToInt(body.xMin); column < body.xMax; column++)
-            {
-                float part = Mathf.Min(body.xMax, column + 1) - Mathf.Max(body.xMin, column); columns += part;
-                int row = Mathf.FloorToInt(body.center.y);
-                float move = Away(body.center.y, center.y, body.height, size.y, Wall(column, row, 2), Wall(column, row, 0)) - center.y;
-                y += part * move; if (move != 0) wideWall += part;
-            }
-            for (int row = Mathf.FloorToInt(body.yMin); row < body.yMax; row++)
-            {
-                float part = Mathf.Min(body.yMax, row + 1) - Mathf.Max(body.yMin, row); rows += part;
-                int column = Mathf.FloorToInt(body.center.x);
-                float move = Away(body.center.x, center.x, body.width, size.x, Wall(column, row, 3), Wall(column, row, 1)) - center.x;
-                x += part * move; if (move != 0) highWall += part;
-            }
-            return center + new Vector2(Share(x, highWall, rows), Share(y, wideWall, columns));
-
-            // Beside a doorway: with half of the body before the wall it moves away completely, in the middle of the doorway not at all.
-            float Share(float moved, float wall, float all) => wall <= 0 ? 0 : moved / wall * Mathf.Min(1, 2 * wall / all);
-        }
-
-        // Where the next wall is in this direction: up, right, down or left. Infinite when none is near.
-        private float Wall(int column, int row, int direction)
-        {
-            var step = BoundarySteps[direction]; int sign = step.X + step.Y;
-            for (int i = 0; i < 4; i++)
-            {
-                if (!walls.TryGetValue(new TileCoordinate(column + i * step.X, row + i * step.Y), out int mask)) break;
-                if ((mask & 1 << direction) != 0) return (step.X != 0 ? column : row) + i * sign + (sign > 0 ? 1 : 0);
-            }
-            return sign * float.PositiveInfinity;
-        }
-
-        private float Away(float body, float center, float deep, float size, float low, float high)
-        {
-            float lowest = low + policy.WallWidth + size / 2, highest = high - policy.WallWidth - size / 2;
-            if (lowest > highest) return (low + high) / 2;
-            float move = policy.WallWidth + (size - deep) / 2, moved = center;
-            if (move > 0)
-                moved += move * (Mathf.Clamp01(1 - (body - deep / 2 - low) / policy.WallReach) - Mathf.Clamp01(1 - (high - deep / 2 - body) / policy.WallReach));
-            return Mathf.Clamp(moved, lowest, highest);
-        }
-
-        // Every frame: how large the map is on the screen, and what has happened to the traps.
-        internal void PresentScale(float unitPixels, float textFactor, float now, TrapApparatusState traps)
+        // Every frame: how large the map is on the screen, and what has happened to the traps. The zoom says how many times
+        // larger than in the view of the whole floor. The text setting changes the texts and symbols, not when they appear.
+        internal void PresentScale(float unitPixels, float textFactor, float now, TrapApparatusState traps, float zoom = float.PositiveInfinity, float screenFactor = 1)
         {
             liveNow = now;
             if (boundReplay != null) return;
             bool resized = !Mathf.Approximately(unitPixels, pixelsPerUnit) || !Mathf.Approximately(textFactor, textScale);
             pixelsPerUnit = unitPixels; textScale = textFactor; trapState = traps;
             // One limit for everything on the map, so that pictures and symbols are never mixed. It returns a little later.
-            ShowsSymbols = pixelsPerUnit > 0 && pixelsPerUnit < policy.PictureTilePixels * textScale * (ShowsSymbols ? policy.PictureReturnFactor : 1);
+            // Symbols come only at or close to the view of the whole floor, and not even there when the floor is small.
+            float back = ShowsSymbols ? policy.PictureReturnFactor : 1;
+            ShowsSymbols = zoom < policy.SymbolZoom * back && pixelsPerUnit < policy.PictureTilePixels * screenFactor * back;
             CollectActing();
             foreach (var figure in figures.Values)
             {

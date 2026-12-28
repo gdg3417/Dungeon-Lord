@@ -25,6 +25,7 @@ namespace DungeonBuilder.M0.Tests
             yield return Boot(1);
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(300).Within(1));
             Assert.That(Root.Save.completedResearch?.ProjectIds ?? Array.Empty<string>(), Is.Empty);
+            Assert.That(Ui.Q("previewTools"), Is.Null, "No buttons for play tests.");
             yield return BuildFirstRoom();
             Click("manageFloors");
             yield return Until(() => Ui.Q<Label>("floorConstructionReason").text.Length > 0, "the answer about a second floor");
@@ -48,7 +49,7 @@ namespace DungeonBuilder.M0.Tests
         // What starts, replaces or ends the native dungeon. That would end this test. Everything else is called below.
         private static bool OfTheNativeDungeon(MethodInfo method) => method.DeclaringType == typeof(GameRoot) &&
             (method.Name.Contains("Native") || method.Name.Contains("PlayerResearch") ||
-                new[] { "OnApplicationPause", "OnApplicationFocus", "OnEnable", "OnDisable" }.Contains(method.Name));
+                new[] { "OnApplicationPause", "OnApplicationFocus", "OnEnable", "OnDisable", "RefillPreviewMana" }.Contains(method.Name));
         private static readonly string[] NativeWays = { "StartNewNativeDungeon", "TryDeleteSaveFromDevPanel", "UseNativeCopy", "RetryNativePlay", "ReopenNativePlay",
             "OpenNativePlay", "ShowOpenedNativePlay", "StartNativePlay", "FailNativeStart", "CloseNativePlay", "CloseAndPlayAhead", "EndNativeUnsaved", "NativeMayEnd", "QuitNativePlay",
             "ApplyApplicationQuit", "OnApplicationQuit", "OnDestroy", "Awake", "Start", "InitializeServicesAndData", "RequestNativePlayForTests" };
@@ -157,7 +158,10 @@ namespace DungeonBuilder.M0.Tests
         private static Dictionary<string, string> Everything(string folder, string[] held) =>
             Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Where(path => !held.Contains(path) && !path.EndsWith(".lock", StringComparison.Ordinal) &&
                 Path.GetFileName(path).IndexOf(".log", StringComparison.OrdinalIgnoreCase) < 0 && !path.Contains(Path.DirectorySeparatorChar + "Unity" + Path.DirectorySeparatorChar))
-                .ToDictionary(path => path, path => { var file = new FileInfo(path); return file.LastWriteTimeUtc.Ticks + " " + file.CreationTimeUtc.Ticks + " " + file.Length; });
+                // A file of a save that is just ending may be gone when it is looked at. Then it is not there.
+                .Select(path => new FileInfo(path)).Select(file => { try { return (file.FullName, Text: file.LastWriteTimeUtc.Ticks + " " + file.CreationTimeUtc.Ticks + " " + file.Length); }
+                    catch (FileNotFoundException) { return (file.FullName, Text: null); } })
+                .Where(file => file.Text != null).ToDictionary(file => file.FullName, file => file.Text);
 
         private static string Difference(Dictionary<string, string> before, Dictionary<string, string> after) =>
             after.Keys.Union(before.Keys).FirstOrDefault(path => !before.TryGetValue(path, out string one) || !after.TryGetValue(path, out string other) || one != other);

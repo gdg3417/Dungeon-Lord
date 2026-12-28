@@ -42,52 +42,100 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             from b in Enumerable.Range(y, depth) select new FineCell(a, b)).ToArray();
         private static FineMotion.ActorDefinition Body(string id, int width, int depth, bool adventurer = false) => new FineMotion.ActorDefinition(id,
             new FineCell(10, 10), new FineMask(Cells(width, depth, 0, 0)), 5);
-        private static readonly TileCoordinate[] Site = { new TileCoordinate(2, 2) };
         private DungeonFloorWorldView.Figure Of(SpriteRenderer view) => world.Figures.Single(item => item.View == view);
 
-        // Height in feet from the data, the proportions of the picture, the feet on the ground, whatever the body is.
+        // What is drawn of a picture without its empty border, in feet.
+        private Vector2 Drawn(SpriteRenderer view, int padding) => ((Vector2)view.sprite.bounds.size - Vector2.one * (2 * padding / view.sprite.pixelsPerUnit)) * view.transform.localScale.x * 5;
+        // The place of it on the map, in feet.
+        private Rect Place(SpriteRenderer view, int padding)
+        {
+            var size = Drawn(view, padding);
+            return new Rect((Vector2)view.transform.localPosition * 5 - size / 2, size);
+        }
+        private static void Inside(Rect picture, Rect space, string what)
+        {
+            const float exact = .001f;
+            Assert.That(picture.width, Is.LessThanOrEqualTo(space.width + exact), what); Assert.That(picture.height, Is.LessThanOrEqualTo(space.height + exact), what);
+            Assert.That(picture.xMin >= space.xMin - exact && picture.xMax <= space.xMax + exact && picture.yMin >= space.yMin - exact && picture.yMax <= space.yMax + exact, Is.True,
+                what + ": " + picture + " in " + space);
+        }
+        private static readonly string[] Sizes = { "2x2", "1x2", "2x1", "3x2", "3x3", "5x5" };
+
+        // The rule of the owner (2026-12-28): a picture is never larger than the space that the rules give its item, in width and in
+        // height, with true proportions, at rest and during a visit. It touches the space on one side, times the size in the data.
         [Test]
-        public void AMonsterLooksTheSameAtRestAndDuringAVisitWithTrueProportions([Values(MvpDungeonPlacementIds.GoblinOptionId,
-            MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId)] string option, [Values("2x2", "1x2", "3x3", "5x5")] string size)
+        public void NoPictureIsLargerThanTheSpaceOfItsItem([ValueSource(nameof(Sizes))] string size)
         {
             int width = size[0] - '0', depth = size[2] - '0';
-            world.PresentScale(100, 1, 0, null);
-            SpriteRenderer rest = View(), visit = View();
-            world.ShowItem(rest, "a", Monster, option, Cells(width, depth), Site);
-            world.ShowActor(visit, option, false, Body("b", width, depth), false);
-            Assert.That(visit.sprite, Is.SameAs(rest.sprite)); Assert.That(visit.sprite, Is.SameAs(art.Find(Monster, option).Sprite));
-            Assert.That(visit.transform.localScale, Is.EqualTo(rest.transform.localScale));
-            Assert.That((Vector2)visit.transform.localPosition, Is.EqualTo((Vector2)rest.transform.localPosition));
-            Assert.That(rest.transform.localScale.x, Is.EqualTo(rest.transform.localScale.y), "Never stretched.");
-            var visual = art.Find(Monster, option);
-            float border = visual.Padding / rest.sprite.pixelsPerUnit, scale = rest.transform.localScale.y;
-            Assert.That((rest.sprite.bounds.size.y - 2 * border) * scale * 5, Is.EqualTo(visual.HeightFeet * art.FigureScale).Within(.01f), "Feet and the common factor, from the data.");
-            Assert.That(rest.transform.localPosition.y, Is.EqualTo(2 + depth / 10f).Within(.001f), "It covers its body, and its feet stand in front of the middle.");
+            var space = new Rect(10, 10, width, depth);
+            var ready = TrapApparatusState.InitializeUnproven(new[] { "item" });
+            float now = 0;
+            foreach (var item in art.Contents)
+            {
+                var view = View();
+                world.PresentScale(100, 1, now += 99, ready);
+                world.ShowItem(view, "item", item.CategoryId, item.OptionId, Cells(width, depth));
+                Check(view, item.Sprite, item.Size, item.Padding, item.OptionId);
+                var resting = view.transform.localScale;
+                if (item.CategoryId == Trap)
+                {
+                    world.Show(new FineDetachedForeground.Sight { Number = 1, Trap = "item", Target = Body("x", 2, 2) }, 0);
+                    world.PresentScale(100, 1, now + .1f, ready);
+                    Check(view, item.Triggered, item.Size, item.Padding, item.OptionId + " triggered");
+                }
+                if (item.CategoryId != Monster) continue;
+                var visit = View();
+                world.ShowActor(visit, item.OptionId, false, Body("b", width, depth), false);
+                Check(visit, item.Sprite, item.Size, item.Padding, item.OptionId + " in a visit");
+                Assert.That(visit.transform.localScale.x, Is.EqualTo(resting.x).Within(.0001f));
+                Assert.That(Vector2.Distance(visit.transform.localPosition, view.transform.localPosition), Is.LessThan(.0001f), "The same at rest and in a visit.");
+            }
+            foreach (var known in art.Classes)
+                for (int member = 0; member < 8; member++)
+                {
+                    var view = View();
+                    world.ShowActor(view, known.ClassId, true, Body("run/member/" + member, width, depth, true), false);
+                    var look = known.Looks.Single(item => item.Sprite == view.sprite);
+                    Check(view, look.Sprite, look.Size, look.Padding, look.Sprite.name);
+                }
+            foreach (string category in new[] { Monster, Trap, CanonicalSpatialSaveContracts.LootNodeCategoryId })
+            {
+                var view = View();
+                world.ShowItem(view, "unknown", category, "test.unknown", Cells(width, depth));
+                Inside(Place(view, 0), space, "the replacement for " + category);
+            }
+
+            void Check(SpriteRenderer view, Sprite sprite, float relative, int padding, string what)
+            {
+                Assert.That(view.sprite, Is.SameAs(sprite), what);
+                Assert.That(view.transform.localScale.x, Is.EqualTo(view.transform.localScale.y), what + " is never stretched.");
+                var place = Place(view, padding);
+                Inside(place, space, what);
+                Assert.That(Mathf.Max(place.width / width, place.height / depth), Is.EqualTo(relative).Within(.001f), what + " is as large as the data says.");
+                if (Of(view).Category == Monster) Assert.That(place.yMin, Is.EqualTo(10).Within(.001f), what + " stands on the lower edge of its space.");
+            }
         }
 
-        // One factor for all. A goblin stays smaller than a skeleton, nobody is much wider than a body of two feet, and trying
-        // another factor in a preview changes the drawing only.
+        // The spaces of today: people and skeletons fill two by two feet, a goblin is smaller, the hoard is only two feet deep.
+        // The sizes of a play test may be larger, and change the drawing only.
         [Test]
-        public void OneFactorSetsTheSizeOfAllFiguresAndKeepsTheRelationBetweenThem()
+        public void PeopleFillTheirSpaceAGoblinIsSmallerAndAPreviewCanTryMore()
         {
-            Assert.That(art.FigureScale, Is.EqualTo(.5f));
             world.PresentScale(100, 1, 0, null);
-            SpriteRenderer goblin = View(), skeleton = View(), mage = View(), trap = View();
-            world.ShowItem(goblin, "a", Monster, MvpDungeonPlacementIds.GoblinOptionId, Cells(2, 2), Site);
-            world.ShowItem(skeleton, "b", Monster, MvpDungeonPlacementIds.SkeletonOptionId, Cells(2, 2), Site);
-            world.ShowItem(trap, "c", Trap, MvpDungeonPlacementIds.SpikeTrapOptionId, Cells(2, 2), Site);
+            SpriteRenderer goblin = View(), skeleton = View(), zombie = View(), mage = View(), hoard = View();
+            world.ShowItem(goblin, "a", Monster, MvpDungeonPlacementIds.GoblinOptionId, Cells(2, 2));
+            world.ShowItem(skeleton, "b", Monster, MvpDungeonPlacementIds.SkeletonOptionId, Cells(2, 2));
+            world.ShowItem(zombie, "c", Monster, MvpDungeonPlacementIds.ZombieOptionId, Cells(2, 2));
+            world.ShowItem(hoard, "d", CanonicalSpatialSaveContracts.LootNodeCategoryId, "placement.option.loot_node.glittering_hoard", Cells(3, 2));
             world.ShowActor(mage, "adventurer.class.mage", true, Body("run/member/1", 2, 2, true), false);
-            var figures = new[] { goblin, skeleton, mage };
-            float[] Heights() => figures.Select(view => Of(view).Height).ToArray();
-            var half = Heights(); float still = Of(trap).Width;
-            Assert.That(half[0], Is.LessThan(half[1])); Assert.That(half[1], Is.LessThan(half[2]));
-            foreach (var view in figures) Assert.That(Of(view).Width * 5, Is.InRange(1.2f, 2.2f), "About as wide as its body.");
-            foreach (float factor in new[] { .4f, .6f, .7f, 1 })
+            float Feet(SpriteRenderer view) => Of(view).Height * 5;
+            foreach (var view in new[] { skeleton, zombie, mage, hoard }) Assert.That(Feet(view), Is.EqualTo(2).Within(.001f), view.sprite.name);
+            Assert.That(Feet(goblin), Is.InRange(1.4f, 1.6f));
+            var before = new[] { goblin, skeleton, zombie, mage, hoard }.ToDictionary(view => view, Feet);
+            foreach (float factor in new[] { 1.1f, 1.2f, 1 })
             {
                 world.TryFigureScale(factor);
-                for (int i = 0; i < 3; i++) Assert.That(Heights()[i], Is.EqualTo(half[i] * factor / .5f).Within(.001f));
-                Assert.That(Of(trap).Width, Is.EqualTo(still), "A trap fills its own space.");
-                foreach (var view in figures) Assert.That(view.transform.localPosition.y, Is.EqualTo(2.2f).Within(.001f));
+                foreach (var (view, height) in before) Assert.That(Feet(view), Is.EqualTo(height * factor).Within(.001f));
             }
         }
 
@@ -104,10 +152,10 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             foreach (var item in art.Contents.Concat(new[] { art.Contents[0], art.Contents[4] }))
             {
                 var cells = Next();
-                world.ShowItem(View(), "item" + column, item.CategoryId, item.OptionId, cells, new[] { new TileCoordinate(cells[0].X / 5, 2) });
+                world.ShowItem(View(), "item" + column, item.CategoryId, item.OptionId, cells);
             }
             var gone = Next();
-            world.ShowItem(View(), "used", Trap, MvpDungeonPlacementIds.SpikeTrapOptionId, gone, new[] { new TileCoordinate(gone[0].X / 5, 2) });
+            world.ShowItem(View(), "used", Trap, MvpDungeonPlacementIds.SpikeTrapOptionId, gone);
             foreach (var item in art.Classes)
                 foreach (string identity in new[] { "run-1/member/0", "run-2/member/1" })
                     world.ShowActor(View(), item.ClassId, true, new FineMotion.ActorDefinition(identity, Next()[0], new FineMask(Cells(2, 2, 0, 0)), 5), false);
@@ -119,7 +167,7 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             {
                 foreach (bool far in new[] { true, false, true, false, true })
                 {
-                    world.PresentScale(far ? 20 : 100, 1, 0, used);
+                    world.PresentScale(far ? 20 : 100, 1, 0, used, far ? 1 : 3);
                     var result = check.Compare(far);
                     Assert.That(result.Wrong, Is.Empty, string.Join("; ", result.Wrong));
                     Assert.That(result.Compared, Is.EqualTo(column), "Everything was looked at.");
@@ -131,38 +179,45 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             }
         }
 
-        // Far away, symbols of fixed size stand for all pictures at once. They go a little later than they came.
+        // Symbols of fixed size stand for all pictures at once, but only at or close to the view of the whole floor. The text setting
+        // changes how large they are, not when they come, and a small floor that is large on the screen never shows them.
         [Test]
-        public void AllPicturesBecomeSymbolsAtTheSameZoomWithoutFlicker([Values(1f, 1.5f)] float text)
+        public void SymbolsComeOnlyCloseToTheWholeFloorAndAllAtOnceWithoutFlicker([Values(1f, 1.3f)] float text, [Values(1f, 2.5f)] float screen)
         {
             var views = new[] { (Monster, MvpDungeonPlacementIds.GoblinOptionId), (Monster, MvpDungeonPlacementIds.SkeletonOptionId), (Trap, MvpDungeonPlacementIds.SpikeTrapOptionId),
                 (CanonicalSpatialSaveContracts.LootNodeCategoryId, MvpDungeonPlacementIds.BasicLootNodeOptionId) }.Select(kind =>
             {
                 var view = View();
-                world.ShowItem(view, kind.Item2, kind.Item1, kind.Item2, Cells(2, 2), Site);
+                world.ShowItem(view, kind.Item2, kind.Item1, kind.Item2, Cells(2, 2));
                 return view;
             }).ToList();
             views.Add(View());
             world.ShowActor(views[4], "adventurer.class.mage", true, Body("run/member/1", 2, 2, true), false);
             float Pixels(SpriteRenderer view, float unit) => Mathf.Max(view.sprite.bounds.size.x, view.sprite.bounds.size.y) * view.transform.localScale.x * unit;
-            void All(float unit, bool symbols, string why)
+            void All(float whole, float zoom, bool symbols, string why)
             {
-                world.PresentScale(unit, text, 0, null);
+                world.PresentScale(whole * zoom, text * screen, 0, null, zoom, screen);
                 Assert.That(views.Select(view => Of(view).Marker), Is.All.EqualTo(symbols), why);
             }
-            All(200, false, "Near.");
-            foreach (float far in new[] { 12f, 6f })
+            float back = policy.SymbolZoom * policy.PictureReturnFactor;
+            Assert.That(back, Is.LessThan(policy.WheelZoomRatio(1, false)), "One step of the mouse wheel from the whole floor shows pictures.");
+            // However small a tile is: a large floor has pictures as soon as the player zooms in a little.
+            foreach (float whole in new[] { 6f, 12f, 30f })
             {
-                All(far, true, "Far.");
+                All(whole, 2, false, "Closer.");
+                All(whole, policy.SymbolZoom * 1.01f, false, "Still pictures just above the limit.");
+                All(whole, 1, true, "The whole floor.");
                 Assert.That(views.Select(view => view.sprite), Is.EqualTo(new[] { art.MonsterMarker, art.MonsterMarker, art.TrapMarker, art.LootMarker, art.FindClass("adventurer.class.mage").Sprite }));
-                foreach (var view in views.Take(4)) Assert.That(Pixels(view, far), Is.EqualTo(policy.MarkerPixels * text).Within(.01f));
+                foreach (var view in views.Take(4)) Assert.That(Pixels(view, whole), Is.EqualTo(policy.MarkerPixels * text * screen).Within(.01f));
                 Assert.That(views.Skip(1).Take(3).Select(view => view.color).Distinct().Count(), Is.EqualTo(3));
+                All(whole, back * .99f, true, "Still symbols just below the way back.");
+                All(whole, back * 1.01f, false, "Pictures again.");
             }
-            float limit = policy.PictureTilePixels * text;
-            All(limit * 1.02f, true, "Still symbols just above the limit.");
-            All(limit * policy.PictureReturnFactor * 1.02f, false, "Pictures again.");
-            All(limit * 1.02f, false, "Still pictures just above the limit.");
-            All(limit * .98f, true, "Symbols again.");
+            float small = policy.PictureTilePixels * screen;
+            All(small * 1.01f, 1, false, "A small floor is large enough.");
+            All(small * .99f, 1, true, "A little smaller it is not.");
+            All(small * 1.01f, 1, true, "No flicker there either.");
+            All(small * policy.PictureReturnFactor * 1.01f, 1, false, "And back.");
         }
 
         // Ready, triggered for a moment, then clearly used until it is repaired. Also as a marker.
@@ -175,7 +230,7 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
                 .Single().Invoke(new object[] { new[] { new TrapApparatusState.Record("trap", false, null) } });
             var view = View();
             world.PresentScale(100, 1, 0, ready);
-            world.ShowItem(view, "trap", Trap, option, Cells(2, 2), Site);
+            world.ShowItem(view, "trap", Trap, option, Cells(2, 2));
             Assert.That(view.sprite, Is.SameAs(visual.Sprite)); Assert.That(view.color, Is.EqualTo(Color.white));
             Assert.That(view.sharedMaterial.shader, Is.SameAs(art.Outline), "A resting trap has an outline.");
             world.Show(new FineDetachedForeground.Sight { Number = 1, Trap = "trap", Target = Body("x", 2, 2) }, 0);
@@ -186,7 +241,7 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             Assert.That(view.sprite, Is.SameAs(visual.Sprite)); Assert.That(view.color, Is.EqualTo(policy.UsedTrapColor), "Dark, without its glow.");
             Assert.That(view.sharedMaterial.shader, Is.Not.SameAs(art.Outline));
             Assert.That(Of(view).Badge.sprite, Is.SameAs(art.UsedMark)); Assert.That(Of(view).Badge.gameObject.activeSelf, Is.True);
-            world.PresentScale(6, 1, 9, used);
+            world.PresentScale(6, 1, 9, used, 1);
             Assert.That(view.sprite, Is.SameAs(art.UsedTrapMarker));
             world.PresentScale(100, 1, 9, ready);
             Assert.That(view.sprite, Is.SameAs(visual.Sprite)); Assert.That(view.color, Is.EqualTo(Color.white)); Assert.That(Of(view).Badge.gameObject.activeSelf, Is.False);
@@ -207,14 +262,28 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             foreach (var (category, fallback) in new[] { (Monster, art.MonsterFallback), (Trap, art.TrapFallback), (CanonicalSpatialSaveContracts.LootNodeCategoryId, art.LootFallback) })
             {
                 var view = View();
-                world.ShowItem(view, "u", category, "test.unknown", Cells(3, 3), Site);
+                world.ShowItem(view, "u", category, "test.unknown", Cells(3, 3));
                 Assert.That(view.sprite, Is.SameAs(fallback)); Assert.That(view.transform.localScale.x, Is.GreaterThan(0));
             }
         }
 
+        // The line around a small figure is thinner, so that the figure can still be seen. A trap that is hard to see keeps it.
+        [Test]
+        public void TheOutlineIsThinnerAroundASmallFigureButNotAroundATrap()
+        {
+            SpriteRenderer goblin = View(), snare = View();
+            world.PresentScale(150, 1, 0, null);
+            world.ShowItem(goblin, "a", Monster, MvpDungeonPlacementIds.GoblinOptionId, Cells(2, 2));
+            world.ShowItem(snare, "b", Trap, "placement.option.trap.snare", Cells(2, 2));
+            float Line(SpriteRenderer view) => view.sharedMaterial.GetFloat("_OutlinePixels");
+            Assert.That((Line(goblin), Line(snare)), Is.EqualTo((policy.OutlinePixels, policy.OutlinePixels)));
+            world.PresentScale(40, 1, 0, null);
+            Assert.That(Line(goblin), Is.InRange(.3f, .8f * policy.OutlinePixels)); Assert.That(Line(snare), Is.EqualTo(policy.OutlinePixels));
+        }
+
         private static readonly string[] Classes = { "warrior", "cleric", "rogue", "ranger", "mage" };
 
-        // Adventurers follow the rule of the monsters: six feet from the data and the common factor, true proportions, feet on the ground, an outline.
+        // Adventurers follow the rule of the monsters: inside their space, true proportions, feet on the ground, an outline.
         [Test]
         public void AnAdventurerIsDrawnLikeAMonsterAndKeepsItsLook([ValueSource(nameof(Classes))] string name)
         {
@@ -232,9 +301,8 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
                 var look = looks.Single(item => item.Sprite == view.sprite);
                 used.Add(view.sprite);
                 Assert.That(view.transform.localScale.x, Is.EqualTo(view.transform.localScale.y), "Never stretched.");
-                float border = look.Padding / view.sprite.pixelsPerUnit, scale = view.transform.localScale.y;
-                Assert.That((view.sprite.bounds.size.y - 2 * border) * scale * 5, Is.EqualTo(6 * art.FigureScale).Within(.01f));
-                Assert.That(view.transform.localPosition.y, Is.EqualTo(goblin.transform.localPosition.y).Within(.001f), "It covers its body like a monster.");
+                Assert.That(Drawn(view, look.Padding).y, Is.EqualTo(2).Within(.001f), "It fills its two feet.");
+                Assert.That(Place(view, look.Padding).yMin, Is.EqualTo(10).Within(.001f), "It stands where a monster stands.");
                 Assert.That(view.sharedMaterial.shader, Is.SameAs(goblin.sharedMaterial.shader), "The same kind of outline");
                 string Outline(SpriteRenderer of) => ColorUtility.ToHtmlStringRGBA(of.sharedMaterial.GetColor("_OutlineColor"));
                 Assert.That(Outline(view), Is.EqualTo(ColorUtility.ToHtmlStringRGBA(policy.AdventurerOutlineColor)), "in the color of the adventurers.");
@@ -264,21 +332,23 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
         {
             const string id = "adventurer.class.mage";
             SpriteRenderer mage = View(), dead = View(), goblin = View();
-            float limit = policy.PictureTilePixels * text;
-            world.PresentScale(limit * 1.02f, text, 0, null);
+            const float whole = 20;
+            float limit = policy.SymbolZoom;
+            void Zoom(float zoom) => world.PresentScale(whole * zoom, text, 0, null, zoom);
+            Zoom(limit * 1.02f);
             world.ShowActor(mage, id, true, Body("run/member/1", 2, 2, true), false);
             world.ShowActor(dead, id, true, Body("run/member/1", 2, 2, true), true);
             world.ShowActor(goblin, MvpDungeonPlacementIds.GoblinOptionId, false, Body("g", 2, 2), true);
             Assert.That(Of(mage).Pictured, Is.True); Assert.That(mage.sprite, Is.Not.SameAs(art.FindClass(id).Sprite));
             Assert.That(dead.sprite, Is.SameAs(mage.sprite)); Assert.That(dead.color, Is.EqualTo(policy.DefeatedPictureColor));
             Assert.That(Of(dead).Badge.sprite, Is.SameAs(art.DefeatedMark)); Assert.That(Of(dead).Badge.color, Is.EqualTo(Of(goblin).Badge.color));
-            world.PresentScale(limit * .98f, text, 0, null);
+            Zoom(limit * .98f);
             Assert.That(Of(mage).Pictured, Is.False); Assert.That(Of(mage).Marker, Is.True); Assert.That(mage.sprite, Is.SameAs(art.FindClass(id).Sprite));
-            Assert.That(Mathf.Max(mage.sprite.bounds.size.x, mage.sprite.bounds.size.y) * mage.transform.localScale.x * limit * .98f, Is.EqualTo(Mathf.Max(policy.ClassMinimumPixels * text, art.FindClass(id).HeightFeet / 5 * limit * .98f)).Within(.1f));
+            Assert.That(Mathf.Max(mage.sprite.bounds.size.x, mage.sprite.bounds.size.y) * mage.transform.localScale.x * whole * limit * .98f, Is.EqualTo(policy.ClassMinimumPixels * text).Within(.1f));
             Assert.That(Of(dead).Badge.gameObject.activeSelf, Is.True);
-            world.PresentScale(limit * 1.02f, text, 0, null);
+            Zoom(limit * 1.02f);
             Assert.That(Of(mage).Pictured, Is.False, "Still a symbol just above the limit.");
-            world.PresentScale(limit * policy.PictureReturnFactor * 1.02f, text, 0, null);
+            Zoom(limit * policy.PictureReturnFactor * 1.02f);
             Assert.That(Of(mage).Pictured, Is.True);
         }
 
@@ -314,13 +384,13 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             GameObject Shown(string name) => owner.GetComponentsInChildren<Transform>().Select(item => item.gameObject).FirstOrDefault(item => item.name == name);
             SpriteRenderer one = View(), two = View();
             string Kind(bool visitor) => visitor ? "adventurer.class.mage" : MvpDungeonPlacementIds.SkeletonOptionId;
-            world.PresentScale(pixels, 1, 1, null);
+            world.PresentScale(pixels, 1, 1, null, pixels / 20);
             world.ShowActor(one, Kind(adventurer), adventurer, attacker, false); world.ShowActor(two, Kind(!adventurer), !adventurer, target, false);
             float normal = one.transform.localScale.x;
             world.Show(Blow(7), 0);
-            world.PresentScale(pixels, 1, 1.4f, null);
+            world.PresentScale(pixels, 1, 1.4f, null, pixels / 20);
             Assert.That(Shown("LiveAttack"), Is.Not.Null); Assert.That(Shown("LiveDamage").GetComponent<TextMesh>().text, Is.EqualTo("7")); Assert.That(Shown("LiveBlocked"), Is.Null);
-            var head = Shown("LiveAttackHead").transform; Vector2 from = new Vector2(2.2f, 2.2f), to = new Vector2(3.4f, 3);
+            var head = Shown("LiveAttackHead").transform; Vector2 from = Of(one).Middle, to = Of(two).Middle;
             Assert.That(Vector2.Distance(head.localPosition, to), Is.LessThan(Vector2.Distance(head.localPosition, from)), "It points at the target");
             Assert.That(Vector2.Angle(head.localRotation * Vector3.right, to - from), Is.LessThan(1), "in the right direction");
             Assert.That(Vector2.Distance(Shown("LiveTarget").transform.localPosition, to), Is.LessThan(.01f), "and the target is marked.");
@@ -334,15 +404,15 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             world.ShowActor(two, Kind(!adventurer), !adventurer, new FineMotion.ActorDefinition("two", new FineCell(18, 14), new FineMask(Cells(2, 2, 0, 0)), 5, adventurer: !adventurer), true);
             foreach (float zoom in new[] { 120f - pixels, pixels })
             {
-                world.PresentScale(zoom, 1, 1.4f, null);
+                world.PresentScale(zoom, 1, 1.4f, null, zoom / 20);
                 var number = (Vector2)Shown("LiveDamage").transform.localPosition;
                 Assert.That(number.x, Is.EqualTo(Of(two).Middle.x).Within(.01f)); Assert.That((number.y - Of(two).Top) * zoom, Is.InRange(5, 45));
             }
-            world.PresentScale(pixels, 1, 9, null);
+            world.PresentScale(pixels, 1, 9, null, pixels / 20);
             Assert.That(world.ActiveLiveEffects, Is.Zero); Assert.That(Of(one).Acting, Is.False);
             foreach (string name in new[] { "LiveAttack", "LiveAttackEdge", "LiveAttackHead", "LiveTarget", "LiveDamage" }) Assert.That(Shown(name), Is.Null, name);
             world.Show(Blow(0), 0);
-            world.PresentScale(pixels, 1, 9.1f, null);
+            world.PresentScale(pixels, 1, 9.1f, null, pixels / 20);
             Assert.That(Shown("LiveBlocked").GetComponent<SpriteRenderer>().sprite, Is.SameAs(art.BlockedMark)); Assert.That(Shown("LiveDamage"), Is.Null);
         }
     }

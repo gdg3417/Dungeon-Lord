@@ -274,7 +274,7 @@ namespace DungeonBuilder.M0
 
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
         /// <summary>The sizes of the figures that a play test can choose from (owner decision 2026-12-28).</summary>
-        internal float[] PreviewFigureScales => NativePreviewSettings.Load(nativePreviewJson).FigureScales;
+        internal float[] PreviewFigureScales => NativePreviewSettings.Load(nativePreviewJson)?.FigureScales;
 
         /// <summary>More mana for a play test (owner decision 2026-12-28). It is saved like every other action.</summary>
         internal FineLiveDungeon.PlayerAction RefillPreviewMana()

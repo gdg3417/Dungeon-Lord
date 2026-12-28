@@ -102,6 +102,9 @@ namespace DungeonBuilder.M0
                 if (policy.Visuals != null) { effect.Head.sprite = policy.Visuals.ArrowMark; effect.Target.sprite = policy.Visuals.TargetMark; }
             }
             ShowArrow(effect, true);
+            // Smaller figures get smaller arrows and frames.
+            float shrink = Mathf.Clamp(pixelsPerUnit / (policy.LiveDetailPixels * textScale), policy.LiveSmallestArrow, 1), full = unit;
+            unit *= shrink;
             Figure source = FigureOf(effect.Sight.Source), target = FigureOf(effect.Sight.Target);
             Vector2 from = MiddleOf(effect.Sight.Source), to = MiddleOf(effect.Sight.Target), way = to - from;
             float length = way.magnitude, head = policy.LiveArrowPixels * textScale * unit;
@@ -115,8 +118,8 @@ namespace DungeonBuilder.M0
             var tip = Vector2.Lerp(from, to, Mathf.Max(least * .6f / (to - from).magnitude, Mathf.Clamp01(age / (policy.LiveAttackSeconds * .2f))));
             var end = tip - ahead * head * .7f;
             var turn = Quaternion.Euler(0, 0, Mathf.Atan2(ahead.y, ahead.x) * Mathf.Rad2Deg);
-            Stretch(effect.Edge, (policy.LiveAttackPixels + 3) * unit, Faded(Color.black, fade * .8f));
-            Stretch(effect.Line, policy.LiveAttackPixels * unit, color);
+            Stretch(effect.Edge, (policy.LiveAttackPixels + 3) * full * Mathf.Sqrt(shrink), Faded(Color.black, fade * .8f));
+            Stretch(effect.Line, policy.LiveAttackPixels * full * Mathf.Sqrt(shrink), color);
             effect.Head.transform.localPosition = tip - ahead * head * .5f; effect.Head.transform.localRotation = turn;
             effect.Head.transform.localScale = Vector3.one * head; effect.Head.color = color;
             float size = Mathf.Max(target == null ? .5f : Mathf.Max(target.Width, target.Height), 0) + policy.LiveTargetPixels * textScale * unit;

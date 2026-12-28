@@ -5,7 +5,7 @@
   "SaveFileName": "preview_save.json",
   "UnlockedResearch": [ "ac_100", "ac_300" ],
   "RefillMana": 1000,
-  "FigureScales": [ 0.4, 0.5, 0.6, 0.7, 1.0 ],
+  "FigureScales": [ 1.0, 1.1, 1.2 ],
   "SpeedCheck": {
     "SaveFileName": "preview_speed_check.json",
     "ReportFileName": "preview_speed_check.report.json",

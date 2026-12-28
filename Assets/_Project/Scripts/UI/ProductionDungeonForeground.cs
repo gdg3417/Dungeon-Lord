@@ -176,8 +176,10 @@ namespace DungeonBuilder.M0
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
             if (fine && world != null && root.Save != null)
             {
-                float text = presentationPolicy.Text(textSize) / presentationPolicy.DefaultText * presentationPolicy.PhysicalScale(DungeonPhysicalUnits.Platform, Screen.dpi);
-                world.PresentScale(worldCamera.pixelHeight / (2 * worldCamera.orthographicSize), text, Time.unscaledTime, root.Save.trapApparatus);
+                float physical = presentationPolicy.PhysicalScale(DungeonPhysicalUnits.Platform, Screen.dpi);
+                // A room that the player looks at closely always shows its pictures, also when it is the whole floor.
+                world.PresentScale(worldCamera.pixelHeight / (2 * worldCamera.orthographicSize), presentationPolicy.Text(textSize) / presentationPolicy.DefaultText * physical,
+                    Time.unscaledTime, root.Save.trapApparatus, interactionFocus.HasValue ? float.PositiveInfinity : viewport.FitSize / viewport.Size, physical);
                 world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules);
             }
             world?.PresentFineForeground(fineView);

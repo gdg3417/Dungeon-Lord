@@ -40,11 +40,11 @@ namespace DungeonBuilder.M0
         public Vector2 ReplayMonsterDefeatOffset = new Vector2(.4f,.05f);
         public Color ReplayDefeatedMonsterColor = new Color(.32f,.32f,.4f,.65f);
         // Pictures on the map. Pixels are those of a screen with the default text size and grow with the text setting.
-        public float PictureTilePixels = 44, PictureReturnFactor = 1.1f, MarkerPixels = 14, ClassMinimumPixels = 18, ActingSymbolFactor = 1.35f;
-        public float PictureFallbackFeet = 4.5f;
-        // How far the walls are drawn into a room, and how close to them a figure starts to be moved away, in tiles.
-        public float WallWidth = .15f, WallReach = .8f;
-        public float OutlinePixels = 1.5f, ActingOutlinePixels = 3.5f;
+        // Symbols stand for the pictures until the map is SymbolZoom times larger than in the view of the whole floor. A small floor
+        // keeps its pictures even there, when a tile has at least PictureTilePixels. The factor keeps both from flickering.
+        public float SymbolZoom = 1.1f, PictureTilePixels = 70, PictureReturnFactor = 1.1f;
+        public float MarkerPixels = 14, ClassMinimumPixels = 18, ActingSymbolFactor = 1.35f;
+        public float OutlinePixels = 1.5f, ActingOutlinePixels = 3.5f, OutlineShare = .04f;
         public Color OutlineColor = new Color(1, .96f, .84f, .85f);
         public Color MonsterOutlineColor = new Color(1, .36f, .3f), AdventurerOutlineColor = new Color(.4f, .78f, 1);
         public Color MonsterMarkerColor = new Color(1, .318f, .463f), TrapMarkerColor = new Color(1, .859f, .302f);
@@ -54,7 +54,7 @@ namespace DungeonBuilder.M0
         // A visit while it happens.
         public float LiveAttackSeconds = .8f, LiveDamageSeconds = 1.2f, LiveTrapSeconds = 1.5f, LiveStaggerSeconds = .12f;
         public float LiveAttackPixels = 3, LiveDamagePixels = 26, LiveDamageRisePixels = 26, LiveBlockedPixels = 20;
-        public float LiveArrowPixels = 15, LiveArrowMinimumPixels = 26, LiveTargetPixels = 8;
+        public float LiveArrowPixels = 15, LiveArrowMinimumPixels = 26, LiveTargetPixels = 8, LiveSmallestArrow = .6f;
         public float LiveLevelPixels = 20, LiveHealthPixels = 4, LiveClassPixels = 15, LiveDetailPixels = 80, LiveHealthMinimumPixels = 16;
         public Color LiveDamageColor = new Color(1, .08f, .1f);
         public Color LiveAdventurerAttackColor = new Color(.4f, .78f, 1), LiveMonsterAttackColor = new Color(1, .36f, .3f);
