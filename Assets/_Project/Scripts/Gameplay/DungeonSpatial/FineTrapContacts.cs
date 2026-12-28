@@ -100,6 +100,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly long interval;
         private readonly double mitigation;
         private bool bound;
+        // Traps that no longer stand where this party would meet them. This follows from the dungeon, so no save holds it.
+        private HashSet<string> ignored = new HashSet<string>(StringComparer.Ordinal);
+        internal IEnumerable<string> Ignored => ignored.OrderBy(id => id, StringComparer.Ordinal);
+        internal void Ignore(IEnumerable<string> assignments) => ignored = new HashSet<string>(assignments, StringComparer.Ordinal);
         internal long? NextDue => pending.Min?.Due;
 
         internal FineTrapContacts(IEnumerable<FineTrapTrigger> triggers, long interval,
@@ -125,6 +129,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private FineTrapContacts(FineTrapContacts source)
         {
             if (source.canAuthorize != null) throw new InvalidOperationException("fine.trap.fixture_cannot_fork");
+            ignored = source.ignored; // Replaced as a whole, never changed.
             byCell = source.byCell; // Built once by admission and never mutated.
             interval = source.interval;
             mitigation = source.mitigation;
@@ -209,7 +214,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        internal static FineReachedTrap ReadRootContact(BinaryReader reader, SpatialSerializedInputLimits limits,
+        private static FineReachedTrap ReadRootContact(BinaryReader reader, SpatialSerializedInputLimits limits,
             IReadOnlyDictionary<string, FineTrapTrigger> placements, long interval, long now)
         {
             const string invalid = "fine.trap.invalid_root";
@@ -234,7 +239,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return new FineReachedTrap(trigger, actor, visit, pose, exposed, endpoint, reached, due);
         }
 
-        internal static void WriteContact(System.IO.BinaryWriter writer, FineReachedTrap contact)
+        private static void WriteContact(System.IO.BinaryWriter writer, FineReachedTrap contact)
         {
             writer.Write(contact.Trigger.PlacementBinding); writer.Write(contact.Actor); writer.Write(contact.Visit);
             writer.Write(contact.CommittedPose.X); writer.Write(contact.CommittedPose.Y);
@@ -252,7 +257,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal void Reach(string actor, string visit, FineCell pose, ISet<FineCell> swept,
-            ISet<FineCell> endpoint, long now, int health, ICollection<FineTrapOutcome> outcomes)
+            ISet<FineCell> endpoint, long now, int health, Action<FineTrapOutcome> settled)
         {
             var found = new Dictionary<FineTrapTrigger, List<FineCell>>();
             foreach (var cell in swept)
@@ -260,6 +265,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!byCell.TryGetValue(cell, out var definitions)) continue;
                 foreach (var trigger in definitions)
                 {
+                    if (ignored.Contains(trigger.AssignmentId)) continue;
                     if (!found.TryGetValue(trigger, out var cells)) found.Add(trigger, cells = new List<FineCell>());
                     cells.Add(cell);
                 }
@@ -270,7 +276,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     pair.Value.Any(endpoint.Contains), now, checked(now + interval));
                 if (canAuthorize != null ? spent.Contains(pair.Key.AssignmentId) :
                     visitActivations.Contains((visit, pair.Key.AssignmentId)))
-                    outcomes.Add(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
+                    settled(new FineTrapOutcome(contact, FineTrapResolution.AlreadyActivated, 0, health, health, 0, now));
                 else if (!pending.Add(contact))
                     throw new InvalidOperationException("fine.trap.duplicate_reached_contact");
             }

@@ -52,6 +52,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return Failure(IsWorkloadFailure(issues)
                         ? DetachedWholeSaveCandidateSerializer.WorkloadExceededReason
                         : DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
+                if (limits.Serialized.ExactNumbers) SaveJson.TakeNumbers(root, source);
                 var result = new Dictionary<string, byte[]>(StringComparer.Ordinal);
                 foreach (KeyValuePair<string, ContractJsonNode> field in root.Fields)
                 {
@@ -141,7 +142,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (!first) writer.Token(","); first = false;
                     writer.String(field.Key); writer.Token(":");
                     if (field.Key == "ManaReserve")
-                    { writer.Token(mana.ToString("R", System.Globalization.CultureInfo.InvariantCulture)); found = true; }
+                    { writer.Number(mana); found = true; }
                     else DetachedCompleteSaveContract.WriteCanonicalNode(writer, field.Value);
                 }
                 writer.Token("}");

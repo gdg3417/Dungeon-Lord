@@ -83,11 +83,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal long Closed { get; }
         internal UnixTimePoint Wall { get; }
         internal FineReferenceRootTransition RootTransition { get; }
+        // The rules that wrote it. They are always the present ones, except for recognising a whole save of other rules.
+        private readonly string scheduler, executable;
 
         private FineAcceptedInputReceipt(string saveId, long sequence, string predecessor, string previousReceipt,
             string candidate, string root, string transcript, string confirmed, string context, long accepted,
-            FineOuterTime processed, long closed, UnixTimePoint wall, FineReferenceRootTransition rootTransition)
+            FineOuterTime processed, long closed, UnixTimePoint wall, FineReferenceRootTransition rootTransition,
+            string scheduler = FineSuccessorRegistry.Scheduler, string executable = FineSuccessorRegistry.Executable)
         {
+            this.scheduler = scheduler;
+            this.executable = executable;
             bool initial = sequence == 1;
             if (!IsHex(saveId, 32) || sequence < 1 ||
                 (rootTransition == null) != initial || rootTransition?.PriorRoot == root ||
@@ -145,7 +150,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Candidate != SpatialContractSha256.Compute(active) ||
                 (RootTransition == null ? binding.RootTransition != null : !RootTransition.Matches(binding.RootTransition))) return false;
             var reference = binding.Reference;
-            return ReferenceRoot == reference.RootIdentity && Transcript == SpatialContractSha256.Compute(reference.Encode(limits)) &&
+            return reference.IsOfRules(scheduler, executable) && ReferenceRoot == reference.RootIdentity && Transcript == SpatialContractSha256.Compute(reference.Encode(limits)) &&
                 Confirmed == reference.ConfirmedIdentity && RecoveryContext == reference.RecoveryContext &&
                 Accepted == reference.AcceptedThrough && Processed.Equals(reference.ProcessedThrough) &&
                 Closed == reference.ClosedThrough && Wall.Equals(binding.AccountedWall);
@@ -154,7 +159,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal byte[] Encode() => RunCheckpointCodec.Bytes(writer =>
         {
             writer.Write(RootTransition == null ? Tag : TransitionTag);
-            writer.Write(FineSuccessorRegistry.Scheduler); writer.Write(FineSuccessorRegistry.Executable);
+            writer.Write(scheduler); writer.Write(executable);
             writer.Write(SaveId); writer.Write(Sequence); writer.Write(Predecessor); writer.Write(PreviousReceipt);
             writer.Write(Candidate); writer.Write(ReferenceRoot); writer.Write(Transcript); writer.Write(Confirmed);
             writer.Write(RecoveryContext); writer.Write(Accepted); writer.Write(Processed.Milliseconds);
@@ -166,18 +171,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         });
 
-        internal static FineAcceptedInputReceipt Read(byte[] bytes)
+        /// <summary>`anyRules` also accepts the receipt of a save that other rules wrote, only to recognise that save.</summary>
+        internal static FineAcceptedInputReceipt Read(byte[] bytes, bool anyRules = false)
         {
             if (bytes == null || bytes.Length > MaximumBytes) throw new InvalidDataException(Invalid);
             using var reader = new BinaryReader(new MemoryStream(bytes, writable: false), new UTF8Encoding(false, true));
             string tag = reader.ReadString();
-            if ((tag != Tag && tag != TransitionTag) || reader.ReadString() != FineSuccessorRegistry.Scheduler ||
-                reader.ReadString() != FineSuccessorRegistry.Executable) throw new InvalidDataException(Invalid);
+            if (tag != Tag && tag != TransitionTag) throw new InvalidDataException(Invalid);
+            string scheduler = reader.ReadString(), executable = reader.ReadString();
+            if (!anyRules && (scheduler != FineSuccessorRegistry.Scheduler || executable != FineSuccessorRegistry.Executable)) throw new InvalidDataException(Invalid);
             var result = new FineAcceptedInputReceipt(reader.ReadString(), reader.ReadInt64(), reader.ReadString(),
                 reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(),
                 reader.ReadString(), reader.ReadInt64(), new FineOuterTime(reader.ReadInt64(), reader.ReadInt32()),
                 reader.ReadInt64(), new UnixTimePoint(reader.ReadInt64(), reader.ReadInt32()),
-                tag == TransitionTag ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null);
+                tag == TransitionTag ? new FineReferenceRootTransition(reader.ReadString(), reader.ReadString()) : null, scheduler, executable);
             if (!ExactCompleteSaveAtomicPersistence.Same(bytes, result.Encode())) throw new InvalidDataException(Invalid);
             return result;
         }
@@ -197,6 +204,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal string Current { get; }
             internal string Pending { get; }
             internal string Preparation { get; }
+            internal string Previous { get; }
+            internal string PreviousReceipt { get; }
 
             internal FinePaths(string active, ISpatialMigrationFileSystem files)
             {
@@ -206,7 +215,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Current = active + ".fine-input.receipt";
                 Pending = active + ".fine-input.pending";
                 Preparation = active + ".fine-input.prepare";
-                RequireContained(files, Active, Current, Pending, Preparation);
+                Previous = FineStorePaths.Previous(active);
+                PreviousReceipt = FineStorePaths.PreviousReceipt(active);
+                RequireContained(files, Active, Current, Pending, Preparation, Previous, PreviousReceipt);
             }
 
             internal string CreationCandidate(string candidate) =>
@@ -243,8 +254,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     return DetachedCanonicalWriteAuthority.RecoveryRequiredReason;
                 var first = FineAcceptedInputReceipt.Issue(binding, candidate, null, limits);
 
-                // Stage initial bytes before publication evidence. A creation
-                // candidate without that evidence cannot authorize a reset.
+                // Stage initial bytes before publication evidence. A creation candidate without that evidence
+                // was never a save. Only the player's reset removes it (DiscardUnfinishedFineCreation).
                 string creation = paths.CreationCandidate(first.Candidate);
                 paths.RequireContained(files, creation);
                 files.WriteAllBytesDurable(creation, candidate);
@@ -346,20 +357,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             files.FlushDirectory(paths.Directory);
         }
 
-        // The reserved members of the previous-save fallback (timed-save design, 9.1) are deleted with the save. An
+        // The older copies of the save (timed-save design, 9.1) are deleted with it. An
         // unknown file in the backup folder stops the deletion, like one in the store.
         private static void DeleteFallback(string activePath, FinePaths paths, IFineStoreFileSystem files, int maximumFiles)
         {
             string backup = FineStorePaths.OpenedBackup(activePath);
-            string[] members = { FineStorePaths.Previous(activePath), FineStorePaths.PreviousReceipt(activePath) };
+            string[] members = { paths.Previous, paths.PreviousReceipt };
             paths.RequireContained(files, members.Append(backup).ToArray());
             foreach (string member in members) if (files.Exists(member)) files.DeleteFile(member);
             if (!files.DirectoryExists(backup)) return;
-            var listing = files.EnumerateFiles(backup, "*", maximumFiles + 2);
+            var listing = files.EnumerateFiles(backup, "*", maximumFiles + 4);
             foreach (string path in listing)
             {
                 string name = Path.GetFileName(path);
-                if (name != FineStorePaths.BackupDocument && name != FineStorePaths.BackupReceipt && !FineStorePaths.IsDigestName(name) ||
+                if (!FineStorePaths.IsBackupName(name) ||
                     !files.IsPathContainedWithoutRedirection(backup, path)) throw new IOException();
             }
             foreach (string path in listing) files.DeleteFile(path);

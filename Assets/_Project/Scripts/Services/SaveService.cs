@@ -156,26 +156,9 @@ namespace DungeonBuilder.M0
         internal MonsterRecoveryRules MonsterRules => _validationContext?.MonsterRecovery;
         public DungeonDraftContext DungeonDraftContext => _canonicalConfigured && _limits != null
             ? new DungeonDraftContext(_production, _legacyGameplayConfiguration, _roomContentOccupancy, _limits, _compatibility, _removalPolicy) {
-                MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest
+                MonsterRuleIdentity = recoveryInputs?.Progression == null ? null : recoveryInputs.Identity.Digest, Native = NativePlay
             }
             : null;
-        internal NativeCanonicalSaveResult CommitFineRoomEditor(DetachedCanonicalWriteAuthority.NativeFineRoomDraft draft,
-            GateEvaluationInput permission)
-        {
-            var time = _validationContext?.FineObservationOwner;
-            if (draft?.BelongsTo(_canonicalSession) != true || time?.FineClockFor(_canonicalSession) == null)
-                return new NativeCanonicalSaveResult(TransactionalDungeonDraft.StaleReason, null, null, null);
-            var result = draft.Commit(permission);
-            if (result.IsSuccess)
-            {
-                time.AdoptFineForeground(result);
-                _undo = null;
-                _canonicalSession = result.Session;
-                CanonicalRuntimePublished?.Invoke(result.RuntimeProjection);
-            }
-            return result;
-        }
-
         public bool TryRoomConstructionBaseCost(string definitionId, out double cost)
         { cost = 0; return _economy != null && _economy.TryRoom(definitionId, out cost); }
         public bool TryContentAcquisitionCost(string categoryId, string optionId, out double cost)
@@ -188,12 +171,12 @@ namespace DungeonBuilder.M0
             DetachedCanonicalSpatialSaveState proposed = null)
         {
             if (draft == null || proposed == null && !draft.HasStructuralIntent && !draft.HasContentIntent && !draft.HasChanges ||
-                !draft.IsStructurallyValid && !draft.CanPriceReconstruction || _canonicalSession == null ||
+                !draft.IsStructurallyValid && !draft.CanPriceReconstruction || _canonicalSession == null && !NativePlay ||
                 !draft.MatchesRuleContext(DungeonDraftContext) ||
                 draft.BaselineFingerprint != DungeonDraftContext?.Fingerprint(current?.validatedCanonicalSpatialState)) return null;
             if (proposed != null && !DungeonDraftContext.Validate(proposed)) return null;
-            var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(_canonicalSession.GetCurrentBytes(), _validationContext);
-            if (!owned.IsValid) return null;
+            var owned = BuildingOwner();
+            if (owned?.IsValid != true) return null;
             if (!draft.VerifyInsertionRetirements(owned)) return null;
             return QuoteDungeonDraft(current, draft, owned, proposed ?? draft.ReadModel);
         }
@@ -472,7 +455,11 @@ namespace DungeonBuilder.M0
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation[] dispositions, CorridorContentAuthority corridor = null) =>
             CorridorRenovationConsequences.Project(owner, candidate, dispositions, _production,
                 _legacyGameplayConfiguration, _removalPolicy, _limits.Canonical.Spatial,
-                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), corridor);
+                _validationContext?.RecoveryInputs?.TrapPermission(owner.CompletedResearch), corridor,
+                NativePlay ? NativeBuilding().Rebuilt : null);
+
+        private DetachedCompleteSaveValidationResult BuildingOwner() => NativePlay ? NativeBuilding?.Invoke()?.Owner :
+            DetachedCompleteSaveContract.ParseValidateAndRoundTrip(_canonicalSession.GetCurrentBytes(), _validationContext);
 
         private string ValidateCorridorDisposition(DetachedCompleteSaveValidationResult owner, TransactionalDungeonDraft draft,
             DetachedCanonicalSpatialSaveState candidate, StructuralRouteRenovation intent)
@@ -517,12 +504,12 @@ namespace DungeonBuilder.M0
 
         private DetachedCompleteSaveValidationResult ValidateRouteDraftBaseline(SaveData current, TransactionalDungeonDraft draft)
         {
-            if (draft == null || draft.IsClosed || _canonicalSession == null) return null;
+            if (draft == null || draft.IsClosed || _canonicalSession == null && !NativePlay) return null;
             var context = DungeonDraftContext;
             if (context == null || !draft.MatchesRuleContext(context) ||
                 draft.BaselineFingerprint != context.Fingerprint(current?.validatedCanonicalSpatialState)) return null;
-            var owner = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(_canonicalSession.GetCurrentBytes(), _validationContext);
-            return owner.IsValid && owner.CurrentTargetValidated &&
+            var owner = BuildingOwner();
+            return owner?.IsValid == true && owner.CurrentTargetValidated &&
                 draft.BaselineFingerprint == context.Fingerprint(owner.State) ? owner : null;
         }
 
@@ -622,6 +609,7 @@ namespace DungeonBuilder.M0
 
         public SaveData LoadOrCreate(string contentVersion, out string banner)
         {
+            if (NativePlay) { banner = ForegroundBlocked().Reason; return null; }
             _undo = null;
             LastLoadCreatedNative = false;
             banner = string.Empty;
@@ -721,6 +709,7 @@ namespace DungeonBuilder.M0
 
         public SaveData RepairNarrowHallToBasicAndRetry(string contentVersion, out string banner)
         {
+            if (NativePlay) { banner = ForegroundBlocked().Reason; return null; }
             banner = string.Empty;
             if (!_narrowHallRepairAvailable || _canonicalFileSystem == null ||
                 !_canonicalFileSystem.Exists(SavePath))
@@ -887,6 +876,7 @@ namespace DungeonBuilder.M0
             };
             json = JsonUtility.ToJson(root, true);
 
+            RefuseInNativePlay();
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(SavePath) ?? Application.persistentDataPath);
@@ -959,7 +949,7 @@ namespace DungeonBuilder.M0
             return result;
         }
 
-        public FloorLifecyclePreview PreviewFloorLifecycle(SaveData current, FloorLifecycleAction action, string floorId) =>
+        public FloorLifecyclePreview PreviewFloorLifecycle(SaveData current, FloorLifecycleAction action, string floorId) => NativePlay ? null :
             CreateWriteAuthority().PreviewFloorLifecycle(_canonicalSession, current, action, floorId);
 
         public DetachedCanonicalWriteResult CommitFloorLifecycle(SaveData current, FloorLifecycleAction action, string floorId,
@@ -1145,8 +1135,16 @@ namespace DungeonBuilder.M0
         private LootConfig _runLoot;
         public void ConfigureRunLoot(LootConfig value) { _runLoot = value; FloorPreviewConfigurationVersion++; }
 
+        // The last lock, at every place where this service touches a file: whatever way leads there, it never writes, moves or
+        // deletes anything while the native dungeon owns the save.
+        private void RefuseInNativePlay()
+        {
+            if (NativePlay) throw new InvalidOperationException(RecoveryEpisode.Invalid);
+        }
+
         private DetachedCanonicalWriteAuthority CreateWriteAuthority()
         {
+            RefuseInNativePlay();
             var writer = new DetachedCanonicalWriteAuthority(_production, _compatibility,
                 _legacyGameplayConfiguration,
                 _validationContext, _limits, _removalPolicy, _economy, _economyModifiers, _acquisition,
@@ -1177,6 +1175,8 @@ namespace DungeonBuilder.M0
         public bool DeleteSave(out string banner)
         {
             banner = string.Empty;
+            // The native save has its own deletion. This one must never touch a native folder set.
+            if (NativePlay) { banner = "Failed to delete save."; return false; }
 
             try
             {
@@ -1317,6 +1317,7 @@ namespace DungeonBuilder.M0
 
         private void ArchiveCorruptSave()
         {
+            RefuseInNativePlay();
             try
             {
                 if (!File.Exists(SavePath))
@@ -1342,6 +1343,7 @@ namespace DungeonBuilder.M0
 
         private void ReplaceFile(string tempPath, string finalPath)
         {
+            RefuseInNativePlay();
             if (File.Exists(finalPath))
             {
                 File.Delete(finalPath);
@@ -1351,6 +1353,7 @@ namespace DungeonBuilder.M0
 
         private void MaintainBackups()
         {
+            RefuseInNativePlay();
             int keep = _saveConfig != null ? Mathf.Max(0, _saveConfig.keepBackups) : 0;
             if (keep <= 0)
             {

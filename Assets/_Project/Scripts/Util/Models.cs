@@ -504,6 +504,8 @@ namespace DungeonBuilder.M0
         public Gameplay.RunSimulation.TransientDepthObjective DepthObjective { get; internal set; }
         public Gameplay.RunSimulation.RunSpatialEvent[] SpatialEvents { get; internal set; }
         [field: NonSerialized] internal Gameplay.RunSimulation.RunStep[] PresentationSteps { get; set; }
+        // Native play: what each trap did, in the order in which the party met them. Known until the game is closed.
+        [field: NonSerialized] internal Gameplay.RunSimulation.RunTrapResult[] TrapResults { get; set; }
         [field: NonSerialized] internal string PresentationLayoutFingerprint { get; set; }
         [field: NonSerialized] internal string PresentationCorridorFingerprint { get; set; }
         public string RunId;
@@ -1382,7 +1384,12 @@ namespace DungeonBuilder.M0
     public class SaveConfig
     {
         public string slot;
+        /// <summary>The save of the system before the native one. The game never opens it any more (owner decision D3).</summary>
         public string fileName;
+        /// <summary>The save of the native dungeon, and so the save of the game.</summary>
+        public string nativeFileName;
+        /// <summary>How long the program may still need to go away after everything is saved, before Windows ends it.</summary>
+        public double endAfterSavedSeconds;
         public bool useAtomicWrites;
         public int keepBackups;
     }

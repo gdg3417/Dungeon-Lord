@@ -16,15 +16,15 @@ namespace DungeonBuilder.M0
         private int floorPreviewConfigurationVersion;
         private bool floorPreviewPermit;
         private double floorPreviewMana;
-        private bool CanManageFloors => initialized && HasCanonicalRuntime() && !IsEditing &&
+        private bool CanManageFloors => initialized && !IsNative && HasCanonicalRuntime() && !IsEditing &&
             recoveryBytes == null && recoveryReason == null;
 
         private void InitializeFloorManagement()
         {
             Button("manageFloors", () => { floorManagementOpen = !floorManagementOpen; floorPreviewSession = null; Present(); });
-            Button("constructFloor", () => ConstructFloor());
-            Button("activateFloor", () => ChangeFloorLifecycle(FloorLifecycleAction.Activate));
-            Button("deactivateFloor", () => ChangeFloorLifecycle(FloorLifecycleAction.Deactivate));
+            Button("constructFloor", () => { if (IsNative) ConstructNativeFloor(); else ConstructFloor(); });
+            Button("activateFloor", () => { if (IsNative) ActivateNativeFloor(); else ChangeFloorLifecycle(FloorLifecycleAction.Activate); });
+            Button("deactivateFloor", () => { if (IsNative) CloseNativeFloor(); else ChangeFloorLifecycle(FloorLifecycleAction.Deactivate); });
         }
 
         private bool FloorPreviewsNeedRefresh()

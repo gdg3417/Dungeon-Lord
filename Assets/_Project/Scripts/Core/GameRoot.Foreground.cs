@@ -12,12 +12,18 @@ namespace DungeonBuilder.M0
         private string foregroundFailure;
         public LivingDungeonForegroundInspection ForegroundActivity { get; private set; }
         internal long ForegroundPresentationTime => TimeService?.ForegroundThrough ?? 0;
-        internal bool ForegroundPresentationActive => !_explicitSaveDeleteQuiesced && foregroundFailure == null && !foregroundRetryPending &&
+        internal bool ForegroundPresentationActive => IsNativePlay ? Native?.Live.Status == FineLiveDungeon.State.Running :
+            !_explicitSaveDeleteQuiesced && foregroundFailure == null && !foregroundRetryPending &&
             TimeService?.ForegroundPresentationActive == true;
 
         // A read-only view for Research. Never capture a writer token or advance the scheduler here.
+        internal int ResearchUnitsPerSecond => IsNativePlay ? recoveryRuntimeInputs.TwoFloor.UnitsPerSecond :
+            SaveService.ForegroundConfiguration?.UnitsPerSecond ?? 0;
+
         internal long? ReadResearchPresentationHorizon()
         {
+            if (IsNativePlay)
+                return Native?.Live.Status == FineLiveDungeon.State.Running ? NativePicture?.At.Milliseconds : null;
             var scheduler = Save?.livingDungeon?.Scheduler;
             if (_explicitSaveDeleteQuiesced || bootRecoveryPending || foregroundFailure != null || foregroundRetryPending ||
                 TimeService?.HasForegroundClock != true || TimeService.RecoveryClockActive || TimeService.HasDeferredRecovery ||
@@ -40,12 +46,14 @@ namespace DungeonBuilder.M0
 
         private void OnDisable()
         {
+            if (IsNativePlay) { ApplyNativePause(); return; }
             if (TimeService?.HasForegroundClock != true) return;
             TimeService.SetForegroundFocus(false);
             FlushForeground(); // close eligible time before the service is suspended
         }
         private void OnEnable()
         {
+            if (IsNativePlay) { ApplyNativePause(); return; }
             if (TimeService?.HasForegroundClock == true) {
                 TimeService.SetForegroundFocus(foregroundApplicationFocused && !foregroundApplicationPaused);
                 ApplyPauseState(foregroundApplicationPaused || !foregroundApplicationFocused);
@@ -75,6 +83,7 @@ namespace DungeonBuilder.M0
         private void OnApplicationFocus(bool focused)
         {
             foregroundApplicationFocused = focused;
+            if (IsNativePlay) { ApplyNativePause(); return; }
             TimeService?.SetForegroundFocus(focused && isActiveAndEnabled);
             if (isActiveAndEnabled && TimeService?.HasForegroundClock == true) ApplyPauseState(foregroundApplicationPaused || !focused);
         }

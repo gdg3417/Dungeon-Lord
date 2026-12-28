@@ -677,7 +677,7 @@ namespace DungeonBuilder.M0
 
         public void ToggleDevPanel()
         {
-            if (!DiagnosticsAllowed)
+            if (!DiagnosticsAllowed || ShowsTextOnly)
             {
                 _devPanelVisible = false;
                 return;
@@ -1501,8 +1501,12 @@ namespace DungeonBuilder.M0
             builder.Append(line ?? string.Empty);
         }
 
+        // In native play this screen only informs. Its buttons belong to the old save system.
+        private bool ShowsTextOnly => _root != null && _root.IsNativePlay;
+
         private void OnGUI()
         {
+            if (ShowsTextOnly) return;
             DrawMinimalMvpActionPanel();
 
             if (_root != null && _root.Save == null && _root.SaveService != null &&

@@ -114,7 +114,95 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     public sealed class WindowsSpatialMigrationFileSystem : IFineStoreFileSystem,
         IWindowsSpatialMigrationCapabilityProbe
     {
-        public void DeleteFile(string path) => File.Delete(path);
+        // Another program, for example a virus scanner, can hold a file for a moment. The opener of a native save asks for
+        // a few more tries. Without that, as in the normal game, the first refusal counts.
+        private const int ErrorAccessDenied = 5, ErrorSharingViolation = 32, ErrorLockViolation = 33;
+        private Patience patience;
+
+        /// <summary>While this is open, an operation that Windows refuses is tried again. It remembers the last operation
+        /// that was refused to the end.</summary>
+        internal sealed class Patience : IDisposable
+        {
+            private readonly WindowsSpatialMigrationFileSystem files;
+            internal readonly int Attempts, Milliseconds;
+            internal Patience(WindowsSpatialMigrationFileSystem files, int attempts, int milliseconds)
+            { this.files = files; Attempts = attempts; Milliseconds = milliseconds; }
+            /// <summary>The operation, the file, the code of Windows and the time. Null when nothing was refused to the end.</summary>
+            internal string Refusal { get; set; }
+            internal int Retried { get; set; }
+            public void Dispose() { if (ReferenceEquals(files.patience, this)) files.patience = null; }
+        }
+
+        internal Patience BePatient(int attempts, int milliseconds)
+        {
+            if (attempts < 1 || milliseconds < 0 || patience != null) throw new InvalidOperationException();
+            return patience = new Patience(this, attempts, milliseconds);
+        }
+
+        /// <summary>One step on a file, how long it took and when it ended. Diagnostics.</summary>
+        internal sealed class FileStep
+        {
+            internal readonly string Name;
+            internal readonly double Milliseconds;
+            internal readonly DateTime Ended;
+            internal FileStep(string name, double milliseconds) { Name = name; Milliseconds = milliseconds; Ended = DateTime.UtcNow; }
+            public override string ToString() => Name + ", " + Math.Round(Milliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                " ms, until " + Ended.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " UTC";
+        }
+
+        private FileStep slowest;
+
+        /// <summary>The longest step since the last call.</summary>
+        internal FileStep TakeSlowestStep() => System.Threading.Interlocked.Exchange(ref slowest, null);
+
+        private T Timed<T>(string operation, string path, Func<T> action)
+        {
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { return action(); }
+            finally
+            {
+                double took = (System.Diagnostics.Stopwatch.GetTimestamp() - began) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+                if (!(System.Threading.Volatile.Read(ref slowest)?.Milliseconds >= took))
+                    System.Threading.Volatile.Write(ref slowest, new FileStep(operation + " " + Path.GetFileName(path), took));
+            }
+        }
+
+        // Tried again only while `untouched` proves that the refused operation has changed nothing.
+        private T Patiently<T>(string operation, string path, Func<bool> untouched, Func<T> action)
+        {
+            var allowed = patience;
+            for (int attempt = 1; ; attempt++)
+            {
+                try { return Timed(operation, path, action); }
+                catch (Exception error) when (allowed != null && RefusalCode(error) != 0)
+                {
+                    if (attempt < allowed.Attempts && untouched())
+                    {
+                        allowed.Retried++;
+                        System.Threading.Thread.Sleep(allowed.Milliseconds);
+                        continue;
+                    }
+                    allowed.Refusal = operation + " " + Path.GetFileName(path) + ", Windows error " + RefusalCode(error) + ", " +
+                        DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + " UTC, " +
+                        attempt + " tries";
+                    throw;
+                }
+            }
+        }
+
+        /// <summary>Whether Windows refused the file. Any other error means that the file itself cannot be read.</summary>
+        internal static bool IsRefusal(Exception error) => RefusalCode(error) != 0;
+
+        private static int RefusalCode(Exception error)
+        {
+            int code = error is Win32Exception native ? native.NativeErrorCode :
+                error is UnauthorizedAccessException ? ErrorAccessDenied :
+                error is IOException && (error.HResult & 0xFFFF0000) == 0x80070000 ? error.HResult & 0xFFFF : 0;
+            return code == ErrorAccessDenied || code == ErrorSharingViolation || code == ErrorLockViolation ? code : 0;
+        }
+
+        public void DeleteFile(string path) =>
+            Patiently("delete", path, () => File.Exists(path), () => { File.Delete(path); return true; });
 
         public bool DirectoryExists(string path) => Directory.Exists(NormalizePath(path));
 
@@ -196,9 +284,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         public bool Exists(string path) => File.Exists(path);
-        public byte[] ReadAllBytes(string path) => File.ReadAllBytes(path);
+        public byte[] ReadAllBytes(string path) => Patiently("read", path, () => true, () => File.ReadAllBytes(path));
 
-        public void WriteAllBytesDurable(string path, byte[] bytes)
+        public void WriteAllBytesDurable(string path, byte[] bytes) =>
+            Patiently("write", path, () => !File.Exists(path), () => { WriteDurable(path, bytes); return true; });
+
+        private static void WriteDurable(string path, byte[] bytes)
         {
             if (bytes == null) throw new ArgumentNullException(nameof(bytes));
             path = NormalizePath(path);
@@ -225,10 +316,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         public void ReplaceSameDirectoryAtomic(string stagingPath, string activePath) =>
-            Move(stagingPath, activePath, true);
+            Patiently("replace", activePath, () => File.Exists(stagingPath), () => { Move(stagingPath, activePath, true); return true; });
 
         public void MoveSameDirectoryAtomic(string sourcePath, string destinationPath) =>
-            Move(sourcePath, destinationPath, false);
+            Patiently("move", destinationPath, () => File.Exists(sourcePath) && !File.Exists(destinationPath),
+                () => { Move(sourcePath, destinationPath, false); return true; });
 
         public void FlushDirectory(string directoryPath)
         {

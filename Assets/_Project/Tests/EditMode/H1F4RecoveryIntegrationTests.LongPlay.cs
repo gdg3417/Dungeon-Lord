@@ -24,8 +24,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal Action<string, string, bool> Timed;
             T Read<T>(string path, Func<T> read) { Timed?.Invoke("read", path, true); T value = read(); Timed?.Invoke("read", path, false); return value; }
             void Mutate(string operation, string path, Action mutate)
-            { Timed?.Invoke(operation, path, true); mutate(); Timed?.Invoke(operation, path, false); AfterMutation?.Invoke(operation, path); }
+            {
+                Timed?.Invoke(operation, path, true);
+                try { mutate(); }
+                catch (Exception error) when (WindowsSpatialMigrationFileSystem.IsRefusal(error))
+                {
+                    // For the record of "Access is denied" failures in the requirement checklist.
+                    TestContext.WriteLine($"REFUSED {operation} {path} {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC: {error.Message}");
+                    throw;
+                }
+                Timed?.Invoke(operation, path, false); AfterMutation?.Invoke(operation, path);
+            }
             internal RecordingFileSystem(ISpatialMigrationFileSystem value) { inner = value; }
+            // The retries that the game asks for while it opens a save and makes its safety copy.
+            internal IDisposable Patient() => ((WindowsSpatialMigrationFileSystem)inner).BePatient(20, 50);
 
             // The record store's directory operations, delegated to the real file system (test wrapper only).
             IFineStoreFileSystem Store => inner as IFineStoreFileSystem ?? throw new IOException("The wrapped file system has no record store support.");

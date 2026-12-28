@@ -105,21 +105,35 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial.Tests
             ProductionSpatialPublicationFailurePoint point, ProductionSpatialPublicationStatus expectedStatus,
             bool expectCandidate)
         {
-            Assert.That(Publish().Success, Is.True);
+            ProductionSpatialPublicationResult initial = Publish();
+            Assert.That(initial.Success, Is.True, Describe("initial publication", initial));
             byte[][] prior = Bytes();
             ChangeTestLocalization();
             byte[][] candidate = CandidateBytes();
-            Assert.That(Interrupt(point).Success, Is.False);
-            Assert.That(Directory.Exists(Workspace()), Is.True);
+            ProductionSpatialPublicationResult interrupted = Interrupt(point);
+            string interruption = Describe("interrupted at " + point, interrupted);
+            Assert.That(interrupted.Success, Is.False, interruption);
+            Assert.That(Directory.Exists(Workspace()), Is.True, interruption);
 
             ProductionSpatialPublicationResult recovered = Recover();
-            Assert.That(recovered.Status, Is.EqualTo(expectedStatus));
+            string recovery = interruption + Environment.NewLine + Describe("recovered", recovered);
+            Assert.That(recovered.Status, Is.EqualTo(expectedStatus), recovery);
             byte[][] expected = expectCandidate ? candidate : prior;
-            AssertBytes(expected);
+            byte[][] installed = Bytes();
+            for (int index = 0; index < expected.Length; index++)
+                Assert.That(installed[index].SequenceEqual(expected[index]), Is.True, "target " + index + "; " + recovery);
             AssertCompleteSet(expected);
-            Assert.That(IsMixed(prior, candidate, Bytes()), Is.False);
-            Assert.That(Directory.Exists(Workspace()), Is.False);
+            Assert.That(IsMixed(prior, candidate, installed), Is.False, recovery);
+            Assert.That(Directory.Exists(Workspace()), Is.False, recovery);
         }
+
+        // One failure in a full run left no trace of its cause (final review of PR 1). The message now carries the
+        // result, its diagnostics and every file that is left.
+        private string Describe(string stage, ProductionSpatialPublicationResult result) =>
+            stage + ": " + result.Status + " [" + string.Join(", ", result.Diagnostics) + "]; files: " +
+            (Directory.Exists(root) ? string.Join(", ", Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .Select(path => path.Substring(root.Length + 1) + " (" + new FileInfo(path).Length + ")")) : "none");
 
         [TestCase(false, ProductionSpatialPublicationFailurePoint.AfterAllTargetReplacementsBeforeInstalledValidation)]
         [TestCase(false, ProductionSpatialPublicationFailurePoint.AfterInstalledValidationBeforeCleanup)]

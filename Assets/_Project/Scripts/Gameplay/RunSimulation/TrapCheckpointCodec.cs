@@ -163,13 +163,28 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         Activated = 1, Unready = 2, Absent = 3, Moved = 4, AlreadyActivated = 5
     }
 
+    // What the screens tell about one trap of a visit.
+    internal sealed class RunTrapResult
+    {
+        internal readonly string AssignmentId, OptionId, ReasonCode;
+        internal readonly bool Activated, Casualty;
+        internal readonly int HealthLost;
+
+        internal RunTrapResult(string assignment, string option, TrapAuthorization result, int healthLost = 0, bool casualty = false)
+        {
+            AssignmentId = assignment; OptionId = option; Activated = result == TrapAuthorization.Activated;
+            ReasonCode = TrapDecision.Reason(result); HealthLost = healthLost; Casualty = casualty;
+        }
+    }
+
     internal sealed class TrapDecision
     {
         internal readonly long Ordinal;
         internal readonly string AssignmentId, PlacementIdentity;
         internal readonly TrapAuthorization Result;
         internal bool Authorized => Result == TrapAuthorization.Activated;
-        internal string ReasonCode => Result switch
+        internal string ReasonCode => Reason(Result);
+        internal static string Reason(TrapAuthorization result) => result switch
         {
             TrapAuthorization.Activated => "run.trap.activated",
             TrapAuthorization.Unready => "run.trap.unready",

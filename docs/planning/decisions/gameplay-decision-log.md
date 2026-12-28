@@ -117,6 +117,64 @@ This changes the split of 2026-12-17, under which activation PR 1 would also hav
 
 Items 2 to 5 are required in PR 2, before activation. [The full list](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
 
+## 2026-12-22 Final tests of activation PR 1
+
+The full regular suite replaced the separate impacted stage for the final tests of PR 1 (PR #290). The full suite contains every impacted test. This applies to those tests only. It does not change the testing policy.
+
+## 2026-12-23 Activation PR 2
+
+1. **Building while adventurers are inside a floor stays possible (D1).** Adventurers inside keep the floor as it was when they entered. New visitors see the new one. This keeps [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) for native play. Native play still refuses a draft on an occupied floor (timed-save rule 9 of the [native registry](phase-8-fine-native-registry.md)). That check is removed when this is built, before activation.
+2. **The 30-second undo after saving stays on the developer screen only (D4)**, as [Phase 7A0 Decision 83](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-83---legacy-30-second-renovation-undo) says. Undo while drafting is required. **Changed on 2026-12-26 by entry 14:** left out.
+3. **Test unlock.** Building the second floor needs `ac_100` and side branches need `ac_300`. No research project grants either, so working research does not make them reachable. Preview and development builds get a test unlock for both. A release build never contains it. The real permit research stays in the Architecture milestone ([DL-GAME-031](#dl-game-031-architecture-permits-shells-core-and-analysis)).
+4. **Slow test selection.** It is fixed as the first step inside PR 2, if a short measurement passes the stop rule of the plan. Otherwise the fix is dropped, and large selections use the full regular suite.
+   **Result, 2026-12-23: dropped.** Unity's `-orderedTestListFile` was measured with 200 test names in each mode. It was fast: the first test started within seconds, and a whole run took 36 seconds in EditMode and 30 seconds in PlayMode. But it ran 199 of the 200 listed tests in both modes, so it failed the first condition of the stop rule. The reason: some test classes contain two cases with the same full name. Unity's discovery numbers the second one, but no selection by name can address it, and the list runs only the first. Unity also drops an unknown name without a message. The qualification tools are unchanged, and large selections use the full regular suite.
+
+5. **Explored areas are stored compactly (D2, option A).** Step 8 builds it.
+6. **Monsters walk** toward adventurers they have noticed, to start and continue a fight in their own room, and return to their post after the fight. They never leave their room and never chase a retreating party. "Same-room pursuit is post-MVP" (DL-GAME-042) applies to the retreating party.
+7. **Heat stays outside the dungeon (L13).** Heat is pressure from the outside world that forces decisions (Spec 2, design document section 6.6, world lore). It is not a force inside the dungeon.
+   - The prototype formula in which Heat, a crisis and low mana decide whether a room is cleared is **not carried over** to native play. The fight decides.
+   - Heat keeps its real effects: mana efficiency by tier, fewer visitors in higher tiers, Heat from deaths, and cooling from survivors and extracted loot.
+   - Raids and higher tiers stay later work.
+8. **The mana balance** is decided in step 11, after monsters fight back and before the switch-over.
+9. **Decided on 2026-12-26, see entry 14:** loot without loot nodes, and a PC clock that was wrong (A4 of Review 2).
+10. **Three building functions of the current game come back in native play (owner, 2026-12-24).** Step 9 had left them out. The owner calls them key features that will be important for mobile. They are built as step 9b, before step 10:
+    - **Automatic room placement (L19).** The player adds a room at the end or between two others, and the game places and connects it. The hallways it makes are ordinary drawn hallways that can be changed afterwards.
+    - **Moving a trap directly (L20)** from a changed hallway to another allowed place, without going through storage.
+    - **Dragging a monster to its new place (L21).** Selecting it and tapping the new place keeps working too.
+
+    All three work by touch: no right click, no hovering and no keyboard. Dragging an item does not move the map, and a cancelled drag changes nothing. They use the rules, prices and undo steps of the current game, and they work while a party is inside. The logic stays separate from the screen, because a new screen and a mobile version are planned.
+
+11. **Native saves write decimal numbers in the game's own form (owner, 2026-12-25).** The Editor and the Windows build wrote different digits for the same number. The game now has its own way to write and read decimal numbers, with fixed rules that do not depend on Unity, .NET, the platform or the language of the PC. Reading a number back always gives exactly the same number. It applies to every decimal number in the native save and to everything that is compared or hashed. The current game (schema 23) keeps writing exactly the same bytes. The save format gets a new version for this and changes in no other way, and no limit changes. The rules are in the [native registry](phase-8-fine-native-registry.md#own-number-form).
+
+12. **The limits for visit results are raised (owner, 2026-12-25).** With both floors full, the result of one visit could be larger than its limit, and the save would have been refused. Seven limits of the native save were raised, each to at least twice its calculated worst case, and the whole save stays below 8 MB. Normal saves do not get bigger, the format does not change, and the current game keeps its limits. Writing each thing only once in a result comes later, together with the save format version that splits the save by floor. It is needed before five floors.
+
+13. **Speed limits (owner, 2026-12-25).** The proposed speed limits are approved as tests, with one change: memory may grow by at most 50 MB in 30 minutes of play, after a warm-up, instead of 50 MB in 90 seconds. The values are in `Tools/Presentation/native_speed_limits.json`. They do not decide the pause after a building change, which the owner decides in step 12.
+
+14. **The step 11 decisions (owner, 2026-12-26).** The owner approved the corrected [decision list](../native-root-format/Step-11-Decisions-2026-12-25.md), with this rule: build towards new features, and make no decision now that is duplicated, contradictory or wasted later. Before a decision is put to the owner or an item is built, the approved decisions and the later milestones are checked first.
+    - **Balance waits.** Mana, Heat, how often visitors come, how much danger they accept, monster level as danger, and side branches (decisions 1 to 7) are not changed in PR 2. This follows the [Trapcraft economy acceptance](#2026-11-30-owner-amendment--trapcraft-economy-acceptance). They are measured again after Monsterology, Architecture and Core, and once more at MVP completion. The numbers of step 11 are the baseline.
+    - **Kept as built:** a room without a loot node gives no loot, which fits the later paid loot (DL-GAME-034). Each trap counts for itself (L8) until each trap is reviewed. One second for a round and one second at a trap.
+    - **As in the current game:** a used trap has no effect and stops nobody (L9). Mages and rangers reach 20 feet (L10), and adventurers see 20 feet. Allies do not block an arrow (L11). Enemies and solid things still do, and living bodies still block a melee attack.
+    - **A new native dungeon starts with 300 mana,** as in the approved [starter design](workshops-1-10-progression-and-economy.md#starter-setup-and-tutorial-admission). The current game keeps its 40 until the switch-over retires it.
+    - **New texts:** the screen says why nobody comes. After a wrong PC clock the message says from when time away counts again (A4).
+    - **The old dungeon (D3):** native play uses a new save file name at the switch-over. The old file is not opened and not changed.
+    - **The 30-second undo after saving is left out (L23).** This replaces D4 in entry 2. [Phase 7A0 Decision 83](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-83---legacy-30-second-renovation-undo) keeps it out of the player's editor, and the developer screen goes. Undo while drafting stays.
+15. **After Review 3 (owner, 2026-12-26).** The play test of step 12 may begin after small corrections.
+    - The numbers while editing and the hint which research gives another trap place come back (L28, L29). The other three differences of that point stay for now and go on the list for the new screen (L26, L27, L30).
+    - Editing on an upright tablet with large letters stays unsupported until the new screen.
+    - Before the switch-over in step 13: a good save that is refused because the rules changed must offer a new dungeon and keep the old files (K6), and a general screen test with the table of old tests (K8). K9 is done in step 14.
+16. **Before the switch-over (owner, 2026-12-27).**
+    - **The play test of step 12 and the short one on the build of step 13 are skipped,** because nothing new for the player changed. The owner's play tests are about fun and clarity. Technical checks, such as crashes, are done by the developer and recorded.
+    - **The short pause after a building change (F12) is accepted for now.** It goes on the list for five floors and phones.
+    - **Until the Architecture milestone the normal game has one floor and no side branches,** as before. The test unlock of entry 3 must not reach a release build.
+    - **Step 13 and the tests of step 14 are approved.** The first start of the real game with the native dungeon is the owner's, after the merge. Until then no build and no test uses the normal product name, because that name leads to the owner's save.
+17. **Rules during development (owner, 2026-12-27).** They replace earlier rules where they differ.
+    - **Saves of the owner do not matter during development.** There are no live players. The checks of these saves by hash end. Protection that is already in the code stays, and nothing more is built for it. The game itself must save reliably for later players.
+    - **Known limit:** when the save and both older copies are damaged, the game offers only "Try again". This is accepted for now and must be solved before the first public release.
+    - **Very rare problems with a save or a drive** are not worked on, unless a player could meet them in normal play. They go on the [list for the first public release](../native-root-format/Requirement-Checklist.md#step-13-the-switch-over-2026-12-27).
+    - **Tests share the PC with its owner.** Tests without screen, mouse, focus or exact timing run in the background at low priority. All others start by themselves when nobody has used the PC for 20 minutes, and stop when somebody comes back. A test that fails because the PC was in use is noted and repeated alone, and the first result is kept. A test that has passed is not repeated on the same code.
+
+The full requirements are in [section 11 of the checklist](../native-root-format/Requirement-Checklist.md#11-required-in-activation-pr-2-before-activation).
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

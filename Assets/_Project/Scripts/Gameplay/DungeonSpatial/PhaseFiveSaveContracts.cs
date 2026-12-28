@@ -395,10 +395,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static bool Number(ContractJsonNode node, int index, out double value)
         {
             value = 0d;
-            return node.Fields[index].Value.Kind == ContractJsonKind.Number &&
-                double.TryParse(node.Fields[index].Value.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out value) &&
-                !double.IsNaN(value) && !double.IsInfinity(value);
+            return ContractJson.Double(node.Fields[index].Value, out value);
         }
         private static bool Boolean(ContractJsonNode node, int index, out bool value) => bool.TryParse(
             node.Fields[index].Value.Text, out value) && node.Fields[index].Value.Kind == ContractJsonKind.Boolean;
@@ -410,17 +407,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
         private static bool SameNode(ContractJsonNode node, Action<ContractJsonWriter> write)
         {
-            var a = new ContractJsonWriter(new SpatialSerializedInputLimits(int.MaxValue, int.MaxValue,
-                int.MaxValue, int.MaxValue, 64)); DetachedCompleteSaveContract.WriteCanonicalNode(a, node);
-            var b = new ContractJsonWriter(new SpatialSerializedInputLimits(int.MaxValue, int.MaxValue,
-                int.MaxValue, int.MaxValue, 64)); write(b); return a.Finish().SequenceEqual(b.Finish());
+            var a = new ContractJsonWriter(SpatialSerializedInputLimits.Unbounded(node.ExactNumbers)); DetachedCompleteSaveContract.WriteCanonicalNode(a, node);
+            var b = new ContractJsonWriter(SpatialSerializedInputLimits.Unbounded(node.ExactNumbers)); write(b); return a.Finish().SequenceEqual(b.Finish());
         }
         private static void Property(ContractJsonWriter writer, string name, string value, bool first = false)
         { if (!first) writer.Token(","); writer.String(name); writer.Token(":"); writer.String(value); }
         private static void NumberProperty(ContractJsonWriter writer, string name, long value)
         { writer.Token(","); writer.String(name); writer.Token(":"); writer.Token(value.ToString(CultureInfo.InvariantCulture)); }
         private static void DoubleProperty(ContractJsonWriter writer, string name, double value)
-        { writer.Token(","); writer.String(name); writer.Token(":"); writer.Token(value.ToString("R", CultureInfo.InvariantCulture)); }
+        { writer.Token(","); writer.String(name); writer.Token(":"); writer.Number(value); }
         private static void BoolProperty(ContractJsonWriter writer, string name, bool value)
         { writer.Token(","); writer.String(name); writer.Token(":"); writer.Token(value ? "true" : "false"); }
     }

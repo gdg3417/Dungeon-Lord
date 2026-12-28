@@ -557,7 +557,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // is reachable only through explicit qualification-only entries. Every production reference to an
         // opener, lease, save writer or schema-24 token is pinned here by file and count; a new caller fails until reviewed.
         // Counts change only with an owner decision. 2026-12-22: lowered for the removed saving at every event, and the
-        // running dungeon and its saves pinned. None of them has a caller outside the native files listed.
+        // running dungeon and its saves pinned. 2026-12-23: the approved native preview entry, NativePlay, and its one caller,
+        // GameRoot.Native.cs. NativeStartIsOnlyPossibleInThePreview proves that the normal game cannot reach it.
         [Test]
         public void InactiveNativeSuccessorHasNoNewProductionCaller()
         {
@@ -582,8 +583,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("CreateFine", @"\bCreateFine\s*\("),
                 ("TimedSaveSettingsLoader", @"\bTimedSaveSettingsLoader\b"),
                 ("AdoptFineForeground", @"\bAdoptFineForeground\s*\("),
-                ("OpenFineRoomEditor", @"\bOpenFineRoomEditor\s*\("),
-                ("CommitFineRoomEditor", @"\bCommitFineRoomEditor\s*\("),
+                // The preview entry, and the editor that acts through the running dungeon (owner decision 2026-12-23).
+                ("NativePlay.Open", @"\bNativePlay\.Open\s*\("),
+                ("FineRoomEditor", @"\bnew\s+FineRoomEditor\s*\("),
+                ("BeginNativePlay", @"\bBeginNativePlay\s*\("),
                 // Deleting a native save, or finishing an interrupted deletion (owner decision 2026-12-22, finding F16).
                 ("DeleteFineFolderSet", @"\bDeleteFineFolderSet\b"),
                 ("ResumeFineFolderSetDeletion", @"\bResumeFineFolderSetDeletion\b"),
@@ -596,53 +599,71 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ("OpenDetachedFineForeground", @"\bOpenDetachedFineForeground\b"),
                 ("FineDetachedForeground.Open", @"\bFineDetachedForeground\.Open\s*\("),
             };
-            var expected = new SortedDictionary<string, int>(StringComparer.Ordinal) {
+                        var expected = new SortedDictionary<string, int>(StringComparer.Ordinal) {
                 ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["CreateFinePrecise|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 1,
                 ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
+                ["BindFineNative|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["OpenFineBootstrap|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 2,
                 ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["PublishFineBootstrapCreation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["FineNativeBootstrap.Initial|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["new NativeCutLease|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation assignment|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs"] = 1,
-                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 9,
-                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonController.cs"] = 3,
-                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonCorridorTraps.cs"] = 1,
-                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonForeground.cs"] = 1,
-                ["NativeFineContinuation|Assets/_Project/Scripts/UI/ProductionDungeonReplay.cs"] = 2,
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
+                ["NativeFineContinuation|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 2,
                 ["BeginLive|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["BeginLive|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 6, // The message about a slow save since step 11b.
+                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNativeBuilding.cs"] = 1, // Building rooms, approved as step 9.
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNativeFloors.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonResearch.cs"] = 2,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs"] = 6,
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs"] = 4,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 7,
                 ["RunningDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 7,
-                ["Run|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
-                ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                // One of them checks an older copy before it is offered, and throws its dungeon away (step 6).
+                ["Run|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 5,
+                ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["BuildSave|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 1,
                 ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 1,
                 ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs"] = 4,
                 ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineTimedSaveWriter.cs"] = 3,
+                ["SavedDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["TimedSaveWriter|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["TimedSaveWriter|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["TimedSaveWriter|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineTimedSaveWriter.cs"] = 2,
-                ["CommitFineAction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 2,
+                ["CommitFineAction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["CreateFine|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["CreateFine|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineAcceptedInputReceipt.cs"] = 1,
                 ["TimedSaveSettingsLoader|Assets/_Project/Scripts/Gameplay/DungeonSpatial/TimedSaveSettings.cs"] = 1,
-                ["AdoptFineForeground|Assets/_Project/Scripts/Services/SaveService.cs"] = 1,
+                ["TimedSaveSettingsLoader|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 1,
                 ["AdoptFineForeground|Assets/_Project/Scripts/Services/TimeService.Foreground.cs"] = 1,
-                ["OpenFineRoomEditor|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["OpenFineRoomEditor|Assets/_Project/Scripts/UI/ProductionDungeonRoomContent.cs"] = 1,
-                ["CommitFineRoomEditor|Assets/_Project/Scripts/Services/SaveService.cs"] = 1,
-                ["CommitFineRoomEditor|Assets/_Project/Scripts/UI/ProductionDungeonRoomContent.cs"] = 1,
+                ["NativePlay.Open|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 1,
+                ["FineRoomEditor|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
+                ["BeginNativePlay|Assets/_Project/Scripts/Core/GameRoot.cs"] = 1,
+                ["BeginNativePlay|Assets/_Project/Scripts/Services/SaveService.Foreground.cs"] = 1,
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineAcceptedInputReceipt.cs"] = 1,
+                // Makes room for a new dungeon after a whole save of other rules was copied, only after a question (review 3, K6).
+                ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineSaveCopies.cs"] = 1,
+                // The player's reset, only in native play and only after a question (step 6).
+                ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
+                ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 3,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
-                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 3,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 4,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativeCanonicalSaveCreator.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/MvpDungeonPlacements/CanonicalMvpRouteProjection.cs"] = 1,
@@ -688,11 +709,122 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Does.Not.Match(@"\bCreateFinePrecise\b|\bOpenFineBootstrap\b|\bBindFineNative\b"));
         }
 
+        // Step 13 of activation PR 2, the switch-over: the game only starts the native dungeon, with a new save file, and the save
+        // of the system before it is never opened (owner decision D3).
+        [Test]
+        public void TheGameOnlyStartsTheNativeDungeonWithANewSave()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "native-start-names");
+            var configured = JsonUtility.FromJson<BuildConfig>(File.ReadAllText("Assets/_Project/Data/Bootstrap/build_config.json")).save;
+            Assert.That(configured.fileName, Is.EqualTo(NativePlay.NormalSaveFile), "The old save keeps its name.");
+            Assert.That(configured.nativeFileName, Is.EqualTo("dungeon_save.json"));
+            Assert.That(configured.endAfterSavedSeconds, Is.InRange(1, 60));
+            // No side file of one save can be taken for one of the other.
+            foreach (var (one, other) in new[] { (configured.fileName, configured.nativeFileName), (configured.nativeFileName, configured.fileName) })
+                Assert.That(one.StartsWith(Path.GetFileNameWithoutExtension(other), StringComparison.OrdinalIgnoreCase), Is.False);
+
+            // The old save is refused for every program. The Editor, and so every test, is refused in the player's folder.
+            Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, configured.nativeFileName)), Is.True);
+            foreach (string product in new[] { "Dungeon Lord", "dungeon lord", " Dungeon Lord ", "", null })
+                Assert.That(NativePlay.IsAllowed(product, Path.Combine(folder, configured.nativeFileName)), Is.False, product);
+            foreach (string file in new[] { "save_primary.json", "SAVE_PRIMARY.JSON", "save_primary", "", "dungeon_save.txt" })
+                Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, file)), Is.False, file);
+            // Isolated test runs replace the product name with their own, which always starts with this.
+            StringAssert.IsMatch("(?m)^  productName: " + NativePlay.NormalProduct + "( B3B2 Smoke .+)?\r?$",
+                File.ReadAllText("ProjectSettings/ProjectSettings.asset"));
+            var preview = NativePreviewSettings.Load(AssetDatabase.LoadAssetAtPath<TextAsset>(NativePreviewSettings.ProductionPath));
+            Assert.That(preview, Is.Not.Null);
+            foreach (string file in new[] { preview.SaveFileName, preview.SpeedCheck.SaveFileName, preview.CrashCheck.SaveFileName })
+                Assert.That(NativePlay.IsAllowed(preview.ProductName, Path.Combine(folder, file)), Is.True, file);
+
+            const string symbol = "DUNGEON_LORD_NATIVE_PREVIEW", developer = "UNITY_EDITOR || DEVELOPMENT_BUILD";
+            Assert.That(File.ReadAllText("ProjectSettings/ProjectSettings.asset"), Does.Not.Contain(symbol));
+            string entry = File.ReadAllText("Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs").Replace("\r\n", "\n");
+            string start = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.Native.cs").Replace("\r\n", "\n");
+            string root = File.ReadAllText("Assets/_Project/Scripts/Core/GameRoot.cs").Replace("\r\n", "\n");
+
+            // Only tests with their own product name still start the system before it, and never in a release build.
+            StringAssert.Contains("private bool StartsNative =>\n#if " + symbol + "\n            true;\n#elif UNITY_EDITOR\n" +
+                "            editorNativeRequested || !IsTestOfTheOldSystem;\n#elif DEVELOPMENT_BUILD\n            !IsTestOfTheOldSystem;\n" +
+                "#else\n            true;\n#endif\n", start);
+            StringAssert.Contains("private static bool IsTestOfTheOldSystem => Application.productName.Contains(\"B3B2 Smoke\");", start);
+            Assert.That(NativePlay.NormalProduct, Does.Not.Contain("B3B2 Smoke"));
+            // Every line that opens, or could open, the old save is left out of a release build.
+            Assert.That(LinesOnlyIn(root, developer, "SaveService.LoadOrCreate(", "CompleteLoadedBoot(loaded", "StartOldPlay("), Is.EqualTo(5));
+            Assert.That(Regex.Matches(string.Concat(Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
+                .Select(File.ReadAllText)), @"\bSaveService\.LoadOrCreate\s*\(").Count, Is.EqualTo(2));
+
+            // The test unlock (owner decision 2026-12-23): also not in a development build of the game, which is what the build menu makes.
+            const string testBuilds = "UNITY_EDITOR || " + symbol;
+            Assert.That(LinesOnlyIn(entry, testBuilds, "UnlockedResearch") + LinesOnlyIn(start, testBuilds, "UnlockedResearch"), Is.GreaterThan(0));
+            foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => File.ReadAllText(path).Contains("UnlockedResearch")))
+                Assert.That(Path.GetFileName(file), Is.EqualTo("NativePlay.cs").Or.EqualTo("GameRoot.Native.cs").Or.EqualTo("NativePreviewSettings.cs"));
+            CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
+            CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
+                    "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs" },
+                new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
+                    .SelectMany(place => Directory.GetFiles(place, "*.*", SearchOption.AllDirectories))
+                    .Where(path => path.EndsWith(".cs") || path.EndsWith(".asmdef") || path.EndsWith(".rsp"))
+                    .Select(path => path.Replace('\\', '/')).Where(path => !path.Contains("/Tests/"))
+                    .Where(path => File.ReadAllText(path).Contains(symbol)));
+        }
+
+        // Counts the lines with one of these words and makes sure that each of them is only compiled under this condition.
+        private static int LinesOnlyIn(string source, string condition, params string[] words)
+        {
+            var open = new Stack<bool>();
+            int found = 0;
+            foreach (string line in source.Split('\n'))
+            {
+                string directive = line.Trim();
+                if (directive.StartsWith("#if", StringComparison.Ordinal)) open.Push(directive == "#if " + condition);
+                else if (directive.StartsWith("#el", StringComparison.Ordinal)) { open.Pop(); open.Push(false); }
+                else if (directive.StartsWith("#endif", StringComparison.Ordinal)) open.Pop();
+                if (!words.Any(line.Contains)) continue;
+                Assert.That(open.Contains(true), Is.True, line);
+                found++;
+            }
+            return found;
+        }
+
+        // The old writer and the old clock are still in the code until they are deleted. This shows that every place where they
+        // can begin is known, so that a new one is noticed. NativeSwitchSceneTests shows that the known ones stay closed in play.
+        [Test]
+        public void EveryPlaceWhereTheOldWriterOrClockBeginsIsKnown()
+        {
+            var files = Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories)
+                .Where(path => !path.Replace('\\', '/').Contains("/BuildTools/")).ToDictionary(path => path.Replace('\\', '/'), path => File.ReadAllText(path).Replace("\r\n", "\n"));
+            string Places(string pattern) => string.Join(", ", files.Select(file => (Path.GetFileName(file.Key), Regex.Matches(file.Value, pattern).Count))
+                .Where(item => item.Count > 0).OrderBy(item => item.Item1, StringComparer.Ordinal).Select(item => item.Item1 + " " + item.Count));
+            Assert.That(Places(@"\bnew TimeService\s*\("), Is.EqualTo("GameRoot.Recovery.cs 4, GameRoot.cs 3"));
+            string recovery = files.Single(file => file.Key.EndsWith("/GameRoot.Recovery.cs", StringComparison.Ordinal)).Value;
+            Assert.That(recovery.IndexOf("SaveService.ConfigureRecovery(inputs, null);\n                    recoveryRuntimeInputs = inputs;\n                    return true;", StringComparison.Ordinal),
+                Is.GreaterThan(0).And.LessThan(recovery.IndexOf("new TimeService(", StringComparison.Ordinal)), "Native play returns before the old clock is made.");
+            StringAssert.Contains("private set => _timeService = value == null || !IsNativePlay ? value : throw", files.Single(file => file.Key.EndsWith("/GameRoot.cs", StringComparison.Ordinal)).Value);
+            Assert.That(Places(@"\b_timeService = "), Is.EqualTo("GameRoot.cs 1"), "The clock is only set through this lock.");
+            Assert.That(Places(@"(?<!\.)\bnew DetachedCanonicalWriteAuthority\s*\((?!\s*\))"), Does.Contain("SaveService.cs 1"));
+            string service = files.Single(file => file.Key.EndsWith("/SaveService.cs", StringComparison.Ordinal)).Value;
+            foreach (string method in new[] { "CreateWriteAuthority()", "ReplaceFile(string tempPath, string finalPath)", "MaintainBackups()", "ArchiveCorruptSave()" })
+                StringAssert.Contains(method + "\n        {\n            RefuseInNativePlay();\n", service);
+            // The service writes files itself only in these methods. The way into each of them is closed first of all.
+            foreach (string method in new[] { "public SaveData LoadOrCreate(", "public SaveData RepairNarrowHallToBasicAndRetry(", "public bool DeleteSave(" })
+            {
+                string body = service.Substring(service.IndexOf(method, StringComparison.Ordinal), 500);
+                Assert.That(body.IndexOf("if (NativePlay)", StringComparison.Ordinal), Is.InRange(1, 330), method);
+            }
+            StringAssert.Contains("public bool Save(SaveData data, SaveReason reason)\n        {\n            if (!PrepareForegroundAction(ref data)) return false;", service);
+            // Every file that is written without the shared file system, which only the native store and the authority above use.
+            Assert.That(Places(@"\bFile\.(Write|Delete|Move|Copy|Replace|Create|Append)\w*\s*\("), Is.EqualTo(
+                "DetachedSpatialMigrationTransaction.cs 3, H2PlayerQualification.cs 1, NativePreviewCrashCheck.cs 1, NativePreviewSpeedCheck.cs 1, SaveService.cs 9, WindowsSpatialMigrationFileSystem.cs 1"));
+        }
+
         [Test]
         public void ProductionPublicationHasOnlyApprovedCanonicalRuntimeConsumers()
         {
             const string compositionPath = "Assets/_Project/Scripts/Core/GameRoot.cs";
             const string recoveryCompositionPath = "Assets/_Project/Scripts/Core/GameRoot.Recovery.cs";
+            const string nativeCompositionPath = "Assets/_Project/Scripts/Core/GameRoot.Native.cs";
             const string overlayPath = "Assets/_Project/Scripts/UI/BootstrapOverlay.cs";
             const string productionUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonController.cs";
             const string constructionUiPath = "Assets/_Project/Scripts/UI/ProductionDungeonConstruction.cs";
@@ -706,7 +838,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // Construction, route authoring and replay are partials of the production controller,
             // not another runtime publisher or composition root.
             Assert.That(File.ReadAllText(recoveryCompositionPath), Does.Contain("partial class GameRoot"));
-            CollectionAssert.AreEquivalent(new[] { compositionPath, recoveryCompositionPath, overlayPath, productionUiPath, constructionUiPath, routesUiPath, renovationUiPath, replayUiPath }, consumers);
+            CollectionAssert.AreEquivalent(new[] { compositionPath, recoveryCompositionPath, nativeCompositionPath, overlayPath, productionUiPath, constructionUiPath, routesUiPath, renovationUiPath, replayUiPath }, consumers);
             foreach (string path in new[] { productionUiPath, constructionUiPath, routesUiPath, renovationUiPath, replayUiPath })
             {
                 string productionUi = File.ReadAllText(path);
@@ -714,14 +846,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(productionUi, Does.Not.Contain("LoadProductionSpatialContent("));
                 Assert.That(productionUi, Does.Not.Contain("ConfigureCanonical("));
             }
-            // Replay may ask the canonical session only whether the save is native, which has no detailed playback.
-            // Any other persistence member, write authority or save mutation still fails here.
+            Assert.That(File.ReadAllText(nativeCompositionPath), Does.Contain("partial class GameRoot"));
+            // A native save has no detailed playback, and the controller answers whether play is native. Any persistence
+            // member, write authority or save mutation fails here.
             string replayUi = File.ReadAllText(replayUiPath);
-            CollectionAssert.AreEqual(new[] {
-                    "if (root.SaveService.CanonicalSession?.NativeFineContinuation != null)",
-                    "if (root.SaveService.CanonicalSession?.NativeFineContinuation != null) return false;" },
-                replayUi.Split('\n').Select(line => line.Trim()).Where(line => line.Contains("SaveService")).ToArray(),
-                "Replay cannot invoke gameplay persistence");
+            Assert.That(replayUi, Does.Not.Contain("SaveService"), "Replay cannot invoke gameplay persistence");
             Assert.That(replayUi, Does.Not.Contain("DetachedCanonicalWriteAuthority"), "Replay has no write authority");
             Assert.That(Regex.IsMatch(replayUi, @"\b(?:Commit|Write|Persist|Delete|TrySave|Save)\w*\s*\("), Is.False,
                 "Replay cannot call a write path");

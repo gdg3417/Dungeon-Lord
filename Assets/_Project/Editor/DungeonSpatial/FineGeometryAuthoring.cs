@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private sealed class Export
         {
             public string Schema = "dungeon_spatial_fine_geometry";
-            public int Version = 4;
+            public int Version = 5;
             public string SourceSha256;
             public string Status = "feasibility_fixture";
             public Row[] Rows;
@@ -62,6 +62,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             if (retreat.Length != 1)
                 throw new InvalidDataException("fine.authoring.invalid_retreat_policy_count");
             ReadPolicy(retreat[0]);
+            // Every monster says how far it notices, and there is one value each for the sight of adventurers, the way back of
+            // monsters and the patience of a party.
+            if (!content.Where(row => row.Kind == "Monster").Select(row => row.Id).SequenceEqual(content.Where(row => row.Kind == "Notice").Select(row => row.Id)))
+                throw new InvalidDataException("fine.authoring.invalid_notice");
+            if (new[] { ("Sight", "adventurer.sight"), ("MonsterReturn", "monster.return"), ("PartyPatience", "party.patience") }.Any(value =>
+                !content.Where(row => row.Kind == value.Item1).Select(row => row.Id).SequenceEqual(new[] { value.Item2 }))) throw new InvalidDataException("fine.authoring.invalid_walking_value_count");
             return ProductionSpatialGeneratedSetParser.SerializeCanonical(new Export
             {
                 SourceSha256 = SpatialContractSha256.Compute(Encoding.UTF8.GetBytes(csv)),
@@ -80,7 +86,11 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             {
                 case "Actor": count = 5; break;
                 case "Trigger": count = 2; break;
+                case "Notice":
+                case "Sight":
+                case "PartyPatience":
                 case "RetreatPolicy": count = 1; break;
+                case "MonsterReturn": count = 2; break;
                 case "Monster":
                 case "Trap":
                 case "Loot": count = 6; break;

@@ -779,7 +779,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var limits = new SpatialSerializedInputLimits(8192, 512, 128, 1024, 4);
             var bytes = withdrawal.CaptureConfirmedRoot();
             var restoredMotion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, floor, profiles,
-                1000000, 1414214, 125, null, new Dictionary<string, FineTrapTrigger>(), TrapInterval, .5);
+                1000000, 1414214, 125, null, TrapInterval, .5);
             var restored = FineWithdrawal.RestoreRoot(bytes, limits, floor, restoredMotion, RetreatPolicy, profiles);
 
             CollectionAssert.AreEqual(bytes, restored.CaptureConfirmedRoot());
@@ -839,8 +839,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             byte[] bytes = motion.CanonicalProjection();
             var limits = new SpatialSerializedInputLimits(4096, 512, 64, 1024, 4);
             var restored = FineMotion.RestoreRoot(bytes, limits, floor, roster.ToDictionary(body => body.Id),
-                cardinal, diagonal, corpsePercent, new[] { trap },
-                new Dictionary<string, FineTrapTrigger> { [trap.PlacementBinding] = trap }, TrapInterval, .5);
+                cardinal, diagonal, corpsePercent, new[] { trap }, TrapInterval, .5);
 
             Assert.That(restored.Now, Is.EqualTo(600000L));
             Assert.That(restored.NextDeadline, Is.EqualTo(707107L));
@@ -852,6 +851,13 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(restored.Orientation("turn"), Is.EqualTo(1));
             Assert.That(restored.TrapOutcomes.Single().Reason, Is.EqualTo(FineTrapResolution.Activated));
             CollectionAssert.AreEqual(motion.CanonicalProjection(), restored.CanonicalProjection());
+
+            // A save holds how many traps were settled and no note about any of them. The clock goes on from that number.
+            var later = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, floor, roster.ToDictionary(body => body.Id),
+                cardinal, diagonal, corpsePercent, new[] { trap }, TrapInterval, .5);
+            Assert.That(motion.TrapOutcomeCount, Is.EqualTo(1));
+            Assert.That(later.TrapOutcomeCount, Is.EqualTo(1));
+            Assert.That(later.TrapOutcomes, Is.Empty);
 
             void Drain(FineMotion current)
             {
@@ -877,12 +883,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var outcomes = new List<FineTrapOutcome>();
             var firstFoot = new HashSet<FineCell> { firstCell };
             var secondFoot = new HashSet<FineCell> { secondCell };
-            contact.Reach("fighter", "visit", firstCell, firstFoot, firstFoot, 0, 8, outcomes);
+            contact.Reach("fighter", "visit", firstCell, firstFoot, firstFoot, 0, 8, outcomes.Add);
             int hp = 8;
             contact.ResolveNext(TrapInterval, contact.PeekNext(), _ => hp, () => 0,
                 (_, damage) => hp -= damage, TrapAuthorization.Activated);
             const long reached = TrapInterval + 1;
-            contact.Reach("fighter", "visit", secondCell, secondFoot, secondFoot, reached, hp, outcomes);
+            contact.Reach("fighter", "visit", secondCell, secondFoot, secondFoot, reached, hp, outcomes.Add);
 
             var limits = new SpatialSerializedInputLimits(4096, 512, 16, 1024, 4);
             var bytes = RunCheckpointCodec.Bytes(contact.WriteCanonicalProjection);
@@ -890,7 +896,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             CollectionAssert.AreEqual(bytes, RunCheckpointCodec.Bytes(restored.WriteCanonicalProjection));
             Assert.That(restored.IsHeld("fighter"), Is.True);
             Assert.That(restored.PeekNext().Trigger, Is.SameAs(second));
-            restored.Reach("fighter", "visit", firstCell, firstFoot, firstFoot, reached, hp, outcomes);
+            restored.Reach("fighter", "visit", firstCell, firstFoot, firstFoot, reached, hp, outcomes.Add);
             Assert.That(outcomes.Single().Reason, Is.EqualTo(FineTrapResolution.AlreadyActivated));
             Assert.That(outcomes.Single().AppliedDamage, Is.Zero);
 

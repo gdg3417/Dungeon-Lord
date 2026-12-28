@@ -45,6 +45,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // The save last proved to be on disk, and the one whose result is not settled yet, with the records each uses.
             private (FineAcceptedInputReceipt Receipt, FineSavePublicationBinding Binding, IReadOnlyCollection<string> Records) head;
             private (FineAcceptedInputReceipt Receipt, FineSavePublicationBinding Binding, IReadOnlyCollection<string> Records) attempt;
+            // The save on disk as `.previous`. Its records are needed as long as it can be opened.
+            private (FineAcceptedInputReceipt Receipt, IReadOnlyCollection<string> Records) previous;
             private bool unsettled;
             internal FineAcceptedInputReceipt Head => head.Receipt;
             internal string Diagnostic { get; private set; }
@@ -80,9 +82,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     }
                     if (save.Receipt.PreviousReceipt != SpatialContractSha256.Compute(head.Receipt.Encode()))
                     { Diagnostic = FineLiveReason.ForeignDocument; return TimedSaveOutcome.Failed; }
-                    if (SpatialContractSha256.Compute(files.ReadAllBytes(paths.Active)) != head.Receipt.Candidate)
+                    byte[] active = files.ReadAllBytes(paths.Active);
+                    if (SpatialContractSha256.Compute(active) != head.Receipt.Candidate)
                     { Diagnostic = FineLiveReason.ForeignDocument; return TimedSaveOutcome.Unknown; }
 
+                    KeepPrevious(active);
                     WriteRecords(save);
 
                     byte[] receipt = save.Receipt.Encode();
@@ -100,7 +104,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     head = attempt;
                     attempt = default; // Settled. Finding this save on disk later proves nothing about a newer one.
                     unsettled = false;
-                    DeleteUnused(head.Records);
+                    DeleteUnused(Needed());
                     return TimedSaveOutcome.Done;
                 }
                 catch (Exception error)
@@ -108,7 +112,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     Diagnostic = error.GetType().Name + ": " + error.Message;
                     if (!unsettled) return TimedSaveOutcome.Failed;
                     var result = Settle();
-                    if (result == TimedSaveOutcome.Done) DeleteUnused(head.Records);
+                    if (result == TimedSaveOutcome.Done) DeleteUnused(Needed());
                     // Until the replacement was tried, the old document was never at risk.
                     return result == TimedSaveOutcome.Unknown && !documentAtRisk ? TimedSaveOutcome.Failed : result;
                 }
@@ -138,6 +142,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 catch (Exception) { return TimedSaveOutcome.Unknown; } // Unreadable: neither result is proved.
             }
 
+            // The save that this one replaces stays complete on disk, before anything replaces it. From here on it is the
+            // previous save, so no cleanup needs to know an older one, also not the first cleanup after a restart.
+            // The newest state matters more: when this copy cannot be written, the save itself still goes on, and the
+            // copy from the last start stays.
+            private void KeepPrevious(byte[] document)
+            {
+                if (previous.Receipt != null && ReferenceEquals(previous.Receipt, head.Receipt)) return; // A save that failed before kept it.
+                previous = default;
+                try
+                {
+                    if (files.Exists(paths.PreviousReceipt)) files.DeleteFile(paths.PreviousReceipt);
+                    if (files.Exists(paths.Previous)) files.DeleteFile(paths.Previous);
+                    files.WriteAllBytesDurable(paths.Previous, document);
+                    files.WriteAllBytesDurable(paths.PreviousReceipt, head.Receipt.Encode());
+                    previous = (head.Receipt, head.Records);
+                }
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+                { Diagnostic = "No copy of the previous save: " + error.Message; }
+            }
+
+            private IEnumerable<string> Needed() => head.Records.Concat(previous.Records ?? Array.Empty<string>());
+
             private static string[] Names(FineNativeBootstrap.SavedDungeon save) => save.Records.Select(record => record.Reference.Name).ToArray();
 
             // Steps 2 and 3: every record this save uses is on disk with exactly these bytes. A file with other bytes, or
@@ -151,7 +177,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!Fits())
                 {
                     // Failed saves leave records behind. Everything that no save needs makes room for this one.
-                    DeleteUnused(names.Concat(head.Records).Concat(attempt.Records ?? Array.Empty<string>()));
+                    DeleteUnused(names.Concat(Needed()).Concat(attempt.Records ?? Array.Empty<string>()));
                     present = Present();
                     if (!Fits()) throw new IOException(FineStoreReason.Capacity);
                 }

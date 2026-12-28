@@ -41,7 +41,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var limits = new SpatialSerializedInputLimits(4096, 512, 32, 1024, 4);
             var profiles = roster.ToDictionary(body => body.Id, StringComparer.Ordinal);
             var restoredMotion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, floor, profiles,
-                Timing[0], Timing[1], Timing[4], null, new Dictionary<string, FineTrapTrigger>(), 1000000, .5);
+                Timing[0], Timing[1], Timing[4], null, 1000000, .5);
             var resumed = FineActualCombat.RestoreRoot(bytes, limits, floor, restoredMotion,
                 new FineWithdrawal(floor, restoredMotion, Policy()), rules, PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(),
                 "room", bindings, checked(Timing[2] * Timing[6]), Timing[5], null, profiles);
@@ -269,17 +269,19 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(encounter.NextDeadline, Is.Null);
         }
 
-        [TestCase(24, 1, false)]
-        [TestCase(12, 1, true)]
-        [TestCase(24, 3, true)]
-        public void ProjectileRequiresSideOrOverheadClearanceOfFriendlyBodies(int blockerHeight, int blockerY, bool canEngage)
+        // An arrow passes friends, as in the current game. An enemy in the way stops it, unless there is room beside or above it.
+        [TestCase(false, 24, 1, true)]
+        [TestCase(true, 24, 1, false)]
+        [TestCase(true, 12, 1, true)]
+        [TestCase(true, 24, 3, true)]
+        public void AnArrowPassesFriendsAndNeedsClearancePastEnemies(bool enemy, int blockerHeight, int blockerY, bool canEngage)
         {
             var rules = ActualLevelCombatRules.Load();
             var floor = Floor(false);
             var mask = new FineMask(new[] { new FineCell(0, 0) });
             var motion = Motion(floor, new[] {
                 new FineMotion.ActorDefinition("ranger", new FineCell(1, 1), mask, 5, 1),
-                new FineMotion.ActorDefinition("ally", new FineCell(4, blockerY), mask, 5, 1),
+                new FineMotion.ActorDefinition("between", new FineCell(4, blockerY), mask, 5, 1, adventurer: !enemy, station: enemy ? "room" : null),
                 new FineMotion.ActorDefinition("defender", new FineCell(8, 1), mask, 5, 1, adventurer: false, station: "room")
             });
             var retreat = new FineWithdrawal(floor, motion, Policy());
@@ -287,7 +289,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             var melee = new FineAttackProfile(FineDeliveryKind.Melee, 6, 12, 12);
             var encounter = Encounter(floor, motion, retreat, rules,
                 new FineActualCombat.Binding("ranger", Ranger, 1, 24, 0, shot),
-                new FineActualCombat.Binding("ally", Rogue, 1, blockerHeight, 0, melee),
+                new FineActualCombat.Binding("between", enemy ? Skeleton : Rogue, enemy ? 3 : 1, blockerHeight, 0, melee),
                 new FineActualCombat.Binding("defender", Skeleton, 3, 14, 0, melee));
             encounter.ObserveDefender("defender");
             Assert.That(encounter.Begin(), Is.EqualTo(canEngage));

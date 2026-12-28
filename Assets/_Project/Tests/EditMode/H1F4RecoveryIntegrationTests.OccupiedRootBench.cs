@@ -42,14 +42,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             internal int Admissions;
             internal FineDetachedForeground.NativeExecution Execution => Dungeon.Core.CaptureNativeExecution();
 
-            internal DetachedCurrentTargetValidationContext NewContext(FineRootLimits rootLimits = null)
+            internal DetachedCurrentTargetValidationContext NewContext(FineRootLimits rootLimits = null, string records = null)
             {
                 var target = new DetachedCurrentTargetValidationContext(Inputs.Compatibility, Fixture.Production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(Inputs.Configuration), Fixture.Profile.Canonical,
                     Inputs.Occupancy, monsterRecovery: Inputs.Monsters);
                 target.BindRecoveryInputs(Inputs);
                 target.BindFineNative(Manifest, contentPricing: Acquisition, removalPolicy: Fixture.RemovalPolicy, floors: Floors, rootLimits: rootLimits ?? FineRootTestLimits.Production);
-                if (Path != null) target.BindFineStore(Path, Files);
+                if (Path != null) target.BindFineStore(Path, Files, records);
                 return target;
             }
 
@@ -61,7 +61,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             {
                 if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
                 var b = new OccupiedRootBench();
-                var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile;
+                var profile = SaveSpatialMigrationLimitsLoader.Load(File.ReadAllBytes(SaveSpatialMigrationLimitsLoader.ProductionPath)).Profile
+                    .ForNative(FineRootTestLimits.Production.Store);
                 b.Fixture = Fixture.Create("\"lastSavedUtcUnix\":100", productionTrapRules: true, workloadProfile: profile);
                 b.Inputs = WithActiveMana(b.Fixture, traps: true, monsterology: true, revival: RevivalConfiguration(false));
                 const string research = "Assets/_Project/Data/Production/Research/Dungeon_Builder_Research_Export_Bundle/architecture/";
@@ -160,7 +161,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Adopt(CommitDraft(Path, Files, Live, Context, Profile, kind, command, Paid));
 
             FineAcceptedInputReceipt Head => ExactCompleteSaveAtomicPersistence.ReadCurrentFineReceipt(Path, Files);
-            DetachedCompleteSaveValidationResult Validated() => Dungeon.BuildSave(Head, Head.Wall, Profile, () => { }).Validated;
+            internal DetachedCompleteSaveValidationResult Validated() => Dungeon.BuildSave(Head, Head.Wall, Profile, () => { }).Validated;
 
             StructuralRouteRenovation Move(string floor, string id, int x, int y) => new StructuralRouteRenovation {
                 Kind = StructuralRouteRenovationKind.MoveStructure, FloorInstanceId = floor, TargetId = floor + "." + id, Anchor = new TileCoordinate(x, y) };

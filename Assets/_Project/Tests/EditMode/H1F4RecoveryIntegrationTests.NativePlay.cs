@@ -223,7 +223,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 StarterCommand("compat.floor.00"), null);
             Assert.That(built.IsSuccess, Is.True, built.Reason);
             Assert.That(built.RuntimeProjection.totalTicks, Is.EqualTo(ticks + 21));
-            Assert.That(built.RuntimeProjection.structureRuntime.ManaReserve, Is.LessThan(played.RuntimeProjection.structureRuntime.ManaReserve));
+            Assert.That(built.RuntimeProjection.structureRuntime.ManaReserve, Is.EqualTo(played.RuntimeProjection.structureRuntime.ManaReserve), "The first room is free.");
             var reopened = OpenHeld(save.Path, files, save.NewContext(), limits);
             Assert.That(reopened.IsSuccess, Is.True, reopened.Reason);
             CollectionAssert.AreEqual(built.Session.GetCurrentBytes(), reopened.Session.GetCurrentBytes());

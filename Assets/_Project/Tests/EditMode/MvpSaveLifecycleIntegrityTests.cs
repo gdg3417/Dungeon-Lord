@@ -272,7 +272,7 @@ namespace DungeonBuilder.Tests.EditMode
             SetRoot(root, "<SaveService>k__BackingField", saveService);
             SetRoot(root, "_runSimulationService", _runService);
             SetRoot(root, "<Save>k__BackingField", new SaveData());
-            SetRoot(root, "<TimeService>k__BackingField", new TimeService(new SimpleLogger(false), 10, 300, clock ?? new MutableTimeSource(1000)));
+            SetRoot(root, "_timeService", new TimeService(new SimpleLogger(false), 10, 300, clock ?? new MutableTimeSource(1000)));
             root.TimeService.AttachSave(root.Save);
             SetRoot(root, "_offlineSummaryResolver", new OfflineSummaryResolver(clock ?? new MutableTimeSource(1000)));
             return new Harness(rootObject, root, saveService, _config);

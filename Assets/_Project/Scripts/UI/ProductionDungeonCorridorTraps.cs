@@ -45,7 +45,7 @@ namespace DungeonBuilder.M0
         {
             displayedCorridor = root.Save.corridorContent;
             displayedApparatus = root.Save.trapApparatus;
-            var committed = root.Save.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>();
+            var committed = (fineRoomEditor != null ? fineRoomEditor.Corridors : root.Save.corridorContent)?.Assignments ?? Array.Empty<CorridorContentAssignment>();
             if (IsEditing && (draft.HasCorridorTrapIntent || draft.HasRouteRenovation))
             {
                 corridorContents = root.SaveService.PreviewCorridorTrapDraft(root.Save, draft, null, out _, out string reason,
@@ -54,7 +54,7 @@ namespace DungeonBuilder.M0
                 else if (draft.HasTrapMovement) renderState = projectedLayout;
             }
             else corridorContents = committed;
-            if (showMarkers) world.PresentCorridorContents(corridorContents, root.Save.trapApparatus);
+            if (showMarkers) world.PresentCorridorContents(ShowsEnteredFloor ? entered.Corridors : corridorContents, root.Save.trapApparatus);
         }
 
         private void BeginCorridorTrap(CorridorTrapOperation operation)
@@ -154,6 +154,20 @@ namespace DungeonBuilder.M0
             Present(); return true;
         }
 
+        // How many traps the hallway holds and may hold. When it is full: why, or which research gives another place.
+        private string CorridorTrapCapacityText(FloorRouteEdge edge, bool tilesFull)
+        {
+            int used = corridorContents.Count(item => item.FloorInstanceId == selectedFloor && item.EdgeId == edge.EdgeId &&
+                item.CategoryId == MvpDungeonPlacementIds.TrapCategoryId);
+            int capacity = root.SaveService.CorridorTrapCapacity(root.Save, edge);
+            string text = Format("ui.dungeon.corridor.trap_capacity", used, capacity);
+            if (used < capacity && !tilesFull) return text;
+            var next = root.SaveService.ResearchProjects?.NextCorridorTrapCapacityProject(edge.CorridorTiles.Distinct().Count(), root.Save.completedResearch);
+            return text + "\n" + (tilesFull ? Text("ui.dungeon.corridor.trap_tiles_full") :
+                next != null ? Format("ui.dungeon.corridor.trap_claim_capacity", Text(next.NameKey)) :
+                Text("ui.dungeon.corridor.trap_capacity_full"));
+        }
+
         private void PresentCorridorTraps()
         {
             var ui = document.rootVisualElement;
@@ -162,11 +176,11 @@ namespace DungeonBuilder.M0
             bool visible = edge != null && root.TrapRestoration != null;
             panel.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (!visible) return;
-            if (root.SaveService.CanonicalSession?.NativeFineContinuation != null)
+            if (IsNative)
             {
                 var selectedContent = corridorContents.SingleOrDefault(item => item.FloorInstanceId == selectedFloor &&
                     item.EdgeId == edge.EdgeId && item.AssignmentId == selectedFineCorridorAssignment);
-                ui.Q<Label>("corridorTrapCapacity").text = string.Empty;
+                ui.Q<Label>("corridorTrapCapacity").text = CorridorTrapCapacityText(edge, false);
                 ui.Q<Label>("corridorTrapDetails").text = selectedContent == null ? string.Empty :
                     ContentName(selectedContent.OptionId) + (selectedContent.CategoryId == MvpDungeonPlacementIds.TrapCategoryId
                         ? "\n" + PresentTrapDetails(selectedContent.AssignmentId, selectedContent.OptionId) : string.Empty);
@@ -180,15 +194,7 @@ namespace DungeonBuilder.M0
             int physicalLength = edge.CorridorTiles.Distinct().Count();
             bool tilesFull = onEdge.Length >= physicalLength;
             int capacity = root.SaveService.CorridorTrapCapacity(root.Save, edge);
-            var capacityText = ui.Q<Label>("corridorTrapCapacity");
-            capacityText.text = Format("ui.dungeon.corridor.trap_capacity", used, capacity);
-            if (used >= capacity || tilesFull)
-            {
-                var next = root.SaveService.ResearchProjects?.NextCorridorTrapCapacityProject(physicalLength, root.Save.completedResearch);
-                capacityText.text += "\n" + (tilesFull ? Text("ui.dungeon.corridor.trap_tiles_full") :
-                    next != null ? Format("ui.dungeon.corridor.trap_claim_capacity", Text(next.NameKey)) :
-                    Text("ui.dungeon.corridor.trap_capacity_full"));
-            }
+            ui.Q<Label>("corridorTrapCapacity").text = CorridorTrapCapacityText(edge, tilesFull);
             ui.Q<Label>("corridorTrapDetails").text = selectedTrap == null ? string.Empty
                 : ContentName(selectedTrap.OptionId) + "\n" + PresentTrapDetails(selectedTrap.AssignmentId, selectedTrap.OptionId);
 

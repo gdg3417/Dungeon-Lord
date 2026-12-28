@@ -63,6 +63,12 @@ namespace DungeonBuilder.M0
                     ? Format(text, culture, "ui.living.actual_mana", mana.Credited, mana.DeathMana,
                         mana.AdventurerSpillMana, mana.MonsterSpillMana)
                     : Format(text, culture, "ui.living.active_mana", mana.Credited, mana.DeathMana, mana.DamageMana));
+            if (contentName != null && outcome.TrapResults != null)
+                foreach (var trap in outcome.TrapResults)
+                    result += "\n" + (trap.Activated
+                        ? Format(text, culture, "ui.living.trap_result", contentName(trap.OptionId), trap.HealthLost,
+                            trap.Casualty ? text("ui.living.casualty") : string.Empty)
+                        : Format(text, culture, "ui.living.trap_skipped", contentName(trap.OptionId), text(trap.ReasonCode)));
             if (contentName != null && outcome.PresentationSteps != null)
                 foreach (var step in outcome.PresentationSteps.Where(step => step.TrapAuthorizationReason != null))
                 {

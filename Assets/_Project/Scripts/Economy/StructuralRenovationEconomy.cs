@@ -35,8 +35,13 @@ namespace DungeonBuilder.M0.Economy
 
             foreach (var room in oldRooms.Values)
             {
-                if (!finalRooms.TryGetValue(room.RoomInstanceId, out var changed) ||
-                    changed.FloorId != room.FloorId || changed.RoomDefinitionId != room.RoomDefinitionId)
+                if (!finalRooms.TryGetValue(room.RoomInstanceId, out var changed) && explicitRefunds.Contains(room.RoomInstanceId))
+                {
+                    var removed = old[room.RoomInstanceId];
+                    quote.RefundBasis += removed.ConstructionMana + removed.RenovationMana;
+                    continue;
+                }
+                if (changed == null || changed.FloorId != room.FloorId || changed.RoomDefinitionId != room.RoomDefinitionId)
                     return quote;
                 var record = old[room.RoomInstanceId].Copy();
                 quote.RetainedInvestment += record.ConstructionMana + record.RenovationMana;

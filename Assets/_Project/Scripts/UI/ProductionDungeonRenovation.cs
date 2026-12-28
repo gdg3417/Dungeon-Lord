@@ -21,7 +21,7 @@ namespace DungeonBuilder.M0
         private RoomContentAssignment draggedMonster;
         private bool monsterDragging;
         private TileCoordinate? monsterDragTile;
-        private bool HasMapObjectDrag => draggedNode != null || draggedMonster != null;
+        private bool HasMapObjectDrag => draggedNode != null || draggedMonster != null || fineDrag != null;
         private string affectedMoveLinks, movingStructureLabel;
         private TileCoordinate startingStructureAnchor;
         private CardinalOrientation startingStructureOrientation;
@@ -44,10 +44,11 @@ namespace DungeonBuilder.M0
 
         private bool CanRelocateStructures => IsEditing && draft.Durability == DraftDurability.Acknowledged &&
             renderState?.Floors.Any(floor => floor.FloorInstanceId == selectedFloor &&
-                floor.ActivationState == FloorActivationState.Active) == true;
+                (IsNative || floor.ActivationState == FloorActivationState.Active)) == true;
 
         private void OpenRenovation()
         {
+            if (EditsFineContents && !OpenNativeBuilding()) return;
             if (!CanRelocateStructures) return;
             EnterRenovation();
             ShowRenovationMap();
@@ -120,7 +121,8 @@ namespace DungeonBuilder.M0
                     routeStart = nextNode;
             }
             feedback = command.Kind == StructuralRouteRenovationKind.MoveStructure
-                ? "ui.dungeon.route.structure_moved" : command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
+                ? "ui.dungeon.route.structure_moved" : command.Kind == StructuralRouteRenovationKind.RemoveRoom
+                ? "ui.dungeon.route.room_removed" : command.IsCorridorDisposition ? null : command.Kind == StructuralRouteRenovationKind.Reset
                 ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.connection_accepted";
             RebuildFloor(false);
             Present();
@@ -138,6 +140,7 @@ namespace DungeonBuilder.M0
             }
             if (pickingContentDestination && ActiveDisplacedContent != null)
             {
+                if (IsNative) { AskTrapPlace(point, cell); return true; }
                 var edge = floor.Layout.Edges.SingleOrDefault(value => value.Classification == RouteClassification.Optional &&
                     value.CorridorTiles.Contains(cell));
                 if (edge != null)
@@ -198,6 +201,7 @@ namespace DungeonBuilder.M0
 
         private void ConnectSuggestedRoute(string from, string to)
         {
+            if (IsNative && !FreeForConnection(from, to)) { Present(); return; }
             var intent = new StructuralRouteRenovation { Kind = StructuralRouteRenovationKind.Connect,
                 FloorInstanceId = selectedFloor, SourceNodeId = from, DestinationNodeId = to };
             var geometry = root.SaveService.SuggestRenovation(root.Save, draft, intent);
@@ -334,12 +338,14 @@ namespace DungeonBuilder.M0
 
         private bool TryBeginStructureDrag(Vector2 point, bool touch)
         {
+            if (EditsFineContents) return TryBeginFineDrag(point, touch);
             if (!CanRelocateStructures || constructionRequest != null || IsPlacingContent || reassigning != null ||
                 moveMode || contentCategory != null || routeRoom != null || routeRequest != null ||
                 pickingMove || pickingBranch || pickingContentDestination || corridorIntent != null)
                 return false;
             var position = viewport.ScreenToWorld(point);
-            draggedMonster = world.MonsterSpriteAt(position, out var spriteAnchor);
+            var spriteAnchor = Vector2.zero;
+            draggedMonster = IsNative ? null : world.MonsterSpriteAt(position, out spriteAnchor);
             if (draggedMonster != null) grabOffset = position - spriteAnchor;
             else
             {
@@ -365,6 +371,7 @@ namespace DungeonBuilder.M0
 
         private bool ReadStructureDrag(Vector2 point, bool pressed, Vector2? second, int id, Vector2? touchRelease, bool cancelled)
         {
+            if (fineDrag != null) return ReadFineDrag(point, pressed, second, id, touchRelease, cancelled);
             if (cancelled || !CanRelocateStructures || dragFloor != selectedFloor || dragViewport != viewport.ScreenRect ||
                 dragCenter != viewport.Center || dragSize != viewport.Size || modal.style.display == DisplayStyle.Flex ||
                 (structureDragging && !pickingMove))
@@ -487,6 +494,7 @@ namespace DungeonBuilder.M0
 
         private void CancelStructureDrag()
         {
+            CancelFineDrag();
             bool previewing = structureDragging && pickingMove;
             if (monsterDragging) world.ClearPreview();
             draggedMonster = null;
@@ -710,6 +718,7 @@ namespace DungeonBuilder.M0
             });
             moveCorridorContentAction = RouteAction(rows[2], "moveCorridorContent", "move_displaced", () =>
             {
+                if (IsNative) { PickTrapPlace(); return; }
                 ResetRenovationSelection(); pickingContentDestination = true; feedback = null; ShowRenovationMap();
             });
             cancelCorridorDispositionAction = RouteAction(rows[2], "cancelCorridorDisposition", "cancel_disposition", () =>
@@ -754,9 +763,11 @@ namespace DungeonBuilder.M0
             ShowRouteAction(disconnectAction, renovationIntent?.TargetId != null);
             var original = CommittedSelectedFloor()?.Layout.Edges.SingleOrDefault(value => value.EdgeId == renovationIntent?.TargetId);
             ShowRouteAction(retireAction, original?.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
-            ShowRouteAction(returnCorridorContentAction, root.SaveService.CanReturnDisplacedCorridorContent(item));
-            ShowRouteAction(moveCorridorContentAction, item != null);
-            ShowRouteAction(cancelCorridorDispositionAction, ActiveCorridorDisposition != null);
+            // An item that already has its new place is moved again like everything else, or taken back with one step back.
+            bool placed = item != null && HasNewPlace(item.AssignmentId);
+            ShowRouteAction(returnCorridorContentAction, !placed && root.SaveService.CanReturnDisplacedCorridorContent(item));
+            ShowRouteAction(moveCorridorContentAction, item != null && !placed);
+            ShowRouteAction(cancelCorridorDispositionAction, !placed && ActiveCorridorDisposition != null);
             ShowRouteAction(nextCorridorContentAction, displacedCorridorContents.Count(value => value.FloorInstanceId == selectedFloor) > 1);
         }
 
@@ -764,20 +775,20 @@ namespace DungeonBuilder.M0
         {
             PresentRenovationActions();
             string instruction = pickingMove ? "ui.dungeon.route.move_destination" :
-                pickingContentDestination ? "ui.dungeon.route.content_destination" :
+                pickingContentDestination ? IsNative ? "ui.dungeon.automatic.trap_destination" : "ui.dungeon.route.content_destination" :
                 pickingBranch ? renovationNode == null ? "ui.dungeon.route.branch_room" :
                     branchPointId == null ? "ui.dungeon.route.branch_opening" : "ui.dungeon.route.branch_end" :
                 routeStart == null ? "ui.dungeon.route.rebuild_start" : "ui.dungeon.route.rebuild_next";
             routeInstruction.text = Text(structureDragging ? "ui.dungeon.route.structure_drag_destination" : instruction);
             string status = draft.Durability == DraftDurability.Acknowledged ? feedback : draft.Reason;
             routeState.text = status == null ? string.Empty : Text(ConstructionReason(status));
-            routeState.EnableInClassList("route-problem", feedback != null && feedback != "ui.dungeon.route.connection_accepted" && feedback != "ui.dungeon.route.structure_moved");
+            routeState.EnableInClassList("route-problem", feedback != null && feedback != "ui.dungeon.route.connection_accepted" && feedback != "ui.dungeon.automatic.trap_moved" && feedback != "ui.dungeon.route.structure_moved");
             routeMetrics.text = feedback == null && renovationQuote != null
                 ? StructuralEconomyPresenter.Present(renovationQuote, Text, root.PassiveManaPerHourForPresentation)
                 : string.Empty;
             var item = ActiveDisplacedContent;
             routeDetail.text = item == null ? corridorRenovationBlocker == null ? string.Empty : Text(corridorRenovationBlocker) :
-                Format(ActiveCorridorDisposition?.Kind == StructuralRouteRenovationKind.ReturnCorridorContent
+                Format(!HasNewPlace(item.AssignmentId) && ActiveCorridorDisposition?.Kind == StructuralRouteRenovationKind.ReturnCorridorContent
                     ? "ui.dungeon.route.disposition_return" : ActiveCorridorDisposition != null
                         ? "ui.dungeon.route.disposition_move" : "ui.dungeon.route.affected_content",
                     MvpDungeonPlacementPresenter.ResolveOptionName(item.OptionId,

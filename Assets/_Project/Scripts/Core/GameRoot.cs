@@ -52,7 +52,13 @@ namespace DungeonBuilder.M0
         public SimpleLogger Logger { get; private set; }
         public ContentService Content { get; private set; }
         public SaveService SaveService { get; private set; }
-        public TimeService TimeService { get; private set; }
+        /// <summary>The clock of the system before the native dungeon. In native play nobody can make one.</summary>
+        public TimeService TimeService
+        {
+            get => _timeService;
+            private set => _timeService = value == null || !IsNativePlay ? value : throw new InvalidOperationException(RecoveryEpisode.Invalid);
+        }
+        private TimeService _timeService;
         public ITelemetryService Telemetry { get; private set; }
         public IKpiService Kpi { get; private set; }
         public SaveData Save { get; private set; }
@@ -285,6 +291,7 @@ namespace DungeonBuilder.M0
 
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            if (StartsNative) NativeQuit.Begin();
 
             Logger = new SimpleLogger(includeTimestamps: true);
             Content = new ContentService();
@@ -306,6 +313,7 @@ namespace DungeonBuilder.M0
 
         private void Update()
         {
+            if (Native != null) UpdateNativePlay();
             if (TimeService != null)
             {
                 if (TimeService.HasForegroundClock) UpdateForeground();
@@ -321,6 +329,7 @@ namespace DungeonBuilder.M0
         private void OnApplicationPause(bool pause)
         {
             foregroundApplicationPaused = pause;
+            if (IsNativePlay) { ApplyNativePause(); return; }
             if (isActiveAndEnabled) ApplyPauseState(pause || !foregroundApplicationFocused);
         }
 
@@ -331,6 +340,7 @@ namespace DungeonBuilder.M0
 
         public void ApplyApplicationQuit()
         {
+            if (IsNativePlay) { QuitNativePlay(); return; }
             if (_explicitSaveDeleteQuiesced || SaveService == null || Save == null)
             {
                 return;
@@ -343,6 +353,12 @@ namespace DungeonBuilder.M0
         public bool TryDeleteSaveFromDevPanel(out string banner)
         {
             banner = string.Empty;
+            if (IsNativePlay)
+            {
+                bool started = StartNewNativeDungeon();
+                banner = BannerMessage;
+                return started;
+            }
             if (SaveService == null) return false;
             bool quiesce = CanonicalMvpRouteProjection.IsCanonical(Save);
             bool deleted = SaveService.DeleteSave(out banner);
@@ -378,7 +394,7 @@ namespace DungeonBuilder.M0
 
         public void ApplyPauseState(bool pause)
         {
-            if (_explicitSaveDeleteQuiesced) return;
+            if (_explicitSaveDeleteQuiesced || IsNativePlay) return;
             if (pause)
             {
                 foregroundResumePending = false;
@@ -489,6 +505,7 @@ namespace DungeonBuilder.M0
         public bool InitializeServicesAndData()
         {
             EnsureContentAssetsAssigned();
+            EnsureNativeAssetsAssigned();
 
             Content.LoadAll(
                 contentBootstrapJson,
@@ -573,7 +590,16 @@ namespace DungeonBuilder.M0
                 SetBanner(Content.GetString(reason, reason));
                 return false;
             }
-            SaveService = new SaveService(Logger, Content.BuildConfig != null ? Content.BuildConfig.save : null);
+            SaveConfig saveConfig = Content.BuildConfig != null ? Content.BuildConfig.save : null;
+            if (StartsNative && !TryNativeSaveConfig(saveConfig, out saveConfig))
+            {
+                Logger.Error("Native start refused: " + NativePlay.NotAllowedReason);
+                SetBanner(NativeMessage(NativePlay.NotAllowedReason));
+                return false;
+            }
+            SaveService = new SaveService(Logger, saveConfig);
+            // From here on nothing in the old save service writes, reads or deletes a save.
+            if (StartsNative) SaveService.BeginNativePlay();
             SaveService.ConfigureCanonical(SaveSpatialMigrationLimits, Content.ProductionSpatialContent,
                 Content.SpatialLayoutCompatibilityProfiles, parsedRunConfig,
                 canonicalLegacyConfiguration, positionProfiles.Value, roomContentOccupancy);
@@ -613,13 +639,26 @@ namespace DungeonBuilder.M0
             SaveService.ConfigureFloorConstruction(floorConstructionProfiles, floorConstructionResearch);
             if (Content.ProductionSpatialContent == null)
             {
+                if (StartsNative) { SetBanner(NativeMessage(NativePlay.NotOpenedReason)); return false; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
                 SaveService.LoadOrCreate(contentVersion, out string invalidSpatialSaveBanner);
                 if (!string.IsNullOrEmpty(invalidSpatialSaveBanner))
                     SetBanner(Content.GetString(invalidSpatialSaveBanner, invalidSpatialSaveBanner));
+#endif
                 return false;
             }
             if (UsesAtomicRecoveryRuntime ? !TryConfigureRecoveryRuntime(spatialLimits.Limits) : !TryConfigureCanonicalPassiveMana())
                 return false;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // The start of the old system, for its own tests only.
+            if (!StartsNative) return StartOldPlay(contentVersion);
+#endif
+            return StartNativePlay(acquisition, removalPolicy, floorConstructionAsset);
+        }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private bool StartOldPlay(string contentVersion)
+        {
             SaveService.CanonicalRuntimePublished += PublishCanonicalRuntime;
             SaveData loaded = SaveService.LoadOrCreate(contentVersion, out string saveBanner);
 #if DUNGEON_LORD_H2_QUALIFICATION && DEVELOPMENT_BUILD
@@ -628,6 +667,7 @@ namespace DungeonBuilder.M0
 #endif
             return CompleteLoadedBoot(loaded, saveBanner);
         }
+#endif
 
         private bool CompleteLoadedBoot(SaveData loaded, string saveBanner)
         {
@@ -661,7 +701,7 @@ namespace DungeonBuilder.M0
 
         private bool CompleteSuccessfulBoot(SaveData validatedSave, string saveBanner)
         {
-            if (_explicitSaveDeleteQuiesced || validatedSave == null ||
+            if (IsNativePlay || _explicitSaveDeleteQuiesced || validatedSave == null ||
                 !CanonicalMvpRouteProjection.IsCanonical(validatedSave) ||
                 _passiveManaService == null || _activePlaySaveScheduler == null ||
                 _configuredSimulationTickSeconds <= 0)
@@ -2652,8 +2692,9 @@ namespace DungeonBuilder.M0
             {
                 TimingRules = SaveService?.ResearchTiming,
                 Project = project,
-                PaidStartAllowed = () => SaveService?.CanStagePaidResearch == true,
-                ProtectedResearchReserve = candidate => SaveService.ResearchProtectedReserve(candidate),
+                PaidStartAllowed = () => IsNativePlay ? CanResearchNatively : SaveService?.CanStagePaidResearch == true,
+                ProtectedResearchReserve = candidate => IsNativePlay ? Native.HeldBack(candidate) :
+                    SaveService.ResearchProtectedReserve(candidate),
                 AllowLocalMvpActions = true
             };
         }
@@ -2662,13 +2703,14 @@ namespace DungeonBuilder.M0
         {
             if (_explicitSaveDeleteQuiesced || SaveService == null)
                 return PlayerResearchActionHandler.PersistenceFailure(DetachedCanonicalSpatialMutation.ValidationFailedReason);
-            return SaveService.CommitPlayerResearchTransition(Save, candidate =>
+            Func<SaveData, PlayerResearchActionResult> change = candidate =>
             {
                 var action = stage(candidate);
                 if (action.Succeeded && action.StateChanged)
                     MvpFirstSessionObjectiveCompletionApplier.ApplyIfComplete(candidate, RunSimulationConfig, Content?.ProductionSpatialContent);
                 return action;
-            }, paidStart);
+            };
+            return IsNativePlay ? RequestNativeResearch(change) : SaveService.CommitPlayerResearchTransition(Save, change, paidStart);
         }
 
         private bool HasValidAdventurerRun()

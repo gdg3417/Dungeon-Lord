@@ -23,11 +23,11 @@ def kind_bytes(kind):
     return struct.pack("<i", len(kind)) + kind.encode()
 
 
-def reference_bytes(kind, data, version=1):
+def reference_bytes(kind, data, version=tool.KIND_VERSION):
     return kind_bytes(kind) + struct.pack("<H", version) + bytes.fromhex(tool.sha256(data))
 
 
-def frame(kind, references=(), payload=b"x", version=1, codec=1):
+def frame(kind, references=(), payload=b"x", version=tool.KIND_VERSION, codec=1):
     return (b"DLFR" + struct.pack("<H", codec) + kind_bytes(kind) + struct.pack("<Hi", version, len(references)) +
             b"".join(references) + struct.pack("<i", len(payload)) + payload)
 
@@ -111,12 +111,12 @@ class FolderSetTests(unittest.TestCase):
         block = re.search(r"GoldenHex =(.*?);", source, re.S).group(1)
         golden = bytes.fromhex("".join(re.findall(r'"([0-9a-f]+)"', block)))
         self.assertEqual(re.search(r'GoldenSha256 = "([0-9a-f]{64})"', source).group(1), tool.sha256(golden))
-        self.assertEqual([("fine.record.history", 1, tool.sha256(b"a"))], tool.read_frame(golden, "fine.test.golden", 8))
+        self.assertEqual([("fine.record.history", 1, tool.sha256(b"a"))], tool.read_frame(golden, "fine.test.golden", 8, 1))
         for length in range(len(golden)):
             with self.assertRaises(tool.Refused):
-                tool.read_frame(golden[:length], "fine.test.golden", 8)
+                tool.read_frame(golden[:length], "fine.test.golden", 8, 1)
         with self.assertRaises(tool.Refused):
-            tool.read_frame(golden + b"\0", "fine.test.golden", 8)
+            tool.read_frame(golden + b"\0", "fine.test.golden", 8, 1)
 
     def test_format_constants_match_the_game(self):
         scripts = ROOT / "Assets/_Project/Scripts/Gameplay/DungeonSpatial"
@@ -153,7 +153,7 @@ class FolderSetTests(unittest.TestCase):
         self.save.write(self.save.document(Reference="AAE="))
         self.assertNotEqual(identity, self.save.verify()["identity"])
 
-    def test_reserved_fallback_files_belong_to_the_set_but_not_to_its_identity(self):
+    def test_older_copies_belong_to_the_set_but_not_to_its_identity(self):
         identity = self.save.verify()["identity"]
         source = (ROOT / "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRecordStore.cs").read_text(encoding="utf-8-sig")
         for value in (tool.PREVIOUS, tool.PREVIOUS_RECEIPT, tool.OPENED_BACKUP, *tool.BACKUP_NAMES):
@@ -168,9 +168,34 @@ class FolderSetTests(unittest.TestCase):
             (backup / member).write_bytes(b"3")
         report = self.save.verify()
         self.assertEqual(identity, report["identity"])
-        self.assertEqual(5, len(report["fallback"]))
+        self.assertEqual(7, len(report["fallback"]))
         (backup / "stranger").write_bytes(b"4")
         self.refused("unknown file")
+
+    def test_copy_takes_the_whole_set_verifies_it_and_never_overwrites(self):
+        name = self.save.path.name
+        (self.folder / (name + tool.PREVIOUS)).write_bytes(b"1")
+        backup = self.folder / (name + tool.OPENED_BACKUP)
+        backup.mkdir()
+        (backup / "document").write_bytes(b"3")
+        (self.folder / "other.json").write_bytes(b"not part of the save")
+        before = self.save.state()
+        target = self.folder / "evidence" / "copy"
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(0, tool.main(["copy", str(self.save.path), str(target)]))
+        report = json.loads(output.getvalue())
+        copied = {path.relative_to(target).as_posix(): path.read_bytes() for path in target.rglob("*") if path.is_file()}
+        self.assertEqual({key: value for key, value in before.items() if key != "other.json" and not key.endswith(tool.LOCK)}, copied)
+        self.assertEqual(len(copied), report["copied_files"])
+        self.assertEqual(self.save.verify()["identity"], report["identity"])
+        self.assertEqual([target / name], tool.native_saves(target))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(1, tool.main(["copy", str(self.save.path), str(target)]), "An existing folder is kept.")
+        self.assertEqual(copied, {path.relative_to(target).as_posix(): path.read_bytes() for path in target.rglob("*") if path.is_file()})
+        (self.save.store / self.save.records["fine.record.template"]).unlink()
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(1, tool.main(["copy", str(self.save.path), str(self.folder / "second")]))
+        self.assertFalse((self.folder / "second").exists(), "An incomplete save is not copied.")
 
     def test_every_missing_or_altered_record_is_refused(self):
         for kind, name in self.save.records.items():
@@ -215,9 +240,9 @@ class FolderSetTests(unittest.TestCase):
         manifest = lambda data: {"Kind": tool.MANIFEST, "Manifest": base64.b64encode(data).decode()}
         cases = {
             "StoreReferences is not empty": {"StoreReferences": "AA=="},
-            "unsupported root kind": {"RootPrimary": {"Kind": "fine.root.occupied.v1"}},
+            "unsupported root kind": {"RootPrimary": {"Kind": "fine.root.occupied.v3"}},
             "unknown codec": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, codec=2))},
-            "unexpected kind or version": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, version=2))},
+            "unexpected kind or version": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references, version=1))},
             "trailing bytes": {"RootPrimary": manifest(frame(tool.MANIFEST, self.save.references) + b"\0")},
             "unknown record kind": {"RootPrimary": manifest(frame(tool.MANIFEST, [reference_bytes("fine.record.other", b"x")]))},
         }

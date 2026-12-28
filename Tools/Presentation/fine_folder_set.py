@@ -1,15 +1,15 @@
 """Offline tool for a native save's folder set. See the native registry, "Native root format v2".
 
 A native save is one unit: <save>, <save>.fine-input.receipt (plus .fine-input.pending and .fine-input.prepare
-when present), <save>.deleting when present, and <save>.fine-records/ with all its contents. The names
-<save>.previous, <save>.previous.receipt and <save>.opened-backup/ are reserved for the previous-save fallback
-(timed-save design, 9.1). They belong to the set when present. They are reported, and are not part of the identity,
-because the save opens without them.
+when present), <save>.deleting when present, and <save>.fine-records/ with all its contents. The older copies of the
+save, <save>.previous with <save>.previous.receipt and <save>.opened-backup/ (timed-save design, 9.1), belong to the
+set when present. They are reported, and are not part of the identity, because the save opens without them.
 
   identity <save>            Verify the set, then print its identity.
   verify <save>              Check that every file the save needs is present and unaltered.
+  copy <save> <folder>       Verify the set, copy all of it to a new folder, and verify the copy. For evidence.
 
-The tool only reads. verify is necessary, not sufficient. It reads frame headers and reference tables and hashes every record, and it
+No command changes the save. verify is necessary, not sufficient. It reads frame headers and reference tables and hashes every record, and it
 checks that a receipt pins the document. It does not decode payloads: only opening the save in the game proves that
 the save is fully valid. Exit codes: 0 success, 1 refused, 2 usage.
 """
@@ -21,17 +21,18 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import sys
 
 LIMITS = Path(__file__).resolve().parents[2] / "Assets/_Project/Data/Production/Save/fine_store_limits.json"
 SCHEMA, OWNER = 24, "fineForeground"
 OWNER_FIELDS = ["SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference", "StoreReferences"]
-MANIFEST, EMPTY_ROOT = "fine.root.occupied.v2", "fine.root.empty.v1"
-MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 1, 64
+MANIFEST, EMPTY_ROOT = "fine.root.occupied.v4", "fine.root.empty.v2"
+MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 3, 64
 RECEIPT_TAG = "fine.h1.accepted-input.v1"
 TRANSITION_TAG = "fine.h1.accepted-input.root-transition.v1"
-SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v4", 1024
+SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v5", 1024
 # Record kind: (byte limit, reference limit) as functions of the limits file.
 KINDS = {
     "fine.record.template": ("MaximumTemplateBytes", lambda l: 0),
@@ -51,7 +52,7 @@ DECIMAL = r"(?:0|[1-9][0-9]{0,18})"
 TEMPORARY = re.compile(rf"\.tmp-{DECIMAL}-{DECIMAL}")
 LOCK = ".session.lock"
 PREVIOUS, PREVIOUS_RECEIPT, OPENED_BACKUP = ".previous", ".previous.receipt", ".opened-backup"
-BACKUP_NAMES = ("document", "receipt")
+BACKUP_NAMES = ("document", "receipt", "document.next", "receipt.next")
 
 
 class Refused(Exception):
@@ -118,12 +119,12 @@ class Reader:
             raise Refused("trailing bytes")
 
 
-def read_frame(data, kind, maximum_references):
+def read_frame(data, kind, maximum_references, version=KIND_VERSION):
     """Reference table of one frame of the expected kind. The payload is skipped, its length is checked."""
     reader = Reader(data)
     if reader.take(4) != MAGIC or reader.unpack("H") != CODEC_VERSION:
         raise Refused("unknown codec")
-    if reader.kind() != kind or reader.unpack("H") != KIND_VERSION:
+    if reader.kind() != kind or reader.unpack("H") != version:
         raise Refused("unexpected kind or version")
     count = reader.unpack("i")
     if not 0 <= count <= maximum_references:
@@ -206,6 +207,16 @@ def redirected(path):
     return os.path.islink(path) or os.path.isjunction(path)
 
 
+def native_saves(folder):
+    """The native saves directly in a folder, also when their document is missing."""
+    names = set()
+    for path in Path(folder).iterdir():
+        match = re.fullmatch(r"(.+)\.(?:fine-records|fine-input\.(?:receipt|pending|prepare)|deleting)", path.name)
+        if match:
+            names.add(match.group(1))
+    return [Path(folder) / name for name in sorted(names)]
+
+
 class FolderSet:
     def __init__(self, save, limits=None):
         self.save = Path(os.path.abspath(save))
@@ -269,7 +280,7 @@ class FolderSet:
         }
 
     def fallback(self):
-        """The reserved members of the previous-save fallback that are present, by file name and digest."""
+        """The older copies of the save that are present, by file name and digest."""
         found = {}
         for suffix in (PREVIOUS, PREVIOUS_RECEIPT):
             path = self.sibling(suffix)
@@ -286,6 +297,35 @@ class FolderSet:
                     raise Refused(f"the backup folder holds an unknown file: {path.name}")
                 found[OPENED_BACKUP + "/" + path.name] = sha256(path.read_bytes())
         return found
+
+    def members(self):
+        """Every file of the set, relative to its folder. The lock belongs to the running game, not to the save."""
+        name = self.save.name
+        found = [path for path in self.save.parent.iterdir() if path.is_file() and (path.name in (
+            name, *(name + suffix for suffix in (PREVIOUS, PREVIOUS_RECEIPT, ".fine-input.receipt", ".fine-input.pending", ".fine-input.prepare")))
+            or path.name.startswith(name + ".canonical-write-"))]
+        for folder in (self.store, self.sibling(OPENED_BACKUP)):
+            if folder.is_dir():
+                found += [path for path in folder.iterdir() if path.name != LOCK]
+        return sorted(path.relative_to(self.save.parent) for path in found)
+
+    def copy(self, folder):
+        """Copies the whole set to a folder that does not exist yet. Copy only while the game is closed."""
+        before, members = self.verify(), self.members()
+        folder = Path(os.path.abspath(folder))
+        if os.path.lexists(folder):
+            raise Refused("the folder for the copy already exists")
+        folder.mkdir(parents=True)
+        for member in members:
+            source, target = self.save.parent / member, folder / member
+            if redirected(source) or not source.is_file():
+                raise Refused(f"{member} is not a plain file")
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, target)
+        after = FolderSet(folder / self.save.name, self.limits).verify()
+        if after != before or self.members() != members or self.verify() != before:
+            raise Refused("the save changed while it was copied: close the game first")
+        return {**after, "copied_files": len(members)}
 
     def listing(self):
         if not os.path.lexists(self.store):
@@ -337,9 +377,13 @@ def main(arguments=None):
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("identity", "verify"):
         commands.add_parser(name).add_argument("save")
+    copy = commands.add_parser("copy")
+    copy.add_argument("save")
+    copy.add_argument("folder")
     options = parser.parse_args(arguments)
     try:
-        result = FolderSet(options.save).verify()
+        folder_set = FolderSet(options.save)
+        result = folder_set.copy(options.folder) if options.command == "copy" else folder_set.verify()
         if options.command == "identity":
             result = {"identity": result["identity"], **result["parts"]}
     except (Refused, OSError) as error:

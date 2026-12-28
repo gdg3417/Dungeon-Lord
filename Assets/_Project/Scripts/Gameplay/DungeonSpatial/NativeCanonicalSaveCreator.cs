@@ -45,11 +45,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static NativeCanonicalSaveResult CreateFinePrecise(string activePath,
             ISpatialMigrationFileSystem fileSystem, FineStoreSession store, SaveData initial, ProductionSpatialContentSnapshot production,
             SaveSpatialMigrationLimitsProfile limits, ContentAcquisitionEconomySnapshot acquisition,
-            RecoveryRuntimeInputs inputs, UnixTimePoint creation, byte[] fineManifest, FineFloorConstructionRules floors = null)
+            RecoveryRuntimeInputs inputs, UnixTimePoint creation, byte[] fineManifest, FineFloorConstructionRules floors = null,
+            double? startingMana = null)
             => inputs == null || fineManifest == null ? Failure(RecoveryEpisode.ContextMismatch) :
                 CreateCore(activePath, fileSystem, initial, inputs.Compatibility, production,
                     LegacyGameplayConfigurationContract.SerializeCanonical(inputs.Configuration), limits, acquisition,
-                    inputs.Occupancy, inputs.Monsters, inputs, creation, null, fineManifest, floors, store);
+                    inputs.Occupancy, inputs.Monsters, inputs, creation, null, fineManifest, floors, store, startingMana);
 
         private static NativeCanonicalSaveResult CreateCore(string activePath,
             ISpatialMigrationFileSystem fileSystem, SaveData recognizedState,
@@ -58,18 +59,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             ContentAcquisitionEconomySnapshot acquisition, RoomContentSpatialOccupancySnapshot roomContentOccupancy,
             MonsterRecoveryRules monsterRecovery, RecoveryRuntimeInputs recoveryInputs, UnixTimePoint creation,
             Action<DetachedCanonicalSaveSession, TimeProvenance> candidatePrepared, byte[] fineManifest = null,
-            FineFloorConstructionRules floors = null, FineStoreSession store = null)
+            FineFloorConstructionRules floors = null, FineStoreSession store = null, double? startingMana = null)
         {
             if (fileSystem == null || recognizedState == null || compatibility == null || production == null ||
                 legacyConfiguration == null || limits == null || fileSystem.Exists(activePath))
                 return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
             if (roomContentOccupancy == null)
                 return Failure(RoomContentSpatialOccupancyAuthority.InvalidReason);
-            if (acquisition == null) return Failure(ContentAcquisitionEconomySnapshot.InvalidReason);
+            if (acquisition == null || startingMana.HasValue && (!StructuralEconomySnapshot.Nonnegative(startingMana.Value) ||
+                !(startingMana.Value <= recoveryInputs?.Economy?.ManaCapacity)))
+                return Failure(ContentAcquisitionEconomySnapshot.InvalidReason);
             bool fine = fineManifest != null;
             int schema = fine ? CanonicalSaveSchemaVersions.FineGeometryIntroduction :
                 recoveryInputs?.Progression == null ? CanonicalSaveSchemaVersions.TrapApparatusIntroduction :
                     CanonicalSaveSchemaVersions.MonsterInvestmentIntroduction;
+            var canonical = fine ? limits.Canonical.WithExactNumbers() : limits.Canonical;
             bool precise = CanonicalSaveSchemaVersions.HasPreciseTime(schema);
             if (precise && (recoveryInputs == null || creation == null || creation.Seconds <= 0) ||
                 !precise && recoveryInputs != null) return Failure(RecoveryEpisode.Invalid);
@@ -80,7 +84,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 bool progressAbsent = recognizedState.researchProgress == null;
                 bool blueprintAbsent = recognizedState.researchBlueprint == null;
                 bool summaryAbsent = recognizedState.lastOfflineSummary == null;
-                recognizedState = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(recognizedState));
+                recognizedState = fine ? SaveJson.Copy(recognizedState) : JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(recognizedState));
                 if (precise) {
                     recognizedState.lastSavedUtcUnix = creation.Seconds;
                     if (pendingAbsent) recognizedState.researchPending = null;
@@ -89,7 +93,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     if (summaryAbsent) recognizedState.lastOfflineSummary = null;
                 }
                 if (recognizedState.structureRuntime == null) recognizedState.structureRuntime = new StructureRuntimeState();
-                recognizedState.structureRuntime.ManaReserve = acquisition.StartingMana;
+                recognizedState.structureRuntime.ManaReserve = startingMana ?? acquisition.StartingMana;
                 CompatibilitySelectionResult<CanonicalLayoutContractSelection> selected =
                     compatibility.SelectContract(fine ? CanonicalSaveSchemaVersions.AuthoredRouteIntroduction :
                         CanonicalSaveSchemaVersions.SpatialRegistration(schema));
@@ -108,14 +112,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         Array.Empty<SavedSpatialFloor>())
                 };
                 SpatialContractResult<CanonicalSpatialSaveSerializer.SerializedMembers> spatial =
-                    CanonicalSpatialSaveSerializer.SerializeMembers(state, limits.Canonical);
+                    CanonicalSpatialSaveSerializer.SerializeMembers(state, canonical);
                 if (!spatial.IsValid) return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
-                byte[] sourceBytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(recognizedState));
-                var issues = new SpatialIssueCollector(limits.Canonical.Serialized.MaximumDiagnostics);
-                if (!ContractJson.TryParse(sourceBytes, limits.Canonical.Serialized, issues,
+                byte[] sourceBytes = Encoding.UTF8.GetBytes(fine ? SaveJson.Write(recognizedState) : JsonUtility.ToJson(recognizedState));
+                var issues = new SpatialIssueCollector(canonical.Serialized.MaximumDiagnostics);
+                if (!ContractJson.TryParse(sourceBytes, canonical.Serialized, issues,
                     out ContractJsonNode source) || source.Kind != ContractJsonKind.Object)
                     return Failure(DetachedWholeSaveCandidateSerializer.CandidateInvalidReason);
-                var writer = new ContractJsonWriter(limits.Canonical.Serialized);
+                var writer = new ContractJsonWriter(canonical.Serialized);
                 writer.Node(); writer.Token("{\"schema\":\"save_root\",\"schemaVersion\":");
                 writer.Token(schema.ToString(CultureInfo.InvariantCulture));
                 writer.Token(",\"primary\":{");

@@ -38,8 +38,10 @@ namespace DungeonBuilder.M0
 
         public void OpenRooms()
         {
+            if (EditsFineContents && !OpenNativeBuilding()) return;
             if (!HasCanonicalRuntime() || !IsEditing) return;
             CloseSheet(); detailsCollapsed = false; feedback = NeedsStarterSetup ? "ui.dungeon.construction.starter_required" : "ui.dungeon.construction.choose_room"; Present();
+            if (IsNative) ShowRoomList();
         }
 
         private RoomSpatialDefinition[] ConstructionRooms()
@@ -102,6 +104,7 @@ namespace DungeonBuilder.M0
         {
             if (!IsConstructing || !ConstructionRooms().Single(r => r.RoomDefinitionId == constructionRequest.RoomDefinitionId).AllowedOrientations.Contains(orientation)) return false;
             constructionRequest.Orientation = orientation; constructionPreview = null;
+            if (PlacesRoomAutomatically) automaticOrientation = orientation;
             RefreshConstructionGuidance(); Present(); return true;
         }
 
@@ -116,6 +119,7 @@ namespace DungeonBuilder.M0
         {
             constructionEconomy = null;
             world.ClearPreview();
+            if (PlacesRoomAutomatically) { ProposeAutomaticRoom(); return; }
             if (independentRoomPlacement)
             {
                 world.ClearMoveGuidance();
@@ -157,12 +161,14 @@ namespace DungeonBuilder.M0
                 Present();
                 return;
             }
+            if (PlacesRoomAutomatically) { AimAutomaticRoom(cell); return; }
             PreviewConstruction(cell);
             if (constructionPreview.IsValid) ConfirmConstructionPlacement();
         }
 
         public bool ConfirmConstructionPlacement()
         {
+            if (PlacesRoomAutomatically) return ConfirmAutomaticRoom();
             if (!HasCanonicalRuntime() || !IsConstructing || constructionPreview == null ||
                 draft.Durability != DraftDurability.Acknowledged) return false;
             if (independentRoomPlacement) return ConfirmIndependentRoomPlacement();
@@ -186,6 +192,7 @@ namespace DungeonBuilder.M0
         {
             constructionRequest = null; constructionPreview = null; constructionEconomy = null; constructionIntentId = null;
             independentRoomPlacement = false; draggingIndependentPlacement = false; relocatingDraftRoom = null;
+            ClearAutomaticRoom();
             world?.ClearPreview(); world?.ClearMoveGuidance();
         }
 
@@ -234,6 +241,7 @@ namespace DungeonBuilder.M0
             summary.text = detailsPrefix;
             information.text = Format("ui.dungeon.construction.properties", RoomName(definition), definition.GrossFootprint.Width,
                 definition.GrossFootprint.Height, definition.MonsterCapacity, definition.TrapCapacity, definition.LootCapacity);
+            if (PlacesRoomAutomatically) { PresentAutomaticInformation(information, summary); return; }
             if (constructionPreview?.IsValid != true) return;
             if (independentRoomPlacement)
             {
@@ -296,8 +304,8 @@ namespace DungeonBuilder.M0
             var availableRooms = ConstructionRooms();
             var floor = IsEditing ? DraftSelectedFloor() : null;
             bool canInsertRoom = CanAuthorRoutes && !IsAuthoringRoute && constructionRequest == null &&
-                floor?.ActivationState == FloorActivationState.Active &&
-                (floor.Layout.Rooms.Length >= 2 || draft.IsRebuildingFloor(selectedFloor));
+                (IsNative ? floor != null : floor?.ActivationState == FloorActivationState.Active &&
+                (floor.Layout.Rooms.Length >= 2 || draft.IsRebuildingFloor(selectedFloor)));
             var previewLimits = new SpatialValidationWorkloadLimits(root.SaveSpatialMigrationLimits.Canonical.Spatial.MaximumMaterializedTiles);
             var footprints = availableRooms.Select(room => room.TryResolveGrossTiles(new TileCoordinate(0,0),room.AllowedOrientations.First(),previewLimits,out var footprint)
                 ? footprint.OccupiedTiles : Array.Empty<TileCoordinate>()).ToArray();
@@ -307,7 +315,7 @@ namespace DungeonBuilder.M0
                 {
                     var room=availableRooms[roomIndex];
                     string id = room.RoomDefinitionId;
-                    var button = new Button(() => SelectConstructionRoom(id, canInsertRoom)) { text = string.Empty, userData = id };
+                    var button = new Button(() => { if (IsNative) SelectNativeRoom(id); else SelectConstructionRoom(id, canInsertRoom); }) { text = string.Empty, userData = id };
                     var top = new VisualElement { pickingMode = PickingMode.Ignore }; top.AddToClassList("room-card-top"); button.Add(top);
                     var preview = new DungeonRoomFootprintPreview(footprints[roomIndex],previewSpan,presentationPolicy.Visuals.RoomStone[0]) { name = "roomCardPreview" };
                     preview.AddToClassList("room-card-preview"); top.Add(preview);
@@ -331,8 +339,9 @@ namespace DungeonBuilder.M0
                 }
             var options = ui.Q("constructionOptions"); options.Clear();
             var keepInvalid = ui.Q<Button>("keepInvalidPlacement");
-            keepInvalid.style.display = !independentRoomPlacement && constructionPreview?.IsValid == false
-                ? DisplayStyle.Flex : DisplayStyle.None;
+            keepInvalid.style.display = !independentRoomPlacement && constructionPreview?.IsValid == false ||
+                PlacesRoomAutomatically && automaticRoom?.IsValid == true ? DisplayStyle.Flex : DisplayStyle.None;
+            keepInvalid.text = Text(PlacesRoomAutomatically ? "ui.dungeon.automatic.add" : "ui.dungeon.construction.keep_invalid");
             keepInvalid.SetEnabled(draft?.Durability == DraftDurability.Acknowledged);
             ui.Q<Button>("cancelPlacement").style.display = IsConstructing ? DisplayStyle.Flex : DisplayStyle.None;
             PresentConstructionInformation();
@@ -340,6 +349,7 @@ namespace DungeonBuilder.M0
             if (IsConstructing)
             {
                 var definition = ConstructionRooms().Single(r => r.RoomDefinitionId == constructionRequest.RoomDefinitionId);
+                if (IsNative) PresentAutomaticChoices(options);
                 var orientations = new VisualElement(); orientations.AddToClassList("row"); options.Add(orientations);
                 foreach (var orientation in definition.AllowedOrientations)
                 {

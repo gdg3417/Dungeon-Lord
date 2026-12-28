@@ -75,16 +75,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             } catch { return Failure(RecoveryEpisode.Invalid); }
         }
 
-        private string SettleResearchAbsence(ResearchProgressState progress, DetachedCompleteSaveValidationResult owned, long duration)
+        private string SettleResearchAbsence(ResearchProgressState progress, DetachedCompleteSaveValidationResult owned, long duration) =>
+            progress?.UsesOfflineTiming != true || progress.CompletionPending ? null :
+            SettleResearchAbsence(progress, context.RecoveryInputs, owned.LivingDungeon.Scheduler.ClosedThrough,
+                (long)context.RecoveryInputs.Bootstrap.tickSeconds * context.RecoveryInputs.OneFloor.UnitsPerSecond, duration);
+
+        // The one rule for research while nobody plays. A native dungeon uses it too.
+        internal static string SettleResearchAbsence(ResearchProgressState progress, RecoveryRuntimeInputs inputs, long closed,
+            long tickWidth, long duration)
         {
             if (progress?.UsesOfflineTiming != true || progress.CompletionPending) return null;
-            var inputs = context.RecoveryInputs;
             string reason = inputs.ResearchTiming.Resolve(progress.RuleSourceIdUsed, out var rule);
             if (reason != null) return reason;
             progress.OfflineEligible100ns = rule.SettleOffline(progress.OfflineEligible100ns, duration);
-            long tickWidth = (long)inputs.Bootstrap.tickSeconds * inputs.OneFloor.UnitsPerSecond;
-            long earned = rule.EarnedThrough(progress.StartClosedThrough, owned.LivingDungeon.Scheduler.ClosedThrough,
-                tickWidth, progress.OfflineEligible100ns);
+            long earned = rule.EarnedThrough(progress.StartClosedThrough, closed, tickWidth, progress.OfflineEligible100ns);
             progress.ProgressUnits = earned;
             progress.CompletionPending = earned == rule.RequiredUnits;
             return null;

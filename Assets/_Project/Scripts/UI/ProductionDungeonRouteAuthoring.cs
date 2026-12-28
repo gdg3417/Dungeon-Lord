@@ -84,8 +84,10 @@ namespace DungeonBuilder.M0
             }
             string roomId = constructionPreview.TargetRoomInstanceId;
             ClearConstructionSelection();
+            if (IsNative) draft.FlushNext(); // The hallways are only offered for a room that is in the draft on disk.
             RebuildFloor(false);
-            if (draft.IsRebuildingFloor(selectedFloor) ||
+            // In native play every hallway can be connected anew, so the player only taps the rooms in their order.
+            if (IsNative || draft.IsRebuildingFloor(selectedFloor) ||
                 root.SaveService.EligibleRouteInsertions(root.Save, draft, selectedFloor).Length == 0)
                 OpenRenovation();
             else OpenRouteAuthoring(roomId);
@@ -435,7 +437,7 @@ namespace DungeonBuilder.M0
             var cell = new TileCoordinate(Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
             if (!IsAuthoringRoute)
             {
-                if (!IsEditing) return false;
+                if (!IsEditing || IsNative) return false;
                 var roomId = world.SelectRoom(cell, false);
                 if (roomId == null || !draft.RouteAuthoringRoomIds.Contains(roomId)) return false;
                 OpenRouteAuthoring(roomId);
@@ -860,10 +862,10 @@ namespace DungeonBuilder.M0
 
         private bool TryBeginIndependentPlacementDrag(Vector2 point, int pointerId)
         {
-            if (!independentRoomPlacement || constructionPreview == null || IsChrome(point, pointerId) ||
+            if (!independentRoomPlacement || constructionPreview == null && automaticRoom?.IsValid != true || IsChrome(point, pointerId) ||
                 !viewport.ScreenRect.Contains(point)) return false;
             var cell = ScreenCell(point);
-            if (!constructionPreview.OccupiedTiles.Contains(cell)) return false;
+            if (!(PlacesRoomAutomatically ? automaticTiles.Contains(cell) : constructionPreview.OccupiedTiles.Contains(cell))) return false;
             dragAnchorOffset = new TileCoordinate(constructionRequest.Anchor.X - cell.X, constructionRequest.Anchor.Y - cell.Y);
             placementDragPoint = point;
             draggingIndependentPlacement = true;

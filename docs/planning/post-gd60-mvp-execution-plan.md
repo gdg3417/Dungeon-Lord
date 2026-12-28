@@ -9,6 +9,18 @@ The 2026-12-10 adoption governs current sequencing after the [independently acce
 3. Calibrate the actual integrated production reference and both starter paths through Floor 5 and Core 6 with the explicit conditional feature dispositions. Reach [MVP Testing Ready](phase-8-dependency-roadmap.md#integrated-calibration-and-product-completion), then conduct comprehensive testing, physical native qualification and applicable private alpha. Reach MVP Final Product Completion only after exact final qualification, independent review and owner acceptance.
 4. Maintain separate [private distribution and public-release prerequisites](phase-8-dependency-roadmap.md#private-native-qualification-and-public-release). Preserve H2 pause and exclude all sub-dungeons including Mana Farm from MVP and initial public release. Material approximation or spending requires its own approval under the controlling conditions.
 
+### Status of the spatial successor (2026-12-27)
+
+The spatial successor of point 2 is built. [PR #285](https://github.com/gdg3417/Dungeon-Lord/pull/285) and [PR #290](https://github.com/gdg3417/Dungeon-Lord/pull/290) delivered the native dungeon and its save format without using them in the game. [PR #291](https://github.com/gdg3417/Dungeon-Lord/pull/291) connects the game to it and switches over. It is a draft until its last independent review ([packet](native-root-format/Review-4-Packet-2026-12-27.md)).
+
+- **Finished in PR #291:** the normal game plays the native dungeon with the new save `dungeon_save.json`. It has every function of the game before, except the ones listed next: building and renovation, also while adventurers are inside, monsters that walk to adventurers in their own room, traps, loot, research, monster levels, time away, older copies of the save, and a clear message for every way a save can be refused.
+- **Left out on purpose:** the detailed replay, the 30-second undo after saving (Phase 7A0 Decision 83), three small functions of the editor that wait for the new screen (L26, L27, L30), and editing on an upright tablet with large letters. Some rules of a visit differ with approval, for example each trap counts for itself. The [comparison](native-root-format/Fight-And-Visit-Comparison-2026-12-23.md) names every difference. The old save file is not carried over. It stays untouched.
+- **Closed until Architecture:** the second floor and side branches. They are built and tested, but their permits cannot be earned yet.
+- **Balance is unchanged.** The numbers measured in step 11 are the baseline for the assessment after Monsterology, Architecture and Core.
+- **Next, in this order:** the independent review and the owner's merge, then a small pull request that deletes the old code ([list](native-root-format/Old-Code-Table.md)), then Monsterology and combat progression (milestone 3).
+- **Before five floors:** a save format version that splits the save by floor and writes each fact of a visit only once, and a shorter pause after a building change.
+- **Before the first public release:** the [list of rare save and drive problems](native-root-format/Requirement-Checklist.md#step-13-the-switch-over-2026-12-27).
+
 ### Historical November 27 milestone allocation
 
 **2026-12-10 successor precedence.** The retained allocation, including its original statements about current execution and the next gameplay PR, records the November 27 baseline and its follow-up. #283 completed the qualified 3A.2 scope. The active section above and the successor roadmap govern sequencing after this adoption, including the fresh dependency review before spatial successor planning. [Current roadmap](phase-8-dependency-roadmap.md#workshops-1-10-successor-sequence).

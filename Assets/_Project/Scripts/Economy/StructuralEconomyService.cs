@@ -93,6 +93,29 @@ namespace DungeonBuilder.M0.Economy
             RefreshBalance(result, balance, config); return result;
         }
 
+        /// <summary>What several changes cost together. Each quote starts from the balance the one before it left.</summary>
+        internal static StructuralEconomyPreview Combine(IReadOnlyList<StructuralEconomyPreview> quotes)
+        {
+            if (quotes == null || quotes.Count == 0) return null;
+            if (quotes.Count == 1) return quotes[0];
+            var last = quotes[quotes.Count - 1];
+            return new StructuralEconomyPreview {
+                Operation = last.Operation, CurrentMana = quotes[0].CurrentMana, ResultingMana = last.ResultingMana,
+                RequiredReserveBefore = quotes[0].RequiredReserveBefore, RequiredReserveAfter = last.RequiredReserveAfter,
+                BaseCost = quotes.Sum(quote => quote.BaseCost), Cost = quotes.Sum(quote => quote.Cost),
+                ContentAcquisitionCost = quotes.Sum(quote => quote.ContentAcquisitionCost),
+                ContentAcquisitions = quotes.Sum(quote => quote.ContentAcquisitions),
+                TrapRetirementCredit = quotes.Sum(quote => quote.TrapRetirementCredit),
+                MonsterProgressionCost = quotes.Sum(quote => quote.MonsterProgressionCost),
+                MonsterRetirementCredit = quotes.Sum(quote => quote.MonsterRetirementCredit),
+                GrossCost = quotes.Sum(quote => quote.GrossCost), RetainedInvestment = quotes.Sum(quote => quote.RetainedInvestment),
+                ReusedInvestment = quotes.Sum(quote => quote.ReusedInvestment), ForfeitedInvestment = quotes.Sum(quote => quote.ForfeitedInvestment),
+                RefundBasis = quotes.Sum(quote => quote.RefundBasis), Refund = quotes.Sum(quote => quote.Refund),
+                CreditedRefund = quotes.Sum(quote => quote.CreditedRefund), UsesNetSettlement = quotes.Any(quote => quote.UsesNetSettlement),
+                Reason = quotes.FirstOrDefault(quote => quote.Reason != null)?.Reason
+            };
+        }
+
         internal static void RefreshBalance(StructuralEconomyPreview preview, double balance, StructuralEconomySnapshot config)
         {
             if (preview == null || config == null || preview.Reason != null && preview.Reason != InsufficientReason && preview.Reason != MonsterRecoveryRules.Insufficient) return;

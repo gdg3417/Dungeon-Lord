@@ -15,6 +15,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly string plan;
         private readonly string spatial;
         private readonly string connections;
+        private readonly bool exactNumbers;
         internal long ConnectionWorkBound { get; }
         // Taken from authoritative connection resolution when the floor is first captured.
         // Only the successor start writes this binding.
@@ -23,15 +24,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public int FloorIndex { get; }
         public string KnowledgeFingerprint { get; }
         internal RunnableFloorSnapshot(SavedSpatialFloor floor, PhaseFiveBRoutePlan value, string fingerprint,
-            RunConnectionSnapshot movement)
+            RunConnectionSnapshot movement, bool exactNumbers = false)
         {
+            this.exactNumbers = exactNumbers;
             FloorInstanceId = floor.FloorInstanceId; FloorIndex = floor.FloorIndex;
             KnowledgeFingerprint = fingerprint;
-            plan = JsonUtility.ToJson(value);
+            plan = ActiveFloorRunSnapshot.Text(value, exactNumbers);
             spatial = floor.Layout.Edges.All(edge => edge.AuthoredGeometry == null)
-                ? JsonUtility.ToJson(new LegacyFloorCapture(floor))
-                : JsonUtility.ToJson(floor);
-            connections = JsonUtility.ToJson(movement);
+                ? ActiveFloorRunSnapshot.Text(new LegacyFloorCapture(floor), exactNumbers)
+                : ActiveFloorRunSnapshot.Text(floor, exactNumbers);
+            connections = ActiveFloorRunSnapshot.Text(movement, exactNumbers);
             EntranceSocket = movement.Required[0].Path[0];
             ConnectionWorkBound = movement.Required.Sum(p => (long)p.Path.Length) +
                 movement.BranchApproach.Sum(p => 2L * p.Path.Length);
@@ -106,8 +108,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
         }
 
-        public PhaseFiveBRoutePlan MaterializePlan() => JsonUtility.FromJson<PhaseFiveBRoutePlan>(plan);
-        public SavedSpatialFloor InspectSpatialInputs() => JsonUtility.FromJson<SavedSpatialFloor>(spatial);
+        public PhaseFiveBRoutePlan MaterializePlan() => ActiveFloorRunSnapshot.Read<PhaseFiveBRoutePlan>(plan, exactNumbers);
+        public SavedSpatialFloor InspectSpatialInputs() => ActiveFloorRunSnapshot.Read<SavedSpatialFloor>(spatial, exactNumbers);
         internal void WriteCheckpoint(BinaryWriter w)
         {
             RunCheckpointCodec.Text(w, FloorInstanceId); w.Write(FloorIndex); RunCheckpointCodec.Text(w, KnowledgeFingerprint);
@@ -124,7 +126,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal void ValidateCombatCapture(long maximumWork)
         {
             var floor = InspectSpatialInputs(); var route = MaterializePlan();
-            var paths = JsonUtility.FromJson<RunConnectionSnapshot>(connections);
+            var paths = ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers);
             if (floor.FloorInstanceId != FloorInstanceId || floor.FloorIndex != FloorIndex ||
                 floor.ActivationState != FloorActivationState.Active || route.RequiredRooms == null || route.Forks == null ||
                 paths?.Required == null || paths.BranchApproach == null || paths.Required.Length != route.RequiredRooms.Length + 1 ||
@@ -156,7 +158,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal IEnumerable<RunStep> TraverseConnection(int index, RunExecution execution = null,
             Func<CapturedTrap, string, int, RunStep> resolveTrap = null, int roomIndex = 0)
         {
-            var connection = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required[index];
+            var connection = ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers).Required[index];
             var traps = execution?.Snapshot.TrapsOnConnection(FloorInstanceId, connection.Id);
             for (int i = 1; i < connection.Path.Length; i++)
             {
@@ -171,7 +173,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal void ValidateWithdrawalJoins(CombatC0RoomBounds[] bounds, TileCoordinate entranceSocket)
         {
             var floor = InspectSpatialInputs();
-            var captured = JsonUtility.FromJson<RunConnectionSnapshot>(connections);
+            var captured = ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers);
             var rooms = MaterializePlan().RequiredRooms.Select(r => r.Room).ToArray();
             if (!RequiredFloorTraversal.TryResolve(floor.Layout, out var nodes) || nodes.Length != rooms.Length + 2 ||
                 nodes[0].Kind != FloorRouteNodeKind.Entrance ||
@@ -216,7 +218,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal IEnumerable<RunStep> RetraceRequired(MvpOrderedRouteRoom[] rooms, int roomIndex,
             TileCoordinate[] initiatingPath, int cursor, Action<long> charge)
         {
-            var paths = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required;
+            var paths = ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers).Required;
             for (int i = roomIndex; i >= 0; i--)
             {
                 var room = rooms[i];
@@ -237,21 +239,21 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 
         internal IEnumerable<RunStep> TraverseBranchApproach(string branch, bool returning)
         {
-            var path = JsonUtility.FromJson<RunConnectionSnapshot>(connections).BranchApproach.Single(p => p.Id == branch);
+            var path = ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers).BranchApproach.Single(p => p.Id == branch);
             var cells = returning ? path.Path.Reverse().ToArray() : path.Path;
             for (int i = 1; i < cells.Length; i++)
                 foreach (var boundary in RunStep.Pure(new RunStep(RunStepKind.Movement, FloorIndex, path.RoomId, branch, cells[i], 1, space: RunPositionSpace.RoomLocal))) yield return boundary;
         }
         internal TileCoordinate BranchSocket(string branch) =>
-            JsonUtility.FromJson<RunConnectionSnapshot>(connections).BranchApproach.Single(p => p.Id == branch).Path.Last();
+            ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers).BranchApproach.Single(p => p.Id == branch).Path.Last();
 
         internal bool RequiredConnectionIncludes(string edge, TileCoordinate tile) =>
-            JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required.Any(p =>
+            ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers).Required.Any(p =>
                 p.Id == edge && Array.IndexOf(p.Path, tile, 1) >= 0);
 
         internal IEnumerable<CapturedTrap> RequiredTrapVisits(ActiveFloorRunSnapshot snapshot)
         {
-            var links = JsonUtility.FromJson<RunConnectionSnapshot>(connections).Required;
+            var links = ActiveFloorRunSnapshot.Read<RunConnectionSnapshot>(connections, exactNumbers).Required;
             foreach (var connection in links)
             {
                 var traps = snapshot.TrapsOnConnection(FloorInstanceId, connection.Id);
@@ -310,13 +312,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public long TickStarted { get; }
         public string PostureId { get; }
         public DungeonBuilder.M0.Gameplay.Structures.StructureRuntimeState InitialRuntime =>
-            JsonUtility.FromJson<DungeonBuilder.M0.Gameplay.Structures.StructureRuntimeState>(initialRuntime);
-        public SharedBranchKnowledgeAuthority BranchKnowledge => JsonUtility.FromJson<SharedBranchKnowledgeAuthority>(knowledge);
-        public SharedFloorKnowledgeAuthority FloorKnowledge => JsonUtility.FromJson<SharedFloorKnowledgeAuthority>(floorKnowledge);
-        public LootConfig LootConfiguration => loot == null ? null : JsonUtility.FromJson<LootConfig>(loot);
+            ActiveFloorRunSnapshot.Read<DungeonBuilder.M0.Gameplay.Structures.StructureRuntimeState>(initialRuntime, exactNumbers);
+        public SharedBranchKnowledgeAuthority BranchKnowledge => ActiveFloorRunSnapshot.Read<SharedBranchKnowledgeAuthority>(knowledge, exactNumbers);
+        public SharedFloorKnowledgeAuthority FloorKnowledge => ActiveFloorRunSnapshot.Read<SharedFloorKnowledgeAuthority>(floorKnowledge, exactNumbers);
+        public LootConfig LootConfiguration => loot == null ? null : ActiveFloorRunSnapshot.Read<LootConfig>(loot, exactNumbers);
         public string LootTableId { get; }
         public IReadOnlyList<RunnableFloorSnapshot> Floors { get; }
-        public RunSimulationConfig Configuration => JsonUtility.FromJson<RunSimulationConfig>(configuration);
+        public RunSimulationConfig Configuration => ActiveFloorRunSnapshot.Read<RunSimulationConfig>(configuration, exactNumbers);
         internal long ConnectionWorkBound => Floors.Sum(f => f.ConnectionWorkBound);
         internal void WriteCheckpoint(BinaryWriter w)
         {
@@ -356,6 +358,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
         private ActiveFloorRunSnapshot(ActiveFloorRunSnapshot source)
         {
+            exactNumbers = source.exactNumbers;
             configuration = source.configuration; loot = source.loot; knowledge = source.knowledge;
             floorKnowledge = source.floorKnowledge; initialRuntime = source.initialRuntime;
             TickStarted = source.TickStarted; PostureId = source.PostureId; LootTableId = source.LootTableId;
@@ -378,12 +381,19 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             MonsterStartLevel = level; MonsterReadinessNumerator = numerator; MonsterReadinessDenominator = denominator;
             monsterOptions = options == null ? null : (string[])options.Clone();
         }
-        private ActiveFloorRunSnapshot(RunnableFloorSnapshot[] floors, RunSimulationConfig config, LootConfig lootConfig, string lootTableId, SharedBranchKnowledgeAuthority branchKnowledge, SharedFloorKnowledgeAuthority sharedFloorKnowledge, SaveData executionInputs, string postureId)
-        { Floors = Array.AsReadOnly(floors); configuration = JsonUtility.ToJson(config);
-          knowledge = JsonUtility.ToJson(branchKnowledge);
-          floorKnowledge = JsonUtility.ToJson(sharedFloorKnowledge);
-          initialRuntime = JsonUtility.ToJson(executionInputs.structureRuntime); TickStarted = executionInputs.totalTicks; PostureId = postureId;
-          loot = lootConfig == null ? null : JsonUtility.ToJson(lootConfig); LootTableId = lootTableId ?? config.LootTableId; }
+        // A native visit's facts are part of a saved identity, so their numbers have the form of a native save. The current
+        // game's checkpoints keep Unity's text.
+        private readonly bool exactNumbers;
+        internal static string Text(object value, bool exactNumbers) =>
+            exactNumbers ? SaveJson.Write(value) : JsonUtility.ToJson(value);
+        internal static T Read<T>(string text, bool exactNumbers) =>
+            exactNumbers ? SaveJson.Read<T>(text) : JsonUtility.FromJson<T>(text);
+        private ActiveFloorRunSnapshot(RunnableFloorSnapshot[] floors, RunSimulationConfig config, LootConfig lootConfig, string lootTableId, SharedBranchKnowledgeAuthority branchKnowledge, SharedFloorKnowledgeAuthority sharedFloorKnowledge, SaveData executionInputs, string postureId, bool exactNumbers)
+        { this.exactNumbers = exactNumbers; Floors = Array.AsReadOnly(floors); configuration = ActiveFloorRunSnapshot.Text(config, exactNumbers);
+          knowledge = ActiveFloorRunSnapshot.Text(branchKnowledge, exactNumbers);
+          floorKnowledge = ActiveFloorRunSnapshot.Text(sharedFloorKnowledge, exactNumbers);
+          initialRuntime = ActiveFloorRunSnapshot.Text(executionInputs.structureRuntime, exactNumbers); TickStarted = executionInputs.totalTicks; PostureId = postureId;
+          loot = lootConfig == null ? null : ActiveFloorRunSnapshot.Text(lootConfig, exactNumbers); LootTableId = lootTableId ?? config.LootTableId; }
 
         public static ActiveFloorRunSnapshot Create(DetachedCompleteSaveValidationResult owned,
             ProductionSpatialContentSnapshot production, RunSimulationConfig config, CanonicalSpatialSerializationLimits limits, LootConfig lootConfig = null, string lootTableId = null, SaveData executionInputs = null, string postureId = RunPostureResolver.BalancedId) =>
@@ -399,7 +409,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (owned?.IsValid != true || !owned.CurrentTargetValidated || production == null ||
                 !PhaseSixRunConfigValidation.IsValid(config?.PhaseSix) || !PhaseFiveBConfigValidation.IsValid(config.PhaseFiveB))
                 throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
-            executionInputs = executionInputs ?? JsonUtility.FromJson<SaveRoot>(System.Text.Encoding.UTF8.GetString(owned.GetBytes())).primary;
+            executionInputs = executionInputs ?? Read<SaveRoot>(System.Text.Encoding.UTF8.GetString(owned.GetBytes()), limits.Serialized.ExactNumbers).primary;
             if (executionInputs?.structureRuntime == null) throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
             if (lootConfig == null || (!LootRollResolver.Resolve(lootConfig, lootTableId ?? config.LootTableId, 0).success ||
                 !lootConfig.tables.Any(t => t.id == (lootTableId ?? config.LootTableId))))
@@ -452,19 +462,19 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     floor.FloorInstanceId, out string fingerprint))
                     throw new ArgumentException(PhaseFiveBRouteProjection.InvalidRoute);
                 floors.Add(new RunnableFloorSnapshot(floor, plan, fingerprint,
-                    RunConnectionSnapshot.Capture(floor, plan, production.Catalog, limits.Spatial.MaximumMaterializedTiles)));
+                    RunConnectionSnapshot.Capture(floor, plan, production.Catalog, limits.Spatial.MaximumMaterializedTiles), limits.Serialized.ExactNumbers));
             }
             if (floors.Sum(f => f.MaterializePlan().Forks.Length) > config.PhaseFiveB.BranchDecision.MaximumDecisionsPerRun)
                 throw new ArgumentException(BranchRunWorkload.WorkloadExceeded);
             var capturedConfiguration = config;
             if (branchAssignments != config.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch)
             {
-                capturedConfiguration = JsonUtility.FromJson<RunSimulationConfig>(JsonUtility.ToJson(config));
+                capturedConfiguration = Read<RunSimulationConfig>(Text(config, limits.Serialized.ExactNumbers), limits.Serialized.ExactNumbers);
                 capturedConfiguration.PhaseFiveB.BranchDecision.MaximumAssignmentsPerBranch = branchAssignments;
             }
             var snapshot = new ActiveFloorRunSnapshot(floors.ToArray(), capturedConfiguration, lootConfig, lootTableId,
                 predecessorKnowledge?.Branch ?? owned.BranchKnowledge, predecessorKnowledge?.Floor ?? owned.FloorKnowledge,
-                executionInputs, postureId);
+                executionInputs, postureId, limits.Serialized.ExactNumbers);
             if (trapPermission.HasValue) snapshot.BindTraps(corridors, trapPermission.Value);
             snapshot.CombatRules = config.CombatC0?.Capture();
             if (actualMonsterStarts == null) snapshot.monsterStarts = owned.MonsterContinuity?.Copy();

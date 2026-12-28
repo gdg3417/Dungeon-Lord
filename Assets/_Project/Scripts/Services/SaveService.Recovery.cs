@@ -163,7 +163,7 @@ namespace DungeonBuilder.M0
         internal void ConfigureRecovery(RecoveryRuntimeInputs inputs, TimeService observationOwner,
             IHistoricalRecoveryEvidence historicalEvidence = null)
         {
-            if (!_canonicalConfigured || _canonicalSession != null || recoveryInputs != null || inputs == null || observationOwner == null ||
+            if (!_canonicalConfigured || _canonicalSession != null || recoveryInputs != null || inputs == null || observationOwner == null != NativePlay ||
                 _limits == null || _production == null || _positionMigrationProfiles == null)
                 throw new ArgumentException(RecoveryEpisode.Invalid);
             var context = new DetachedCurrentTargetValidationContext(inputs.Compatibility, _production,
@@ -171,7 +171,7 @@ namespace DungeonBuilder.M0
                 livingDungeonProfiles: new[] { inputs.TwoFloor.CreateProfile(_limits.Canonical.ForSchema(13).Serialized),
                     inputs.OneFloor.CreateProfile(_limits.Canonical.ForSchema(13).Serialized) }, monsterRecovery: inputs.Monsters);
             context.BindRecoveryInputs(inputs, historicalEvidence);
-            observationOwner.BindRecoveryContext(inputs.Identity.Digest);
+            observationOwner?.BindRecoveryContext(inputs.Identity.Digest);
             recoveryInputs = inputs; recoveryTime = observationOwner; historicalRecoveryEvidence = historicalEvidence;
             _validationContext = context; _compatibility = inputs.Compatibility; _roomContentOccupancy = inputs.Occupancy;
             _legacyGameplayConfiguration = inputs.Configuration;

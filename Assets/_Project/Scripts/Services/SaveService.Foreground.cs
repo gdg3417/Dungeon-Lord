@@ -15,8 +15,25 @@ namespace DungeonBuilder.M0
         private bool foregroundRecoveryRequired;
         private readonly object foregroundAdoptionOwner = new object();
         internal bool RequiresCanonicalRecovery => foregroundRecoveryRequired;
+        /// <summary>A native dungeon is played. It saves itself, so this service only configures rules and passes the
+        /// running dungeon's values on to the screens. Every way to read, write or delete a save here refuses.</summary>
+        internal bool NativePlay { get; private set; }
+        internal void BeginNativePlay()
+        {
+            if (_canonicalSession != null) throw new InvalidOperationException(RecoveryEpisode.Invalid);
+            NativePlay = true;
+        }
+        /// <summary>What the building rules need to know of the running dungeon: what it owns, and which hallways were rebuilt.</summary>
+        internal Func<NativePlay.BuildingState> NativeBuilding { get; set; }
+        internal void PublishNativeRuntime(SaveData runtime)
+        {
+            if (!NativePlay) throw new InvalidOperationException(RecoveryEpisode.Invalid);
+            CanonicalRuntimePublished?.Invoke(runtime);
+        }
+
         private bool PrepareForegroundAction(ref SaveData current)
         {
+            if (NativePlay) return false;
             // A lifecycle callback can arrive while synchronous atomic IO is in
             // flight. Observe its time through TimeService, but never start a
             // second writer against the outstanding predecessor/candidate pair.

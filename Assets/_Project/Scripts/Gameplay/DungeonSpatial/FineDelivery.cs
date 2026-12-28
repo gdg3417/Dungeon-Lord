@@ -36,20 +36,39 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             pair = default;
             if (attack.ReachQuarterFeet <= 0) return false;
-            var orderedTargets = targets.OrderBy(cell => cell).ToArray();
-            foreach (var source in sources.OrderBy(cell => cell))
-            foreach (var target in orderedTargets)
+            long range = attack.ReachQuarterFeet;
+            bool InReach(FineCell source, FineCell target)
             {
                 long x = Math.Abs((long)target.X - source.X) * 4;
                 long y = Math.Abs((long)target.Y - source.Y) * 4;
-                long range = attack.ReachQuarterFeet;
-                if (x > range || y > range || x * x + y * y > range * range) continue;
+                return x <= range && y <= range && x * x + y * y <= range * range;
+            }
+            // Most questions of a search are about somebody far away. Those need no order.
+            var from = sources as FineCell[] ?? sources.ToArray();
+            var to = targets as FineCell[] ?? targets.ToArray();
+            bool any = false;
+            for (int s = 0; s < from.Length && !any; s++)
+                for (int t = 0; t < to.Length && !any; t++) any = InReach(from[s], to[t]);
+            if (!any) return false;
+            var orderedTargets = Ordered(to);
+            foreach (var source in Ordered(from))
+            foreach (var target in orderedTargets)
+            {
+                if (!InReach(source, target)) continue;
                 if (!floor.Contains(source) || !floor.Contains(target) || source.Equals(target)) continue;
                 if (!Clear(floor, attack, source, target, bodyHeights, physicalObstacles, known)) continue;
                 pair = (source, target);
                 return true;
             }
             return false;
+        }
+
+        // The cells of a body are nearly always in order already.
+        private static FineCell[] Ordered(FineCell[] cells)
+        {
+            for (int i = 1; i < cells.Length; i++)
+                if (cells[i - 1].CompareTo(cells[i]) > 0) return cells.OrderBy(cell => cell).ToArray();
+            return cells;
         }
 
         private static bool Clear(FineFloorGeometry floor, FineAttackProfile attack, FineCell from, FineCell to,

@@ -218,6 +218,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             observed.Add(id);
         }
 
+        // Whether one could strike the other from where both stand now.
+        internal bool CanStrike(string source, string target)
+        {
+            return participants.TryGetValue(source, out var from) && participants.TryGetValue(target, out var to) &&
+                Eligible(from, to, Bodies(), out _);
+        }
+
         internal bool Begin()
         {
             if (NextRoundAt.HasValue || Status != FineCombatStatus.Active)
@@ -351,6 +358,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             foreach (var actor in bodies.Values)
             {
                 if (actor.Id == from.Id || actor.Id == to.Id || !participants.TryGetValue(actor.Id, out var blocker)) continue;
+                // Friends step aside for an arrow, never for a blow (combat design lock, "Friendly participants are transparent").
+                if (attack.Delivery == FineDeliveryKind.Projectile && blocker.Defender == source.Defender) continue;
                 foreach (var cell in actor.Mask.At(actor.Anchor)) others.Add(cell, blocker.Binding.Height);
             }
             return FineDelivery.TrySelectPair(floor, attack, from.Mask.At(from.Anchor), to.Mask.At(to.Anchor),

@@ -107,7 +107,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Node(); writer.Token("{\"AssignmentId\":"); writer.String(record.Id);
                 writer.Token(record.Ready ? ",\"Ready\":true" : ",\"Ready\":false");
                 writer.Token(",\"Paid\":");
-                writer.Token(record.Paid.HasValue ? record.Paid.Value.ToString("R", CultureInfo.InvariantCulture) : "null");
+                if (record.Paid.HasValue) writer.Number(record.Paid.Value); else writer.Token("null");
                 writer.Token("}");
             }
             writer.Token("]");
@@ -130,9 +130,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 double? paid = null;
                 if (amount.Kind != ContractJsonKind.Null)
                 {
-                    if (amount.Kind != ContractJsonKind.Number || !double.TryParse(amount.Text, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out double actual) || !StructuralEconomySnapshot.Nonnegative(actual) ||
-                        amount.Text != actual.ToString("R", CultureInfo.InvariantCulture)) return false;
+                    if (!ContractJson.Double(amount, out double actual) || !StructuralEconomySnapshot.Nonnegative(actual) ||
+                        amount.Text != ContractJson.NumberText(actual, amount.ExactNumbers)) return false;
                     paid = actual;
                 }
                 parsed.Add(new Record(id, row.Fields[1].Value.Text == "true", paid));

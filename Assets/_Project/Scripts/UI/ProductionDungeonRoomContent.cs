@@ -10,13 +10,6 @@ namespace DungeonBuilder.M0
 {
     public sealed partial class ProductionDungeonController
     {
-        private DetachedCanonicalWriteAuthority.NativeFineRoomDraft fineRoomEditor;
-        private FineRoomContentIntent fineProposal, fineAcknowledged;
-        private FineNativeRoomContent.Effect fineCandidate;
-        private string fineRoom, fineEdge, fineCategory, fineOption, fineAssignment;
-        private int fineQuarterTurns;
-        private bool fineReplacing;
-
         private string contentCategory;
         private string reassigning;
         private string replacingTrap;
@@ -75,9 +68,10 @@ namespace DungeonBuilder.M0
 
         public bool OpenContentCategory(string category)
         {
+            if (IsNative && IsEditing) return CloseNativeBuilding(category);
             if (fineRoomEditor != null)
             {
-                if ((fineRoom == null && fineEdge == null) || fineAcknowledged != null ||
+                if ((fineRoom == null && fineEdge == null) || fineRoomEditor.Saving != null ||
                     fineEdge != null && category == MvpDungeonPlacementIds.MonsterCategoryId) return false;
                 ClearFineSelection(keepRoom: true);
                 fineCategory = category;
@@ -208,15 +202,7 @@ namespace DungeonBuilder.M0
         }
         public bool ConfirmContentPlacement()
         {
-            if (fineRoomEditor != null)
-            {
-                if (fineProposal == null || fineCandidate == null || fineAcknowledged != null) return false;
-                bool acknowledged = fineRoomEditor.Acknowledge(fineProposal);
-                if (acknowledged) fineAcknowledged = fineProposal.Copy();
-                feedback = acknowledged ? "ui.dungeon.content.confirmed" : fineRoomEditor.Reason;
-                Present();
-                return acknowledged;
-            }
+            if (fineRoomEditor != null) return ConfirmFineRoomChange();
             if (corridorIntent != null) return ConfirmCorridorTrap();
             if (!HasCanonicalRuntime() || !IsPlacingContent || contentPreview?.IsValid != true) return false;
             var projected = ProjectedRoomTrapIntent();
@@ -242,7 +228,7 @@ namespace DungeonBuilder.M0
         }
         public void CancelContentPlacement()
         {
-            if (fineRoomEditor != null) { DiscardFineRoomEdit(exit: false); return; }
+            if (fineRoomEditor != null) { CancelFineRoomChange(); return; }
             if (corridorIntent != null)
             {
                 ClearCorridorTrapPlacement(); world.ClearPreview(); world.ClearRoomPlacementGrid();
@@ -322,223 +308,6 @@ namespace DungeonBuilder.M0
         private DetachedCanonicalSpatialSaveState contentEconomyCandidate;
         private DungeonBuilder.M0.Economy.StructuralEconomyPreview contentEconomy;
         private string acquisitionInformationPrefix;
-        private void EnterFineRoomEdit()
-        {
-            var session = root.SaveService.CanonicalSession;
-            fineRoomEditor = DetachedCanonicalWriteAuthority.OpenFineRoomEditor(session);
-            if (fineRoomEditor == null) { feedback = TransactionalDungeonDraft.StaleReason; Present(); return; }
-            string retainedRoom = ContextRoomId;
-            string retainedEdge = selectedEdgeId;
-            CloseReplay();
-            CloseSheet();
-            ClearFineSelection();
-            fineRoom = retainedRoom;
-            fineEdge = retainedRoom == null ? retainedEdge : null;
-            fineAcknowledged = fineRoomEditor.Recover();
-            feedback = fineRoomEditor.Reason ?? "ui.dungeon.fine.select_room";
-            if (fineAcknowledged != null)
-            {
-                selectedFloor = fineAcknowledged.FloorInstanceId;
-                fineCandidate = fineRoomEditor.Preview(fineAcknowledged);
-                feedback = fineRoomEditor.Reason ?? "ui.dungeon.content.confirmed";
-                RebuildFloor(false);
-            }
-            Present();
-        }
-
-        private void ClearFineSelection(bool keepRoom = false)
-        {
-            if (!keepRoom) { fineRoom = null; fineEdge = null; }
-            fineCategory = fineOption = fineAssignment = null;
-            fineQuarterTurns = 0;
-            fineReplacing = false;
-            fineProposal = null;
-            if (fineAcknowledged == null) fineCandidate = null;
-            world?.ClearPreview();
-        }
-
-        private void TapFineRoom(Vector2 point, TileCoordinate cell)
-        {
-            if (fineAcknowledged != null) return;
-            var floor = renderState.Floors.SingleOrDefault(item => item.FloorInstanceId == selectedFloor);
-            if (floor == null) return;
-            string target = world.SelectContentRoom(cell);
-            if (fineOption == null && fineAssignment == null)
-            {
-                fineRoom = target;
-                fineEdge = target == null ? world.SelectCorridor(cell) : null;
-                ClearFineSelection(keepRoom: true);
-                feedback = fineRoom == null && fineEdge == null ? "ui.dungeon.fine.select_room" : "ui.dungeon.content.choose";
-                Present();
-                return;
-            }
-            var floorCell = new FineCell(Mathf.FloorToInt(point.x * FineProjection.Scale), Mathf.FloorToInt(point.y * FineProjection.Scale));
-            FineDraftLocation destination;
-            if (fineEdge != null)
-            {
-                var projection = new FineFloorProjection(floor, draftContext.Production.Catalog,
-                    new SpatialValidationWorkloadLimits(draftContext.SpatialLimits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
-                if (!projection.TryPassageAddress(fineEdge, floorCell, out var address)) return;
-                destination = new FineDraftLocation { EdgeId = address.EdgeId, EdgeLineage = address.Lineage,
-                    Segment = address.Segment, X = address.Offset.X, Y = address.Offset.Y, QuarterTurns = fineQuarterTurns };
-            }
-            else
-            {
-                if (target == null || target != fineRoom) return;
-                var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == fineRoom);
-                var bounds = draftContext.Production.Catalog.Rooms.Single(item => item.RoomDefinitionId == room.RoomDefinitionId).GrossFootprint;
-                var local = FineProjection.FromFloor(floorCell, bounds.Width * FineProjection.Scale, bounds.Height * FineProjection.Scale,
-                    room.Anchor, room.Orientation);
-                destination = new FineDraftLocation { RoomInstanceId = fineRoom, Segment = -1, X = local.X, Y = local.Y,
-                    QuarterTurns = fineQuarterTurns };
-            }
-            FineRoomContentIntent intent;
-            var existing = fineAssignment == null ? null : fineRoomEditor.Placement(fineAssignment);
-            if (existing == null)
-                intent = new FineRoomContentIntent { Purchases = new[] { NewFinePurchase(destination) } };
-            else if (existing.InCustody)
-                intent = new FineRoomCustodyIntent { Redeployments = new[] { new FineRoomRedeployment {
-                    AssignmentId = fineAssignment, Location = destination } } };
-            else if (fineReplacing)
-                intent = new FineRoomCustodyIntent { RemovalIdentity = fineRoomEditor.RemovalIdentity,
-                    Returns = new[] { fineAssignment }, Purchases = new[] { NewFinePurchase(destination) } };
-            else
-                intent = new FineRoomContentIntent { Moves = new[] { new FineDraftReposition { FloorInstanceId = selectedFloor,
-                    AssignmentId = fineAssignment, Source = new FineDraftLocation { RoomInstanceId = existing.RoomInstanceId,
-                        EdgeId = existing.EdgeId, EdgeLineage = existing.EdgeLineage, Segment = existing.Segment ?? -1,
-                        X = existing.Local.X, Y = existing.Local.Y, QuarterTurns = (int)existing.Orientation },
-                    Destination = destination } } };
-            PreviewFineRoomIntent(intent);
-        }
-
-        private FineRoomPurchase NewFinePurchase(FineDraftLocation location) =>
-            new FineRoomPurchase { CategoryId = fineCategory, OptionId = fineOption, Location = location };
-
-        private void PreviewFineRoomIntent(FineRoomContentIntent intent)
-        {
-            intent.FloorInstanceId = selectedFloor;
-            intent.PriceIdentity = fineRoomEditor.PriceIdentity;
-            fineProposal = intent;
-            fineCandidate = fineRoomEditor.Preview(intent);
-            feedback = fineRoomEditor.Reason ?? "ui.dungeon.content.preview";
-            Present();
-        }
-
-        private void PresentFineRoomEdit()
-        {
-            var ui = document.rootVisualElement;
-            ui.Q<Label>("mode").text = Text("ui.dungeon.edit_mode");
-            ui.Q("edit").style.display = DisplayStyle.None;
-            ui.Q("editActions").style.display = DisplayStyle.Flex;
-            ui.Q<Button>("discard").SetEnabled(true);
-            ui.Q("replayRun").style.display = DisplayStyle.None;
-            ui.Q("renovateRoutes").style.display = DisplayStyle.None;
-            ui.Q("roomContentPanel").style.display = DisplayStyle.Flex;
-            ui.Q("contentBrowserSelector").style.display = DisplayStyle.None;
-            ui.Q("contentPlacementActions").style.display = fineProposal != null || fineAcknowledged != null
-                ? DisplayStyle.Flex : DisplayStyle.None;
-            ui.Q<Button>("confirmContent").SetEnabled(fineCandidate != null && fineAcknowledged == null);
-            ui.Q<Button>("cancelContent").text = Text(fineAcknowledged == null ? "ui.dungeon.continue" : "ui.dungeon.fine.undo");
-            bool selectedSite = fineRoom != null || fineEdge != null;
-            ui.Q<Label>("contentCapacity").text = Text(selectedSite ? "ui.dungeon.content.choose" : "ui.dungeon.fine.select_room");
-            ui.Q<Button>("monstersCategory").SetEnabled(fineEdge == null);
-            var choices = ui.Q("contentChoices");
-            ArrangeCatalog(choices.GetFirstAncestorOfType<ScrollView>());
-            choices.Clear();
-            world.SetEdit(true);
-            if (fineRoom != null) world.PresentFineRoomPlacementGrid(fineRoom);
-            else if (fineEdge != null) world.PresentFineCorridorPlacementGrid(fineEdge);
-            string category = fineCategory;
-            if (fineAcknowledged == null && selectedSite && category != null)
-            {
-                if (fineOption != null || fineAssignment != null)
-                    choices.Add(new Button(() => { fineQuarterTurns = (fineQuarterTurns + 1) % 4; fineProposal = null;
-                        fineCandidate = null; Present(); }) { text = Text("ui.dungeon.fine.rotate") });
-                foreach (var option in draftContext.Configuration.MvpPlacementEffects.Where(item => item.CategoryId == category)
-                    .OrderBy(item => item.OptionId, StringComparer.Ordinal))
-                {
-                    string optionId = option.OptionId;
-                    choices.Add(new Button(() => {
-                        fineOption = optionId; if (!fineReplacing) fineAssignment = null;
-                        fineProposal = null; fineCandidate = null; feedback = "ui.dungeon.content.position_hint"; Present();
-                    }) { text = ContentName(optionId) });
-                }
-                var floor = renderState.Floors.Single(item => item.FloorInstanceId == selectedFloor);
-                var placed = fineRoom != null
-                    ? floor.RoomContents.Assignments.Where(item => item.RoomInstanceId == fineRoom && item.CategoryId == category)
-                        .Select(item => (item.AssignmentId, item.OptionId))
-                    : root.Save.corridorContent.Assignments.Where(item => item.FloorInstanceId == selectedFloor &&
-                        item.EdgeId == fineEdge && item.CategoryId == category).Select(item => (item.AssignmentId, item.OptionId));
-                foreach (var item in placed)
-                {
-                    string id = item.AssignmentId;
-                    string name = ContentName(item.OptionId);
-                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: false)) { text = Format("ui.dungeon.fine.move_item", name) });
-                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: true)) { text = Format("ui.dungeon.fine.replace_item", name) });
-                    choices.Add(new Button(() => PreviewFineRoomIntent(new FineRoomCustodyIntent {
-                        RemovalIdentity = fineRoomEditor.RemovalIdentity, Returns = new[] { id }
-                    })) { text = Format("ui.dungeon.fine.return_item", name) });
-                }
-                foreach (var item in renderState.LifecycleAndOwnership.ReturnedContents.Where(item => item.CategoryId == category))
-                {
-                    string id = item.AssignmentId;
-                    choices.Add(new Button(() => SelectExistingFineContent(id, replace: false)) {
-                        text = Format("ui.dungeon.fine.redeploy_item", ContentName(item.OptionId)) });
-                }
-            }
-
-            var proto = fineAcknowledged ?? fineProposal;
-            string target = proto?.Moves.FirstOrDefault()?.AssignmentId ??
-                (proto as FineRoomCustodyIntent)?.Redeployments.FirstOrDefault()?.AssignmentId;
-            if (target == null && proto?.Purchases.Length > 0 && fineCandidate != null)
-                target = fineCandidate.Placements.LastOrDefault(item => fineRoomEditor.Placement(item.AssignmentId) == null)?.AssignmentId;
-            IReadOnlyList<FineCell> cells = null;
-            if (target != null && fineCandidate?.Footprints != null)
-                fineCandidate.Footprints.TryGetValue(target, out cells);
-            world.PresentFinePlacementPreview(proto?.FloorInstanceId, cells);
-        }
-
-        private void SelectExistingFineContent(string id, bool replace)
-        {
-            var placement = fineRoomEditor.Placement(id);
-            if (placement == null) return;
-            fineAssignment = id; fineReplacing = replace; fineOption = null;
-            fineQuarterTurns = (int)placement.Orientation; fineProposal = null; fineCandidate = null;
-            feedback = replace ? "ui.dungeon.content.choose" : "ui.dungeon.content.position_hint";
-            Present();
-        }
-
-        private void ReviewFineRoomSave()
-        {
-            if (fineAcknowledged == null || fineCandidate == null) return;
-            ShowModal("ui.dungeon.commit_review", () => CommitFineRoomEdit(), "ui.dungeon.save");
-            document.rootVisualElement.Q<Label>("modalText").text += "\n" +
-                StructuralEconomyPresenter.Present(fineCandidate.Quote, Text, root.PassiveManaPerHourForPresentation);
-        }
-
-        private bool CommitFineRoomEdit()
-        {
-            var result = root.SaveService.CommitFineRoomEditor(fineRoomEditor,
-                new GateEvaluationInput(RestrictedActionType.Purchase, root.IsOnline, root.VerificationPending));
-            if (!result.IsSuccess) { feedback = result.Reason; Present(); return false; }
-            fineRoomEditor = null; fineAcknowledged = null; ClearFineSelection();
-            feedback = "ui.dungeon.committed";
-            renderState = draftContext.Copy(root.Save.validatedCanonicalSpatialState);
-            RebuildFloor(false); Present();
-            return true;
-        }
-
-        private bool DiscardFineRoomEdit(bool exit)
-        {
-            if (!fineRoomEditor.Discard()) { feedback = fineRoomEditor.Reason; Present(); return false; }
-            fineAcknowledged = null;
-            ClearFineSelection(keepRoom: !exit);
-            if (exit) fineRoomEditor = null;
-            feedback = "ui.dungeon.discarded";
-            Present();
-            return true;
-        }
-
         private void PresentRoomContent()
         {
             var ui = document.rootVisualElement;

@@ -142,11 +142,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     LastConfirmedRunId = item.Fields[9].Value.Kind == ContractJsonKind.Null ? null : item.Fields[9].Value.Text });
             }
             authority = new SharedFloorKnowledgeAuthority { Records = records.ToArray() };
-            var writer = new ContractJsonWriter(new SpatialSerializedInputLimits(int.MaxValue,
-                int.MaxValue, int.MaxValue, int.MaxValue, 64));
+            var writer = new ContractJsonWriter(SpatialSerializedInputLimits.Unbounded(node.ExactNumbers));
             Write(writer, authority);
-            var source = new ContractJsonWriter(new SpatialSerializedInputLimits(int.MaxValue,
-                int.MaxValue, int.MaxValue, int.MaxValue, 64));
+            var source = new ContractJsonWriter(SpatialSerializedInputLimits.Unbounded(node.ExactNumbers));
             DetachedCompleteSaveContract.WriteCanonicalNode(source, node);
             return source.Finish().SequenceEqual(writer.Finish());
         }
@@ -212,15 +210,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static bool Number(ContractJsonNode node, int index, out double result)
         {
             result = 0d;
-            return node.Fields[index].Value.Kind == ContractJsonKind.Number &&
-                double.TryParse(node.Fields[index].Value.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out result) && !double.IsNaN(result) && !double.IsInfinity(result);
+            return ContractJson.Double(node.Fields[index].Value, out result);
         }
         private static void Property(ContractJsonWriter writer, string name, string value, bool first = false)
         { if (!first) writer.Token(","); writer.String(name); writer.Token(":"); writer.String(value); }
         private static void Boolean(ContractJsonWriter writer, string name, bool value)
         { writer.Token(","); writer.String(name); writer.Token(":"); writer.Token(value ? "true" : "false"); }
         private static void Double(ContractJsonWriter writer, string name, double value)
-        { writer.Token(","); writer.String(name); writer.Token(":"); writer.Token(value.ToString("R", CultureInfo.InvariantCulture)); }
+        { writer.Token(","); writer.String(name); writer.Token(":"); writer.Number(value); }
     }
 }

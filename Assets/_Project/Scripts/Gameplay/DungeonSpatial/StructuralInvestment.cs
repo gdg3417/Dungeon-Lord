@@ -69,8 +69,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 if (i != 0) writer.Token(",");
                 writer.Node(); writer.Token("{\"StructureId\":"); writer.String(records[i].StructureId);
-                writer.Token(",\"ConstructionMana\":"); writer.Token(records[i].ConstructionMana.ToString("R", CultureInfo.InvariantCulture));
-                writer.Token(",\"RenovationMana\":"); writer.Token(records[i].RenovationMana.ToString("R", CultureInfo.InvariantCulture));
+                writer.Token(",\"ConstructionMana\":"); writer.Number(records[i].ConstructionMana);
+                writer.Token(",\"RenovationMana\":"); writer.Number(records[i].RenovationMana);
                 writer.Token("}");
             }
             writer.Token("]");
@@ -87,9 +87,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (item.Kind != ContractJsonKind.Object || !item.Fields.Select(f => f.Key).SequenceEqual(
                     new[] { "StructureId", "ConstructionMana", "RenovationMana" }) ||
                     item.Fields[0].Value.Kind != ContractJsonKind.String ||
-                    item.Fields[1].Value.Kind != ContractJsonKind.Number || item.Fields[2].Value.Kind != ContractJsonKind.Number ||
-                    !double.TryParse(item.Fields[1].Value.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double construction) ||
-                    !double.TryParse(item.Fields[2].Value.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double renovation)) return false;
+                    !ContractJson.Double(item.Fields[1].Value, out double construction) ||
+                    !ContractJson.Double(item.Fields[2].Value, out double renovation)) return false;
                 result.Add(new StructuralInvestmentRecord { StructureId = item.Fields[0].Value.Text,
                     ConstructionMana = construction, RenovationMana = renovation });
             }

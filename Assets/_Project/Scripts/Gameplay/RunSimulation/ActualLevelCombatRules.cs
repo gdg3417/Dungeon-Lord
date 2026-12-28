@@ -164,7 +164,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private static decimal Number(double value, decimal min, decimal max)
         {
             if (!double.IsFinite(value) || value < (double)min || value > (double)max) throw new ArgumentException(Invalid);
-            decimal result = decimal.Parse(value.ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float,
+            decimal result = decimal.Parse(DungeonSpatial.SaveNumber.Write(value), NumberStyles.Float,
                 CultureInfo.InvariantCulture);
             if (decimal.Round(result, 6) != result) throw new ArgumentException(Invalid);
             return result;

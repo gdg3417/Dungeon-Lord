@@ -8,7 +8,7 @@ using UnityEngine;
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
     public enum DraftDurability { Acknowledged, Pending, Failed, Unknown }
-    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9, FineReposition = 10, FineStarter = 11, FineRoomContent = 12, FineFloorLayout = 13 }
+    public enum DungeonDraftCommandKind { ContentReposition = 1, RoomMovement = 2, RoomConstruction = 3, RoomContent = 4, IndependentRoomPlacement = 5, RouteInsertion = 6, RouteRenovation = 7, CorridorTrap = 8, Monster = 9, FineReposition = 10, FineStarter = 11, FineRoomContent = 12, FineFloorLayout = 13, FineBuilding = 14 }
 
     [Serializable]
     public sealed class DungeonDraftConstruction
@@ -66,6 +66,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         [NonSerialized] internal FineStarterIntent FineStarter;
         [NonSerialized] internal FineRoomContentIntent FineRoomContent;
         [NonSerialized] internal FineFloorLayoutIntent FineFloorLayout;
+        [NonSerialized] internal FineBuildingIntent FineBuilding;
         internal StructuralRouteRenovation RouteRenovation => RouteRenovations?.Length == 1 ? RouteRenovations[0] : null;
         internal DungeonDraftRouteInsertion RouteInsertion => RouteInsertions?.Length == 1 ? RouteInsertions[0] : null;
         internal DungeonDraftIndependentRoomPlacement IndependentRoomPlacement =>
@@ -82,6 +83,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             copy.FineStarter = FineStarter?.Copy();
             copy.FineRoomContent = FineRoomContent?.Copy();
             copy.FineFloorLayout = FineFloorLayout?.Copy();
+            copy.FineBuilding = FineBuilding?.Copy();
             return copy;
         }
         internal bool HasExactPayload
@@ -95,7 +97,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     RoomContentChanges.Length + IndependentRoomPlacements.Length + RouteInsertions.Length +
                     RouteRenovations.Length + (CorridorTrap == null ? 0 : 1) + (Monster == null ? 0 : 1) +
                     (FineReposition == null ? 0 : 1) + (FineStarter == null ? 0 : 1) + (FineRoomContent == null ? 0 : 1) +
-                    (FineFloorLayout == null ? 0 : 1) != 1) return false;
+                    (FineFloorLayout == null ? 0 : 1) + (FineBuilding == null ? 0 : 1) != 1) return false;
                 switch (Kind)
                 {
                     case DungeonDraftCommandKind.ContentReposition: return ContentReposition != null;
@@ -117,6 +119,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     case DungeonDraftCommandKind.FineStarter: return FineStarter?.HasExactPayload == true;
                     case DungeonDraftCommandKind.FineRoomContent: return FineRoomContent?.HasExactPayload == true;
                     case DungeonDraftCommandKind.FineFloorLayout: return FineFloorLayout?.HasExactPayload == true;
+                    case DungeonDraftCommandKind.FineBuilding: return FineBuilding?.HasExactPayload == true;
                     default: return false;
                 }
             }
@@ -144,6 +147,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal CanonicalSpatialSerializationLimits SpatialLimits { get; }
         internal readonly SpatialLayoutCompatibilitySnapshot Compatibility;
         internal readonly StructuralContentRemovalPolicySnapshot RemovalPolicy;
+        // Building in the native dungeon: contents stand on exact fine cells, a floor that is not open can be built on as well,
+        // and rooms can be removed.
+        internal bool Native;
         public DungeonDraftContext(ProductionSpatialContentSnapshot production,
             RunSimulationConfig configuration, RoomContentSpatialOccupancySnapshot occupancy,
             SaveSpatialMigrationLimitsProfile limits, SpatialLayoutCompatibilitySnapshot compatibility = null,
@@ -154,7 +160,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             Production = context.Production; Configuration = context.RecoveryInputs.Configuration;
             Occupancy = context.RoomContentOccupancy; SpatialLimits = context.Limits;
-            Compatibility = context.Compatibility;
+            Compatibility = context.Compatibility; RemovalPolicy = context.FineRemovalPolicy;
         }
 
         internal bool Validate(DetachedCanonicalSpatialSaveState state, string[] disconnectedRooms = null,
@@ -162,10 +168,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             CanonicalSpatialSaveContracts.Validate(state, SpatialLimits.Spatial).IsValid &&
             DetachedCanonicalProductionSemanticValidation.Validate(state, Production, Configuration,
                 SpatialLimits.Spatial, Occupancy, true, disconnectedRooms, rebuildingFloors,
-                nativeRoomPlacement: nativeRoomPlacement).IsValid;
+                nativeRoomPlacement: nativeRoomPlacement || Native).IsValid;
 
-        public string Fingerprint(DetachedCanonicalSpatialSaveState state) => Limits != null &&
-            StructuralEditService.TryFingerprint(state, Limits.Canonical, out string fingerprint)
+        public string Fingerprint(DetachedCanonicalSpatialSaveState state) => SpatialLimits.IsValid &&
+            StructuralEditService.TryFingerprint(state, SpatialLimits, out string fingerprint)
                 ? fingerprint : null;
 
         internal DetachedCanonicalSpatialSaveState Copy(DetachedCanonicalSpatialSaveState state) =>
@@ -248,8 +254,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             .Where(placement =>
             {
                 var floor = presented.Floors.Single(f => f.FloorInstanceId == placement.Request.FloorInstanceId);
-                var node = floor.Layout.Nodes.Single(n => n.RoomInstanceId == placement.ExpectedRoomInstanceId);
-                return !floor.Layout.Edges.Any(e => e.SourceNodeId == node.NodeId || e.DestinationNodeId == node.NodeId);
+                var node = floor.Layout.Nodes.SingleOrDefault(n => n.RoomInstanceId == placement.ExpectedRoomInstanceId);
+                return node != null && !floor.Layout.Edges.Any(e => e.SourceNodeId == node.NodeId || e.DestinationNodeId == node.NodeId);
             }).Select(placement => placement.ExpectedRoomInstanceId).Distinct(StringComparer.Ordinal).ToArray();
         private bool HasDisconnectedRoom => DisconnectedRoomIds.Length != 0;
         public bool HasContentIntent => commands.Any(c =>
@@ -327,6 +333,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { reason = RecoveryFailedReason; return null; }
         }
 
+        /// <summary>The same draft from commands that are already accepted elsewhere. Without a store it can only be read.
+        /// Throws with the reason of the first command that does not fit.</summary>
+        internal static TransactionalDungeonDraft Replay(IEnumerable<DungeonDraftCommand> accepted, DetachedCanonicalSpatialSaveState state,
+            DungeonDraftContext context, IDungeonDraftStore store = null)
+        {
+            if (!context.Validate(state)) throw new InvalidDataException(InvalidReason);
+            var draft = new TransactionalDungeonDraft(state, context, store);
+            foreach (var command in accepted)
+            {
+                var step = command.Copy();
+                step.Sequence = draft.commands.Count + 1L;
+                draft.Reason = null;
+                if (!draft.Apply(step)) throw new InvalidDataException(draft.Reason ?? StaleReason);
+                draft.commands.Add(step);
+            }
+            draft.AcknowledgedSequence = draft.commands.Count;
+            draft.durableBytes = store == null ? null : draft.Serialize(draft.commands.Count);
+            draft.Reason = draft.StructuralReason;
+            return draft;
+        }
+
         public bool Move(string floorId, string roomId, string assignmentId, TileCoordinate target)
         {
             if (IsClosed || Durability == DraftDurability.Unknown) return false;
@@ -381,6 +408,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var placement = command.IndependentRoomPlacement;
                 var placementPreview = PreviewIndependentPlacement(placement.Request);
+                if (!placementPreview.IsValid) Reason = placementPreview.ReasonCodes.FirstOrDefault();
                 if (!placementPreview.IsValid || placementPreview.TargetRoomInstanceId != placement.ExpectedRoomInstanceId) return false;
                 presented = placementPreview.DetachedCandidate;
                 return true;
@@ -391,6 +419,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var insertion = command.RouteInsertion;
                 var routePreview = PreviewRouteGeometry(insertion.Request);
+                if (!routePreview.IsValid) Reason = routePreview.Reason;
                 if (!routePreview.IsValid || routePreview.IncomingEdgeId != insertion.ExpectedIncomingEdgeId ||
                     routePreview.OutgoingEdgeId != insertion.ExpectedOutgoingEdgeId) return false;
                 presented = routePreview.Candidate;
@@ -408,7 +437,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var room = floor?.Layout.Rooms.SingleOrDefault(r => r.RoomInstanceId == intent.RoomInstanceId);
             if (room == null || context.Compatibility == null) return false;
             var preview = StructuralRenovationService.PreviewMovement(presented, intent, context.Production,
-                context.Compatibility, context.Configuration, context.Limits.Canonical);
+                context.Compatibility, context.Configuration, context.SpatialLimits);
             invalid.RemoveAll(value => value.FloorInstanceId == intent.FloorInstanceId && value.RoomInstanceId == intent.RoomInstanceId);
             if (preview.IsValid && context.Validate(preview.DetachedCandidate)) presented = preview.DetachedCandidate;
             else invalid.Add(new DungeonDraftInvalidMovement { FloorInstanceId = intent.FloorInstanceId,
@@ -518,7 +547,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         internal string[] RouteAuthoringRoomIds => commands.Where(c => c.Kind == DungeonDraftCommandKind.IndependentRoomPlacement)
-            .Select(c => c.IndependentRoomPlacement.ExpectedRoomInstanceId).Distinct(StringComparer.Ordinal).ToArray();
+            .Select(c => c.IndependentRoomPlacement.ExpectedRoomInstanceId).Distinct(StringComparer.Ordinal)
+            .Where(id => presented.Floors.Any(floor => floor.Layout.Rooms.Any(room => room.RoomInstanceId == id))).ToArray();
 
         internal StructuralRouteInsertionRequest AcceptedRouteInsertion(string roomId)
         {
@@ -572,7 +602,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (floor == null || definition == null || context.Compatibility == null ||
                 previous != null && previous.Request.FloorInstanceId != request.FloorInstanceId) return false;
             var preview = StructuralEditService.Preview(presented, request, context.Production, context.Compatibility,
-                context.Configuration, context.Limits.Canonical);
+                context.Configuration, context.SpatialLimits);
             if (previous != null) invalidConstruction.Remove(previous);
             if (preview.IsValid && context.Validate(preview.DetachedCandidate))
             { presented = preview.DetachedCandidate; completedConstruction.Add(intent.IntentId); }

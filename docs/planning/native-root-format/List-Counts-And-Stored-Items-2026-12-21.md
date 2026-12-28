@@ -91,15 +91,36 @@ The smallest dungeon that can hold content uses 11 records, so at most 154 items
 
 | Record | Worst case | Limit | Share |
 | --- | --- | --- | --- |
-| `primary` | 94,276 B: 426 B per stored monster, 8 KiB of fixed parts and a run result of 20 KiB | 196,608 B | 48.0% |
-| `primary-floor` | 63,734 B: 341 B per item stored from a corridor, 18 placed items and 6 KiB of structure | 131,072 B | 48.6% |
-| `runtime` | 35,696 B: 152 B per stored item and a run result of 10 KiB | 81,920 B | 43.6% |
-| `continuity` | 34,252 B: 222 B per monster | 131,072 B | 26.1% |
+| `primary` | 122,883 B: 426 B per stored monster, 8 KiB of fixed parts and the largest result of a visit | 262,144 B | 46.9% |
+| `primary-floor` | 70,858 B: 341 B per item stored from a corridor, 36 placed items and 8 KiB of structure | 163,840 B | 43.2% |
+| `primary-history` | 49,151 B: the largest result of a visit as text, 49,087 B, and its frame | 102,400 B | 48.0% |
+| `runtime` | 66,042 B: 152 B per stored item, 2 KiB of fixed parts and the largest result | 147,456 B | 44.8% |
+| `runtime-floor` | 12,288 B: measured 7,565 B with 24 things, 36 are possible | 32,768 B | 37.5% |
+| `history` | 40,586 B: the largest result in the binary form | 81,920 B | 49.5% |
+| `continuity` | 46,110 B: 222 B per monster, and the same list as a party found it | 131,072 B | 35.2% |
 | `apparatus` | 16,388 B: 106 B per trap | 65,536 B | 25.0% |
-| `expedition` | 157,608 B: the largest parts of one party seen in play. Theoretical maximum 320,684 B | 327,680 B | 48.1% (97.9%) |
+| `expedition` | 158,697 B: a party that knows the whole dungeon and has a full map | 327,680 B | 48.4% |
+| Save document, bytes | 655,148 B: eleven largest results, every item, and the measured rest | 1,376,846 B | 47.6% |
+| Save document, values | 21,000 | 49,152 | 42.7% |
+| Save document, list entries | 10,358 | 24,576 | 42.1% |
+| Whole save | 5,494,738 B: every other record at its full limit | 6,815,744 B | 80.6% |
 
-**`expedition` was added on 2026-12-22** after the code review, and its limit rose from 136 to 320 KiB. The [review fixes](Code-Review-Fixes-2026-12-22.md#3-f15-the-expedition-record-outgrew-its-limit) give the parts. The same test checks that a whole save with two such parties fits the 4 MiB closure limit (87%).
+**Changed on 2026-12-25** (owner decision, activation PR 2, step 10). The size of a visit result had been assumed as half and a quarter of its limit and was never measured. `FineLargestVisit` now calculates the largest result from the content rules with the real classes: 3 and 4 rooms, 26 and 36 things, every one of them on the way. `H1FineTheLargestVisitResultFitsItsRecord` plays with both floors as full as a player can make them (7 rooms, 40 things) and fails when a real result is larger than the calculated one, or when any measured part passes the size that this derivation counts.
+
+| Limit | Before | Now |
+| --- | --- | --- |
+| `MaximumPrimaryHistoryBytes` | 40,960 | 102,400 |
+| `MaximumHistoryBytes` | 40,960 | 81,920 |
+| `MaximumPrimaryBytes` | 196,608 | 262,144 |
+| `MaximumRuntimeBytes` | 81,920 | 147,456 |
+| `MaximumClosureBytes` | 4,194,304 | 6,815,744 |
+| `MaximumDocumentNodes` (native only, new) | 10,256, shared with the current game | 49,152 |
+| `MaximumDocumentRecords` (native only, new) | 5,392, shared with the current game | 24,576 |
+
+The current game keeps its own values. The 1,376,846-byte limit of the document stays. The save format and the size of normal saves do not change. **Five floors need a new derivation, and need each thing written only once in a result.**
+
+**`expedition` was added on 2026-12-22** after the code review, and its limit rose from 136 to 320 KiB. The numbers in this paragraph and the next are those of that day. The [review fixes](Code-Review-Fixes-2026-12-22.md#3-f15-the-expedition-record-outgrew-its-limit) give the parts. The same test checks that a whole save with two such parties fits the 4 MiB closure limit (87%).
 
 **`primary` was raised twice.** Against the 96 KiB approved first, its worst case is 95.9%. That estimate counted 205 B per stored item. The `primary` record also holds each stored monster's and trap's own entry, until P2 splits those lists. The owner raised the limit to **192 KiB** on 2026-12-22.
 
-`primary-floor` assumes one room per floor, which is all that native commands can build today. The test pins the list of native commands, so a new building command also forces a new derivation.
+`primary-floor` counts every item that fits on one floor since step 9 (36). The test pins the list of native commands, so a new building command also forces a new derivation.

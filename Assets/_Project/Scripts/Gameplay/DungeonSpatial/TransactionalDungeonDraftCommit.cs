@@ -1,9 +1,69 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DungeonBuilder.M0.Economy;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    /// <summary>What a finished building draft makes of a dungeon, and what it costs. The current game and the native dungeon
+    /// both take it from here. Nothing is changed or saved.</summary>
+    internal sealed class DungeonDraftFinalState
+    {
+        internal DetachedCanonicalSpatialSaveState Spatial { get; private set; }
+        internal CorridorContentAuthority Corridor { get; private set; }
+        internal SharedBranchKnowledgeAuthority Knowledge { get; private set; }
+        internal MonsterContinuityState Monsters { get; private set; }
+        internal StructuralEconomyPreview Quote { get; private set; }
+
+        // A quote that is too expensive is still an answer. Every other obstacle is the returned reason.
+        internal static string Resolve(DetachedCompleteSaveValidationResult owned, TransactionalDungeonDraft draft,
+            DetachedCurrentTargetValidationContext context, DungeonDraftContext draftContext, CompletedResearchState completed,
+            BasicBranchingResearchSnapshot branchingResearch, double mana, StructuralEconomySnapshot economy,
+            ContentAcquisitionEconomySnapshot acquisition, IReadOnlyList<FormulaModifier> modifiers,
+            Func<SavedSpatialFloor, FloorRouteEdge, CorridorContentAssignment, bool> rebuilt, out DungeonDraftFinalState result)
+        {
+            result = null;
+            var limits = draftContext.SpatialLimits;
+            var final = draft.ReadModel;
+            if (!DetachedCanonicalProductionSemanticValidation.Validate(final, draftContext.Production, draftContext.Configuration,
+                    limits.Spatial, draftContext.Occupancy, true, nativeRoomPlacement: draftContext.Native).IsValid)
+                return TransactionalDungeonDraft.InvalidReason;
+            var corridor = owned.CorridorContent;
+            var knowledge = owned.BranchKnowledge;
+            var permission = context.RecoveryInputs?.TrapPermission(owned.CompletedResearch);
+            string[] corridorRetirements = Array.Empty<string>();
+            if (draft.HasCorridorTrapIntent)
+            {
+                corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
+                string trapError = CorridorTrapDraft.ApplyAll(owned, final, corridor, draft.CorridorTrapIntents(),
+                    draftContext.Production, permission, limits, out corridorRetirements, out _, roomContext: draftContext);
+                if (trapError != null) return trapError;
+                corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
+            }
+            if (draft.HasRouteRenovation)
+            {
+                string branchReason = CorridorRenovationConsequences.BranchEntitlement(owned.State, final, draftContext.Production,
+                    completed, branchingResearch);
+                if (branchReason != null) return branchReason;
+                var projection = CorridorRenovationConsequences.Project(owned, final, draft.CorridorDispositions(),
+                    draftContext.Production, draftContext.Configuration, draftContext.RemovalPolicy, limits.Spatial,
+                    permission, corridor, rebuilt);
+                if (projection.Reason != null) return projection.Reason;
+                corridor = projection.Corridor;
+                knowledge = projection.Knowledge;
+                final.LifecycleAndOwnership.ReturnedContents = projection.Returned;
+            }
+            var priced = StructuralEconomyService.PreviewFinalContentDraft(owned.State, final, owned.Investment,
+                draft.FinalEconomicMovementTargets(final), mana, economy, acquisition,
+                modifiers, draft.HasRouteRenovation ? draft.ExplicitStructuralRetirements : null,
+                draft.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
+                owned.CorridorContent, corridor);
+            MonsterDraftEconomy.AdjustQuote(priced, owned, final, draft.MonsterIntents(), context, acquisition, economy, mana, out var monsters);
+            result = new DungeonDraftFinalState { Spatial = final, Corridor = corridor, Knowledge = knowledge, Monsters = monsters, Quote = priced };
+            return null;
+        }
+    }
+
     public sealed partial class DetachedCanonicalWriteAuthority
     {
         public DetachedCanonicalWriteResult CommitDungeonDraft(string activePath,
@@ -29,44 +89,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             catch { return Failure(AtomicSaveFailedReason); }
             if (!draft.PrepareCommit(owned.State, draftContext, out var recovered, out string reason)) return Failure(reason);
             if (!recovered.VerifyInsertionRetirements(owned)) return Failure(StructuralRouteInsertionService.RetirementUnavailable);
-            var final = recovered.ReadModel;
-            if (!DetachedCanonicalProductionSemanticValidation.Validate(final, production, configuration,
-                    limits.Canonical.Spatial, context.RoomContentOccupancy, true).IsValid)
-                return Failure(TransactionalDungeonDraft.InvalidReason);
-            var corridor = owned.CorridorContent;
-            var knowledge = owned.BranchKnowledge;
-            var permission = context.RecoveryInputs?.TrapPermission(owned.CompletedResearch);
-            string[] corridorRetirements = Array.Empty<string>();
-            if (recovered.HasCorridorTrapIntent)
-            {
-                corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
-                string trapError = CorridorTrapDraft.ApplyAll(owned, final, corridor, recovered.CorridorTrapIntents(),
-                    production, permission, limits.Canonical, out corridorRetirements, out _, roomContext: draftContext);
-                if (trapError != null) return Failure(trapError);
-                corridor = PhaseFiveSaveContracts.Canonicalize(corridor);
-            }
-            var returned = final.LifecycleAndOwnership.ReturnedContents;
-            if (recovered.HasRouteRenovation)
-            {
-                string branchReason = CorridorRenovationConsequences.BranchEntitlement(owned.State, final, production,
-                    currentRuntime.completedResearch, branchingResearch);
-                if (branchReason != null) return Failure(branchReason);
-                var projection = CorridorRenovationConsequences.Project(owned, final, recovered.CorridorDispositions(),
-                    production, configuration, removalPolicy, limits.Canonical.Spatial,
-                    permission, corridor);
-                if (projection.Reason != null) return Failure(projection.Reason);
-                corridor = projection.Corridor;
-                knowledge = projection.Knowledge;
-                returned = projection.Returned;
-            }
-            final.LifecycleAndOwnership.ReturnedContents = returned;
-            var priced = StructuralEconomyService.PreviewFinalContentDraft(owned.State, final, owned.Investment,
-                recovered.FinalEconomicMovementTargets(final), currentRuntime.structureRuntime.ManaReserve, economy, acquisition,
-                economyModifiers, recovered.HasRouteRenovation ? recovered.ExplicitStructuralRetirements : null,
-                recovered.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
-                owned.CorridorContent, corridor);
-            MonsterDraftEconomy.AdjustQuote(priced, owned, final, recovered.MonsterIntents(), context, acquisition,
-                economy, currentRuntime.structureRuntime.ManaReserve, out var monsters);
+            reason = DungeonDraftFinalState.Resolve(owned, recovered, context, draftContext, currentRuntime.completedResearch, branchingResearch,
+                currentRuntime.structureRuntime.ManaReserve, economy, acquisition, economyModifiers, null, out var result);
+            if (reason != null) return Failure(reason);
+            var priced = result.Quote;
             if (currentRuntime.structureRuntime.PlacementLocked) return Failure("ui.banner.place_blocked_heat_crisis");
             if (priced.ContentAcquisitions > 0 || priced.MonsterProgressionCost > 0)
             {
@@ -78,11 +104,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!priced.IsAffordable) return Failure(priced.Reason);
             var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, priced.ResultingMana, limits);
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
-            var prepared = session.PrepareLiveReplacement(snapshot, final, priced.Investment,
-                corridor, knowledge, monsterContinuity: monsters, trapPayments: priced.TrapPayments);
-            var result = PrepareAndPersist(activePath, fileSystem, session, prepared, false, ordinarySpend: priced.Cost > 0);
-            if (result.IsSuccess) draft.Committed();
-            return result;
+            var prepared = session.PrepareLiveReplacement(snapshot, result.Spatial, priced.Investment,
+                result.Corridor, result.Knowledge, monsterContinuity: result.Monsters, trapPayments: priced.TrapPayments);
+            var saved = PrepareAndPersist(activePath, fileSystem, session, prepared, false, ordinarySpend: priced.Cost > 0);
+            if (saved.IsSuccess) draft.Committed();
+            return saved;
         }
     }
 }
