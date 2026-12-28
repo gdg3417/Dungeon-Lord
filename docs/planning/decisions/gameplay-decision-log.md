@@ -201,7 +201,7 @@ The owner tried the preview of step 1 twice before the review. The first trial s
 2. **The rule is a maximum.** Each figure has one relative size in the data, never above 1. Figures of human size fill their space, and a Goblin stays smaller than a Skeleton. This replaces the common size of 50 percent of the first correction, and the earlier wish to draw adventurers 6 feet tall. The heights that the rules use stay 6 and 3.5 feet.
 3. **Symbols only for the whole floor.** Pictures stay as long as possible. Symbols replace all of them together only at or close to the view of the whole floor (Fit Floor), without flickering. A small floor that shows large figures anyway may keep its pictures there. Looking at one room (Focus Room) always shows pictures. The text setting does not make symbols come earlier. The limit is a value in the data.
 4. **At medium zoom** the small class symbols stay beside the adventurers. Levels and full health bars are hidden first.
-5. **The size button of a preview** offers 100, 110 and 120 percent and starts at 100. A release build has none.
+5. **The size button of a preview** offers 100, 110 and 120 percent and starts at 100. A release build has none. The owner confirmed on 2026-12-28 that the sizes at 100 percent are right.
 6. **Open until it is needed:** the first body that is not square needs a decision of the owner: how its picture looks when the monster is placed turned by 90 degrees.
 
 ## Active milestone dispositions (2026-11-27)

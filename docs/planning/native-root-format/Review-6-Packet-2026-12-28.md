@@ -62,7 +62,7 @@ The owner tried a preview twice, for fun and clarity. The trials do not replace 
 1. **First trial.** Much more fun to watch, and the classes can be told apart. But the figures were too large to see who attacks whom, and symbols had wrong shapes. Ordered: about half the size, a size button for previews, different outline colors, arrows with a direction, one zoom limit for everything, and the real cause of the wrong symbols.
 2. **Second trial.** The attacks are clear and the doorways are fine. Ordered: every picture fits completely into the space of its item, with one relative size for each figure and never above 1. Symbols only at or close to the view of the whole floor. A room that is looked at always shows pictures. The size button offers 100, 110 and 120 percent. The first body that is not square waits for a decision.
 
-The owner has not yet tried the present state. The preview of it is ready (`Preview-Step-1e`, built from the code of `83502ca4`).
+After the preview of the present state was ready (`Preview-Step-1e`, built from the code of `83502ca4`), the owner confirmed on 2026-12-28: "Sizes are right". So the size rule stays, with 100 percent as the size. The owner gave no other result for this preview.
 
 **One consequence of the size rule that the owner should know:** a body can stand directly at the edge of a room, and the wall is drawn a little inside that edge. Before, a figure was moved away from the wall. That would now take it out of its space, so it covers a part of the drawn wall. It never reaches past the room.
 
