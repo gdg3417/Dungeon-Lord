@@ -143,7 +143,7 @@ The Windows program closes its save and plays on from it for 600 seconds of game
 | What | Why |
 | --- | --- |
 | The three long tests in play mode | The policy runs long tests in edit mode only. In play mode they refuse to start |
-| `CurrentNonWindowsRuntimeFailsClosed` (both modes) and `WindowsStandalonePreflightAndNativeFilesystemQualification` (play mode) | They skip themselves here: the first is for other systems than Windows, the second runs only inside a Windows program |
+| `CurrentNonWindowsRuntimeFailsClosed` (both modes) and `WindowsStandalonePreflightAndNativeFilesystemQualification` (play mode) | They skip themselves here: the first is for other systems than Windows, the second runs only inside a Windows program. After the merge it ran there and passed, 1 of 1 (see [Review-5-Packet-2026-12-27.md](Review-5-Packet-2026-12-27.md), R7) |
 | 7 old screen tests | Nothing replaces them for the new system yet, see the [test table](Test-Migration-Table.md). They ran and passed on the old start |
 | IL2CPP and phones | Not installed. On the list for the phone version |
 | The whole suite in the official runner | It ran in parts with the quick runner, see above |

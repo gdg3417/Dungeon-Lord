@@ -20,7 +20,7 @@ Please answer each question with yes, yes with corrections (list them, and say i
 
 | Item | Value |
 | --- | --- |
-| Repository, branch, draft PR | `gdg3417/Dungeon-Lord`, `claude/after-native-activation`, PRNUMBER |
+| Repository, branch, draft PR | `gdg3417/Dungeon-Lord`, `claude/after-native-activation`, #292 |
 | Start | `80b321d1` (merge of PR #291) |
 | Code to review | `84723586`. Later commits change documents only |
 | Author's model | Opus 5.6 (`claude-opus-5-6`), High. Class: Ambiguous or High-Risk, because it deletes code around the save |
@@ -68,7 +68,21 @@ git diff --diff-filter=M 80b321d1 84723586 -- Assets/_Project/Scripts
 
 ## Tests
 
-TESTRESULTS
+The final run of the regular suite, on the code of this pull request (`e1ebc242`, and `84723586` from the repeat onwards; the only difference is the text of two checks in one test).
+
+| Part | Tests | Passed | Skipped as planned | Failed at the end |
+| --- | --- | --- | --- | --- |
+| Edit mode | 2,116 | 2,115 | 1 | 0 |
+| Play mode | 3,181 | 3,179 | 2 | 0 |
+| **Together** | **5,297** | **5,294** | **3** | **0** |
+
+- In the first try two edit mode tests failed. Both passed when repeated on their own, see the next table. The first result is kept.
+- The three skipped ones: `CurrentNonWindowsRuntimeFailsClosed` in both modes (only for other systems than Windows), and the test of R7 in play mode, which passed inside a Windows program.
+- The inventory of this commit has 5,300 tests. Three long tests are left out of play mode on purpose. They ran and passed in edit mode.
+- PR #291 had 8,307 tests. All 3,007 that are missing now were checked by a script: each belongs to a deleted test or to a case of the deleted data file.
+- **Release build of the final code:** no errors. It was started twice under a test name, in a window, and closed with the X. Both times it saved, opened its save again, ended after 0.6 seconds and wrote no error into its log.
+- **Tool tests:** 228 of 228. `check_soak_manifest.py`: passed.
+- Most tests ran in the quick runner of the author, not in the official runner. No test needs the official runner any more.
 
 **Failed first**
 
