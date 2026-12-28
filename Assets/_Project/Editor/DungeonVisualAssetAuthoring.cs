@@ -11,6 +11,21 @@ namespace DungeonBuilder.M0.EditorTools
     public static class DungeonVisualAssetAuthoring
     {
         public const string Root = "Assets/_Project/UI/ProductionDungeon/";
+
+        [Serializable] internal sealed class PictureRow
+        {
+            public string CategoryId, OptionId, ClassId, Picture, Triggered;
+            public float HeightFeet, FootX = .5f;
+            public int Padding;
+        }
+        [Serializable] internal sealed class PictureTable { public PictureRow[] Pictures, Classes; }
+        internal static PictureTable ReadPictures() => JsonUtility.FromJson<PictureTable>(File.ReadAllText(Root + "pictures.json"));
+
+        // Pictures that are drawn much smaller than they are need smooth steps down. Each is one unit large, with the
+        // whole border, because the outline is drawn there.
+        internal static bool IsPicture(string path) => ReadPictures() is var table && table.Pictures.Concat(table.Classes)
+                .Any(row => row.Picture == Path.GetFileNameWithoutExtension(path) || row.Triggered == Path.GetFileNameWithoutExtension(path)) ||
+            Path.GetFileName(path).StartsWith("class-") || Path.GetFileName(path).StartsWith("mark-") || Path.GetFileName(path).StartsWith("marker-");
         [MenuItem("Dungeon Lord/Production Dungeon/Author visual assets")]
         public static void Author()
         {
@@ -24,6 +39,15 @@ namespace DungeonBuilder.M0.EditorTools
                 importer.isReadable = true; // Bounded qualification alpha inspection; no runtime pixel access.
                 importer.maxTextureSize = 2048;
                 importer.spritePixelsPerUnit = path.EndsWith("content-atlas.png") ? 512 : 128;
+                if (IsPicture(path))
+                {
+                    importer.mipmapEnabled = true; importer.wrapMode = TextureWrapMode.Clamp;
+                    importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+                    importer.spritePixelsPerUnit = Mathf.Max(width, height);
+                    var settings = new TextureImporterSettings(); importer.ReadTextureSettings(settings);
+                    settings.spriteMeshType = SpriteMeshType.FullRect; settings.spriteAlignment = (int)SpriteAlignment.Center;
+                    importer.SetTextureSettings(settings);
+                }
                 importer.spriteImportMode = path.EndsWith("content-atlas.png") ? SpriteImportMode.Multiple : SpriteImportMode.Single;
                 if (importer.spriteImportMode == SpriteImportMode.Multiple)
                 {
@@ -52,10 +76,19 @@ namespace DungeonBuilder.M0.EditorTools
             catalog.Entrance=atlas["entrance"]; catalog.Terminal=atlas["terminal"];
             catalog.Selection=Surface("selection"); catalog.Invalid=Surface("invalid"); catalog.Grid=Surface("grid"); catalog.Anchor=Surface("anchor");
             catalog.MonsterFallback=atlas["monster-fallback"]; catalog.TrapFallback=Surface("trap-fallback"); catalog.LootFallback=Surface("loot-fallback");
-            catalog.Contents = new[] {
-                new DungeonContentVisual { CategoryId="placement.category.monster", OptionId="placement.option.monster.skeleton",Sprite=atlas["skeleton"] },
-                new DungeonContentVisual { CategoryId="placement.category.trap", OptionId="placement.option.trap.spike",Sprite=atlas["spike"] },
-                new DungeonContentVisual { CategoryId="placement.category.loot_node", OptionId="placement.option.loot_node.glittering_hoard",Sprite=atlas["hoard"] } };
+            var table = ReadPictures();
+            catalog.Contents = table.Pictures.Select(row => new DungeonContentVisual { CategoryId = row.CategoryId, OptionId = row.OptionId,
+                Sprite = Surface(row.Picture), Triggered = string.IsNullOrEmpty(row.Triggered) ? null : Surface(row.Triggered),
+                HeightFeet = row.HeightFeet, FootX = row.FootX, Padding = row.Padding }).ToArray();
+            catalog.Classes = table.Classes.Select(row => new DungeonClassVisual { ClassId = row.ClassId, Sprite = Surface(row.Picture),
+                HeightFeet = row.HeightFeet }).ToArray();
+            if (catalog.Contents.Any(item => item.Sprite == null) || catalog.Classes.Any(item => item.Sprite == null))
+                throw new InvalidOperationException("production.dungeon.visuals_missing");
+            catalog.ClassFallback = Surface("class-unknown");
+            catalog.MonsterMarker = Surface("marker-monster"); catalog.TrapMarker = Surface("marker-trap");
+            catalog.UsedTrapMarker = Surface("marker-trap-used"); catalog.LootMarker = Surface("marker-loot");
+            catalog.DefeatedMark = Surface("mark-defeated"); catalog.BlockedMark = Surface("mark-blocked"); catalog.UsedMark = Surface("mark-used");
+            catalog.Outline = AssetDatabase.LoadAssetAtPath<Shader>(Root + "PictureOutline.shader");
             if (!catalog.IsComplete || catalog.Boundaries.Any(s=>s==null)) throw new InvalidOperationException("production.dungeon.visuals_missing");
             var policy=AssetDatabase.LoadAssetAtPath<DungeonPresentationPolicy>(Root+"Presentation.asset");
             policy.Visuals=catalog; policy.EntitySize=.92f; policy.TileSize=1;

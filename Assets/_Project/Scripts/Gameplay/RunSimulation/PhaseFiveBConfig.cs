@@ -133,7 +133,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     !Unit(x.InterpretationFactor) || !Weight(x.Weight)) ||
                 c.IntelligenceBands.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count() != bands.Length ||
                 !PositiveTotal(c.IntelligenceBands.Select(x => x.Weight).ToArray())) return false;
-            string[] monsters = { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId };
+            string[] monsters = { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId,
+                MvpDungeonPlacementIds.ZombieOptionId };
             string[] traps = { MvpDungeonPlacementIds.SnareTrapOptionId, MvpDungeonPlacementIds.SpikeTrapOptionId,
                 MvpDungeonPlacementIds.ChillingSigilOptionId };
             return c.DamageProfiles != null && c.DamageProfiles.Length == monsters.Length + traps.Length &&

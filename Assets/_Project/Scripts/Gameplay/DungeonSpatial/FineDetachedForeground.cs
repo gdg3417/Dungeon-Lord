@@ -16,7 +16,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         private const string Invalid = "fine.foreground.unproven";
         private const string Unsupported = "fine.foreground.unsupported_slice";
-        private const string ManifestSha256 = FineSuccessorRegistry.ManifestSha256;
+        private static string ManifestSha256 => FineSuccessorRegistry.ManifestSha256;
         private const string Executable = FineSuccessorRegistry.Executable;
 
         internal readonly struct Address
@@ -475,6 +475,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // One result for each trap this party met, for the screens. Nothing in play reads it and no save holds it.
             // The list is replaced as a whole, never changed.
             internal RunTrapResult[] TrapResults = Array.Empty<RunTrapResult>();
+            // Who fell on this floor, as they stood. For the screens only, like the results of the traps.
+            internal FineMotion.ActorDefinition[] Fallen = Array.Empty<FineMotion.ActorDefinition>();
 
             // Every member meets a trap for itself. The party is told once: what the trap did, or else why it did nothing.
             internal void NoteTrap(Deployment trap, TrapAuthorization result, int healthLost = 0, bool casualty = false)
@@ -575,6 +577,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal SortedDictionary<string, (FineCell Place, FineOuterTime At)> Away =
                 new SortedDictionary<string, (FineCell Place, FineOuterTime At)>(StringComparer.Ordinal);
             internal double RestorationSpent;
+            // For the screens only. No rule reads it, no comparison counts it, and no save holds it.
+            internal Sight[] Sights = Array.Empty<Sight>();
 
             // The same state under another clock. Only the clock may differ, so nothing else is copied; the caller
             // must not change this instance afterwards.
@@ -595,7 +599,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Expeditions = new SortedDictionary<int, Expedition>(Expeditions.ToDictionary(p => p.Key, p => p.Value.Fork())),
                 PendingMaintenance = PendingMaintenance, Continuity = Continuity.Copy(),
                 Away = new SortedDictionary<string, (FineCell Place, FineOuterTime At)>(Away, StringComparer.Ordinal),
-                MaintenanceGeneration = MaintenanceGeneration, RestorationSpent = RestorationSpent
+                MaintenanceGeneration = MaintenanceGeneration, RestorationSpent = RestorationSpent, Sights = Sights
             };
         }
 
@@ -735,6 +739,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool ChangedSince { get; }
             // The kind of each monster that the party can meet here, by the name of its body.
             internal IReadOnlyDictionary<string, string> Monsters { get; }
+            // Everybody that can be on this floor, by the name of the body, and who fell here.
+            internal IReadOnlyDictionary<string, Figure> Figures { get; }
+            internal IReadOnlyList<FineMotion.ActorDefinition> Fallen { get; }
             private readonly byte[] admission;
             private readonly Visit plan;
 
@@ -749,7 +756,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     runtime.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>(), stood);
             }
 
-            private FloorObservation(FineOuterTime processedAt, Expedition party, bool changedSince)
+            private FloorObservation(FineOuterTime processedAt, Expedition party, bool changedSince, ActualLevelCombatRules rules)
             {
                 ChangedSince = changedSince;
                 admission = party.AdmissionRuntime; plan = party.Floor;
@@ -769,6 +776,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 TransferDue = party.TransferDue;
                 Actors = party.Motion.InspectPresentation(party.AdmittedAt);
                 CorpseCells = party.Motion.InspectCorpseCells();
+                Figures = FineDetachedForeground.Figures(party, rules);
+                Fallen = party.Fallen;
             }
 
             internal static FloorObservation FromConfirmed(FineDetachedForeground owner, string floor)
@@ -777,7 +786,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var occupant = cut.Expeditions.Values.SingleOrDefault(party =>
                     !party.RetiredAt.IsInitialized && party.Floor.Floor == floor);
                 return occupant == null ? null : new FloorObservation(cut.Clock.ProcessedThrough, occupant,
-                    !owner.openFloors.Any(open => open.Floor == floor && SameFloor(open, occupant.Floor)));
+                    !owner.openFloors.Any(open => open.Floor == floor && SameFloor(open, occupant.Floor)), owner.inputs.Progression.Combat);
             }
         }
 
@@ -1231,8 +1240,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             RequireIdle();
             if (owner != null || stage == null || !ProcessedThrough.Equals(AcceptedThrough)) throw new InvalidOperationException(Invalid);
-            // Every project needs a finished visit first, so the layout exists.
-            if (!HasNativeLayout) throw new InvalidOperationException(PlayerResearchActionHandler.BlockedPrerequisiteKey);
+            // Research belongs to a dungeon that has its first room.
+            if (!HasNativeLayout) throw new InvalidOperationException(PlayerResearchActionHandler.BlockedFirstRoomKey);
             var next = confirmed.Fork();
             long time = ProcessedThrough.Milliseconds;
             next.Runtime.livingDungeon = new LivingDungeonState { Scheduler = new LivingDungeonScheduler { AcceptedThrough = time, ClosedThrough = time } };
@@ -2240,12 +2249,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         contact.Exposure.Except(deployed.Trigger.Cells).Any())
                         throw new InvalidOperationException(Invalid);
                     var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state));
+                    var caught = party.Motion.InspectCommitted().SingleOrDefault(body => body.Id == contact.Actor);
                     var outcome = party.Motion.ResolveTrapContact(contact, decision);
                     if (outcome.Reason != FineTrapResolution.RecipientDefeated)
                         party.NoteTrap(deployed, outcome.Reason == FineTrapResolution.AlreadyActivated ? TrapAuthorization.AlreadyActivated : decision,
                             outcome.AppliedDamage, outcome.AppliedDamage > 0 && outcome.HealthAfter == 0);
                     if (outcome.Reason == FineTrapResolution.Activated)
                     {
+                        if (caught.Id != null) Note(state, party, default, deployed.Owner.AssignmentId, caught, outcome.AppliedDamage,
+                            outcome.AppliedDamage > 0 && outcome.HealthAfter == 0);
                         party.ReachedAssignments.Add(deployed.Owner.AssignmentId);
                         state.Apparatus = state.Apparatus.SetReady(deployed.Owner.AssignmentId, false);
                         foreach (var other in state.Expeditions.Values) FindIdleTraps(state, other);
@@ -2905,6 +2917,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !fact.Absent && fact.Body.Anchor.Equals(body.Anchor) &&
                 fact.Body.Mask.Offsets.SequenceEqual(body.Mask.Offsets)))
             {
+                Note(state, expedition, currentBodies[hit.Source], null, currentBodies[hit.Target], hit.Before - hit.After, hit.After == 0);
                 expedition.ActionCount = checked(expedition.ActionCount + 1);
                 expedition.ActionEvidence = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
                 {
@@ -3308,6 +3321,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Admitted = null;
             expedition.Roster = null;
             expedition.TrapResults = Array.Empty<RunTrapResult>();
+            expedition.Fallen = Array.Empty<FineMotion.ActorDefinition>();
             expedition.Transitions.Clear();
             expedition.Rooms.Clear();
             expedition.BranchVisits.Clear();
@@ -3375,6 +3389,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             int source = party.FloorOrdinal;
             party.Motion = landed;
             party.FloorOrdinal = destination;
+            party.Fallen = Array.Empty<FineMotion.ActorDefinition>();
             party.LandedAt = party.ActiveAt = cut.At;
             party.ForgetMap();
             FindIdleTraps(state, party);

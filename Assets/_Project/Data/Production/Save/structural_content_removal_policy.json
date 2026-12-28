@@ -19,6 +19,11 @@
         },
         {
             "CategoryId": "placement.category.monster",
+            "OptionId": "combat.profile.monster.zombie",
+            "Policy": 1
+        },
+        {
+            "CategoryId": "placement.category.monster",
             "OptionId": "placement.option.monster.goblin",
             "Policy": 1
         },

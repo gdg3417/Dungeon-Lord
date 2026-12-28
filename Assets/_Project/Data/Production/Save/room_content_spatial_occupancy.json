@@ -37,6 +37,17 @@
         },
         {
             "CategoryId": "placement.category.monster",
+            "OptionId": "combat.profile.monster.zombie",
+            "OccupiedTileOffsets": [
+                {
+                    "X": 0,
+                    "Y": 0
+                }
+            ],
+            "ShareableCategoryIds": []
+        },
+        {
+            "CategoryId": "placement.category.monster",
             "OptionId": "placement.option.monster.goblin",
             "OccupiedTileOffsets": [
                 {

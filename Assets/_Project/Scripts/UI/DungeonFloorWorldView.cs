@@ -132,6 +132,7 @@ namespace DungeonBuilder.M0
             using var measurement = ForegroundQualificationMetrics.Measure(ForegroundQualificationMetrics.Area.WorldRender);
             ReconstructionCount++;
             HideReplay();
+            ClearFigures(); ClearLive();
             floor = selected; this.production = production; this.occupancy = occupancy;
             fineContentFootprints = null;
             fineWalkers = null;
@@ -273,8 +274,10 @@ namespace DungeonBuilder.M0
                 if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
                 {
                     var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
-                    ShowOnFootprint(pool[i], cells, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+                    ShowItem(pool[i], identities[i].AssignmentId, identities[i].CategoryId, identities[i].OptionId, cells,
+                        Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
                 }
+            PlaceMonsterHealth();
         }
 
         // Monsters on their way back to their posts, on a floor without adventurers. Everybody else is drawn at the post.
@@ -292,28 +295,11 @@ namespace DungeonBuilder.M0
                 if (!walks && (fineWalkers == null || !fineWalkers.ContainsKey(id))) continue;
                 if (!fineContentFootprints.TryGetValue(id, out var post)) continue;
                 var room = floor.Layout.Rooms.Single(item => item.RoomInstanceId == identities[i].RoomInstanceId);
-                ShowOnFootprint(pool[i], walks ? cells : post, Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
+                ShowItem(pool[i], id, identities[i].CategoryId, identities[i].OptionId, walks ? cells : post,
+                    Footprint(room.RoomDefinitionId, room.Anchor, room.Orientation));
             }
             fineWalkers = walkers;
-        }
-
-        // The picture is as large as the longer side of the cells that the item stands on, and stays inside its room or
-        // corridor tile. So an item in a corner is not drawn over the wall.
-        private static void ShowOnFootprint(SpriteRenderer view, IReadOnlyList<FineCell> cells, IEnumerable<TileCoordinate> site)
-        {
-            int width = cells.Max(cell => cell.X) - cells.Min(cell => cell.X) + 1, height = cells.Max(cell => cell.Y) - cells.Min(cell => cell.Y) + 1;
-            var art = view.sprite.bounds.size;
-            float scale = Mathf.Max(width, height) / (FineProjection.Scale * Mathf.Max(art.x, art.y));
-            view.transform.localScale = new Vector3(scale, scale, 1);
-            float left = float.MaxValue, bottom = float.MaxValue, right = float.MinValue, top = float.MinValue;
-            foreach (var tile in site)
-            {
-                left = Mathf.Min(left, tile.X); right = Mathf.Max(right, tile.X + 1);
-                bottom = Mathf.Min(bottom, tile.Y); top = Mathf.Max(top, tile.Y + 1);
-            }
-            var center = FineContentCenter(cells);
-            float x = art.x * scale * .5f, y = art.y * scale * .5f;
-            view.transform.localPosition = new Vector3(Mathf.Clamp(center.x, left + x, right - x), Mathf.Clamp(center.y, bottom + y, top - y));
+            PlaceMonsterHealth();
         }
 
         internal RoomContentAssignment SelectFineRoomContent(Vector2 point)
@@ -353,17 +339,24 @@ namespace DungeonBuilder.M0
                 view.sprite = art?.Resolve(assignment.CategoryId, assignment.OptionId) ?? sprite;
                 view.transform.localPosition = new Vector3(assignment.Tile.X + .5f, assignment.Tile.Y + .5f);
                 view.transform.localScale = Vector3.one * policy.EntitySize;
+                view.gameObject.SetActive(true);
                 if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment.AssignmentId, out var cells))
-                    ShowOnFootprint(view, cells, new[] { assignment.Tile });
+                {
+                    trapState = state;
+                    ShowItem(view, assignment.AssignmentId, assignment.CategoryId, assignment.OptionId, cells, new[] { assignment.Tile });
+                    continue;
+                }
                 view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
                 var color = art != null ? Color.white : trap ? policy.TrapColor : policy.LootColor;
                 if (trap && state?.Contains(assignment.AssignmentId) == true && !state.IsReady(assignment.AssignmentId))
                     color.a *= .55f;
                 view.color = color;
-                view.gameObject.SetActive(true);
             }
             for (; index < corridorContentPool.Count; index++)
+            {
                 corridorContentPool[index].gameObject.SetActive(false);
+                if (figures.TryGetValue(corridorContentPool[index], out var gone)) Draw(gone);
+            }
         }
         private static readonly TileCoordinate[] BoundarySteps = {
             new TileCoordinate(0,1), new TileCoordinate(1,0), new TileCoordinate(0,-1), new TileCoordinate(-1,0) };
@@ -532,7 +525,7 @@ namespace DungeonBuilder.M0
                 if (identities[i].CategoryId != CanonicalSpatialSaveContracts.MonsterCategoryId) continue;
                 var bounds = pool[i].bounds;
                 if (!Rect.MinMaxRect(bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y).Contains(point)) continue;
-                center = pool[i].transform.localPosition;
+                center = figures.ContainsKey(pool[i]) ? (Vector2)bounds.center : (Vector2)pool[i].transform.localPosition;
                 return identities[i];
             }
             center = default;
@@ -550,20 +543,31 @@ namespace DungeonBuilder.M0
                 if (state != null)
                     foreach (var record in state.Records) monsterHealthById.Add(record.AssignmentId, record);
             }
+            healthRules = rules;
+            PlaceMonsterHealth();
+        }
+
+        private MonsterRecoveryRules healthRules;
+
+        private void PlaceMonsterHealth()
+        {
+            var rules = healthRules;
             monsterHealthCount = 0;
             if (rules != null)
                 for (int i = 0; i < identities.Count; i++)
                 {
                     var assignment = identities[i];
                     if (!monsterHealthById.TryGetValue(assignment.AssignmentId, out var record)) continue;
+                    bool exact = figures.TryGetValue(pool[i], out var figure);
+                    if (exact && (!pool[i].enabled || figure.Marker && record.Health >= rules.MaximumHealth(assignment.OptionId, record))) continue;
                     if (monsterHealthCount == monsterHealthPool.Count)
                         monsterHealthPool.Add((Entity("MonsterHealthTrack", 4), Entity("MonsterHealthFill", 5)));
                     var bar = monsterHealthPool[monsterHealthCount++];
                     var body = pool[i];
                     float fraction = (float)record.Health / rules.MaximumHealth(assignment.OptionId, record);
+                    if (exact) { PlaceBar(bar, figure, fraction, record.RevivalRequired ? policy.InvalidColor : policy.ValidColor); continue; }
                     const float height = .09f, inset = .02f;
-                    float width = fineContentFootprints?.ContainsKey(assignment.AssignmentId) == true
-                        ? body.sprite.bounds.size.x * body.transform.localScale.x : .62f;
+                    const float width = .62f;
                     bar.Track.transform.localPosition = body.transform.localPosition +
                         new Vector3(0, body.sprite.bounds.extents.y * body.transform.localScale.y + .10f);
                     bar.Track.transform.localScale = new Vector3(width, height, 1);
@@ -957,7 +961,7 @@ namespace DungeonBuilder.M0
             bounds=Rect.MinMaxRect(cells.Min(t=>t.X),cells.Min(t=>t.Y),cells.Max(t=>t.X)+1,cells.Max(t=>t.Y)+1); return true;
         }
         private void OnDestroy()
-        { foreach (Tile tile in ownedTiles) Release(tile); Release(sprite); Release(anchorSprite); Release(anchorTexture); Release(placementGridSprite); Release(placementGridTexture); Release(replayAttackMaterial); }
+        { foreach (Tile tile in ownedTiles) Release(tile); Release(sprite); Release(anchorSprite); Release(anchorTexture); Release(placementGridSprite); Release(placementGridTexture); Release(replayAttackMaterial); Release(outlineMaterial); }
         private static void Release(UnityEngine.Object value)
         { if (value == null) return; if (Application.isPlaying) Destroy(value); else DestroyImmediate(value); }
     }

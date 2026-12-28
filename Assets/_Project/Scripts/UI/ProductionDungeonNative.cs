@@ -467,6 +467,14 @@ namespace DungeonBuilder.M0
                     string optionId = option.OptionId;
                     int level = category == MvpDungeonPlacementIds.MonsterCategoryId ? monsterRecruitmentLevel : 0;
                     if (!fineRoomEditor.TryPrice(category, optionId, level, out double mana)) continue;
+                    if (fineRoomEditor.MissingResearch(optionId) is ResearchProjectCatalog.Project missing)
+                    {
+                        var locked = new Button { text = Format("ui.dungeon.fine.locked_item", ContentName(optionId)) };
+                        locked.SetEnabled(false);
+                        choices.Add(locked);
+                        choices.Add(new Label(Format("ui.dungeon.fine.needs_research", Text(missing.NameKey), Mana(missing.Timing.ManaCost))));
+                        continue;
+                    }
                     string replaced = fineReplacing ? fineAssignment : null;
                     OfferFine(choices, () => {
                         fineOption = optionId; if (!fineReplacing) fineAssignment = null;

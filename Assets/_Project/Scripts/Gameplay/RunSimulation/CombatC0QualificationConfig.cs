@@ -56,7 +56,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 throw new ArgumentException(Invalid);
             string[] expectedClasses = { "adventurer.class.warrior", "adventurer.class.rogue",
                 "adventurer.class.mage", "adventurer.class.cleric", "adventurer.class.ranger" };
-            string[] expectedMonsters = { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId };
+            string[] expectedMonsters = { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId,
+                MvpDungeonPlacementIds.ZombieOptionId };
             Validate(classes, expectedClasses, false, expectedClasses);
             Validate(monsters, expectedMonsters, true, expectedClasses);
             if (production && classes.Concat(monsters).Any(p =>

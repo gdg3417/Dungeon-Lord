@@ -87,6 +87,18 @@
     {"key":"ui.research.corridor_trap_capacity_i.description","text":"Place up to two traps on a corridor with at least three connected tiles."},
     {"key":"ui.research.corridor_trap_capacity_ii.name","text":"Corridor Trap Capacity II"},
     {"key":"ui.research.corridor_trap_capacity_ii.description","text":"Place up to three traps on a corridor with at least five connected tiles."},
+    {"key":"ui.research.zombie.name","text":"Zombie"},
+    {"key":"ui.research.zombie.description","text":"Unlock the Zombie for your rooms. It has a lot of health, and it takes less damage when it is badly hurt."},
+    {"key":"monster.family.goblinoid.name","text":"Goblinoids"},
+    {"key":"monster.family.undead.name","text":"Undead"},
+    {"key":"ui.research.family_met","text":"Needs the monster family {0}. You have it."},
+    {"key":"ui.research.family_missing","text":"Needs the monster family {0}. You do not have it yet."},
+    {"key":"ui.research.no_prerequisite","text":"No other research is needed."},
+    {"key":"ui.player_research.blocked.first_room","text":"Build your first room before you start research."},
+    {"key":"ui.research.monster_unlocked","text":"You can now buy this monster in the building menu: {0}."},
+    {"key":"ui.dungeon.fine.locked_item","text":"{0} · locked"},
+    {"key":"ui.dungeon.fine.needs_research","text":"Needs research: {0} ({1} mana)."},
+    {"key":"fine.placement.research_needed","text":"This monster must be researched first."},
     {"key":"ui.research.project_prerequisite","text":"Requires claiming {0}."},
     {"key":"ui.research.project_prerequisite_met","text":"Prerequisite claimed. {0}."},
     {"key":"ui.research.capacity_claimed","text":"You can place up to {0} traps per corridor where space allows."},
@@ -2250,6 +2262,18 @@
     {
       "key": "placement.option.monster.goblin.display_name",
       "text": "Goblin"
+    },
+    {
+      "key": "combat.profile.monster.zombie.display_name",
+      "text": "Zombie"
+    },
+    {
+      "key": "ui.mvp_placement_preview.monster.zombie",
+      "text": "Role: slow and tough. Takes less damage when it is badly hurt."
+    },
+    {
+      "key": "ui.mvp_placement_effects.explanation.monster.zombie",
+      "text": "Zombie adds danger and mana upkeep"
     },
     {
       "key": "placement.option.trap.snare.display_name",

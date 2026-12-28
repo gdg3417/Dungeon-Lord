@@ -45,6 +45,7 @@ namespace DungeonBuilder.M0
         public const string ReadyToClaimKey = "ui.player_research.ready_to_claim";
         public const string CompletedKey = "ui.player_research.completed";
         public const string BlockedPrerequisiteKey = "ui.player_research.blocked.prerequisite";
+        internal const string BlockedFirstRoomKey = "ui.player_research.blocked.first_room";
         public const string BlockedOccupiedKey = "ui.player_research.blocked.slot_occupied";
         public const string BlockedInvalidKey = "ui.player_research.blocked.unavailable";
         public const string BlockedInvalidStateKey = "ui.player_research.blocked.invalid_state";

@@ -14,6 +14,8 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
         public const string NarrowHallOptionId = "placement.option.room.narrow_hall";
         public const string SkeletonOptionId = "placement.option.monster.skeleton";
         public const string GoblinOptionId = "placement.option.monster.goblin";
+        // The id of its approved profile. Its picture and its combat values use the same one.
+        public const string ZombieOptionId = "combat.profile.monster.zombie";
         public const string SpikeTrapOptionId = "placement.option.trap.spike";
         public const string SnareTrapOptionId = "placement.option.trap.snare";
         public const string ChillingSigilOptionId = "placement.option.trap.chilling_sigil";
@@ -43,6 +45,7 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
             NarrowHallOptionId,
             SkeletonOptionId,
             GoblinOptionId,
+            ZombieOptionId,
             SpikeTrapOptionId,
             SnareTrapOptionId,
             ChillingSigilOptionId,
@@ -65,6 +68,7 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
                    string.Equals(optionId, NarrowHallOptionId, StringComparison.Ordinal) ||
                    string.Equals(optionId, SkeletonOptionId, StringComparison.Ordinal) ||
                    string.Equals(optionId, GoblinOptionId, StringComparison.Ordinal) ||
+                   string.Equals(optionId, ZombieOptionId, StringComparison.Ordinal) ||
                    string.Equals(optionId, SpikeTrapOptionId, StringComparison.Ordinal) ||
                    string.Equals(optionId, SnareTrapOptionId, StringComparison.Ordinal) ||
                    string.Equals(optionId, ChillingSigilOptionId, StringComparison.Ordinal) ||
@@ -83,6 +87,7 @@ namespace DungeonBuilder.M0.Gameplay.MvpDungeonPlacements
                     return true;
                 case SkeletonOptionId:
                 case GoblinOptionId:
+                case ZombieOptionId:
                     categoryId = MonsterCategoryId;
                     return true;
                 case SpikeTrapOptionId:

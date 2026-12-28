@@ -174,7 +174,14 @@ namespace DungeonBuilder.M0
                 foregroundLabelSize = Vector2.zero;
             }
             world?.PresentForeground(view, hide || fine, root.ForegroundPresentationTime);
+            if (fine && world != null && root.Save != null)
+            {
+                float text = presentationPolicy.Text(textSize) / presentationPolicy.DefaultText * presentationPolicy.PhysicalScale(DungeonPhysicalUnits.Platform, Screen.dpi);
+                world.PresentScale(worldCamera.pixelHeight / (2 * worldCamera.orthographicSize), text, Time.unscaledTime, root.Save.trapApparatus);
+                world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules);
+            }
             world?.PresentFineForeground(fineView);
+            if (fine) world?.PresentSights(root.Native?.Live.Latest.Sights, hide);
             world?.PresentFineWalkers(fine && !hide && fineView == null ? root.Native?.Live.Latest.Walking : null);
             PresentForegroundPartyLabel();
         }

@@ -1,0 +1,21 @@
+{
+  "Comment": "Sizes of the pictures only. The rules never read this file. HeightFeet is the height of the drawn figure; 0 means that the picture fills the space of the item. FootX is where the feet stand, as a part of the drawn width. Padding is the empty border in pixels.",
+  "Pictures": [
+    { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.goblin", "Picture": "goblin", "Triggered": "", "HeightFeet": 4.2, "FootX": 0.471, "Padding": 24 },
+    { "CategoryId": "placement.category.monster", "OptionId": "placement.option.monster.skeleton", "Picture": "skeleton", "Triggered": "", "HeightFeet": 5.5, "FootX": 0.505, "Padding": 24 },
+    { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.zombie", "Picture": "zombie", "Triggered": "", "HeightFeet": 5.3, "FootX": 0.467, "Padding": 24 },
+    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.spike", "Picture": "spike", "Triggered": "spike-triggered", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.snare", "Picture": "snare", "Triggered": "snare-triggered", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.chilling_sigil", "Picture": "chilling-sigil", "Triggered": "chilling-sigil-triggered", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.basic", "Picture": "basic-loot", "Triggered": "", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.hidden_cache", "Picture": "hidden-cache", "Triggered": "", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 },
+    { "CategoryId": "placement.category.loot_node", "OptionId": "placement.option.loot_node.glittering_hoard", "Picture": "glittering-hoard", "Triggered": "", "HeightFeet": 0, "FootX": 0.5, "Padding": 16 }
+  ],
+  "Classes": [
+    { "ClassId": "adventurer.class.warrior", "Picture": "class-warrior", "HeightFeet": 2.6 },
+    { "ClassId": "adventurer.class.cleric", "Picture": "class-cleric", "HeightFeet": 2.6 },
+    { "ClassId": "adventurer.class.rogue", "Picture": "class-rogue", "HeightFeet": 2.6 },
+    { "ClassId": "adventurer.class.ranger", "Picture": "class-ranger", "HeightFeet": 2.6 },
+    { "ClassId": "adventurer.class.mage", "Picture": "class-mage", "HeightFeet": 2.6 }
+  ]
+}

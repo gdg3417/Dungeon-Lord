@@ -1213,7 +1213,7 @@
       "SourceRow": 25,
       "Id": "combat.profile.monster.zombie",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         13,
         5,
