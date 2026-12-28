@@ -65,7 +65,7 @@ namespace DungeonBuilder.M0
             if (preview?.ProductName != Application.productName) return false;
             file = RunsSpeedCheck ? preview.SpeedCheck.SaveFileName : RunsCrashCheck ? preview.CrashCheck.SaveFileName : preview.SaveFileName;
 #endif
-            if (file == null || !NativePlay.IsAllowed(Application.productName, System.IO.Path.Combine(Application.persistentDataPath, file)) ||
+            if (file == null || !NativePlay.IsAllowed(NativePlay.Product, System.IO.Path.Combine(NativePlay.Folder, file)) ||
                 !(configured?.endAfterSavedSeconds >= 1 && configured.endAfterSavedSeconds <= 60)) return false;
             native = JsonUtility.FromJson<SaveConfig>(JsonUtility.ToJson(configured));
             native.fileName = native.nativeFileName = file;

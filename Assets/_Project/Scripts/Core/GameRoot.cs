@@ -597,7 +597,10 @@ namespace DungeonBuilder.M0
                 SetBanner(NativeMessage(NativePlay.NotAllowedReason));
                 return false;
             }
-            SaveService = new SaveService(Logger, saveConfig);
+#if UNITY_EDITOR
+            if (StartsNative) System.IO.Directory.CreateDirectory(NativePlay.Folder);
+#endif
+            SaveService = new SaveService(Logger, saveConfig, StartsNative ? NativePlay.Folder : Application.persistentDataPath);
             // From here on nothing in the old save service writes, reads or deletes a save.
             if (StartsNative) SaveService.BeginNativePlay();
             SaveService.ConfigureCanonical(SaveSpatialMigrationLimits, Content.ProductionSpatialContent,

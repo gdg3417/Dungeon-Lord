@@ -729,6 +729,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(NativePlay.IsAllowed(product, Path.Combine(folder, configured.nativeFileName)), Is.False, product);
             foreach (string file in new[] { "save_primary.json", "SAVE_PRIMARY.JSON", "save_primary", "", "dungeon_save.txt" })
                 Assert.That(NativePlay.IsAllowed("Dungeon Lord Preview", Path.Combine(folder, file)), Is.False, file);
+            // Play in the Editor has its own name and its own folder. An automatic run never gets it.
+            string player = Path.Combine(folder, NativePlay.NormalProduct), editor = Path.Combine(folder, NativePlay.EditorProduct);
+            Assert.That(NativePlay.PlaceInEditor(NativePlay.NormalProduct, player, false), Is.EqualTo((NativePlay.EditorProduct, editor)));
+            Assert.That(NativePlay.IsAllowed(NativePlay.EditorProduct, Path.Combine(editor, configured.nativeFileName)), Is.True);
+            Assert.That(NativePlay.PlaceInEditor(NativePlay.NormalProduct, player, true), Is.EqualTo((NativePlay.NormalProduct, player)));
+            Assert.That(NativePlay.PlaceInEditor("Dungeon Lord Preview", player, false), Is.EqualTo(("Dungeon Lord Preview", player)));
             // Isolated test runs replace the product name with their own, which always starts with this.
             StringAssert.IsMatch("(?m)^  productName: " + NativePlay.NormalProduct + "( B3B2 Smoke .+)?\r?$",
                 File.ReadAllText("ProjectSettings/ProjectSettings.asset"));
