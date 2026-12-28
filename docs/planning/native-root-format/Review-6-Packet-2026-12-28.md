@@ -24,7 +24,7 @@ Please answer each question with yes, yes with corrections (list them, and say i
 | --- | --- |
 | Repository, branch, draft PR | `gdg3417/Dungeon-Lord`, `claude/monsterology`, [#293](https://github.com/gdg3417/Dungeon-Lord/pull/293) |
 | Start | `3dcde6a4dae017d24ba2a397177a0cf6c97a5e8c` (merge of PR #292) |
-| Code to review | `83502ca417766a0e9f0904a62b4cb1cdfb8ff3c8`. Later commits change documents only |
+| Code to review | `23367058b63d3d980cae93ae2a8f454260e77ae6`. The game is the same as in `83502ca4`, because after it only one test changed. Later commits change documents only |
 | Author's model | Opus 5.6 (`claude-opus-5-6`), High. Class: Complex |
 | Approved basis | [Plan](../milestone-3-monsterology-plan-2026-12-28.md) and [decision log](../decisions/gameplay-decision-log.md#2026-12-28-milestone-3-monsterology-and-combat-progression) |
 | Save format | Not changed (`FineRecordKind.Version` is still 3). The rules changed, so a new dungeon is needed (K6) |
@@ -39,6 +39,7 @@ Please answer each question with yes, yes with corrections (list them, and say i
 | `6a46cdaf` | Pictures of the adventurers, the drawing of outlines | `DungeonVisualCatalog.cs`, the look of an adventurer |
 | `392d4f6a` | After the first trial: size, arrows, one limit for the zoom, the cause of the wrong symbols, the picture check | The material of the map, `DungeonPictureCheck.cs` |
 | `83502ca4` | After the second trial: the size rule, symbols only for the whole floor | `DungeonFloorWorldFigures.cs` |
+| `23367058` | One test learns the research of the Zombie before it buys one | The test |
 
 71 text files changed, without pictures and `.meta` files: 3,088 lines more and 500 less. 343 of the deleted lines are the old H2 tool.
 
@@ -61,7 +62,7 @@ The owner tried a preview twice, for fun and clarity. The trials do not replace 
 1. **First trial.** Much more fun to watch, and the classes can be told apart. But the figures were too large to see who attacks whom, and symbols had wrong shapes. Ordered: about half the size, a size button for previews, different outline colors, arrows with a direction, one zoom limit for everything, and the real cause of the wrong symbols.
 2. **Second trial.** The attacks are clear and the doorways are fine. Ordered: every picture fits completely into the space of its item, with one relative size for each figure and never above 1. Symbols only at or close to the view of the whole floor. A room that is looked at always shows pictures. The size button offers 100, 110 and 120 percent. The first body that is not square waits for a decision.
 
-The owner has not yet tried the state of `83502ca4`. The preview of it is ready (`Preview-Step-1e`).
+The owner has not yet tried the present state. The preview of it is ready (`Preview-Step-1e`, built from the code of `83502ca4`).
 
 **One consequence of the size rule that the owner should know:** a body can stand directly at the edge of a room, and the wall is drawn a little inside that edge. Before, a figure was moved away from the wall. That would now take it out of its space, so it covers a part of the drawn wall. It never reaches past the room.
 
@@ -79,7 +80,7 @@ In the last run 46 more were covered too much by other figures to be compared. T
 
 ## Tests
 
-The whole suite was **not** run again on the last commit. The wide groups ran once on the state after `0ea5579e` and found the lists that did not know the Zombie. After that only affected groups ran again, as the owner ordered. The groups for the native dungeon that were still open run on `83502ca4`.
+The whole suite was **not** run again on the last commit. The wide groups ran once on the state after `0ea5579e` and found the lists that did not know the Zombie. After that only affected groups ran again, as the owner ordered. The groups for the native dungeon that were still open ran on `83502ca4` and `23367058`.
 
 Wide groups, before the pictures of the adventurers:
 
@@ -101,7 +102,14 @@ Repeats and later groups:
 | `1228-140346-guard-3` | Just before `83502ca4` | Lists of files, saves and clocks, release build without preview code | 98 |
 | `1228-140958-draw-12` | `83502ca4` | All drawing: size rule, looks, symbols, outlines, arrows | 39 |
 | `1228-140429-scene-4`, `1228-141023-scene-5` | Just before, and `83502ca4` | The game with its screen, the tests that these changes affect | 18 and 1 |
-| Still running on 2026-12-28, 14:20 | `83502ca4` | Native dungeon, groups 3 to 5 in edit mode and 1 to 5 in play mode. Then the whole screen group, the dungeon that plays 15 minutes, and the long plays, as soon as the PC is unused | **Open. Please wait for the results before the review** |
+| `1228-141158-e-native-3`, `1228-142455-e-native-4` | `83502ca4` | Native dungeon, groups 3 and 4, edit mode | 17 and 28 |
+| `1228-152114-e-native-5` | `83502ca4` | Native dungeon, group 5, edit mode | 117, and 1 failed first |
+| `1228-154915-loot-and-probe` | `23367058` | The test that failed, repeated, and a temporary measurement that is not in the repository | 2 |
+| `1228-143758-e-screens` | `83502ca4` | The whole game with its screen | 51 |
+| `1228-145006-e-fifteen` | `83502ca4` | The dungeon that plays 15 minutes | 1 |
+| `1228-150527-long-2` | `83502ca4` | The long plays | 2 |
+| `1228-153528-p-native-1` | `83502ca4` | Native dungeon, group 1, play mode | 38 |
+| `1228-154950-p-native-2` to `1228-163150-p-native-5` | `23367058` | Native dungeon, groups 2 to 5, play mode | 11, 39, 59 and 186 |
 
 `1228-140958-draw-12` and `1228-141023-scene-5` ran before the commit, on exactly the code of `83502ca4` (the fingerprint in `inputs.json` is the same). `1228-140346-guard-3` and `1228-140429-scene-4` are one small change older: after them the outline of traps and loot kept its full width, and two tests were changed.
 
@@ -123,6 +131,7 @@ Repeats and later groups:
 | The same | `TooLittleManaIsShownBeforePlacingAndWhenRefused` | The test expected a button to buy the Zombie, which needs research first | Corrected, and it checks the locked entry |
 | The same, and `1228-140429-scene-4` | `NothingReachesTheOldSaveOrTheOldClock` | The test calls every method and expects no saving. The new `RefillPreviewMana` saves the new dungeon on purpose. The old save was not touched | It is now in the group that may save. `1228-141023-scene-5` |
 | `1228-135527-draw-8` | 6 cases of the new size test | An exact comparison of rounded numbers, and a clock that ran backwards in the test | `1228-135605-draw-9` |
+| `1228-152114-e-native-5` | `H1FineBetterLootAlwaysBringsVisitorsBack` | The test buys every monster, and the Zombie needs its research first. The game refused rightly | The test learns the research first. `1228-154915-loot-and-probe`, and in play mode `1228-163150-p-native-5` |
 
 Runs without a result:
 
@@ -134,6 +143,7 @@ Runs without a result:
 **Tests that were changed**
 
 - Fixed lists and numbers that now know the Zombie (`CombatC0KernelTests`, `ContentAcquisitionEconomyTests`, `FineRootLimitDerivationTests`, `MvpDungeonPlacementScaffoldTests`).
+- `H1FineBetterLootAlwaysBringsVisitorsBack` learns the Zombie before it buys one.
 - `SaveNumberTests` and `ProductionSpatialContentLoadingTests` know the new files. The second one also checks that no preview tool is compiled into a release.
 - `NothingReachesTheOldSaveOrTheOldClock` and `TooLittleManaIsShownBeforePlacingAndWhenRefused`, see above. The first one also accepts that a temporary file disappears while it looks.
 
@@ -147,7 +157,8 @@ Runs without a result:
 ## Known limits
 
 - The check of the zoom on a phone is a test in the Editor at 720 by 1280 with both text sizes, and photos at a phone size. Nobody has tried it on a phone.
-- The author looked at photos that the Editor and the finished preview program make of the map. The program in its own window, on a wide and a phone shape, is still to be looked at when the PC is unused.
+- The author looked at photos that the Editor and the finished preview program make of the map. They also looked at the real window of the preview, in a wide shape (`window-check-2`) and a phone shape (`window-check-3`): symbols for the whole floor, and pictures for everything after one step of the mouse wheel. The larger text setting was checked by the test and by photos of the Editor, not in that window.
+- One step closer than the whole floor, a figure in the wide window with open details is only about 16 pixels high. The side and the class symbol can be read, but not which monster it is. The owner wants pictures as long as possible. The limit is a value in `Presentation.asset` (`SymbolZoom`).
 - In a crowd at a doorway, arrows, frames and numbers can still cover each other for a moment. Symbols, bars and levels of two adventurers who stand side by side touch each other.
 - An adventurer is drawn inside a body of 2 by 2 feet and fills its height, but only about half to two thirds of its width, because the pictures are tall.
 - Doorways are 5 feet wide, and a body that is not square does not turn while walking. Both are in the plan.
