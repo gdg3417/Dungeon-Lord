@@ -126,6 +126,17 @@ The [review](native-root-format/PR_292_Review_5_Clean-Up_2026-12-28.md) approved
 | D5: corrections in the packet of Review 5 | Step 1 |
 | D6: write down the results of the old visit code before it is ever deleted | Note for the later clean-up |
 
+## The open points of Review 6
+
+Review 6 of PR #293 asked for no code change. The owner put these points later (2026-12-28):
+
+| Point | Where |
+| --- | --- |
+| E2: a test in which the save fails exactly while early research prepares the dungeon | Step 2 |
+| E3: a test that measures the empty border of every picture in its pixels | Step 2, before the new monster pictures come |
+| E4: run the speed check once with the new drawing | With the next preview, when the PC is free |
+| E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | The next clean-up |
+
 ## Approved texts that differ, and which one counts
 
 | Topic | Earlier text | Counts now |

@@ -80,9 +80,14 @@ In the last run 46 more were covered too much by other figures to be compared. T
 
 ## Tests
 
-The whole suite was **not** run again on the last commit. The wide groups ran once on the state after `0ea5579e` and found the lists that did not know the Zombie. After that only affected groups ran again, as the owner ordered. The groups for the native dungeon that were still open ran on `83502ca4` and `23367058`.
+The whole suite was **not** run again on the last commit. The wide groups ran once and found the lists that did not know the Zombie. After that only affected groups ran again, as the owner ordered. The groups for the native dungeon that were still open ran on `83502ca4` and `23367058`.
 
-Wide groups, before the pictures of the adventurers:
+**Two corrections after Review 6 (2026-12-28):**
+
+- **Nine tests were missing from the later groups, and this packet did not say so.** They are the nine cases of `H1F4RecoveryIntegrationTests.MonsterSizes.cs`: other body sizes (three cases), a body that does not fit, sizes only for tests, the research of the Zombie, the threshold of its resistance, the same visit with and without shown attacks, and D1 a. The lists of the native groups were older than this file. The last results were from `1228-112732-new1b`, `1228-113105-new2` and `1228-113305-new3`, before `0ea5579e` and only in edit mode. The nine now ran once in both modes on the code of `23367058`, and all passed: see `1228-180017-e-sizes` and `1228-180314-p-sizes` below. They are now in the lists of the native groups 1 (edit mode) and 2 (play mode).
+- **The wide groups did not run on exactly `0ea5579e`.** Eight files of the game, its data and its tests already had later work in them: the first preview button and its test. `inputs.json` of each run names them. This holds for all four runs of the next table.
+
+Wide groups, before the pictures of the adventurers, on `0ea5579e` with later work in eight files:
 
 | Run | What | Passed | Failed first |
 | --- | --- | --- | --- |
@@ -110,6 +115,10 @@ Repeats and later groups:
 | `1228-150527-long-2` | `83502ca4` | The long plays | 2 |
 | `1228-153528-p-native-1` | `83502ca4` | Native dungeon, group 1, play mode | 38 |
 | `1228-154950-p-native-2` to `1228-163150-p-native-5` | `23367058` | Native dungeon, groups 2 to 5, play mode | 11, 39, 59 and 186 |
+| `1228-180017-e-sizes` | `23367058` | The nine cases of `MonsterSizes.cs`, edit mode, after Review 6 | 9 |
+| `1228-180314-p-sizes` | `23367058` | The same nine, play mode, after Review 6 | 9 |
+
+The two runs after Review 6 started from `db092cac`. Only documents differ from `23367058`, and the fingerprint of the tested files is the same as in `1228-163150-p-native-5`.
 
 `1228-140958-draw-12` and `1228-141023-scene-5` ran before the commit, on exactly the code of `83502ca4` (the fingerprint in `inputs.json` is the same). `1228-140346-guard-3` and `1228-140429-scene-4` are one small change older: after them the outline of traps and loot kept its full width, and two tests were changed.
 
@@ -162,6 +171,6 @@ Runs without a result:
 - In a crowd at a doorway, arrows, frames and numbers can still cover each other for a moment. Symbols, bars and levels of two adventurers who stand side by side touch each other.
 - An adventurer is drawn inside a body of 2 by 2 feet and fills its height, but only about half to two thirds of its width, because the pictures are tall.
 - Doorways are 5 feet wide, and a body that is not square does not turn while walking. Both are in the plan.
-- `Tools/Presentation/qualification_planned_stop.py` still names the deleted H2 tool. So its planned stop refuses every plan. It served only the paused H2 work, and its own tests pass. The author left it, because D3 names one tool only.
+- `Tools/Presentation/qualification_planned_stop.py` still names the deleted H2 tool. So its planned stop refuses every plan. It served only the paused H2 work, and its own tests pass. The author left it, because D3 names one tool only. It is noted for the next clean-up (E6).
 - Mana is not tuned, by decision of the owner.
 - D1 b to d come in step 2. D2 comes after the merge. D6 stays a note.
