@@ -214,12 +214,17 @@ The owner decided this with the request for the design of step 2. It replaces th
 
 ### 2026-12-28 Decisions on the design of step 2
 
-The owner answered the open points of the [design](../step-2-monster-classes-design-2026-12-28.md). Its independent check is still open, and the save format does not change before it.
+The owner answered the open points of the [design](../step-2-monster-classes-design-2026-12-28.md). Its independent check was finished on 2026-12-29, see below.
 
 1. **The values V1 to V8 are approved as starting values.** They say whom each class attacks first, how Goblins focus, how far and when the Shaman helps, from which height Goblins shoot, and how large the pictures are. They stay in data files. The owner may change them after the trial.
 2. **No way back to the plain form for now.**
 3. **A class change is refused while a party inside may still meet the monster.** The panel says why. The wait is measured in a busy dungeon, near the entrance and near the end. If it is long, a simple solution is proposed before the preview. Nothing of it is built without the owner's yes.
 4. **Preview 2a lets the owner compare all classes without waiting for research.** The approved research times of the normal game do not change.
+
+### 2026-12-29 Decisions after the independent check of the design of step 2
+
+1. **The design may be built.** The ten points of the check are in the [design](../step-2-monster-classes-design-2026-12-28.md). It needs no second check.
+2. **"Change when free" is not built for now. A class or level change that is not possible is only refused, with its reason.** The proposal stays in the design for the time when the second floor opens (Architecture). It would stop new parties while a change waits. The decision of 2026-12-16 "Do not suspend admissions" was made for the save history. It does not settle this case, but it must be named when the proposal comes back.
 
 ## Active milestone dispositions (2026-11-27)
 

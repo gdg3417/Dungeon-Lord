@@ -79,7 +79,7 @@ Both families stay open and free until Core exists. One data setting says which 
 | Step 3 | Reports: which part was seen (strongest monster, traps, loot, how deep), in which state that part was, how sure the report is, by whom and when. Each fact hangs on the part it describes and not on the whole floor |
 | Step 3 | Parties that never returned: that they were known to have left, their strength, and from which moment they count as missing |
 | Step 3 | Reputation of the dungeon as a whole, so that building does not erase it |
-| Step 3 | Level and elite status of each visitor. Both already exist in the saved party, their limits must be checked |
+| Step 3 | Level and elite status of each visitor. **Corrected on 2026-12-29:** they are not saved today. The game calculates the members again from the number of the visit, so step 3 must save both together with the reports |
 | Later sizes | Bodies that are not 2 by 2 feet: position, and the direction of a body that is not square |
 
 The size limits of the save are calculated again for the worst case. A save of the format before must be recognised and offer a new dungeon. Today a new format version would only offer "Try again".

@@ -1,6 +1,6 @@
 # Step 2: monster classes, the design
 
-**The owner answered the open decisions on 2026-12-28 (section 10).** A short independent check follows. Until it is finished the save format does not change. Only part 1 of section 9 is built before that: test groups, picture border test, and the values, reach and targets of the classes.
+**The owner answered the open decisions on 2026-12-28 (section 10). The independent check is finished.** On 2026-12-29 its ten points went into this document in one edit, and the owner released part 2. The last section shows where each point stands. No second check of the design is needed. Part 1 was built before.
 
 - **Belongs to:** [the plan of milestone 3](milestone-3-monsterology-plan-2026-12-28.md), pull request B (steps 2 and 3).
 - **Base:** `main` at `0e772ef9116bf5629d5a09d3bf6040bb7ce735d9`, after PR #293.
@@ -36,15 +36,19 @@
 | Zombie Ravager | 14 | 4, Mage 5 | The hardest hit of this step |
 | Zombie Bulwark | 22 | 1, Mage 2 | A wall. Takes 1 from Warriors and Rangers |
 
-**How the Shaman helps.** On its turn it looks for one friend of any family whose next hit would do more damage with help. It picks the friend with the highest damage. That friend hits 25 percent harder at once and in the next round. The Shaman then has to wait one round and attacks normally in between. So it helps every second round. If nobody gains from it, it attacks.
+**How the Shaman helps.** On its turn it looks for one friend of any family whose next hit would do more damage with help. It picks the friend with the highest damage. From then on that friend hits 25 percent harder for the rest of this round and in the next round. The Shaman then has to wait one round and attacks normally in between. So it helps every second round. If nobody gains from it, it attacks.
+
+How many hits this reaches depends on the order of a round. A friend that acts **after** the Shaman gets two stronger hits: one in this round and one in the next. A friend that acts **before** it has already attacked, so it gets one, in the next round. At the same level every Goblin, with or without a class, acts before the Shaman and gets one stronger hit. Zombies, the plain Skeleton and the Skeleton Warrior of the same level act after it and get two. The Skeleton Archer gets two up to level 3 and one from level 4, because its speed grows faster. The effect on the damage of a whole fight is measured with preview 2b and reported to the owner. Nothing is tuned here.
 
 On the map: the name of the ability above the Shaman, a ring around the friend, and a mark at the friend while the help lasts.
 
 *Honest expectation:* damage is counted in whole health points. At the approved 25 percent, help adds 1 point to most hits, and 1 or 2 to a Ravager's hit. Because of rounding it adds nothing in some cases: at level 1 for a Goblin, a Skeleton Warrior or a Bulwark that hits a Warrior, and against a Mage for everybody except a Ravager. Then the Shaman attacks or helps another friend. Nothing is tuned here.
 
-**The latest fight of a monster.** The monster panel gets a few lines: "Latest visit: 12. 5 attacks, 9 damage dealt, 11 received, 2 prevented. Helped 2 times, 3 extra damage." If it did not attack, the panel says why: it was defeated first, or nobody was in its reach. Without a fight it says "No fight recorded yet". The game never invents numbers.
+**The latest fight of a monster.** The monster panel gets a few lines: "Latest visit: 12. 5 attacks, 9 damage dealt, 11 received, 2 prevented. Helped 2 times, 3 extra damage." "Prevented" is only what a protection really prevented: the protection of a badly hurt Zombie, and later abilities like Shield Brace. It is the difference between the damage with and without that protection, after rounding and never more than the health that was left. Normal defense and resistances do not count. If it did not attack, the panel says why: it was defeated first, or nobody was in its reach. Without a fight it says "No fight recorded yet". The game never invents numbers.
 
 **Achievements** stand at the research that needs them. There is no new screen.
+
+**Difference from the approved text M5.04:** that text also shows the progress of a research at the monster. This design shows it only at the research, so the same count does not stand in two places.
 
 ## 2. All values
 
@@ -115,19 +119,33 @@ The version number of the records goes from 3 to 4. Three things are added. Ever
 | Entry | What | Why | Limit | Damaged, impossible or too large |
 | --- | --- | --- | --- | --- |
 | **Active profile** of each monster | One name. Empty means plain | Without it a class is lost after a restart | One of the profiles of its kind | Refused if it does not belong to this kind of monster, or was never paid |
-| **Payments for profiles** of each monster | A list of name and paid mana. Resting classes are the ones in the list that are not active | Return fee, 80 percent refund, and no second full price | One entry for each profile. 4 in step 2, 5 in step 3, at most 8 in step 4 | Refused: unknown name, double entry, negative or broken amount |
+| **Payments for profiles** of each monster | A list of name and paid mana. Resting classes are the ones in the list that are not active | Return fee, 80 percent refund, and no second full price | One entry for each profile. 4 in step 2, 5 in step 3, at most 8 in step 4 | Refused: unknown name, double entry, wrong order, zero, negative or broken amount |
 | **Latest visit** of each monster | Visit number, attacks, damage dealt, received, prevented, times helped, extra damage by helping, reason for no attack | The lines in the panel | Eight numbers | Refused if negative or if the visit does not exist yet |
-| **Achievement counts** of the dungeon | A list of name and count | Research needs them | Counting stops at the needed number | Refused: unknown name, double entry, more than needed |
-| **Running fight: effects** | Who is affected, by whom, which effect, last round in which it counts | The fight must go on the same after a restart | One for each friend and effect name. A new one of the same name only moves the end | Refused: unknown fighter or effect, already over, or longer than the data allows |
-| **Running fight: waiting times** | For each fighter with an ability, the first round in which it may use it again | Same reason | One for each fighter | Refused: earlier than now, or later than the data allows |
+| **Achievement counts** of the dungeon | A list of name and count, in the same record as the monsters | Research needs them | Counting stops at the needed number | Refused: unknown name, double entry, wrong order, zero, more than needed |
+| **Running fight: effects** | Who is affected, by whom, which effect, last round in which it counts | The fight must go on the same after a restart | One for each friend and effect name. A new one of the same name only moves the end | Refused: unknown fighter or effect, a defeated friend, already over, or longer than the data allows |
+| **Running fight: waiting times** | For each fighter with an ability, the first round in which it may use it again | Same reason | One for each fighter | Refused: a defeated fighter, one without an ability, no longer in the future, or later than the data allows |
 
 "Refused" means what happens today with any damaged save: the game does not guess and does not repair. It says that the save does not open and offers the copy before it. Each record also has a fingerprint, so damage on the disk is found before these checks.
+
+**What is removed, and when.** The game saves only between rounds. So when a round closes, before any save, these go:
+
+1. effects whose last round is before the next round,
+2. waiting times whose first allowed round is the next round or an earlier one,
+3. the effects on a defeated friend,
+4. the waiting time of a defeated Shaman.
+
+An effect that was already given stays when only its caster falls (DL-GAME-042). At the end of a fight everything goes. So in a healthy save no entry is ever over, and the checks in the table refuse only what cannot happen. The rounds are counted from 0. Example: help given in round 3 counts until round 4, and the Shaman may help again in round 5. After round 3 both entries are saved. When round 4 closes, both go.
+
+**"Not again in this fight" (step 3)** is not a waiting time with a very late round, because the check above would refuse it. It gets its own marking: the number -1 in the place of the first allowed round. It is accepted only for an ability that the data marks as "once in a fight", and it goes only when its fighter falls or the fight ends. Step 2 has no such ability, so today -1 is refused.
 
 "Too large" cannot happen in play, because the limits come from the largest dungeon that can be built (3.3). If it happened, saving would be refused with a message and the last good save would stay.
 
 **What makes each achievement count only once.** The count goes up in the same step as the damage it belongs to. Both are saved together or not at all. After a restart the game continues from the saved moment. So no list of receipts is needed.
 
-**One rule for all counts:** they follow the damage that the dungeon really has. A monster that was sold while a party still fights it gets no damage, so it earns nothing either.
+**What counts.** The two achievements follow their own approved texts:
+
+- **Hits of Goblin Archers (D182):** every finished ranged hit of a Goblin Archer after which the visitor has less health. It also counts when the Archer was sold in the meantime, because the visitor really lost the health.
+- **Damage survived by Skeleton Warriors (D183):** only the health that the real monster of the dungeon loses. A Warrior that was sold while a party still fights it loses nothing, so it earns nothing. The hit that defeats it counts nothing. Hits it survived before stay counted.
 
 **Two parties at the same time.** If a monster was moved and a second party meets it, the panel shows the newer visit. Damage from the older one is not mixed in.
 
@@ -139,15 +157,18 @@ The version number of the records goes from 3 to 4. Three things are added. Ever
 | --- | --- |
 | Class, class payments, resting and active class | Stored |
 | Achievement counts, each credit once | Stored |
-| Effects, waiting times, used abilities, damage prevented | Stored. "Used once in this fight" (step 3) fits into the waiting time as "not again" |
+| Effects, waiting times, used abilities, damage prevented | Stored. "Used once in this fight" (step 3) gets its own marking in the waiting time, see 3.1 |
 | Latest fight of each monster | Stored |
 | Form, form payments and forward path (step 4) | **Needs nothing extra.** A form is also a profile. The same list holds its payment, and the paid forms are the path |
 | Two boss abilities (step 4) | **Need nothing extra.** The list of effects already works for monsters and visitors |
-| Level and elite status of a visitor (step 3) | Already in the saved party |
+| Level and elite status of a visitor (step 3) | **Not saved.** After a restart the game calculates the members of a party again from the number of the visit (`ReadRootExpedition`). That works only as long as nothing else decides their level. Step 3 lets the reputation decide, so it must save level and elite status, together with the reports |
+| The Warlord achievement (step 4, D184 and D201) | **Left out.** It needs one small entry in the running fight: which Goblinoids have already attacked which visitor. Not built now |
 | Bodies that are not square | Position and direction are already saved. Nothing to do |
 | **Reports, missing parties, reputation (step 3)** | **Left out.** We know what the player should experience, but not yet which facts, how many reports, and how certainty fades. Anything stored now would be a guess |
 
-So step 3 probably needs one more format change, for the reports only. That costs one new dungeon, which every step needs anyway because the rules change. I will write its small design before step 3 starts. Step 4 probably needs none.
+So step 3 needs one more format change: the reports, and level and elite status of visitors. I will write its small design before step 3 starts. Step 4 needs one small entry in the running fight for the Warlord achievement. Each of these costs one new dungeon, which every step needs anyway because the rules change.
+
+**The copy of the monsters that each party keeps** holds what the party meets: profile, payments, level and health. The latest visit and the achievement counts are not in it.
 
 ### 3.3 The largest possible save
 
@@ -155,19 +176,22 @@ Two full floors, all storage used, two parties inside, ten old visits. Calculate
 
 | Part | Worst today | Worst step 2 | Worst step 4 | Limit today | New limit |
 | --- | --- | --- | --- | --- | --- |
-| One monster | 222 bytes | 639 | 909 | | |
-| Dungeon record | 122,883 | 187,101 | 228,681 | 262,144 | 458,752 |
-| Monster record | 46,110 | 110,584 | 152,164 | 131,072 | 327,680 |
-| One party inside | 158,697 | 226,243 | 267,823 | 327,680 | 557,056 |
-| Progress record | 66,042 | 67,066 | 68,090 | 147,456 | unchanged |
-| Save document | 655,148 | 691,039 | 714,473 | 1,376,846 | 1,572,864 |
-| **Whole save** | **5,494,738** | **6,023,046** | **6,106,206** | 6,815,744 | unchanged |
+| One monster | 222 bytes | 645 | 935 | | |
+| Dungeon record | 122,883 | 188,425 | 233,085 | 262,144 | 475,136 |
+| Monster record | 46,110 | 111,652 | 156,312 | 131,072 | 327,680 |
+| One party inside | 158,697 | 212,489 | 257,149 | 327,680 | 524,288 |
+| Save document, bytes | 655,148 | 707,577 | 743,247 | 1,376,846 | 1,572,864 |
+| Save document, values | 21,000 | 23,841 | 27,162 | 49,152 | 57,344 |
+| Save document, list entries | 10,358 | 11,838 | 14,175 | 24,576 | 32,768 |
+| **Whole save** | **5,494,738** | | **about 6,101,000** | 6,815,744 | unchanged |
 
 - Step 4 counts level 20 with its 19 payments and eight paid profiles for every one of the 154 things that fit. Real dungeons are far smaller: the previews so far need about 0.3 MB on disk.
+- The document is a measured one with 40 things in rooms, plus 83 more things that the largest dungeon can hold. **All 123 grow**, the 40 measured ones too, in bytes, values and list entries.
+- **The limit for list entries (`MaximumDocumentRecords`) rises too.** Step 4 would use 58 percent of today's limit, more than the half that the rule allows.
 - "Whole save" counts most records at their full new limit and not only at their worst size, as the present calculation does. That is why it is larger than the sum of the rows.
 - The limits are set once for step 4. They are only numbers in a data file, and this avoids doing it three times. Step 3 calculates them again for the reports.
 - The whole save stays below its limit and below the owner's 8,000,000 bytes.
-- The limit for values in the document must also rise, from 49,152 to 57,344. I estimate 25,150 values at worst. The test calculates the exact number.
+- These numbers are calculated by hand from the new format. `FineRootLimitDerivationTests` calculates them with the real writers, and its result counts.
 - Visit results are already at 49.5 percent of their limit. Nothing is added there.
 - The space counted for finished research is almost used up (1,743 of 2,048 bytes). I count 1,024 bytes more for step 2 and 2,048 for all steps, and the test measures it.
 
@@ -185,29 +209,39 @@ Two full floors, all storage used, two parties inside, ten old visits. Calculate
 
 **Today:** a dungeon with other rules but the same format is recognised, kept, and a new one is offered. A dungeon with an older format is not recognised, because the check reads every record in the present format. So the player only gets "Try again".
 
-**Change:** the check first makes sure that the save file and its receipt belong together, as today. Then it reads the version number at the start of the first record. If that number is lower than the present one, the dungeon counts as "played with another version of the game". Its records are not read.
+**Change:** the check first makes sure that the save document and its receipt belong together, as today. Then it reads the version number from the manifest inside the save document. The receipt protects the document with its fingerprint, so this number is protected too. If it is lower than the present one, the dungeon counts as "played with another version of the game".
+
+- `PriorOf` in `FineNativeBootstrap.cs` accepts today only the present version. It must also accept an older one, because the check of the receipt needs the two names it reads there.
+- `FineRecordCheck.Check` also accepts only the present version. So the check over all single records is left out for an older version. The records are neither read nor judged.
+- A dungeon without a manifest, for example a new one without its first room, has no version number. It must still be recognised by its rules, as today.
 
 The rest exists: the message, the question "Start a new dungeon?", and the old files that move into a folder of their own. The program keeps every file and deletes nothing.
 
-A higher number, a broken file, or a receipt that does not fit are still treated as today.
+A higher number, a damaged document, or a receipt that does not fit are still treated as today.
 
-**Test:** a small real dungeon, saved by the present game before the format changes, is kept as test data. The new game must offer a new dungeon and leave every byte of the old one unchanged. A damaged copy of it must not be mistaken for a healthy old one.
+**Test:** a small real dungeon, saved by the present game before the format changes, is kept as test data. The new game must offer a new dungeon and leave every byte of the old one unchanged. The same with a dungeon that has no first room yet. Damage is tested in the document and in the receipt: such a copy must not be mistaken for a healthy old one. Damage in a single record of an older dungeon is not found, and that harms nobody, because the dungeon is only put aside.
 
 ## 6. Changes while a party is inside
 
-A party plays against the monsters as they were when it came in.
+A party plays against the monsters as they were when it came in. The check for levels exists already (`MayStillMeet`) and a class uses the same one. It looks at whole floors, not at rooms:
+
+- A **living** monster is locked while a party that goes on is on its floor, or still has that floor ahead of it. It stays locked after the party has passed its room. It is free when the party has left the floor, turns back, or is gone.
+- A monster that this party has **defeated** on the floor it is on is free at once.
 
 | Action | Level (today) | Class (new) |
 | --- | --- | --- |
-| Raise the level, buy a class, or switch, while the party may still meet the monster | Refused | **Refused, by the same check** |
-| The same after the party has passed or turned back | Allowed | Allowed |
+| Raise the level, buy a class, or switch, while a party is on the floor of the living monster or still has it ahead | Refused | **Refused, by the same check** |
+| The same after the party has left that floor, turned back or is gone | Allowed | Allowed |
+| The same for a monster that the party defeated on the floor it is on | Allowed | Allowed. The monster stays defeated |
 | Move or store | Allowed. The party still fights it at its old place. The damage reaches the real monster | The same. It keeps its class |
-| Sell | Allowed. The party still fights it. No damage and no cost for the dungeon. Refund as always | The same. The refund includes 80 percent of the class payments. No achievement counts |
+| Sell | Allowed. The party still fights it. No damage and no cost for the dungeon. Refund as always | The same. The refund includes 80 percent of the class payments |
 | Hire a new monster | Allowed. Only the next party meets it | The same |
 
-**Why refuse?** The party would fight an Archer with 6 health while the panel shows a Spearman with 8. The damage of one could not be charged fairly to the other. The check is exact and exists already (`MayStillMeet`).
+**Why refuse?** The party would fight an Archer with 6 health while the panel shows a Spearman with 8. The damage of one could not be charged fairly to the other.
 
-**The panel says why.** The button is off, and the reason stands beside it: "A party inside can still meet this monster. Try again when that party has left." The same text counts for levels.
+**The panel says why.** The button is off, and the reason stands beside it: "A party is on this floor or on its way to it. Try again when it has left the floor or turned back." The same text counts for levels.
+
+**Held back mana.** Stronger monsters raise the mana that the dungeon holds back for healing. A class uses the same check and the same display for this as a level: the panel shows the mana that is left and the amount that is held back after the change, and a change that the mana cannot cover is refused with the same reason.
 
 **How long is the wait?** Measured on 2026-12-28 as the owner asked, with the real rules and 40 minutes of play per line. Every second the test asked whether one monster may be changed. "Refused" is the share of the time in which it may not. "Wait" is the average for a player who asks at a refused moment. In the busiest play a new party is sent in as soon as one may enter.
 
@@ -222,14 +256,15 @@ A party plays against the monsters as they were when it came in.
 
 Runs: `1228-203344-waiting-1` and `1228-204507-waiting-2`. In the first run the dungeon with 5 monsters was built wrongly by the test and refused, so the second run measured it.
 
+- **The long waits were measured only on floor 2.** The real game keeps the second floor closed until Architecture. Only the test opened it. On floor 1 the longest wait was 8 seconds.
 - **Near the entrance** the wait does not matter.
 - **Near the end** it is too long. The next party often comes in before the last one has passed the monster. In the busiest play a monster that is free again is free for only one second, so "try again later" is a matter of luck. A strong dungeon waits less, because it turns parties back earlier.
 - Levels have the same wait in the game today, because they use the same check.
 
-**Proposal, not built. It needs the owner's yes:**
+**Decided on 2026-12-29: for now a change is only refused, with its reason. "Change when free" is not built.** The proposal stays here for the time when the second floor opens (Architecture):
 
 1. If the change is refused, the player can press "Change when free". The panel then shows "Waiting for the party inside" and a button to cancel.
-2. While a change waits, no new party comes in. The parties inside finish their visit as always. Without this the change might never happen, as the busiest play shows.
+2. While a change waits, no new party comes in. The parties inside finish their visit as always. Without this the change might never happen, as the busiest play shows. **This stops new visitors for a moment.** The owner's decision of 2026-12-16 says "Do not suspend admissions". It was made for the save history: saving must never hold up play. It does not decide this case, but whoever builds the proposal must name it to the owner.
 3. As soon as no party can meet the monster, the change happens by itself, and visitors come again. The mana is paid at that moment. If there is not enough mana by then, nothing changes and the panel says so.
 4. Only one change waits at a time. It is not saved: after closing the game, the monster is as before and nothing was paid. So the save format needs nothing for it.
 5. Levels use the same button.
@@ -243,22 +278,23 @@ As with levels today, a class is bought directly and not as part of an open buil
 ## 7. The same fight after closing and reopening
 
 - The game saves only between rounds, never in the middle of one. That is so today.
-- So effects and waiting times are stored in rounds and not in seconds. Example: help given in round 3 is stored as "counts until round 4", the waiting time as "again from round 5".
+- So effects and waiting times are stored in rounds and not in seconds. Example: help given in round 3 is stored as "counts until round 4", the waiting time as "again from round 5". When a round closes, what is over is removed (3.1).
 - Whom the Goblins focus on is forgotten after each round. It never has to be saved.
 - Everything else follows from data already saved: who fights, class, level, health, place, order.
 - At the end of a fight, all effects and waiting times are gone.
 
-**Test:** the same fight is played twice, once without a break and once closed and reopened after every round. Both must end in exactly the same state: health, effects, waiting times, counts, latest visit, mana. The fight has a Shaman, an active effect, a running waiting time, and a friend that dies while it is helped. The same is checked with two parties inside, and for a class change before and after a reopen.
+**Test:** the same fight is played twice, once without a break and once closed and reopened after every round. Both must end in exactly the same state: health, effects, waiting times, counts, latest visit, mana. The fight has a Shaman, an active effect, a running waiting time, and a friend that dies while it is helped. Two more fights are saved and reopened after every round: one where the waiting time of the Shaman is over but it attacks, because help adds nothing, and one where the Shaman falls while its help still counts. The same is checked with two parties inside, and for a class change before and after a reopen.
 
 ## 8. How it is tested
 
 | What | How |
 | --- | --- |
 | Every class | Values at level 1 and 5 against the workbook. A real visit against each class |
-| Class change | Price, return fee, refund, share of health, defeated monsters. No gain by switching to and fro. Not enough mana. Refused while a party may meet the monster |
+| Class change | Price, return fee, refund, share of health, defeated monsters. Not enough mana. Refused while a party may meet the monster |
+| Switching to and fro | Every pair of classes, every level and every health. Rounding may change the health by 1. Expected: never more than 1 after switching there and back, and switching is never cheaper than healing the same health |
 | Shaman | Picks the right friend, attacks when help adds nothing, waiting time, end of the effect, another family, blocked line |
 | Archers | Shoot past friends, not through walls. Stop walking when they can shoot |
-| Achievements | Count at the hit. Nothing for zero damage, a deadly hit, or a sold monster. Stop at the needed number. Once only after a failed save |
+| Achievements | Count at the hit. Archer: also after it was sold, nothing for zero damage. Skeleton Warrior: only health that the real monster loses, nothing for the hit that defeats it, nothing after it was sold. Stop at the needed number. Once only after a failed save |
 | Save format | Every entry of 3.1 once damaged, once impossible, and at its largest. The size calculation of 3.3 |
 | Older dungeon | Section 5 |
 | Pictures | A picture never leaves its space, for all new ones, with the present test |
@@ -310,10 +346,17 @@ Step 3 follows on the same branch. The one full review comes at the end of pull 
 
 **Added by the owner:** the measurement of the wait (section 6), the reason in the panel (section 6), and a preview 2a in which all classes can be compared without waiting for research (section 9).
 
-**One new question is open:** the proposal "Change when free" in section 6. It is needed before preview 2a. These follow from approved rules or from the owner's request, and I only name them:
+**Decision 3, on 2026-12-29: "Change when free"? Answer: no, only refuse for now.** The proposal stays in section 6 for the time when the second floor opens (Architecture).
 
-- Class changes are refused while a party may still meet the monster, as for levels.
-- Reports and reputation are not stored yet, so step 3 brings its own small format change.
+Nothing else is open. These follow from approved rules or from the owner's request, and I only name them:
+
+- Class changes are refused while a party is on the floor of the monster or on its way to it, as for levels.
+- Reports, reputation, and level and elite status of visitors are not stored yet, so step 3 brings its own small format change.
+
+**Only noted for the design of step 3:**
+
+- A living monster keeps at least 1 health in a class change. A Boneguard with little health that becomes a Skeleton Archer would round to 0.
+- Crossbowman and Boneguard are two payments each: 12 + 24 and 15 + 25. The design of step 3 must say on which price the return fee is based.
 
 ## Approved texts that differ, and which one counts
 
@@ -324,11 +367,19 @@ Step 3 follows on the same branch. The one full review comes at the end of pull 
 | Workbook M: at least 1 damage, at most 65 percent protection. DL-GAME-040: zero damage is possible, at most 80 percent | DL-GAME-040, as in today's game |
 | M5.01: classes also in Edit Mode. Today's game: levels only as a direct purchase | Direct purchase, the same for both |
 
-## Questions for the independent check
+## The independent check and where its points stand
 
-1. Does the list of payments with one active profile really cover forms in step 4, including the forward path?
-2. Is counting in the same step as the damage enough, or is there a way to count a hit twice or lose it?
-3. Can an older dungeon be recognised wrongly, so that a damaged save of today looks like an old one?
-4. Is the size calculation right, above all for a party that keeps a copy of all monsters?
-5. Does anything in a running fight need saving that this design leaves out?
-6. Is anything here more than steps 2, 3 and 4 clearly need?
+| Point | Where |
+| --- | --- |
+| 1. Remove what is over when a round closes. "Not again in this fight" | 3.1, 7 |
+| 2. Recognise an older version from the manifest in the document | 5 |
+| 3. The check looks at whole floors. Long waits only on floor 2 | 6 |
+| 4. How many hits the help reaches | 1 |
+| 5. Level and elite status of visitors are not saved | 3.2 |
+| 6. Step 4 needs an entry for the Warlord achievement | 3.2 |
+| 7. What each achievement counts | 3.1, 8 |
+| 8. Size of the 40 placed things, limit for list entries | 3.3 |
+| 9. Switching to and fro | 8 |
+| 10. "Prevented", held back mana, difference from M5.04 | 1, 6 |
+| Noted for step 3 | 10 |
+| Optional: the copy of a party without the latest visit | 3.2, it is easy and part of part 2 |
