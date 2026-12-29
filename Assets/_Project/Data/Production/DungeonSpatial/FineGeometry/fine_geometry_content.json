@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
     "Version": 5,
-    "SourceSha256": "616ce98b8210fd19d8d34fccf263b92d8420837e23e6790e166bb62b2785a703",
+    "SourceSha256": "bd0b55f8c6fb15a7f6b1adccfbacbc8693ba913484f257950b60c81c1d3bd1bb",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -65,7 +65,103 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.goblin_archer",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.goblin_rogue",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.goblin_shaman",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.goblin_spearman",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.skeleton_archer",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.skeleton_warrior",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
             "Id": "combat.profile.monster.zombie",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.zombie_bulwark",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.zombie_ravager",
             "Kind": "Actor",
             "ProfileId": "",
             "Values": [
@@ -160,6 +256,16 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.goblin_shaman",
+            "Kind": "Manifested",
+            "ProfileId": "ordinary",
+            "Values": [
+                60,
+                12,
+                12
+            ]
+        },
+        {
             "Id": "adventurer.class.rogue",
             "Kind": "Melee",
             "ProfileId": "ordinary",
@@ -180,7 +286,57 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.goblin_rogue",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                12,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.goblin_spearman",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                12,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.skeleton_warrior",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
             "Id": "combat.profile.monster.zombie",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.zombie_bulwark",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.zombie_ravager",
             "Kind": "Melee",
             "ProfileId": "ordinary",
             "Values": [
@@ -291,6 +447,26 @@
         },
         {
             "Id": "adventurer.class.ranger",
+            "Kind": "Projectile",
+            "ProfileId": "ordinary",
+            "Values": [
+                80,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.goblin_archer",
+            "Kind": "Projectile",
+            "ProfileId": "ordinary",
+            "Values": [
+                80,
+                12,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.skeleton_archer",
             "Kind": "Projectile",
             "ProfileId": "ordinary",
             "Values": [

@@ -9,6 +9,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 {
     internal enum FineCombatStatus { Active, DefendersDefeated, PartyWiped, ProtectedRetreat, WorkExhausted }
 
+    /// <summary>How one monster chooses its target.</summary>
+    internal sealed class MonsterTactics
+    {
+        internal readonly string[] TargetClassOrder; // None: the common order of all monsters.
+        internal readonly string FocusGroup; // Monsters of one group prefer whom another of them attacked in this round. None: no group.
+        internal MonsterTactics(string[] targetClassOrder, string focusGroup)
+        {
+            TargetClassOrder = targetClassOrder; FocusGroup = focusGroup;
+        }
+    }
+
     /// <summary>Actual-level encounter at fine motion decision cuts. The floor executor advances the only clock.</summary>
     internal sealed class FineActualCombat
     {
@@ -18,10 +29,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal readonly int Level, Height;
             internal readonly long Order;
             internal readonly FineAttackProfile Attack;
+            internal readonly MonsterTactics Tactics; // Follows from the profile, so a save does not hold it.
 
-            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack)
+            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack, MonsterTactics tactics = null)
             {
-                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack;
+                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack; Tactics = tactics;
             }
         }
 
@@ -59,6 +71,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly Dictionary<string, Participant> participants;
         private readonly Dictionary<FineCell, int> obstacles;
         private HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
+        // Whom each group attacked in the open round. A save never holds an open round.
+        private HashSet<(string Group, string Target)> focused = new HashSet<(string, string)>();
         private int rounds, ineffective;
         private int? opportunityIndex;
         private bool roundProgress;
@@ -111,14 +125,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (string.IsNullOrEmpty(spec.Id) || !roster.TryGetValue(spec.Id, out var actor) ||
                     spec.Order < 0 || spec.Height <= 0 || spec.Attack.ReachQuarterFeet <= 0 ||
                     spec.Attack.SourceHeightQuarterFeet > spec.Height ||
-                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer)
+                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer || actor.Adventurer && spec.Tactics != null)
                     throw new ArgumentException("fine.combat.invalid_binding");
                 var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true);
-                var profile = (actor.Adventurer ? config.Classes : config.Monsters).Single(item => item.Id == spec.Profile);
+                // The common order stands at every kind of the older rules and is the same for all.
+                var targets = actor.Adventurer ? null : spec.Tactics?.TargetClassOrder ?? config.Monsters[0].TargetClassOrder;
                 if (motion.Health(spec.Id) > stats.MaxHealth)
                     throw new ArgumentException("fine.combat.invalid_health");
                 participants.Add(spec.Id, new Participant {
-                    Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = profile.TargetClassOrder
+                    Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = targets
                 });
             }
             if ((!allowBystanders && participants.Count != roster.Count) || participants.Count > config.MaximumParticipants)
@@ -139,6 +154,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             candidate.motion = replacement;
             candidate.retreat = null;
             candidate.observed = new HashSet<string>(observed, StringComparer.Ordinal);
+            candidate.focused = new HashSet<(string, string)>(focused);
             return candidate;
         }
 
@@ -259,6 +275,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 throw new InvalidOperationException("fine.combat.invalid_round_cut");
             if (motion.Now < due) motion.ReachDecisionTime(due);
             opportunityIndex = 0;
+            focused.Clear();
             roundProgress = false;
             roundTerminal = TerminalStatus();
         }
@@ -273,8 +290,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             opportunityIndex++;
             if (motion.Held(source.Binding.Id)) return null;
             var bodies = Bodies();
+            string group = source.Binding.Tactics?.FocusGroup;
             foreach (var target in order.Where(item => item.Defender != source.Defender)
                 .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
+                .ThenBy(item => group != null && focused.Contains((group, item.Binding.Id)) ? 0 : 1)
                 .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
             {
                 if (!source.Defender && knownTarget != null && !knownTarget(source.Binding.Id, target.Binding.Id)) continue;
@@ -285,6 +304,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
                 var action = rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats, before,
                     penalized ? corpsePercent : 100);
+                if (group != null) focused.Add((group, id));
                 motion.ApplyDamage(id, action.Damage);
                 int after = motion.Health(id);
                 roundProgress |= target.Defender && after < before;

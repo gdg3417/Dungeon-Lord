@@ -550,7 +550,7 @@
       "SourceRow": 11,
       "Id": "combat.profile.monster.goblin_archer",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         7,
         13,
@@ -601,7 +601,7 @@
       "SourceRow": 13,
       "Id": "combat.profile.monster.goblin_rogue",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         7,
         15,
@@ -652,7 +652,7 @@
       "SourceRow": 14,
       "Id": "combat.profile.monster.goblin_shaman",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         6,
         9,
@@ -703,7 +703,7 @@
       "SourceRow": 12,
       "Id": "combat.profile.monster.goblin_spearman",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         10,
         10,
@@ -907,7 +907,7 @@
       "SourceRow": 23,
       "Id": "combat.profile.monster.skeleton_archer",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         8,
         12,
@@ -958,7 +958,7 @@
       "SourceRow": 22,
       "Id": "combat.profile.monster.skeleton_warrior",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         11,
         7,
@@ -1264,7 +1264,7 @@
       "SourceRow": 27,
       "Id": "combat.profile.monster.zombie_bulwark",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         12,
         4,
@@ -1315,7 +1315,7 @@
       "SourceRow": 26,
       "Id": "combat.profile.monster.zombie_ravager",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         16,
         8,

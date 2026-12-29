@@ -338,6 +338,99 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(traces[0], Is.EqualTo(traces[1]));
         }
 
+        private const string Monster = "combat.profile.monster.";
+        private static readonly MonsterProgressionRules Progression = MonsterProgressionRules.Load();
+
+        // Reach is written twice, as tiles in the combat rules and as quarter feet for the body. Goblins shoot from three feet.
+        [Test]
+        public void EveryMonsterReachesAsFarAsItsRulesSay()
+        {
+            foreach (string id in Progression.Combat.EnabledMonsterIds)
+            {
+                var stats = Progression.Combat.Resolve(id, 1);
+                var bound = Bind("one", id, 1);
+                Assert.That(bound.Attack.ReachQuarterFeet, Is.EqualTo(stats.Adjacent ? 6 : stats.Range * 20), id);
+                Assert.That(bound.Attack.Delivery, Is.EqualTo(stats.Action == "Melee" ? FineDeliveryKind.Melee :
+                    stats.Action == "Ranged" ? FineDeliveryKind.Projectile : FineDeliveryKind.Manifested), id);
+                bool goblin = bound.Tactics.FocusGroup != null;
+                Assert.That((bound.Height, bound.Attack.SourceHeightQuarterFeet), Is.EqualTo(goblin ? (14, 12) : (24, 18)), id);
+            }
+        }
+
+        // Whom a monster attacks when it can reach all five: the first of its order, then the next one when that one is gone.
+        [TestCase("goblin_rogue", "mage cleric ranger rogue warrior")]
+        [TestCase("goblin_archer", "mage ranger cleric rogue warrior")]
+        [TestCase("skeleton_archer", "mage ranger cleric rogue warrior")]
+        [TestCase("goblin_spearman", "warrior rogue ranger cleric mage")]
+        [TestCase("goblin_shaman", "warrior rogue ranger cleric mage")]
+        [TestCase("skeleton_warrior", "warrior rogue ranger cleric mage")]
+        [TestCase("zombie_ravager", "warrior rogue ranger cleric mage")]
+        [TestCase("zombie_bulwark", "warrior rogue ranger cleric mage")]
+        public void EveryClassChoosesItsOwnTargets(string name, string order)
+        {
+            var left = order.Split(' ');
+            while (left.Length > 0)
+            {
+                var visitors = left.OrderBy(id => id, StringComparer.Ordinal).Select((id, i) => (Id: id, Profile: "adventurer.class." + id, X: 10, Y: i)).ToArray();
+                // Everyone stands in reach of this test's longer arm, and nobody can strike back.
+                var encounter = Small(visitors.Append(("monster", Monster + name, 2, 2)).ToArray(), actor =>
+                    new FineActualCombat.Binding(actor.Id, actor.Profile, 1, actor.Height, 0, actor.Id == "monster" ?
+                        new FineAttackProfile(FineDeliveryKind.Projectile, 80, 12, 12) : new FineAttackProfile(FineDeliveryKind.Melee, 6, 12, 12), actor.Tactics));
+                Assert.That(Round(encounter).Single().Target, Is.EqualTo(left[0]));
+                left = left.Skip(1).ToArray();
+            }
+        }
+
+        // The Goblin Rogue strikes "b", the only one beside it. Another Goblin helps with "b", others take the first one as always.
+        // A better class still comes first.
+        [TestCase("goblin_archer", "warrior", "b")]
+        [TestCase("skeleton_archer", "warrior", "a")]
+        [TestCase("goblin_archer", "mage", "a")]
+        public void GoblinsShareATargetOfTheSameClassWithinARound(string archer, string first, string expected)
+        {
+            var encounter = Small(new[] { ("a", "adventurer.class." + first, 10, 0), ("b", "adventurer.class.warrior", 10, 3),
+                ("rogue", Monster + "goblin_rogue", 9, 3), ("shooter", Monster + archer, 2, 1) }, weak: "rogue");
+            var hits = Round(encounter);
+            Assert.That(hits.Single(hit => hit.Source == "rogue").Target, Is.EqualTo("b"));
+            Assert.That(hits.Single(hit => hit.Source == "shooter").Target, Is.EqualTo(expected));
+            // "b" has defeated the weak Rogue. The next round starts without a shared target.
+            Assert.That(hits.Single(hit => hit.Target == "rogue").After, Is.Zero);
+            Assert.That(Round(encounter).Single(hit => hit.Source == "shooter").Target, Is.EqualTo("a"));
+        }
+
+        [TestCase("goblin_archer")]
+        [TestCase("skeleton_archer")]
+        public void ArchersShootPastFriendsAndNotThroughWalls(string archer)
+        {
+            var actors = new[] { ("a", "adventurer.class.warrior", 12, 1), ("friend", Monster + "zombie_bulwark", 6, 1), ("shooter", Monster + archer, 2, 1) };
+            Assert.That(Round(Small(actors)).Single().Target, Is.EqualTo("a"));
+            Assert.That(Small(actors, wall: 8).Begin(), Is.False);
+        }
+
+        private static FineActualCombat.Hit[] Round(FineActualCombat encounter)
+        {
+            if (encounter.NextRoundAt == null) Assert.That(encounter.Begin(), Is.True);
+            return encounter.ActAt(encounter.NextRoundAt.Value);
+        }
+
+        // Bodies of one foot, so that many stand in reach without hiding each other. All values are those of the game.
+        private static FineActualCombat Small((string Id, string Profile, int X, int Y)[] actors, Func<FineActualCombat.Binding, FineActualCombat.Binding> change = null,
+            string weak = null, int? wall = null)
+        {
+            var rules = Progression.Combat;
+            var floor = Floor(false);
+            var mask = new FineMask(new[] { new FineCell(0, 0) });
+            var motion = Motion(floor, actors.Select(actor => new FineMotion.ActorDefinition(actor.Id, new FineCell(actor.X, actor.Y), mask, 5,
+                actor.Id == weak ? 1 : rules.Resolve(actor.Profile, 1).MaxHealth, adventurer: !rules.IsEnabledMonster(actor.Profile),
+                station: rules.IsEnabledMonster(actor.Profile) ? "room" : null)).ToArray());
+            var obstacles = wall.HasValue ? Enumerable.Range(0, 5).ToDictionary(y => new FineCell(wall.Value, y), _ => 24) : null;
+            var encounter = new RunSimulationService(PhaseSixA4Tests.Eligible().Configuration).OpenFineCombat(floor, motion,
+                new FineWithdrawal(floor, motion, Policy()), rules, "room",
+                actors.Select(actor => Bind(actor.Id, actor.Profile, 1)).Select(change ?? (binding => binding)).ToArray(),
+                checked(Timing[2] * Timing[6]), Timing[5], obstacles);
+            foreach (var actor in actors.Where(actor => rules.IsEnabledMonster(actor.Profile))) encounter.ObserveDefender(actor.Id);
+            return encounter;
+        }
 
         private static readonly byte[] Csv = File.ReadAllBytes(FineGeometryAuthoring.InputPath);
         private static readonly byte[] Export = File.ReadAllBytes(FineGeometryAuthoring.OutputPath);
@@ -348,7 +441,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
 
         private static FineActualCombat.Binding Bind(string actor, string profile, int level) =>
             new FineActualCombat.Binding(actor, profile, level, Rows.Single(row => row.Id == profile && row.Kind == "Actor").Values[3],
-                0, FineGeometryAuthoring.ReadVerifiedAttack(Csv, Export, profile, "ordinary"));
+                0, FineGeometryAuthoring.ReadVerifiedAttack(Csv, Export, profile, "ordinary"), Progression.Tactics(profile));
 
         private static FineFloorGeometry Floor(bool entrance)
         {

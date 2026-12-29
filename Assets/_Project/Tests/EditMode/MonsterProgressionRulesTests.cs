@@ -30,13 +30,48 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("{\"FormatVersion\":1,\"MaximumLevel\":6,\"ProgressionMana\":[2,3,4,5],\"AcquisitionRefundNumerator\":1,\"AcquisitionRefundDenominator\":1,\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5}")]
-        [TestCase("{\"FormatVersion\":1,\"MaximumLevel\":5,\"ProgressionMana\":[2,3,4,-6],\"AcquisitionRefundNumerator\":1,\"AcquisitionRefundDenominator\":1,\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5}")]
-        [TestCase("{\"FormatVersion\":1,\"MaximumLevel\":5,\"ProgressionMana\":[2,3,4,5],\"AcquisitionRefundNumerator\":1,\"AcquisitionRefundDenominator\":1,\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1}")]
-        public void RejectsMalformedPolicyValues(string json)
+        [TestCase("\"FormatVersion\":2", "\"FormatVersion\":1")]
+        [TestCase("\"MaximumLevel\":5", "\"MaximumLevel\":6")]
+        [TestCase("[2,3,4,5]", "[2,3,4,-6]")]
+        [TestCase("\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5", "\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1")]
+        // A class twice, one that may not fight yet, a kind that cannot be bought, and a kind listed as its own class.
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.goblin_rogue\"")]
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.boneguard\"")]
+        [TestCase("\"Kind\":\"combat.profile.monster.zombie\"", "\"Kind\":\"combat.profile.monster.goblin_rogue\"")]
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"placement.option.monster.goblin\"")]
+        // Somebody twice in the order, nobody at all, and a wrong or double kind that shares its targets.
+        [TestCase("[\"adventurer.class.mage\",\"adventurer.class.ranger\"", "[\"adventurer.class.mage\",\"adventurer.class.mage\"")]
+        [TestCase("[\"adventurer.class.mage\",\"adventurer.class.ranger\",\"adventurer.class.cleric\",\"adventurer.class.rogue\",\"adventurer.class.warrior\"]", "[]")]
+        [TestCase("\"SharedFocusKinds\":[\"placement.option.monster.goblin\"]", "\"SharedFocusKinds\":[\"combat.profile.monster.goblin_rogue\"]")]
+        [TestCase("\"SharedFocusKinds\":[", "\"SharedFocusKinds\":[\"placement.option.monster.goblin\",")]
+        public void RejectsMalformedPolicyValues(string from, string to)
         {
-            Assert.Throws<ArgumentException>(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(json),
-                DungeonBuilder.M0.Gameplay.RunSimulation.ActualLevelCombatRules.Load()));
+            string authored = UnityEngine.Resources.Load<UnityEngine.TextAsset>("monster_progression").text;
+            int at = authored.IndexOf(from, StringComparison.Ordinal);
+            Assert.That(at, Is.GreaterThanOrEqualTo(0), from);
+            string changed = authored.Substring(0, at) + to + authored.Substring(at + from.Length);
+            var combat = ActualLevelCombatRules.Load();
+            Assert.DoesNotThrow(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(authored), combat));
+            Assert.Throws<ArgumentException>(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(changed), combat));
+        }
+
+        // A class fights, but it is never bought or recruited on its own.
+        [Test]
+        public void ClassesBelongToAKindAndCannotBeRecruited()
+        {
+            var rules = MonsterProgressionRules.Load();
+            var kinds = new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId };
+            CollectionAssert.AreEquivalent(kinds, rules.Combat.EnabledMonsterIds.Where(rules.IsKind));
+            CollectionAssert.AreEqual(new[] { 4, 2, 2 }, kinds.Select(kind => rules.ClassesOf(kind).Count()));
+            foreach (string profile in kinds.SelectMany(rules.ClassesOf))
+            {
+                Assert.That(rules.IsKind(profile), Is.False, profile);
+                Assert.That(rules.TryGetStats(profile, 1, out _), Is.True, profile);
+                Assert.Throws<ArgumentException>(() => rules.Recruit("monster-1", profile, 1, 10d), profile);
+            }
+            Assert.That(rules.Tactics("adventurer.class.mage"), Is.Null);
+            Assert.That(rules.Tactics(MvpDungeonPlacementIds.SkeletonOptionId).FocusGroup, Is.Null);
+            Assert.That(rules.Tactics("combat.profile.monster.goblin_shaman").FocusGroup, Is.EqualTo(MvpDungeonPlacementIds.GoblinOptionId));
         }
 
         [Test]

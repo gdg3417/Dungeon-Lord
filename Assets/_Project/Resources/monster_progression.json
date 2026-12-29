@@ -1,1 +1,12 @@
-{"FormatVersion":1,"MaximumLevel":5,"ProgressionMana":[2,3,4,5],"AcquisitionRefundNumerator":1,"AcquisitionRefundDenominator":1,"RetirementRefundNumerator":4,"RetirementRefundDenominator":5}
+{"FormatVersion":2,"MaximumLevel":5,"ProgressionMana":[2,3,4,5],"AcquisitionRefundNumerator":1,"AcquisitionRefundDenominator":1,"RetirementRefundNumerator":4,"RetirementRefundDenominator":5,
+  "Classes":[
+    {"Id":"combat.profile.monster.goblin_archer","Kind":"placement.option.monster.goblin","TargetClassOrder":["adventurer.class.mage","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.goblin_spearman","Kind":"placement.option.monster.goblin","TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.goblin_rogue","Kind":"placement.option.monster.goblin","TargetClassOrder":["adventurer.class.mage","adventurer.class.cleric","adventurer.class.ranger","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.goblin_shaman","Kind":"placement.option.monster.goblin","TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.skeleton_warrior","Kind":"placement.option.monster.skeleton","TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.skeleton_archer","Kind":"placement.option.monster.skeleton","TargetClassOrder":["adventurer.class.mage","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.zombie_ravager","Kind":"combat.profile.monster.zombie","TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.zombie_bulwark","Kind":"combat.profile.monster.zombie","TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]}
+  ],
+  "SharedFocusKinds":["placement.option.monster.goblin"]}

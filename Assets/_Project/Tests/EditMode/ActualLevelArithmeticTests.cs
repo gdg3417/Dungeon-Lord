@@ -88,6 +88,35 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.Death(3, true), Is.EqualTo(37.5m)); // level * 5 * elite 2.5
         }
 
+        // The eight classes of step 2, read off the workbook's Curves sheet. Attack, initiative and defenses in tenths.
+        [TestCase("goblin_archer", 1, 6, 31, 350, 7, 6, "Piercing", 4)] [TestCase("goblin_archer", 5, 9, 46, 412, 12, 10, "Piercing", 4)]
+        [TestCase("goblin_spearman", 1, 8, 31, 340, 9, 6, "Piercing", 1)] [TestCase("goblin_spearman", 5, 11, 45, 380, 16, 9, "Piercing", 1)]
+        [TestCase("goblin_rogue", 1, 6, 31, 480, 7, 7, "Piercing", 1)] [TestCase("goblin_rogue", 5, 9, 48, 550, 13, 12, "Piercing", 1)]
+        [TestCase("goblin_shaman", 1, 6, 21, 320, 6, 11, "Arcane", 3)] [TestCase("goblin_shaman", 5, 9, 36, 350, 10, 17, "Arcane", 3)]
+        [TestCase("skeleton_warrior", 1, 14, 21, 230, 18, 7, "Slashing", 1)] [TestCase("skeleton_warrior", 5, 18, 33, 256, 23, 10, "Slashing", 1)]
+        [TestCase("skeleton_archer", 1, 8, 31, 300, 9, 7, "Piercing", 4)] [TestCase("skeleton_archer", 5, 11, 46, 362, 14, 11, "Piercing", 4)]
+        [TestCase("zombie_ravager", 1, 14, 51, 220, 10, 5, "Slashing", 1)] [TestCase("zombie_ravager", 5, 18, 71, 252, 16, 8, "Slashing", 1)]
+        [TestCase("zombie_bulwark", 1, 22, 21, 120, 22, 6, "Bludgeoning", 1)] [TestCase("zombie_bulwark", 5, 28, 33, 134, 28, 9, "Bludgeoning", 1)]
+        public void EveryClassHasTheValuesOfTheWorkbook(string name, int level, int health, int attack, int initiative,
+            int physical, int magical, string subtype, int range)
+        {
+            var stats = rules.Resolve("combat.profile.monster." + name, level, requireEnabled: true);
+            Assert.That((stats.MaxHealth, stats.Attack, stats.Initiative, stats.PhysicalDefense, stats.MagicalDefense, stats.Subtype, stats.Range),
+                Is.EqualTo((health, attack, initiative, physical, magical, subtype, range)));
+        }
+
+        // Badly hurt, both Zombie classes take less damage. 35 percent of 22 is 7.7, and 30 percent of 14 is 4.2.
+        [TestCase("zombie_bulwark", 7, .15)]
+        [TestCase("zombie_ravager", 4, .1)]
+        public void ResilienceOfTheZombieClassesStartsExactlyAtItsThreshold(string name, int wounded, double less)
+        {
+            string id = "combat.profile.monster." + name;
+            var stats = rules.Resolve(id, 1);
+            var mage = rules.Resolve(Mage, 1);
+            Assert.That(rules.ResolveAttack(mage, id, stats, wounded).AppliedReduction -
+                rules.ResolveAttack(mage, id, stats, wounded + 1).AppliedReduction, Is.EqualTo((decimal)less));
+        }
+
         [Test]
         public void InvalidAndDisabledSourcesAreRejectedByPinnedRules()
         {

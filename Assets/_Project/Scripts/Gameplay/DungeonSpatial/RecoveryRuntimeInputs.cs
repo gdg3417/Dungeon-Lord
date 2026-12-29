@@ -57,7 +57,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             Passive = passive.Value; Economy = economy;
             Monsters = MonsterRecoveryRules.CaptureBound(config, Identity.GetInput(3), progressionRules, retainedRevival);
-            if (actualRules != null && actualRules.EnabledMonsterIds.Any(option =>
+            if (actualRules != null && actualRules.EnabledMonsterIds.Where(progressionRules.IsKind).Any(option =>
                 !progressionRules.TryGetStats(option, Monsters.InitialLevel, out var stats) || stats.MaxHealth != Monsters.MaximumHealth(option)))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             OneFloor = LivingDungeonForegroundConfig.Parse(Identity.GetInput(6));

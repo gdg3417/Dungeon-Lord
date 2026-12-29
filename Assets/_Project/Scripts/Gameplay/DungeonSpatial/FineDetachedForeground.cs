@@ -1505,7 +1505,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Defender CompileDefender(RoomContentAssignment assignment)
                 {
                     var address = byAssignment[assignment.AssignmentId];
-                    if (address.Segment.HasValue || !inputs.Progression.Combat.IsEnabledMonster(assignment.OptionId))
+                    if (address.Segment.HasValue || !inputs.Progression.IsKind(assignment.OptionId))
                         throw new ArgumentException("fine.foreground.invalid_station");
                     var actor = rows.Single(r => r.Id == assignment.OptionId && r.Kind == "Actor").Values;
                     var shape = rows.Single(r => r.Id == assignment.OptionId && r.Kind == "Monster").Values;
@@ -2896,7 +2896,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (expedition.Combat.NextRoundAt == null) expedition.Combat.Begin();
 
             FineActualCombat.Binding Bind(string id, string profile, int level, long order) =>
-                new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile));
+                new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile),
+                    inputs.Progression.Tactics(profile));
         }
 
         private void ApplyCombat(State state, Expedition expedition, long due)

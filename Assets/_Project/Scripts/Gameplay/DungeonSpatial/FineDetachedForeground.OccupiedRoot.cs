@@ -792,7 +792,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     int level = reader.ReadInt32();
                     long order = reader.ReadInt64();
                     bool defender = RunCheckpointCodec.Flag(reader);
-                    bindings[i] = new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile));
+                    bindings[i] = new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile),
+                        inputs.Progression.Tactics(profile));
                     // Only the participant side is consumed for a body no longer present.
                     if (!roster.TryAdd(id, bodies.TryGetValue(id, out var body) ? body : SideOnly(id, !defender)))
                         throw new InvalidDataException(RootInvalid);

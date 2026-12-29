@@ -13,14 +13,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
         internal const int MaximumSupportedLevel = 20;
-        private const string AuthoredRulesSha256 = "87177c55de2cb625252485fa0572739d565d83faff9b59cf63b3ca1191a21178";
+        private const string AuthoredRulesSha256 = "ee5a52ddc8584c2ea071b7e058f65ce02a43fbc32b3fa05a4a66c2072f7e4734";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
         private static readonly string[] Subtypes = { "Slashing", "Piercing", "Bludgeoning", "Arcane", "Fire", "Ice",
             "Water", "Earth", "Lightning", "Radiant", "Necrotic" };
-        private static readonly string[] Enabled = { "adventurer.class.cleric", "adventurer.class.mage",
-            "adventurer.class.ranger", "adventurer.class.rogue", "adventurer.class.warrior",
-            "combat.profile.monster.zombie", "placement.option.monster.goblin", "placement.option.monster.skeleton" };
+        // What an enabled profile can do. The help of the Shaman is not played yet: it only attacks.
+        private static readonly string[] Abilities = { "Basic attack", "Shaman Support" };
 
         [Serializable] private sealed class Data
         {
@@ -50,6 +49,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal byte[] Source => (byte[])source.Clone();
         internal int WithdrawalRounds => data.WithdrawalRounds;
         internal IEnumerable<string> ProfileIds => data.Profiles.Select(p => p.Id);
+        internal IEnumerable<string> AdventurerIds => data.Profiles.Where(p => !p.Monster).Select(p => p.Id);
+        // Every monster that may fight: the kinds that can be bought, and their classes (MonsterProgressionRules knows which is which).
         internal IEnumerable<string> EnabledMonsterIds => data.Profiles.Where(p => p.Monster && p.Enabled).Select(p => p.Id);
         internal bool IsEnabledMonster(string id) => id != null && profiles.TryGetValue(id, out var profile) &&
             profile.Monster && profile.Enabled;
@@ -76,7 +77,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 !data.Profiles.Select(p => p.SourceRow).OrderBy(row => row).SequenceEqual(Enumerable.Range(5, 28)) ||
                 !data.Profiles.Select(p => p.Id).SequenceEqual(data.Profiles.Select(p => p.Id).Distinct(StringComparer.Ordinal)
                     .OrderBy(id => id, StringComparer.Ordinal)) ||
-                !data.Profiles.Where(p => p.Enabled).Select(p => p.Id).SequenceEqual(Enabled) ||
+                data.Profiles.Any(p => !p.Monster && !p.Enabled) ||
                 data.ActionCoefficients?.Length != 5 || data.ActionCoefficients.Any(c => Number(c, 0, 1) == 0) ||
                 data.WithdrawalRounds <= 0 || Number(data.DeathPerLevel, 0, 100) <= 0 ||
                 Number(data.EliteFactor, 1, 10) < 1 || Number(data.MonsterFactor, 0, 1) <= 0 ||
@@ -98,7 +99,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     (p.Category != "Physical" && p.Category != "Magical") ||
                     (p.Category == "Magical") != (Array.IndexOf(Subtypes, p.Subtype) >= 3) ||
                     (p.Positioning != "LineOfSight" && (p.Positioning != "Adjacent" || p.Range != 1)) ||
-                    string.IsNullOrWhiteSpace(p.Ability) || p.Enabled && p.Ability != "Basic attack")
+                    string.IsNullOrWhiteSpace(p.Ability) || p.Enabled && !Abilities.Contains(p.Ability))
                     throw new ArgumentException(Invalid);
                 foreach (var reduction in p.SubtypeReductions) Number(reduction, -1, 1);
                 Number(p.WoundedThreshold, 0, 1);

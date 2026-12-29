@@ -12,7 +12,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string LevelCap = "combat.monsterology.level_cap";
         internal const string RevivalRounding = "combat.monsterology.revival_rounding";
         private readonly Policy policy;
+        private const int MaximumBytes = 8192;
         private readonly ActualLevelCombatRules combat;
+        private readonly System.Collections.Generic.Dictionary<string, ClassRow> classes;
         internal int MaximumLevel => policy.MaximumLevel;
         internal ActualLevelCombatRules Combat => combat;
 
@@ -22,6 +24,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int[] ProgressionMana;
             public int AcquisitionRefundNumerator, AcquisitionRefundDenominator;
             public int RetirementRefundNumerator, RetirementRefundDenominator;
+            public ClassRow[] Classes;
+            public string[] SharedFocusKinds;
+        }
+
+        [Serializable] private sealed class ClassRow
+        {
+            public string Id, Kind;
+            public string[] TargetClassOrder;
         }
 
         internal static MonsterProgressionRules Load()
@@ -32,20 +42,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal MonsterProgressionRules(byte[] exactPolicy, ActualLevelCombatRules combat)
         {
-            if (exactPolicy == null || combat == null || exactPolicy.Length == 0 || exactPolicy.Length > 4096)
+            if (exactPolicy == null || combat == null || exactPolicy.Length == 0 || exactPolicy.Length > MaximumBytes)
                 throw new ArgumentException(Invalid);
-            var limits = new SpatialSerializedInputLimits(4096, 32, 16, 2048, 8);
+            var limits = new SpatialSerializedInputLimits(MaximumBytes, 256, 128, 4096, 8);
             var issues = new SpatialIssueCollector(8);
             if (!ContractJson.TryParse(exactPolicy, limits, issues, out var node, true) ||
-                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator" }, issues))
+                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "Classes", "SharedFocusKinds" }, issues))
                 throw new ArgumentException(Invalid);
             if (!ContractJson.Int(node.Fields[0].Value, out _) || !ContractJson.Int(node.Fields[1].Value, out _) ||
                 node.Fields[2].Value.Kind != ContractJsonKind.Array || node.Fields[2].Value.Items.Any(item => !ContractJson.Int(item, out _)) ||
                 !ContractJson.Int(node.Fields[3].Value, out _) || !ContractJson.Int(node.Fields[4].Value, out _) ||
-                !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _))
+                !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _) ||
+                node.Fields[7].Value.Kind != ContractJsonKind.Array || node.Fields[7].Value.Items.Any(row =>
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "TargetClassOrder" }, issues) ||
+                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
+                    !Texts(row.Fields[2].Value)) || !Texts(node.Fields[8].Value))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 1 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 2 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
@@ -53,7 +67,35 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ValidFraction(policy.RetirementRefundNumerator, policy.RetirementRefundDenominator))
                 throw new ArgumentException(Invalid);
             this.combat = combat;
+            // A class belongs to a kind that can be bought, and says whom it attacks first. Each adventurer class stands there once.
+            var adventurers = combat.AdventurerIds.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            if (policy.Classes.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Classes.Length)
+                throw new ArgumentException(Invalid);
+            classes = policy.Classes.ToDictionary(row => row.Id, StringComparer.Ordinal);
+            if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) ||
+                    !row.TargetClassOrder.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(adventurers)) ||
+                policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
+                policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
+                throw new ArgumentException(Invalid);
         }
+
+        // A kind can be bought and placed. A class is what a monster of a kind can become, and is never bought on its own.
+        internal bool IsKind(string option) => combat.IsEnabledMonster(option) && !classes.ContainsKey(option);
+
+        internal System.Collections.Generic.IEnumerable<string> ClassesOf(string kind) =>
+            policy.Classes.Where(row => row.Kind == kind).Select(row => row.Id);
+
+        // How a monster chooses its target. A kind without a class keeps the common order of all monsters.
+        internal MonsterTactics Tactics(string profile)
+        {
+            classes.TryGetValue(profile, out var row);
+            string kind = row?.Kind ?? profile;
+            return IsKind(kind) ? new MonsterTactics(row?.TargetClassOrder,
+                policy.SharedFocusKinds.Contains(kind, StringComparer.Ordinal) ? kind : null) : null;
+        }
+
+        private static bool Texts(ContractJsonNode node) => node.Kind == ContractJsonKind.Array &&
+            node.Items.All(item => ContractJson.String(item, out _));
 
         internal bool TryGetStats(string option, int level, out ActualCombatStats stats)
         {
@@ -72,7 +114,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal MonsterContinuityRecord Recruit(string id, string option, int level, double actualBasePayment)
         {
-            if (string.IsNullOrWhiteSpace(id) || !TryGetStats(option, level, out var stats) ||
+            if (string.IsNullOrWhiteSpace(id) || !IsKind(option) || !TryGetStats(option, level, out var stats) ||
                 !MonsterInvestment.TryAmount(actualBasePayment, out _)) throw new ArgumentException(Invalid);
             return new MonsterContinuityRecord(id, level, stats.MaxHealth, false,
                 new MonsterInvestment(actualBasePayment, 1, MarginalPayments(1, level)));

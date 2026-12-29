@@ -146,7 +146,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var floor = candidate.Floors.Single(value => value.FloorInstanceId == intent.FloorInstanceId);
                 if (!pricing.TryPrice(purchase.CategoryId, purchase.OptionId, out double paid) ||
                     purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId &&
-                    !inputs.Progression.Combat.IsEnabledMonster(purchase.OptionId))
+                    !inputs.Progression.IsKind(purchase.OptionId))
                     throw new InvalidDataException(Invalid);
                 if (inputs.ResearchProjects.Missing(purchase.OptionId, runtime.completedResearch) != null)
                     throw new InvalidDataException(ResearchNeededReason);
