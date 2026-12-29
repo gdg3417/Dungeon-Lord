@@ -295,7 +295,7 @@
       "SourceRow": 24,
       "Id": "combat.profile.monster.boneguard",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         13,
         7,
@@ -448,7 +448,7 @@
       "SourceRow": 15,
       "Id": "combat.profile.monster.crossbowman",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         9,
         15,

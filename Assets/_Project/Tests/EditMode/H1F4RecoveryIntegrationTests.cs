@@ -1813,7 +1813,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             string reference = release + "." + SpatialContractSha256.Compute(blueprint);
             string row = ",{\"projectId\":\"" + TestBlueprintId + "\",\"slotId\":\"" + ResearchProjectCatalog.BlueprintSlotId +
                 "\",\"timingRuleReference\":\"" + reference +
-                "\",\"requiresCompletedRun\":true,\"prerequisiteProjectId\":\"\",\"corridorTrapCapacityTier\":0," +
+                "\",\"requiresCompletedRun\":true,\"prerequisiteProjectId\":\"\",\"corridorTrapCapacityTier\":0,\"monsterLevelLimit\":0,\"monsterLevelStep\":0," +
                 "\"requiredFamily\":\"\",\"unlocksOptionId\":\"\"," +
                 "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\"}";
             string catalog = File.ReadAllText("Assets/_Project/Resources/research_projects.json");

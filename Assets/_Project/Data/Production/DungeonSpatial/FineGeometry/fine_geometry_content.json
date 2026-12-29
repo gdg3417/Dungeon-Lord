@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
     "Version": 5,
-    "SourceSha256": "bd0b55f8c6fb15a7f6b1adccfbacbc8693ba913484f257950b60c81c1d3bd1bb",
+    "SourceSha256": "0ab283225c9f0993de749ac4931291c646f9aee06f86b1a3012d6ffe87e589e2",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -62,6 +62,30 @@
                 5,
                 24,
                 18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.boneguard",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.crossbowman",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                14,
+                12
             ]
         },
         {
@@ -286,6 +310,16 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.boneguard",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
             "Id": "combat.profile.monster.goblin_rogue",
             "Kind": "Melee",
             "ProfileId": "ordinary",
@@ -452,6 +486,16 @@
             "Values": [
                 80,
                 18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.crossbowman",
+            "Kind": "Projectile",
+            "ProfileId": "ordinary",
+            "Values": [
+                80,
+                12,
                 12
             ]
         },

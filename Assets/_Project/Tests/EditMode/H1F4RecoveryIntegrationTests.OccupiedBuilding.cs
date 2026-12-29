@@ -51,10 +51,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var terms = bench.Inputs.Monsters.Progression;
             var buy = Roster(bench, bench.First);
             buy.Purchases = new[] { Purchase(room, MonsterCategory, Skeleton, 7, 8), Purchase(room, LootCategory, Cache, 16, 16) };
-            buy.PurchaseLevels = new[] { terms.MaximumLevel, 0 };
+            buy.PurchaseLevels = new[] { FirstLevelLimit, 0 };
             Change(bench, buy);
             string monster = At(bench, bench.First, 7, 8);
-            Assert.That(terms.TryGetStats(Skeleton, terms.MaximumLevel, out var stats), Is.True);
+            Assert.That(terms.TryGetStats(Skeleton, FirstLevelLimit, out var stats), Is.True);
             Assert.That(MonsterOf(bench, monster).Health, Is.EqualTo(stats.MaxHealth));
             Assert.That(bench.Admit(), Is.True);
             int run = RunOf(OnlyParty(bench));
@@ -69,7 +69,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             if (what == "moved") Change(bench, Shift(bench, bench.First, monster, 0, 12));
             else if (what == "stored") Change(bench, Store(bench, bench.First, monster));
-            else if (what == "retired") Change(bench, GiveUp(bench, bench.First, monster, Skeleton, terms.MaximumLevel));
+            else if (what == "retired") Change(bench, GiveUp(bench, bench.First, monster, Skeleton, FirstLevelLimit));
             else if (what == "other floor") Change(bench, Bring(bench, bench.First, bench.Second, monster, bench.Second + ".room.player.0000", 12, 12));
             else if (what == "healed" || what == "nearly dead")
             {

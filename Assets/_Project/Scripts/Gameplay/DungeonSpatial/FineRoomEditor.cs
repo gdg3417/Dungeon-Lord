@@ -85,13 +85,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return true;
         }
 
-        /// <summary>One more level for a monster that the player owns.</summary>
+        /// <summary>One or more levels for a monster that the player owns.</summary>
         internal static Affordability AffordUpgrade(MonsterRecoveryRules rules, DetachedCanonicalSpatialSaveState spatial,
-            MonsterContinuityRecord monster, double total, long held)
+            MonsterContinuityRecord monster, double total, long held, int levels = 1)
         {
             string profile = monster.ProfileOf(MonsterContinuity.Owned(spatial).Single(item => item.Id == monster.AssignmentId).Option);
-            return new Affordability(rules.Progression.ProgressionMana(monster.Level, monster.Level + 1),
-                AddedReserve(rules, spatial, monster, profile, profile, monster.Level + 1), total, held);
+            return new Affordability(rules.Progression.ProgressionMana(monster.Level, monster.Level + levels),
+                AddedReserve(rules, spatial, monster, profile, profile, monster.Level + levels), total, held);
         }
 
         /// <summary>A class for a monster that the player owns: its price, or the fee for one that was paid before.</summary>
@@ -99,8 +99,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             MonsterContinuityRecord monster, string profile, double total, long held)
         {
             string now = monster.ProfileOf(MonsterContinuity.Owned(spatial).Single(item => item.Id == monster.AssignmentId).Option);
-            return new Affordability(MonsterProgressionRules.IsPaid(monster, profile) ? rules.Progression.ReturnMana(profile) :
-                rules.Progression.ClassMana(profile), AddedReserve(rules, spatial, monster, now, profile, monster.Level), total, held);
+            return new Affordability(rules.Progression.ChangeMana(monster, profile), AddedReserve(rules, spatial, monster, now, profile, monster.Level), total, held);
         }
 
         // Only monsters on an open floor need mana to be held back.
@@ -108,8 +107,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             string from, string to, int level) => spatial.Floors.Any(floor => floor.ActivationState == FloorActivationState.Active &&
                 floor.RoomContents.Assignments.Any(item => item.AssignmentId == monster.AssignmentId))
             ? MonsterContinuity.RequiredReserve(to, rules, level) - MonsterContinuity.RequiredReserve(from, rules, monster.Level) : 0;
-        internal Affordability AffordUpgrade(string assignment) =>
-            AffordUpgrade(context.MonsterRecovery, Spatial, Continuity(assignment), ManaAfterDraft, HeldBack);
+        internal Affordability AffordUpgrade(string assignment, int levels = 1) =>
+            AffordUpgrade(context.MonsterRecovery, Spatial, Continuity(assignment), ManaAfterDraft, HeldBack, levels);
         /// <summary>The level of a monster as the draft leaves it, or zero.</summary>
         internal int Level(string assignment) => Continuity(assignment)?.Level ?? 0;
         /// <summary>The class of a monster, or null when it has none.</summary>
@@ -126,7 +125,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var traps = live.Latest.Runtime.trapApparatus;
             return owned ? traps?.Contains(assignment) == true ? traps.RefundBasis(assignment) : 0 : placed?.PaidMana ?? 0;
         }
-        internal int MaximumLevel => context.MonsterRecovery.Progression.MaximumLevel;
+        /// <summary>The highest level that research has opened.</summary>
+        internal int MaximumLevel => context.RecoveryInputs.ResearchProjects.MonsterLevelLimit(live.Latest.Runtime.completedResearch);
+        /// <summary>How many levels can be bought at once: one, and what research has opened.</summary>
+        internal int[] LevelSteps => context.RecoveryInputs.ResearchProjects.MonsterLevelSteps(live.Latest.Runtime.completedResearch).Prepend(1).ToArray();
         /// <summary>What comes back for the change that is tried out.</summary>
         internal double ProposalRefund { get; private set; }
 
@@ -171,7 +173,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return Afford(Proposal.FloorInstanceId, purchase.CategoryId, purchase.OptionId, price,
                     replaced: roster?.Retirements.FirstOrDefault()?.AssignmentId ?? custody?.Returns.FirstOrDefault(),
                     level: level);
-            if (roster?.Advances.Length > 0) return AffordUpgrade(roster.Advances[0].AssignmentId);
+            if (roster?.Advances.Length > 0) return AffordUpgrade(roster.Advances[0].AssignmentId, roster.Advances[0].TargetLevel - roster.Advances[0].Level);
             if (roster?.Transfers.Length > 0)
             {
                 string moved = roster.Transfers[0].AssignmentId;

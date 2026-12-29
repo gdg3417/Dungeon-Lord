@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // commit and restore all refuse with this one localized reason.
         internal const string BlockedReason = "fine.placement.blocked", LootUnreachableReason = "fine.placement.loot_unreachable";
         internal const string WayClosedReason = "fine.placement.way_closed", RoomClosedReason = "fine.placement.room_closed",
-            ResearchNeededReason = "fine.placement.research_needed";
+            ResearchNeededReason = "fine.placement.research_needed", LevelResearchNeededReason = "fine.placement.level_research_needed";
         internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
@@ -169,12 +169,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 placements.Add(assignmentId, new Placement(assignmentId, intent.FloorInstanceId, purchase.Location, paid));
                 if (roster?.PurchaseLevels.Length > 0 && roster.PurchaseLevels[index] > 0)
+                {
+                    RequireLevel(roster.PurchaseLevels[index]);
                     monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Recruit, FloorId = intent.FloorInstanceId,
                         RoomId = purchase.Location.RoomInstanceId, NewOptionId = purchase.OptionId, AcquiredId = assignmentId,
                         TargetLevel = roster.PurchaseLevels[index], Position = DisplayTile(purchase.Location) });
+                }
+            }
+            // Beyond the highest level of all, the rules of the levels refuse it themselves.
+            void RequireLevel(int level)
+            {
+                if (level > inputs.ResearchProjects.MonsterLevelLimit(runtime.completedResearch) && level <= inputs.Progression.MaximumLevel)
+                    throw new InvalidDataException(LevelResearchNeededReason);
             }
             foreach (var advance in roster?.Advances ?? Array.Empty<FineMonsterAdvance>())
             {
+                RequireLevel(advance.TargetLevel);
                 if (!placements.TryGetValue(advance.AssignmentId, out var prior) || !prior.InCustody && prior.FloorInstanceId != intent.FloorInstanceId)
                     throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
                 monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, AssignmentId = advance.AssignmentId,

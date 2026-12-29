@@ -83,12 +83,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 starterResearchSelection, config.MvpFirstSessionObjective?.AnalysisResearchProjectId,
                 Bootstrap.researchPendingScaffold?.slotId);
             if (researchProjects != null)
-                ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized);
+                ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized, progressionRules);
             // A project unlocks an item or a class of the monsters, and every class needs one.
             if (ResearchProjects != null && progressionRules != null && (ResearchProjects.Projects.Any(project =>
                     project.UnlocksOptionId.Length != 0 && !progressionRules.IsClass(project.UnlocksOptionId) &&
                     !MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(project.UnlocksOptionId)) ||
-                actualRules.EnabledMonsterIds.Where(progressionRules.IsClass).Any(profile => ResearchProjects.Missing(profile, null) == null)))
+                actualRules.EnabledMonsterIds.Where(progressionRules.IsClass).Any(profile => ResearchProjects.Missing(profile, null) == null) ||
+                ResearchProjects.FinalMonsterLevel > progressionRules.MaximumLevel ||
+                // Who has researched an advanced class has the class before it, too.
+                ResearchProjects.Projects.Any(project => progressionRules.IsClass(project.UnlocksOptionId) &&
+                    progressionRules.Through(project.UnlocksOptionId) is string lower && ResearchProjects.Missing(lower, null).Id != project.PrerequisiteProjectId)))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             if (TrapRestoration != null && ResearchProjects == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             // Derived process-local mutation guards, never digest inputs or save

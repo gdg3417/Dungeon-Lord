@@ -16,16 +16,31 @@ namespace DungeonBuilder.M0
         {
             Button("lowerMonsterLevel", () => ChangeRecruitmentLevel(-1));
             Button("raiseMonsterLevel", () => ChangeRecruitmentLevel(1));
-            Button("advanceMonster", AdvanceSelectedMonster);
+            Button("advanceMonster", () => AdvanceSelectedMonster());
             Button("replaceMonster", BeginMonsterReplacement);
             Button("retireMonster", RetireSelectedMonster);
             Button("cancelMonsterRetirement", () => { confirmingMonsterRetirement = null; Present(); });
         }
 
+        /// <summary>The highest level that research has opened.</summary>
+        private int MonsterLevelLimit => root.SaveService.ResearchProjects?.MonsterLevelLimit(root.Save.completedResearch) ?? MonsterProgression.MaximumLevel;
+        private int[] MonsterLevelSteps => IsNative ? root.SaveService.ResearchProjects.MonsterLevelSteps(root.Save.completedResearch) : System.Array.Empty<int>();
+
+        // One button for each number of levels that can be taken at once. They stay the same objects.
+        private void PresentLevelSteps(VisualElement list, int[] steps, string name, System.Action<int> choose)
+        {
+            if (list.userData is int[] shown && shown.SequenceEqual(steps)) return;
+            list.Clear(); list.userData = steps;
+            foreach (int step in steps) list.Add(new Button(() => choose(step)) { name = name, userData = step });
+            SizeForReadingAndTouch(list);
+        }
+
         private void ChangeRecruitmentLevel(int direction)
         {
-            int level = monsterRecruitmentLevel + direction;
-            if (MonsterProgression == null || level < 1 || level > MonsterProgression.MaximumLevel) return;
+            if (MonsterProgression == null) return;
+            // More than one level at once stops at the limit.
+            int level = System.Math.Min(monsterRecruitmentLevel + direction, MonsterLevelLimit);
+            if (level < 1 || level == monsterRecruitmentLevel) return;
             monsterRecruitmentLevel = level;
             contentEconomyCandidate = null;
             fineRoomEditor?.Forget();
@@ -66,7 +81,7 @@ namespace DungeonBuilder.M0
             return intent;
         }
 
-        private MonsterDraftIntent SelectedMonsterIntent(MonsterDraftOperation operation, MonsterContinuityRecord record = null)
+        private MonsterDraftIntent SelectedMonsterIntent(MonsterDraftOperation operation, MonsterContinuityRecord record = null, int levels = 1)
         {
             var (id, option, floor, room) = MonsterSelection();
             if (id == null) return null;
@@ -76,14 +91,14 @@ namespace DungeonBuilder.M0
             {
                 Operation = operation, AssignmentId = id, ExpectedOptionId = option,
                 FloorId = floor, RoomId = room, ExpectedLevel = record.Level,
-                TargetLevel = operation == MonsterDraftOperation.Advance ? record.Level + 1 : 0
+                TargetLevel = operation == MonsterDraftOperation.Advance ? record.Level + levels : 0
             };
         }
 
-        private void AdvanceSelectedMonster()
+        private void AdvanceSelectedMonster(int levels = 1)
         {
             if (MonsterProgression == null) return;
-            var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance);
+            var intent = SelectedMonsterIntent(MonsterDraftOperation.Advance, levels: levels);
             if (intent == null) return;
             if (IsNative) { ReviewNativeAdvancement(intent); return; }
             if (!IsEditing)
@@ -184,6 +199,7 @@ namespace DungeonBuilder.M0
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
             ui.Q("monsterClassPanel").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
             ui.Q("monsterLatestVisit").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q("monsterLevelSteps").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
             if (IsNative)
             {
                 ui.Q<Label>("monsterLatestVisit").text = VisitText(record.LatestVisit);
@@ -232,13 +248,22 @@ namespace DungeonBuilder.M0
         {
             ui.Q("monsterRecruitmentLevel").style.display = choosing ? DisplayStyle.Flex : DisplayStyle.None;
             if (!choosing) return;
+            int limit = MonsterLevelLimit;
+            monsterRecruitmentLevel = System.Math.Min(monsterRecruitmentLevel, limit);
+            var steps = ui.Q("monsterRecruitmentSteps");
+            PresentLevelSteps(steps, MonsterLevelSteps, "raiseMonsterLevels", ChangeRecruitmentLevel);
+            foreach (var step in steps.Children().OfType<Button>())
+            {
+                step.text = Format("ui.dungeon.monster.raise_levels", (int)step.userData);
+                step.SetEnabled(monsterRecruitmentLevel < limit);
+            }
             var lower = ui.Q<Button>("lowerMonsterLevel");
             lower.text = Text("ui.dungeon.monster.lower_level");
             lower.SetEnabled(monsterRecruitmentLevel > 1);
             var higher = ui.Q<Button>("raiseMonsterLevel");
             higher.text = Text("ui.dungeon.monster.raise_level");
-            higher.SetEnabled(monsterRecruitmentLevel < MonsterProgression.MaximumLevel);
-            string label = Format("ui.dungeon.monster.recruitment_level", monsterRecruitmentLevel, MonsterProgression.MaximumLevel);
+            higher.SetEnabled(monsterRecruitmentLevel < limit);
+            string label = Format("ui.dungeon.monster.recruitment_level", monsterRecruitmentLevel, limit);
             if (replaced != null) label += "\n" + Format("ui.dungeon.monster.replacement_refund", RetirementValue(replaced));
             ui.Q<Label>("monsterRecruitmentLabel").text = label;
         }

@@ -9,7 +9,7 @@ namespace DungeonBuilder.M0
 {
     // What happens in a visit, while it happens: an arrow from the attacker to
     // the target, both marked for a moment, a number for the damage, a shield for a blow that did
-    // nothing, and the triggered picture of a trap. Help for a friend has its own color, the name of the ability, and a ring. All of it is gone after a moment, and nothing in play knows of it.
+    // nothing, and the triggered picture of a trap. An ability shows its name: help for a friend has its own color and a ring, a raised shield a ring, and a strong attack a thicker arrow. All of it is gone after a moment, and nothing in play knows of it.
     public sealed partial class DungeonFloorWorldView
     {
         private sealed class LiveEffect
@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0
             internal TextMesh Number, Shadow, Name, NameShadow;
             internal Vector2 Above;
             internal float Born;
-            internal bool Active, Attack, Blow, Monster, Help;
+            internal bool Active, Attack, Blow, Monster, Help, Strong;
             internal string Ability;
             internal int Damage, Beside;
         }
@@ -56,9 +56,10 @@ namespace DungeonBuilder.M0
             foreach (var item in liveEffects) if (!item.Active) { effect = item; break; }
             if (effect == null) liveEffects.Add(effect = new LiveEffect());
             effect.Active = true; effect.Born = liveNow + order * policy.LiveStaggerSeconds;
-            effect.Attack = sight.Source.Id != null; effect.Blow = sight.Damage > 0; effect.Damage = sight.Damage;
+            // Who raises a shield is its own target. No arrow leads to itself.
+            effect.Attack = sight.Source.Id != null && sight.Source.Id != sight.Target.Id; effect.Blow = sight.Damage > 0; effect.Damage = sight.Damage;
             effect.Monster = effect.Attack && !sight.Source.Adventurer;
-            effect.Help = sight.Ability != null; effect.Ability = effect.Help ? text?.Invoke(sight.Ability + ".name") ?? string.Empty : null;
+            effect.Strong = sight.Skill; effect.Help = sight.Ability != null && !sight.Skill; effect.Ability = sight.Ability != null ? text?.Invoke(sight.Ability + ".name") ?? string.Empty : null;
             effect.Sight = sight;
             effect.Above = MiddleOf(sight.Target);
             // Several numbers over one target stand beside each other: middle, right, left.
@@ -112,7 +113,7 @@ namespace DungeonBuilder.M0
             unit *= shrink;
             Figure source = FigureOf(effect.Sight.Source), target = FigureOf(effect.Sight.Target);
             Vector2 from = MiddleOf(effect.Sight.Source), to = MiddleOf(effect.Sight.Target), way = to - from;
-            float length = way.magnitude, head = policy.LiveArrowPixels * textScale * unit;
+            float length = way.magnitude, head = policy.LiveArrowPixels * (effect.Strong ? Mathf.Sqrt(policy.LiveStrongAttack) : 1) * textScale * unit;
             var ahead = length > .001f ? way / length : Vector2.right;
             // From the edge of the one to the edge of the other. When they stand very close, still long enough to see the direction.
             from += ahead * Mathf.Min(length * .3f, (source?.Width ?? 0) * .4f); to -= ahead * Mathf.Min(length * .3f, (target?.Width ?? 0) * .3f);
@@ -123,8 +124,9 @@ namespace DungeonBuilder.M0
             var tip = Vector2.Lerp(from, to, Mathf.Max(least * .6f / (to - from).magnitude, Mathf.Clamp01(age / (policy.LiveAttackSeconds * .2f))));
             var end = tip - ahead * head * .7f;
             var turn = Quaternion.Euler(0, 0, Mathf.Atan2(ahead.y, ahead.x) * Mathf.Rad2Deg);
-            Stretch(effect.Edge, (policy.LiveAttackPixels + 3) * full * Mathf.Sqrt(shrink), Faded(Color.black, fade * .8f));
-            Stretch(effect.Line, policy.LiveAttackPixels * full * Mathf.Sqrt(shrink), color);
+            float thick = policy.LiveAttackPixels * (effect.Strong ? policy.LiveStrongAttack : 1);
+            Stretch(effect.Edge, (thick + 3) * full * Mathf.Sqrt(shrink), Faded(Color.black, fade * .8f));
+            Stretch(effect.Line, thick * full * Mathf.Sqrt(shrink), color);
             effect.Head.transform.localPosition = tip - ahead * head * .5f; effect.Head.transform.localRotation = turn;
             effect.Head.transform.localScale = Vector3.one * head; effect.Head.color = color;
             float size = Mathf.Max(target == null ? .5f : Mathf.Max(target.Width, target.Height), 0) + policy.LiveTargetPixels * textScale * unit;
@@ -154,11 +156,9 @@ namespace DungeonBuilder.M0
             if (effect.Name != null) { effect.Name.gameObject.SetActive(false); effect.NameShadow.gameObject.SetActive(false); }
         }
 
-        // What the helper does, over its head and over a number that may stand there.
+        // Which ability it is, over the head of its owner and over a number that may stand there.
         private void PlaceName(LiveEffect effect, float progress, float unit)
         {
-            if (effect.Shield != null) effect.Shield.gameObject.SetActive(false);
-            if (effect.Number != null) { effect.Number.gameObject.SetActive(false); effect.Shadow.gameObject.SetActive(false); }
             if (progress >= 1) { HideName(effect); return; }
             if (effect.Name == null) { effect.NameShadow = Label("LiveAbilityShadow", 15); effect.Name = Label("LiveAbility", 16); }
             effect.Name.gameObject.SetActive(true); effect.NameShadow.gameObject.SetActive(true);
@@ -167,7 +167,7 @@ namespace DungeonBuilder.M0
             var at = top + new Vector2(0, (policy.LiveDamagePixels + policy.LiveAbilityPixels + policy.LiveHealthPixels) * textScale * unit);
             float alpha = progress < .7f ? 1 : 1 - (progress - .7f) / .3f;
             Write(effect.NameShadow, effect.Ability, at + new Vector2(1.5f, -1.5f) * unit, policy.LiveAbilityPixels, Faded(Color.black, alpha));
-            Write(effect.Name, effect.Ability, at, policy.LiveAbilityPixels, Faded(policy.LiveHelpColor, alpha));
+            Write(effect.Name, effect.Ability, at, policy.LiveAbilityPixels, Faded(effect.Strong ? policy.LiveMonsterAttackColor : policy.LiveHelpColor, alpha));
         }
 
         private void UpdateLive()
@@ -184,8 +184,13 @@ namespace DungeonBuilder.M0
                 if (effect.Attack && age < policy.LiveAttackSeconds) PlaceArrow(effect, age, unit); else ShowArrow(effect, false);
 
                 float progress = age / policy.LiveDamageSeconds;
-                if (effect.Help) { PlaceName(effect, progress, unit); continue; }
-                HideName(effect);
+                if (effect.Ability != null) PlaceName(effect, progress, unit); else HideName(effect);
+                if (effect.Help)
+                {
+                    if (effect.Shield != null) effect.Shield.gameObject.SetActive(false);
+                    if (effect.Number != null) { effect.Number.gameObject.SetActive(false); effect.Shadow.gameObject.SetActive(false); }
+                    continue;
+                }
                 bool sign = progress < 1;
                 // Over the head of the target, where no symbol and no health bar covers it, also when the target walks on.
                 if (FigureOf(effect.Sight.Target) is Figure hit) effect.Above = new Vector2(hit.Middle.x, hit.Top);
@@ -274,7 +279,7 @@ namespace DungeonBuilder.M0
             { levelPool[levels].Shadow.gameObject.SetActive(false); levelPool[levels].Text.gameObject.SetActive(false); }
         }
 
-        // On the ground around a monster, as long as it hits harder.
+        // On the ground around a monster, as long as it hits harder or its shield is up.
         private void PlaceRing(Figure figure, ref int used)
         {
             if (used == helpPool.Count) helpPool.Add(Entity("LiveHelped", 6));

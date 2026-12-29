@@ -33,7 +33,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         [Serializable] private sealed class ClassRow
         {
-            public string Id, Kind;
+            public string Id, Kind, Through;
             public int Mana;
             public string[] TargetClassOrder;
         }
@@ -42,8 +42,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         [Serializable] private sealed class AbilityRow
         {
-            public string Id, Profile;
-            public int LastingRounds, WaitingRounds, PowerPercent, ManaPercent;
+            public string Id, Profile, Use;
+            public int LastingRounds, WaitingRounds, PowerPercent, ProtectionPercent, HealthPercent, ManaPercent;
         }
 
         internal static MonsterProgressionRules Load()
@@ -67,19 +67,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _) ||
                 !ContractJson.Int(node.Fields[7].Value, out _) || !ContractJson.Int(node.Fields[8].Value, out _) ||
                 node.Fields[9].Value.Kind != ContractJsonKind.Array || node.Fields[9].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Mana", "TargetClassOrder" }, issues) ||
-                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
-                    !ContractJson.Int(row.Fields[2].Value, out _) || !Texts(row.Fields[3].Value)) || !Texts(node.Fields[10].Value) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Mana", "TargetClassOrder" }, issues) ||
+                    row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
+                    !ContractJson.Int(row.Fields[3].Value, out _) || !Texts(row.Fields[4].Value)) || !Texts(node.Fields[10].Value) ||
                 node.Fields[11].Value.Kind != ContractJsonKind.Array || node.Fields[11].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Counts", "Opens", "Needed" }, issues) ||
                     row.Fields.Take(4).Any(field => !ContractJson.String(field.Value, out _)) || !ContractJson.Int(row.Fields[4].Value, out _)) ||
                 node.Fields[12].Value.Kind != ContractJsonKind.Array || node.Fields[12].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "LastingRounds", "WaitingRounds", "PowerPercent", "ManaPercent" }, issues) ||
-                    row.Fields.Take(2).Any(field => !ContractJson.String(field.Value, out _)) ||
-                    row.Fields.Skip(2).Any(field => !ContractJson.Int(field.Value, out _))))
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Use", "LastingRounds", "WaitingRounds", "PowerPercent", "ProtectionPercent", "HealthPercent", "ManaPercent" }, issues) ||
+                    row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
+                    row.Fields.Skip(3).Any(field => !ContractJson.Int(field.Value, out _))))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 4 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 5 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
@@ -94,18 +94,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(Invalid);
             classes = policy.Classes.ToDictionary(row => row.Id, StringComparer.Ordinal);
             if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) || row.Mana <= 0 ||
+                    // An advanced class follows an ordinary class of the same kind.
+                    row.Through.Length != 0 && !(classes.TryGetValue(row.Through, out var lower) && lower.Kind == row.Kind && lower.Through.Length == 0) ||
                     !row.TargetClassOrder.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(adventurers)) ||
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
                 throw new ArgumentException(Invalid);
             if (policy.Achievements.Any(row => string.IsNullOrWhiteSpace(row.Id) || row.Needed <= 0 ||
                     !combat.IsEnabledMonster(row.Profile) || row.Counts != DamagingHits && row.Counts != DamageSurvived ||
-                    string.IsNullOrWhiteSpace(row.Opens)) ||
+                    !classes.ContainsKey(row.Opens)) ||
                 policy.Achievements.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Achievements.Length ||
                 policy.Achievements.Select(row => (row.Profile, row.Counts)).Distinct().Count() != policy.Achievements.Length ||
                 policy.Abilities.Any(row => string.IsNullOrWhiteSpace(row.Id) || !combat.IsEnabledMonster(row.Profile) ||
-                    row.LastingRounds < 1 || row.WaitingRounds < 0 || row.PowerPercent < 1 || row.PowerPercent > 1000 ||
-                    row.ManaPercent < 0 || row.ManaPercent > 1000) ||
+                    !ValidAbility(row)) ||
                 policy.Abilities.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length ||
                 policy.Abilities.Select(row => row.Profile).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length)
                 throw new ArgumentException(Invalid);
@@ -121,7 +122,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal string KindOf(string profile) => classes.TryGetValue(profile, out var row) ? row.Kind : profile;
 
+        /// <summary>The class that a monster takes on the way to this one, or null.</summary>
+        internal string Through(string profile) => classes[profile].Through.Length == 0 ? null : classes[profile].Through;
+
+        /// <summary>The price of a class alone, without the one before it.</summary>
         internal double ClassMana(string profile) => classes[profile].Mana;
+
+        /// <summary>What a monster still has to pay to become this, in the order of the way there. Empty when all of it is paid.</summary>
+        internal ProfilePayment[] UnpaidParts(MonsterContinuityRecord monster, string profile) => new[] { Through(profile), profile }
+            .Where(part => part != null && !IsPaid(monster, part)).Select(part => new ProfilePayment(part, ClassMana(part))).ToArray();
+
+        /// <summary>The price for this monster, or the fee for a class that was paid before.</summary>
+        internal double ChangeMana(MonsterContinuityRecord monster, string profile) =>
+            IsPaid(monster, profile) ? ReturnMana(profile) : UnpaidParts(monster, profile).Sum(part => part.Mana);
+
+        // The class before an advanced one is always paid with it.
+        internal bool ValidPayments(string kind, System.Collections.Generic.IReadOnlyList<ProfilePayment> paid) => paid.All(payment =>
+            classes.TryGetValue(payment.Id, out var row) && row.Kind == kind && (row.Through.Length == 0 || paid.Any(other => other.Id == row.Through)));
 
         // A class that was paid before rests. Taking it up again costs a part of its price, rounded up.
         internal double ReturnMana(string profile) => (int)decimal.Ceiling(
@@ -139,7 +156,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return IsKind(kind) ? new MonsterTactics(row?.TargetClassOrder,
                 policy.SharedFocusKinds.Contains(kind, StringComparer.Ordinal) ? kind : null,
                 ability == null ? null : new MonsterAbility(ability.Id, ability.LastingRounds, ability.WaitingRounds,
-                    ability.PowerPercent, ability.ManaPercent)) : null;
+                    ability.PowerPercent, ability.ManaPercent, UseOf(ability).Value, ability.ProtectionPercent, ability.HealthPercent)) : null;
+        }
+
+        private static AbilityUse? UseOf(AbilityRow row) => row.Use switch
+        { "friend" => AbilityUse.HelpFriend, "shield" => AbilityUse.ShieldSelf, "attack" => AbilityUse.StrongAttack, _ => (AbilityUse?)null };
+
+        // Each use has only the numbers that it needs. The mana of a strong attack follows from its power, so it has no number here.
+        private static bool ValidAbility(AbilityRow row)
+        {
+            bool Within(int value, int least, int most) => value >= least && value <= most;
+            if (!Within(row.WaitingRounds, MonsterAbility.OnceInAFight, 1000)) return false;
+            switch (UseOf(row))
+            {
+                case AbilityUse.HelpFriend: return Within(row.LastingRounds, 1, 1000) && Within(row.PowerPercent, 1, 1000) &&
+                    row.ProtectionPercent == 0 && row.HealthPercent == 0 && Within(row.ManaPercent, 0, 1000);
+                case AbilityUse.ShieldSelf: return Within(row.LastingRounds, 1, 1000) && row.PowerPercent == 0 &&
+                    Within(row.ProtectionPercent, 1, 100) && Within(row.HealthPercent, 1, 100) && Within(row.ManaPercent, 0, 1000);
+                case AbilityUse.StrongAttack: return row.LastingRounds == 0 && Within(row.PowerPercent, 1, 1000) &&
+                    row.ProtectionPercent == 0 && row.HealthPercent == 0 && row.ManaPercent == 0;
+                default: return false;
+            }
         }
 
         // What a class has to do before a research opens: its own hits that took health, or health that it lost and survived.
@@ -236,10 +273,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (current.RevivalRequired && scaledHealth >= recovery.ReadinessForMaximum(stats.MaxHealth))
                 return RevivalRounding;
             bool paid = IsPaid(current, profile);
-            charge = paid ? ReturnMana(profile) : ClassMana(profile);
+            charge = ChangeMana(current, profile);
             // The return fee is never refunded, so it leaves no trace.
             var investment = paid ? current.Investment : new MonsterInvestment(current.Investment.BaseMana, current.Investment.ProvenFromLevel,
-                current.Investment.MarginalMana, current.Investment.Profiles.Append(new ProfilePayment(profile, charge))
+                current.Investment.MarginalMana, current.Investment.Profiles.Concat(UnpaidParts(current, profile))
                     .OrderBy(payment => payment.Id, StringComparer.Ordinal));
             changed = new MonsterContinuityRecord(current.AssignmentId, current.Level, scaledHealth, current.RevivalRequired, investment,
                 current.AwaitingFullRestoration && scaledHealth < stats.MaxHealth, profile, current.LatestVisit);
@@ -259,8 +296,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private System.Collections.Generic.IEnumerable<double> MarginalPayments(int from, int to) =>
             policy.ProgressionMana.Skip(from - 1).Take(to - from).Select(value => (double)value);
 
-        private static int ScaleHealth(int health, int newMaximum, int oldMaximum) =>
-            checked((int)(((long)health * newMaximum + oldMaximum / 2) / oldMaximum));
+        internal static int ScaleHealth(int health, int newMaximum, int oldMaximum) =>
+            // Who lives stays alive, also when it has very little health and the new class has less.
+            Math.Max(health > 0 ? 1 : 0, checked((int)(((long)health * newMaximum + oldMaximum / 2) / oldMaximum)));
         private static bool ValidFraction(int numerator, int denominator) => denominator > 0 && numerator >= 0 && numerator <= denominator;
     }
 }

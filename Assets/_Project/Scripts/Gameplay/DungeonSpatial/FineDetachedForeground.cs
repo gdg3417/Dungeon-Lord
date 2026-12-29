@@ -2934,7 +2934,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 fact.Body.Mask.Offsets.SequenceEqual(body.Mask.Offsets)))
             {
                 Note(state, expedition, currentBodies[hit.Source], null, currentBodies[hit.Target], hit.Before - hit.After, hit.After == 0,
-                    hit.Ability?.Id);
+                    hit.Ability?.Id, skill: hit.Ability != null && hit.Action != null);
                 expedition.ActionCount = checked(expedition.ActionCount + 1);
                 expedition.ActionEvidence = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
                 {
@@ -2948,7 +2948,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     writer.Write(hit.To.Y);
                     writer.Write(hit.Before);
                     writer.Write(hit.After);
-                    if (hit.Ability != null) { writer.Write(hit.Ability.Id); return; }
+                    if (hit.Ability != null) writer.Write(hit.Ability.Id);
+                    if (hit.Action == null) return;
                     writer.Write(hit.Action.Action);
                     writer.Write(hit.Action.Subtype);
                     writer.Write(hit.Action.Category);
@@ -2960,14 +2961,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     writer.Write(hit.Action.AppliedReduction);
                 }));
                 bool monsterStrike = defenders.TryGetValue(hit.Source, out var defender);
-                if (hit.Ability != null)
+                if (hit.Action == null)
                 {
                     expedition.MonsterSpill += rules.AbilitySpill(expedition.Admitted.Find(defender.Assignment).Level, hit.Ability.ManaPercent);
                     expedition.ReachedAssignments.Add(defender.Assignment);
                     Remember(state, expedition, defender.Assignment, helps: 1);
                     continue;
                 }
-                if (monsterStrike) expedition.MonsterSpill += rules.Spill(hit.Action, true);
+                if (monsterStrike) expedition.MonsterSpill += rules.Spill(hit.Action, true, skill: hit.Ability != null);
                 else
                 {
                     expedition.AdventurerSpill += rules.Spill(hit.Action, false);
@@ -2983,7 +2984,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 expedition.ReachedAssignments.Add(defender.Assignment);
                 if (monsterStrike)
                 {
-                    Remember(state, expedition, defender.Assignment, attacks: 1, dealt: hit.Before - hit.After);
+                    Remember(state, expedition, defender.Assignment, attacks: 1, dealt: hit.Before - hit.After,
+                        helps: hit.Ability == null ? 0 : 1, extraDamage: hit.AbilityExtra);
                     if (hit.Helper != null) Remember(state, expedition, defenders[hit.Helper].Assignment, extraDamage: hit.Extra);
                     // Also when the player has given it up: the visitor really has less health (D182).
                     if (hit.After < hit.Before)

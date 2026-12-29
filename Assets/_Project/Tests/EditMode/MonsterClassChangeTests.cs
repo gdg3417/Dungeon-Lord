@@ -29,6 +29,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         [TestCase("goblin_archer", 12, 3)] [TestCase("goblin_spearman", 12, 3)] [TestCase("goblin_rogue", 12, 3)] [TestCase("goblin_shaman", 18, 5)]
         [TestCase("skeleton_warrior", 15, 4)] [TestCase("skeleton_archer", 12, 3)] [TestCase("zombie_ravager", 18, 5)] [TestCase("zombie_bulwark", 20, 5)]
+        [TestCase("crossbowman", 24, 6)] [TestCase("boneguard", 25, 7)]
         public void EveryClassHasItsApprovedPriceAndReturnFee(string name, int price, int fee)
         {
             string profile = "combat.profile.monster." + name;
@@ -50,6 +51,43 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That((charge, again.ActiveProfile), Is.EqualTo((3d, Archer)));
             Assert.That(again.Investment.Profiles.Select(paid => paid.Id), Is.EqualTo(new[] { Archer, Shaman }));
             Assert.That(Rules.RetirementRefund(again.Investment), Is.EqualTo(refund), "The fee is never given back.");
+        }
+
+        // An advanced class follows its first class. Whoever takes it at once pays for both, and each part stays its own payment.
+        [TestCase("goblin_archer", "crossbowman", 12, 24, 3, 6)]
+        [TestCase("skeleton_warrior", "boneguard", 15, 25, 4, 7)]
+        public void AnAdvancedClassCostsBothPartsWhateverTheWay(string lower, string upper, int first, int second, int lowerFee, int upperFee)
+        {
+            lower = "combat.profile.monster." + lower; upper = "combat.profile.monster." + upper;
+            Assert.That(Rules.Through(upper), Is.EqualTo(lower)); Assert.That(Rules.Through(lower), Is.Null);
+            string kind = Kinds.Single(item => Rules.ClassesOf(item).Contains(upper));
+            var plain = Rules.Recruit("m.0", kind, 6, 10);
+            var direct = Take(plain, kind, upper, out double both);
+            var steps = Take(Take(plain, kind, lower, out double one), kind, upper, out double two);
+            Assert.That((one, two, both), Is.EqualTo(((double)first, (double)second, (double)(first + second))));
+            foreach (var monster in new[] { direct, steps })
+            {
+                Assert.That(monster.ActiveProfile, Is.EqualTo(upper));
+                Assert.That(monster.Investment.Profiles.Select(paid => (paid.Id, paid.Mana)), Is.EquivalentTo(new[] { (lower, (double)first), (upper, (double)second) }));
+                Assert.That(Rules.RetirementRefund(monster.Investment), Is.EqualTo(Rules.RetirementRefund(plain.Investment) + (double)(.8m * (first + second))).Within(1e-9));
+            }
+            // Each class can be taken up again for a part of its own price, also the lower one of a monster that never had it.
+            var back = Take(direct, kind, lower, out double fee);
+            Assert.That(fee, Is.EqualTo(lowerFee));
+            Take(back, kind, upper, out fee);
+            Assert.That(fee, Is.EqualTo(upperFee));
+            // An advanced class without its first one was never paid properly.
+            Assert.That(Rules.ValidPayments(kind, direct.Investment.Profiles), Is.True);
+            Assert.That(Rules.ValidPayments(kind, new[] { new ProfilePayment(upper, second) }), Is.False);
+        }
+
+        // With one health left a class with less health would round to nothing. Who lives stays alive.
+        [Test]
+        public void ALivingMonsterKeepsAtLeastOneHealth()
+        {
+            Assert.That(MonsterProgressionRules.ScaleHealth(1, 30, 100), Is.EqualTo(1));
+            Assert.That(MonsterProgressionRules.ScaleHealth(0, 30, 100), Is.Zero);
+            Assert.That(MonsterProgressionRules.ScaleHealth(50, 30, 100), Is.EqualTo(15));
         }
 
         [Test]

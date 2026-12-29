@@ -767,11 +767,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(LinesOnlyIn(start, testBuilds, "RefillMana"), Is.GreaterThan(0));
             Assert.That(preview.RefillMana, Is.EqualTo(1000));
             Assert.That(preview.FigureScales, Is.EqualTo(new[] { 1, 1.1f, 1.2f }));
-            // The classes, and the Zombie that two of them need, are there to be compared without waiting (owner decision 2026-12-29).
+            // The classes, the Zombie that two of them need, and all levels are there to be compared without waiting (owner decision 2026-12-29).
             CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId },
                 preview.UnlockedResearch.Where(id => !id.StartsWith("research.project.")));
             var catalog = JsonUtility.FromJson<UnlockCatalog>(File.ReadAllText("Assets/_Project/Resources/research_projects.json"));
-            CollectionAssert.AreEquivalent(catalog.projects.Where(project => project.unlocksOptionId.Length > 0).Select(project => project.projectId),
+            CollectionAssert.AreEquivalent(catalog.projects.Where(project => project.unlocksOptionId.Length > 0 || project.monsterLevelLimit > 0).Select(project => project.projectId),
                 preview.UnlockedResearch.Where(id => id.StartsWith("research.project.")));
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
@@ -786,7 +786,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [System.Serializable] private sealed class UnlockCatalog { public UnlockProject[] projects; }
-        [System.Serializable] private sealed class UnlockProject { public string projectId, unlocksOptionId; }
+        [System.Serializable] private sealed class UnlockProject { public string projectId, unlocksOptionId; public int monsterLevelLimit; }
 
         // Counts the lines with one of these words and makes sure that each of them is only compiled under this condition.
         private static int LinesOnlyIn(string source, string condition, params string[] words)

@@ -348,7 +348,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var terms = bench.Inputs.Monsters.Progression;
             var buy = Roster(bench, bench.Second);
             buy.Purchases = new[] { Purchase(second, MonsterCategory, Skeleton, 9, 16) };
-            buy.PurchaseLevels = new[] { terms.MaximumLevel };
+            buy.PurchaseLevels = new[] { FirstLevelLimit };
             Change(bench, buy);
             Change(bench, BuyItems(bench, bench.First, Purchase(first, LootCategory, Cache, 14, 14)));
             Spend(bench, 900);

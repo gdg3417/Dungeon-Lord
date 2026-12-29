@@ -389,13 +389,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return built?.Length > 0 && setup.Floors.Profiles.TryResolve(built.Max(floor => floor.FloorIndex) + 1, out var profile) ? profile : null;
         }
 
-        /// <summary>One more level for a monster, bought outside the editor. Null when it has no further level.</summary>
-        internal FineRoomEditor.Affordability? AffordUpgrade(SaveData runtime, string assignment)
+        /// <summary>One or more levels for a monster, bought outside the editor. Null when research has not opened them yet.</summary>
+        internal FineRoomEditor.Affordability? AffordUpgrade(SaveData runtime, string assignment, int levels = 1)
         {
             var monster = runtime.monsterContinuity?.Records.SingleOrDefault(record => record.AssignmentId == assignment);
-            return monster == null || monster.Level >= context.MonsterRecovery.Progression.MaximumLevel ? (FineRoomEditor.Affordability?)null :
+            return monster == null || monster.Level + levels > context.RecoveryInputs.ResearchProjects.MonsterLevelLimit(runtime.completedResearch) ? (FineRoomEditor.Affordability?)null :
                 FineRoomEditor.AffordUpgrade(context.MonsterRecovery, runtime.validatedCanonicalSpatialState, monster,
-                    runtime.structureRuntime.ManaReserve, HeldBack(runtime));
+                    runtime.structureRuntime.ManaReserve, HeldBack(runtime), levels);
         }
 
         /// <summary>A class for a monster, bought outside the editor. Null when the monster is not there or has it already.</summary>

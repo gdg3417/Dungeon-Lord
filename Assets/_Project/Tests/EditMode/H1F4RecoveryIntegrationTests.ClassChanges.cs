@@ -12,6 +12,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
     public partial class H1F4RecoveryIntegrationTests
     {
         const string GoblinRogue = "combat.profile.monster.goblin_rogue",
+            GoblinCrossbowman = "combat.profile.monster.crossbowman", CrossbowmanProject = "research.project.crossbowman",
             ArcherProject = "research.project.goblin_archer", RogueProject = "research.project.goblin_rogue";
 
         static FineRoomRosterIntent TakeClass(OccupiedRootBench bench, string floor, string id, string option, int level, string from, string to)
@@ -19,6 +20,82 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var intent = Roster(bench, floor);
             intent.Classes = new[] { new FineClassChange { AssignmentId = id, OptionId = option, Level = level, FromProfile = from, Profile = to } };
             return intent;
+        }
+
+        // The highest level without any research for levels.
+        const int FirstLevelLimit = 5;
+
+        // The three limits open one after the other. Hiring at a level costs what raising to it costs, however it is done.
+        [TestCase(0, 5, new int[0])] [TestCase(1, 10, new[] { 5 })] [TestCase(2, 15, new[] { 5 })] [TestCase(3, 20, new[] { 5, 10 })]
+        [Timeout(600000)]
+        public void H1FineMonstersReachTheLevelThatResearchHasOpened(int researched, int limit, int[] steps)
+        {
+            string[] tiers = { "research.project.monster_level_i", "research.project.monster_level_ii", "research.project.monster_level_iii" };
+            var bench = OccupiedRootBench.Build(single: true, learned: tiers.Take(researched).ToArray());
+            Spend(bench, 900);
+            var projects = bench.Inputs.ResearchProjects;
+            var known = OccupiedRootBench.RuntimeOf(bench.Dungeon.Core).completedResearch;
+            Assert.That((projects.MonsterLevelLimit(known), projects.NextMonsterLevelProject(known)?.Id), Is.EqualTo((limit, tiers.Skip(researched).FirstOrDefault())));
+            CollectionAssert.AreEqual(steps, projects.MonsterLevelSteps(known));
+            if (researched == 1) Assert.That(projects.MonsterLevelLimit(new CompletedResearchState { ProjectIds = tiers.Skip(1).ToArray() }), Is.EqualTo(FirstLevelLimit), "Not without the first.");
+
+            string room = FirstRoom(bench), floor = bench.First;
+            var terms = bench.Inputs.Monsters.Progression;
+            Assert.That(bench.Acquisition.TryPrice(MonsterCategory, Goblin, out double price), Is.True);
+            FineRoomRosterIntent Hire(int x, int level)
+            {
+                var intent = Roster(bench, floor);
+                intent.Purchases = new[] { Purchase(room, MonsterCategory, Goblin, x, 0) }; intent.PurchaseLevels = new[] { level };
+                return intent;
+            }
+            string beyond = limit < terms.MaximumLevel ? FineNativeRoomContent.LevelResearchNeededReason : null;
+            if (beyond != null) { Assert.That(Refused(bench, Hire(0, limit + 1)), Is.EqualTo(beyond)); AssertPlayerText(beyond); }
+            double before = WalletOf(bench);
+            Change(bench, Hire(0, limit));
+            Assert.That(before - WalletOf(bench), Is.EqualTo(price + terms.ProgressionMana(1, limit)).Within(1e-9));
+            Change(bench, Hire(5, 1));
+            string hired = At(bench, floor, 0, 0), raised = At(bench, floor, 5, 0);
+            before = WalletOf(bench);
+            int level = 1;
+            foreach (int step in steps.Reverse().Append(1))
+                while (level + step <= limit) { Change(bench, Raise(bench, floor, raised, Goblin, level, level + step)); level += step; }
+            Assert.That(before - WalletOf(bench), Is.EqualTo(terms.ProgressionMana(1, limit)).Within(1e-9));
+            var one = MonsterOf(bench, hired); var other = MonsterOf(bench, raised);
+            Assert.That((one.Level, one.Health), Is.EqualTo((limit, MaximumHealth(Goblin, limit)))); Assert.That((other.Level, other.Health), Is.EqualTo((one.Level, one.Health)));
+            Assert.That(terms.RetirementRefund(other.Investment), Is.EqualTo(terms.RetirementRefund(one.Investment)));
+            Assert.That(Refused(bench, Raise(bench, floor, raised, Goblin, limit, limit + 1)), Is.EqualTo(beyond ?? MonsterProgressionRules.LevelCap));
+        }
+
+        // An advanced class needs its research, and the research needs what the monsters have done.
+        [Test, Timeout(600000)]
+        public void H1FineAnAdvancedClassIsResearchedByDeedsPaidInPartsAndFights()
+        {
+            var bench = OccupiedRootBench.Build(single: true, learned: new[] { ArcherProject, CrossbowmanProject });
+            var project = bench.Inputs.ResearchProjects.Projects.Single(item => item.Id == CrossbowmanProject);
+            Assert.That((project.Goal, project.PrerequisiteProjectId), Is.EqualTo(((ValueTuple<string, int>?)("achievement.goblin_archer.damaging_hits", 30), ArcherProject)));
+            foreach (int count in new[] { 0, 29, 30 })
+                Assert.That(project.MeetsPrerequisites(new SaveData { completedResearch = new CompletedResearchState { ProjectIds = new[] { ArcherProject } },
+                    monsterContinuity = new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>(), true, true,
+                        count == 0 ? Array.Empty<MonsterAchievement>() : new[] { new MonsterAchievement(project.Goal.Value.Id, count) }) }), Is.EqualTo(count == 30), "count " + count);
+
+            Spend(bench, 900);
+            string room = FirstRoom(bench), floor = bench.First;
+            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Goblin, 9, 12), Purchase(room, LootCategory, Cache, 16, 16)));
+            string goblin = At(bench, floor, 9, 12);
+            double Paid(FineRoomRosterIntent change) { double before = WalletOf(bench); Change(bench, change); return Math.Round(before - WalletOf(bench), 6); }
+            Assert.That(Paid(TakeClass(bench, floor, goblin, Goblin, 1, null, GoblinCrossbowman)), Is.EqualTo(12 + 24));
+            Assert.That(MonsterOf(bench, goblin).Investment.Profiles.Select(paid => (paid.Id, paid.Mana)), Is.EquivalentTo(new[] { (GoblinArcher, 12d), (GoblinCrossbowman, 24d) }));
+            Assert.That(Paid(TakeClass(bench, floor, goblin, Goblin, 1, GoblinCrossbowman, GoblinArcher)), Is.EqualTo(3));
+            Assert.That(Paid(TakeClass(bench, floor, goblin, Goblin, 1, GoblinArcher, GoblinCrossbowman)), Is.EqualTo(6));
+
+            // One strong shot in the whole visit at most, whatever is saved and opened again.
+            Assert.That(bench.Admit(), Is.True);
+            int run = RunOf(OnlyParty(bench));
+            for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(300)); bench.Observe(); bench.Save(); }
+            var visit = MonsterOf(bench, goblin).LatestVisit;
+            TestContext.WriteLine(string.Join(",", visit.Numbers));
+            Assert.That(visit.Visit, Is.EqualTo(run)); Assert.That(visit.Attacks, Is.Positive);
+            Assert.That(visit.Helps, Is.EqualTo(1)); Assert.That(visit.ExtraDamage, Is.Positive);
         }
 
         static int MaximumHealth(string profile, int level)

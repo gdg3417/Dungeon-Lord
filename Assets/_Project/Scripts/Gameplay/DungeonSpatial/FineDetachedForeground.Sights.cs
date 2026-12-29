@@ -11,7 +11,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal const int MaximumSights = 96;
 
-        /// <summary>One blow, one trap effect or help. A blow has a source; a trap has an assignment; help has an ability.</summary>
+        /// <summary>One blow, one trap effect or an ability. A blow has a source; a trap has an assignment. A blow that is an ability
+        /// itself has a skill. A raised shield has its owner as source and target.</summary>
         internal sealed class Sight
         {
             internal long Number;
@@ -19,7 +20,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal int Sequence;
             internal FineMotion.ActorDefinition Source, Target;
             internal int Damage;
-            internal bool Defeated;
+            internal bool Defeated, Skill;
         }
 
         internal readonly struct Figure
@@ -37,13 +38,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal IReadOnlyList<Sight> RecentSights => confirmed.Sights;
 
         private void Note(State state, Expedition party, FineMotion.ActorDefinition source, string trap,
-            FineMotion.ActorDefinition target, int damage, bool defeated, string ability = null)
+            FineMotion.ActorDefinition target, int damage, bool defeated, string ability = null, bool skill = false)
         {
             if (!RecordsSights) return;
             var sight = new Sight {
                 Number = state.Sights.Length == 0 ? 1 : state.Sights[state.Sights.Length - 1].Number + 1,
                 Floor = party.Floor.Floor, Sequence = party.Sequence, Source = source, Trap = trap, Ability = ability, Target = target,
-                Damage = damage, Defeated = defeated
+                Damage = damage, Defeated = defeated, Skill = skill
             };
             state.Sights = state.Sights.Skip(Math.Max(0, state.Sights.Length + 1 - MaximumSights)).Append(sight).ToArray();
             if (defeated) party.Fallen = party.Fallen.Append(target).ToArray();

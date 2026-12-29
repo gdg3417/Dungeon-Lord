@@ -249,7 +249,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             var paid = record.Investment?.Profiles ?? Array.Empty<ProfilePayment>();
             if (!value.HasProfiles) return paid.Count == 0 && record.ActiveProfile == null && record.LatestVisit == null;
-            return paid.All(profile => rules.Progression.ClassesOf(kind).Contains(profile.Id, StringComparer.Ordinal)) &&
+            return rules.Progression.ValidPayments(kind, paid) &&
                 (record.ActiveProfile == null || paid.Any(profile => profile.Id == record.ActiveProfile));
         }
 

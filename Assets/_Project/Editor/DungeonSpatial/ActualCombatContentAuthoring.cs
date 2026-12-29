@@ -18,7 +18,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     {
         internal const string Invalid = "combat.actual_level.authoring_invalid";
         internal const string WorkbookSha256 = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
-        internal const string ResourceSha256 = "ee5a52ddc8584c2ea071b7e058f65ce02a43fbc32b3fa05a4a66c2072f7e4734";
+        internal const string ResourceSha256 = "cdde9936ebdbe2e4dc837fa292fab5fd76112f82aec539e35bb90285a980d7a0";
 
         private const string WorkbookRelativePath = "docs/planning/decisions/evidence/2026-12-02-adventurer-combat-workshop/Dungeon_Lord_Adventurer_Combat_Balance_v0.1.xlsx";
         private const string ResourceRelativePath = "Assets/_Project/Resources/actual_level_combat.json";
@@ -58,7 +58,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(12, "Goblin Spearman", "combat.profile.monster.goblin_spearman", true, true, "Adjacent"),
             new ProfileMapping(13, "Goblin Rogue", "combat.profile.monster.goblin_rogue", true, true, "Adjacent"),
             new ProfileMapping(14, "Goblin Shaman", "combat.profile.monster.goblin_shaman", true, true, "LineOfSight"),
-            new ProfileMapping(15, "Crossbowman", "combat.profile.monster.crossbowman", true, false, "LineOfSight"),
+            new ProfileMapping(15, "Crossbowman", "combat.profile.monster.crossbowman", true, true, "LineOfSight"),
             new ProfileMapping(16, "Hobgoblin", "combat.profile.monster.hobgoblin", true, false, "Adjacent"),
             new ProfileMapping(17, "Hobgoblin Tactician", "combat.profile.monster.hobgoblin_tactician", true, false, "Adjacent"),
             new ProfileMapping(18, "Bugbear", "combat.profile.monster.bugbear", true, false, "Adjacent"),
@@ -67,7 +67,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(21, "Skeleton", "placement.option.monster.skeleton", true, true, "Adjacent"),
             new ProfileMapping(22, "Skeleton Warrior", "combat.profile.monster.skeleton_warrior", true, true, "Adjacent"),
             new ProfileMapping(23, "Skeleton Archer", "combat.profile.monster.skeleton_archer", true, true, "LineOfSight"),
-            new ProfileMapping(24, "Boneguard", "combat.profile.monster.boneguard", true, false, "Adjacent"),
+            new ProfileMapping(24, "Boneguard", "combat.profile.monster.boneguard", true, true, "Adjacent"),
             new ProfileMapping(25, "Zombie", "combat.profile.monster.zombie", true, true, "Adjacent"),
             new ProfileMapping(26, "Zombie Ravager", "combat.profile.monster.zombie_ravager", true, true, "Adjacent"),
             new ProfileMapping(27, "Zombie Bulwark", "combat.profile.monster.zombie_bulwark", true, true, "Adjacent"),

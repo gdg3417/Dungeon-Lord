@@ -576,10 +576,15 @@ namespace DungeonBuilder.M0
             int level = fineRoomEditor.Level(id);
             if (level == 0) return;
             if (level >= fineRoomEditor.MaximumLevel) { choices.Add(new Label(Format("ui.dungeon.fine.top_level", name))); return; }
-            OfferFine(choices, () => PreviewFineRoomIntent(new FineRoomRosterIntent { Advances = new[] { new FineMonsterAdvance {
-                AssignmentId = id, OptionId = option, Level = level, TargetLevel = level + 1 } } }),
-                Format("ui.dungeon.fine.upgrade_item", name, level + 1, Mana(MonsterProgression.ProgressionMana(level, level + 1))),
-                () => fineRoomEditor.AffordUpgrade(id));
+            foreach (int step in fineRoomEditor.LevelSteps)
+            {
+                int target = level + step;
+                if (target > fineRoomEditor.MaximumLevel) continue;
+                OfferFine(choices, () => PreviewFineRoomIntent(new FineRoomRosterIntent { Advances = new[] { new FineMonsterAdvance {
+                    AssignmentId = id, OptionId = option, Level = level, TargetLevel = target } } }),
+                    Format("ui.dungeon.fine.upgrade_item", name, target, Mana(MonsterProgression.ProgressionMana(level, target))),
+                    () => fineRoomEditor.AffordUpgrade(id, step));
+            }
         }
 
         // The mana that comes back is shown before the player confirms it.

@@ -15,12 +15,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void AuthoredPolicyUsesStarterCapPricesAndRefund()
         {
             var rules = MonsterProgressionRules.Load();
-            Assert.That(rules.MaximumLevel, Is.EqualTo(5));
-            Assert.That(rules.ProgressionMana(1, 5), Is.EqualTo(14d));
+            Assert.That(rules.MaximumLevel, Is.EqualTo(20));
+            Assert.That((rules.ProgressionMana(1, 5), rules.ProgressionMana(1, 20)), Is.EqualTo((14d, 209d)));
             Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 5, out var stats), Is.True);
             Assert.That(stats.MaxHealth, Is.EqualTo(11));
-            Assert.That(rules.TryGetStats("combat.profile.monster.boneguard", 1, out _), Is.False);
-            Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 6, out _), Is.False);
+            Assert.That(rules.TryGetStats("combat.profile.monster.bugbear", 1, out _), Is.False);
+            Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 21, out _), Is.False);
             var recruited = rules.Recruit("monster-1", MvpDungeonPlacementIds.GoblinOptionId, 1, 10d);
             Assert.That(recruited.Investment.Valid(recruited.Level), Is.True);
             Assert.That(rules.RetirementRefund(recruited.Investment), Is.EqualTo(10d));
@@ -30,17 +30,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("\"FormatVersion\":4", "\"FormatVersion\":3")]
+        [TestCase("\"FormatVersion\":5", "\"FormatVersion\":4")]
         // A class for nothing, and a return fee of nothing or more than the class.
         [TestCase("\"Mana\":12", "\"Mana\":0")]
         [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":0")]
         [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":5")]
-        [TestCase("\"MaximumLevel\":5", "\"MaximumLevel\":6")]
-        [TestCase("[2,3,4,5]", "[2,3,4,-6]")]
+        [TestCase("\"MaximumLevel\":20", "\"MaximumLevel\":21")]
+        [TestCase("[2,3,4,5,", "[2,3,4,-5,")]
         [TestCase("\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5", "\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1")]
         // A class twice, one that may not fight yet, a kind that cannot be bought, and a kind listed as its own class.
         [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.goblin_rogue\"")]
-        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.boneguard\"")]
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.bugbear\"")]
         [TestCase("\"Kind\":\"combat.profile.monster.zombie\"", "\"Kind\":\"combat.profile.monster.goblin_rogue\"")]
         [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"placement.option.monster.goblin\"")]
         // Somebody twice in the order, nobody at all, and a wrong or double kind that shares its targets.
@@ -51,9 +51,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // An achievement or an ability twice, one that needs nothing, one of nobody, and one that never works.
         [TestCase("achievement.skeleton_warrior.damage_survived", "achievement.goblin_archer.damaging_hits")]
         [TestCase("\"Needed\":30", "\"Needed\":0")]
-        [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.boneguard\"")]
+        [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.bugbear\"")]
         [TestCase("\"LastingRounds\":3", "\"LastingRounds\":0")]
-        [TestCase("\"WaitingRounds\":0", "\"WaitingRounds\":-1")]
+        [TestCase("\"WaitingRounds\":0", "\"WaitingRounds\":-2")]
+        // Numbers that an ability of this kind does not have, or lacks.
+        [TestCase("\"Use\":\"friend\"", "\"Use\":\"attack\"")]
+        [TestCase("\"Use\":\"friend\"", "\"Use\":\"shield\"")]
+        [TestCase("\"Use\":\"attack\"", "\"Use\":\"wish\"")]
+        [TestCase("\"ProtectionPercent\":40", "\"ProtectionPercent\":0")]
+        [TestCase("\"HealthPercent\":50", "\"HealthPercent\":101")]
+        // An advanced class behind nothing known, behind itself, and behind one of another monster.
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.bugbear\"")]
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.crossbowman\"")]
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.skeleton_archer\"")]
         [TestCase("\"PowerPercent\":25", "\"PowerPercent\":0")]
         [TestCase("\"ManaPercent\":25", "\"ManaPercent\":-1")]
         [TestCase("\"Counts\":\"damaging_hits\"", "\"Counts\":\"wishes\"")]
@@ -134,6 +144,32 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(prevented, Is.Positive);
         }
 
+        // A shield protects together with everything else, and never from more than 80 percent. All increases are added up.
+        [Test]
+        public void AShieldAndAStrongShotChangeADamageAsWritten()
+        {
+            var combat = MonsterProgressionRules.Load().Combat;
+            const string guard = "combat.profile.monster.boneguard", warrior = "adventurer.class.warrior", crossbow = "combat.profile.monster.crossbowman";
+            var target = combat.Resolve(guard, 5);
+            int prevented = 0;
+            foreach (string id in combat.AdventurerIds)
+            for (int level = 1; level <= 20; level++)
+            {
+                TypedAttack At(int protection) => combat.ResolveSpatialAttack(combat.Resolve(id, level), guard, target, 1000, 100, 0, protection);
+                var plain = At(0); var shielded = At(40); var most = At(100);
+                Assert.That(plain.Prevented, Is.Zero);
+                Assert.That(shielded.Damage + shielded.Prevented, Is.EqualTo(plain.Damage), id + level);
+                Assert.That(shielded.AppliedReduction, Is.EqualTo(Math.Min(.8m, plain.AppliedReduction + .4m)), id + level);
+                Assert.That(most.AppliedReduction, Is.EqualTo(Math.Min(.8m, plain.AppliedReduction + 1m)), id + level);
+                prevented += shielded.Prevented;
+            }
+            Assert.That(prevented, Is.Positive);
+            var shooter = combat.Resolve(crossbow, 10);
+            Assert.That(combat.ResolveSpatialAttack(shooter, warrior, combat.Resolve(warrior, 1), 1000, 100, 25 + 75).Power, Is.EqualTo(2 * shooter.Attack));
+            var shot = combat.ResolveSpatialAttack(shooter, warrior, combat.Resolve(warrior, 1), 1000, 100, 75);
+            Assert.That(combat.Spill(shot, true, skill: true), Is.EqualTo(shot.Power / 10m * .18m * .35m));
+        }
+
         // A class fights, but it is never bought or recruited on its own.
         [Test]
         public void ClassesBelongToAKindAndCannotBeRecruited()
@@ -141,7 +177,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var rules = MonsterProgressionRules.Load();
             var kinds = new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId };
             CollectionAssert.AreEquivalent(kinds, rules.Combat.EnabledMonsterIds.Where(rules.IsKind));
-            CollectionAssert.AreEqual(new[] { 4, 2, 2 }, kinds.Select(kind => rules.ClassesOf(kind).Count()));
+            CollectionAssert.AreEqual(new[] { 5, 3, 2 }, kinds.Select(kind => rules.ClassesOf(kind).Count()));
             foreach (string profile in kinds.SelectMany(rules.ClassesOf))
             {
                 Assert.That(rules.IsKind(profile), Is.False, profile);

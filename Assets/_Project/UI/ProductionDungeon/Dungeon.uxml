@@ -85,6 +85,7 @@
                 <ui:Label name="contentCapacity" />
                 <ui:VisualElement name="monsterRecruitmentLevel" class="row">
                     <ui:Button name="lowerMonsterLevel" /><ui:Label name="monsterRecruitmentLabel" /><ui:Button name="raiseMonsterLevel" />
+                    <ui:VisualElement name="monsterRecruitmentSteps" class="row" />
                 </ui:VisualElement>
                 <ui:VisualElement name="contentBrowserSelector" class="row"><ui:Button name="newContent" /><ui:Button name="ownedContent" /></ui:VisualElement>
                 <ui:ScrollView mode="Horizontal" class="content-choices"><ui:VisualElement name="contentChoices" class="category-row" /></ui:ScrollView>
@@ -108,6 +109,7 @@
                     <ui:VisualElement class="row">
                         <ui:Button name="advanceMonster" /><ui:Button name="replaceMonster" /><ui:Button name="retireMonster" />
                         <ui:Button name="cancelMonsterRetirement" />
+                        <ui:VisualElement name="monsterLevelSteps" class="row" />
                     </ui:VisualElement>
                     <ui:VisualElement name="monsterClassPanel">
                         <ui:Label name="monsterClassHeading" /><ui:VisualElement name="monsterClasses" />

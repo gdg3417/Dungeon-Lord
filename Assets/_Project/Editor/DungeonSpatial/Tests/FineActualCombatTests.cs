@@ -366,6 +366,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [TestCase("skeleton_warrior", "warrior rogue ranger cleric mage")]
         [TestCase("zombie_ravager", "warrior rogue ranger cleric mage")]
         [TestCase("zombie_bulwark", "warrior rogue ranger cleric mage")]
+        [TestCase("crossbowman", "mage ranger cleric rogue warrior")]
+        [TestCase("boneguard", "warrior rogue ranger cleric mage")]
         public void EveryClassChoosesItsOwnTargets(string name, string order)
         {
             var left = order.Split(' ');
@@ -569,7 +571,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             for (int left = reader.ReadInt32(); left > 0; left--)
             {
                 string friend = reader.ReadString();
-                Assert.That(reader.ReadString(), Is.EqualTo(Support));
+                Assert.That(reader.ReadString(), Is.EqualTo(Support).Or.EqualTo(Brace));
                 found.Add(friend + "<" + reader.ReadString() + ":" + reader.ReadInt32());
             }
             for (int left = reader.ReadInt32(); left > 0; left--) found.Add(reader.ReadString() + ":" + reader.ReadInt32());

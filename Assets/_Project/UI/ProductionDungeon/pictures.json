@@ -12,6 +12,8 @@
     { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.skeleton_archer", "Picture": "skeleton-archer", "Triggered": "", "Size": 1, "FootX": 0.509, "Padding": 24 },
     { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.zombie_ravager", "Picture": "zombie-ravager", "Triggered": "", "Size": 1, "FootX": 0.34, "Padding": 24 },
     { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.zombie_bulwark", "Picture": "zombie-bulwark", "Triggered": "", "Size": 1, "FootX": 0.46, "Padding": 24 },
+    { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.crossbowman", "Picture": "goblin-crossbowman", "Triggered": "", "Size": 0.76, "FootX": 0.377, "Padding": 24 },
+    { "CategoryId": "placement.category.monster", "OptionId": "combat.profile.monster.boneguard", "Picture": "boneguard", "Triggered": "", "Size": 1, "FootX": 0.521, "Padding": 24 },
     { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.spike", "Picture": "spike", "Triggered": "spike-triggered", "Size": 1, "FootX": 0.5, "Padding": 16 },
     { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.snare", "Picture": "snare", "Triggered": "snare-triggered", "Size": 1, "FootX": 0.5, "Padding": 16 },
     { "CategoryId": "placement.category.trap", "OptionId": "placement.option.trap.chilling_sigil", "Picture": "chilling-sigil", "Triggered": "chilling-sigil-triggered", "Size": 1, "FootX": 0.5, "Padding": 16 },

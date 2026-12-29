@@ -104,6 +104,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // What the player sees is what the dungeon does, and nothing else is possible.
             Assert.That(Refused(bench, Raise(bench, floor, monster, Goblin, 4, 5)), Is.EqualTo(TransactionalDungeonDraft.StaleReason));
             Assert.That(Refused(bench, Raise(bench, floor, monster, Goblin, 5, terms.MaximumLevel + 1)), Is.EqualTo(MonsterProgressionRules.LevelCap));
+            Assert.That(Refused(bench, Raise(bench, floor, monster, Goblin, 5, FirstLevelLimit + 1)), Is.EqualTo(FineNativeRoomContent.LevelResearchNeededReason));
             Assert.That(Refused(bench, GiveUp(bench, floor, monster, Goblin, 4)), Is.EqualTo(TransactionalDungeonDraft.StaleReason));
             Assert.That(Refused(bench, GiveUp(bench, floor, "nobody", Goblin, 1)), Is.EqualTo(TransactionalDungeonDraft.StaleReason));
             AssertPlayerText(MonsterProgressionRules.LevelCap);
