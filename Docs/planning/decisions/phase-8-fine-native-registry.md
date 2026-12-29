@@ -5,12 +5,12 @@ Independent ChatGPT accepted the registry at reviewed PR #285 head `a55384c60411
 | Authority | Discriminator |
 | --- | --- |
 | Complete save and spatial registration | 24 and 24 |
-| Monster continuity and apparatus | Keep continuity 3 and the existing apparatus record semantics. Authenticate the fine placement separately. |
+| Monster continuity and apparatus | Continuity 4 in the native save (3 until 2026-12-29) and the existing apparatus record semantics. Authenticate the fine placement separately. |
 | Transactional draft and durable draft record | Journal 11 and candidate/acknowledgment record 10. Keep the historical record 9 and journal 10 dispatch. |
 | H1 recovery context | `DL-H1F4-context-v8`. Keep v3–v7 and the narrow schema-22 trap-restoration LF/CRLF exception. |
 | Start and global foreground reference | `fine.admission` / 1 and `fine.foreground.reference` / 1. Leave numeric checkpoint 6 unallocated. |
 | Completed replay | `fine.replay` / 1 |
-| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v5` (`v4` until 2026-12-24) and `retreat.protected` / 1. |
+| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v6` (`v4` until 2026-12-24, `v5` until 2026-12-29) and `retreat.protected` / 1. |
 
 Native creation uses the existing missing-path and H1 recovery gates. The fine opener refuses obsolete development schemas including 19–23 without changing the bytes. Existing historical contexts keep their compatible migrations and frozen readers. Keep the owner-authorized native break. An unknown save, invalid save or outstanding recovery obligation cannot authorize a reset.
 
@@ -96,6 +96,15 @@ Owner decisions of 2026-12-18 on an independent design review and check. The [de
 
 **Limits raised on 2026-12-25** (owner decision, step 10). The largest result of a visit did not fit its record, and the document could pass its limits of values and list entries. Seven limits changed: `primary-history` 40,960 to 102,400 bytes, `history` 40,960 to 81,920, `primary` 196,608 to 262,144, `runtime` 81,920 to 147,456, the whole save 4,194,304 to 6,815,744, and for native saves only, the values of the document from 10,256 to 49,152 and its list entries from 5,392 to 24,576. The [derivation](../native-root-format/List-Counts-And-Stored-Items-2026-12-21.md#6-derivation) gives every worst case. The format did not change. The version that splits the save by floor must also write each thing only once in the result of a visit; that is needed before five floors.
 
+**Format change of 2026-12-29: the monster classes** (Monsterology, step 2; [design](../step-2-monster-classes-design-2026-12-28.md), sections 3 and 5). It is one change:
+
+- Every record kind has version 4 and the executable is `fine.foreground.starter.v6`. The root kind stays `fine.root.occupied.v4`. There is no migration, because only previews of the owner exist.
+- The continuity record has format 4. Each monster also holds its active class, the mana paid for each class and its latest visit, and the dungeon holds its achievement counts. A party keeps the monsters as it met them, without the latest visits and the counts.
+- A running fight also holds the help that still counts and the waiting times of those who gave it. Both are removed when they are over, when the round closes. The mark for "not again in this fight" is not allocated yet and is refused.
+- `monster_progression.json` has format 3, with the achievements and abilities.
+- A dungeon of an older record version is recognised by its document, receipt and manifest only. Its records are not read. It is kept byte for byte and a new dungeon is offered. An unknown higher version is refused as before.
+- Limits: `primary` 262,144 to 475,136 bytes, `expedition` 327,680 to 557,056, `continuity` 131,072 to 327,680, the values of the document 49,152 to 65,536, its list entries 24,576 to 32,768, and for native saves only its bytes 1,376,846 to 1,572,864 (`MaximumDocumentBytes`). The whole save stays at 6,815,744. `FineRootLimitDerivationTests` derives them.
+
 **Allocations.** All were version 1 except the root kind.
 
 - `fine.root.occupied.v4` (`v2` until 2026-12-24, `v3` until 2026-12-25): the root manifest. It is a small codec frame inside the save document that references its records. It accepts at most two floors, checked at capture and at restore.
@@ -105,7 +114,7 @@ Owner decisions of 2026-12-18 on an independent design review and check. The [de
 
 The fine owner of the save document gains the member `StoreReferences`: the references the document makes outside its root manifest. It is present and empty in this version, and a reader refuses anything else. Cleanup already treats it as a root, so the later split of the save primary can use it without changing the store.
 
-An unknown root kind, codec version, record kind or record version is refused. Byte, count, list and file limits are configuration (`fine_store_limits.json`). They must admit every state the native write path accepts, stored items included (owner decision 2026-12-21); `FineRootLimitDerivationTests` holds the derivation. The active document keeps its 1,376,846-byte limit.
+An unknown root kind, codec version, record kind or record version is refused. Byte, count, list and file limits are configuration (`fine_store_limits.json`). They must admit every state the native write path accepts, stored items included (owner decision 2026-12-21); `FineRootLimitDerivationTests` holds the derivation. The document of the current game keeps its 1,376,846-byte limit; a native one has 1,572,864 (2026-12-29).
 
 **Authority conditions.** The store is part of the H1 publication, not a second authority.
 

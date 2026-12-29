@@ -172,26 +172,27 @@ So step 3 needs one more format change: the reports, and level and elite status 
 
 ### 3.3 The largest possible save
 
-Two full floors, all storage used, two parties inside, ten old visits. Calculated in the same way as the present limits (`FineRootLimitDerivationTests`). The rule stays: each part uses at most half of its limit.
+Two full floors, all storage used, two parties inside, ten old visits. Counted by `FineRootLimitDerivationTests` with the real writers after part 2 was built (2026-12-29). The rule stays: each part uses at most half of its limit.
 
-| Part | Worst today | Worst step 2 | Worst step 4 | Limit today | New limit |
+| Part | Worst before | Worst with everything up to step 4 | Limit before | New limit | Used |
 | --- | --- | --- | --- | --- | --- |
-| One monster | 222 bytes | 645 | 935 | | |
-| Dungeon record | 122,883 | 188,425 | 233,085 | 262,144 | 475,136 |
-| Monster record | 46,110 | 111,652 | 156,312 | 131,072 | 327,680 |
-| One party inside | 158,697 | 212,489 | 257,149 | 327,680 | 524,288 |
-| Save document, bytes | 655,148 | 707,577 | 743,247 | 1,376,846 | 1,572,864 |
-| Save document, values | 21,000 | 23,841 | 27,162 | 49,152 | 57,344 |
-| Save document, list entries | 10,358 | 11,838 | 14,175 | 24,576 | 32,768 |
-| **Whole save** | **5,494,738** | | **about 6,101,000** | 6,815,744 | unchanged |
+| One monster | 222 bytes | 911 | | | |
+| Dungeon record | 122,883 | 229,581 | 262,144 | 475,136 | 48% |
+| Monster record | 46,110 | 152,808 | 131,072 | 327,680 | 47% |
+| One party inside | 158,697 | 268,717 | 327,680 | 557,056 | 48% |
+| Save document, bytes | 655,148 | 774,287 | 1,376,846 | 1,572,864 | 49% |
+| Save document, values | 21,000 | 32,185 | 49,152 | 65,536 | 49% |
+| Save document, list entries | 10,358 | 15,635 | 24,576 | 32,768 | 48% |
+| **Whole save** | **5,494,738** | **6,124,378** | 6,815,744 | unchanged | 90% |
 
-- Step 4 counts level 20 with its 19 payments and eight paid profiles for every one of the 154 things that fit. Real dungeons are far smaller: the previews so far need about 0.3 MB on disk.
+- The calculation counts level 20 with its 19 payments and eight paid profiles for every one of the 154 things that fit. Real dungeons are far smaller: the previews so far need about 0.3 MB on disk.
 - The document is a measured one with 40 things in rooms, plus 83 more things that the largest dungeon can hold. **All 123 grow**, the 40 measured ones too, in bytes, values and list entries.
-- **The limit for list entries (`MaximumDocumentRecords`) rises too.** Step 4 would use 58 percent of today's limit, more than the half that the rule allows.
+- **The limit for list entries (`MaximumDocumentRecords`) rises too.** The worst case is 64 percent of the limit before, more than the half that the rule allows.
 - "Whole save" counts most records at their full new limit and not only at their worst size, as the present calculation does. That is why it is larger than the sum of the rows.
 - The limits are set once for step 4. They are only numbers in a data file, and this avoids doing it three times. Step 3 calculates them again for the reports.
 - The whole save stays below its limit and below the owner's 8,000,000 bytes.
-- These numbers are calculated by hand from the new format. `FineRootLimitDerivationTests` calculates them with the real writers, and its result counts.
+- Two limits are a little higher than the design first said (one party 524,288, values 57,344). The calculation by hand had counted too little for the help and waiting times in a fight and for the values of the document. The test found both.
+- The byte limit of the document has a place of its own for the native save (`MaximumDocumentBytes` in `fine_store_limits.json`). The design had named the limit that the older game shares, and that one stays as it is.
 - Visit results are already at 49.5 percent of their limit. Nothing is added there.
 - The space counted for finished research is almost used up (1,743 of 2,048 bytes). I count 1,024 bytes more for step 2 and 2,048 for all steps, and the test measures it.
 
