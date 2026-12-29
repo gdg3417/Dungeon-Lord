@@ -524,7 +524,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test, Timeout(600000)]
         public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
         {
-            const string engine = "6000.3.2f1", pinned = "e5407ff16b562055380c33ca73d541db11fffe3beb8ee5ea89c1f63c38faaef3";
+            const string engine = "6000.3.2f1", pinned = "1f101fe0c17ca8e710e62999565d27da9caef82b4dc769d8edd4d2848b732ab3";
             // Pinned again in activation PR 2, step 7: the reports of finished visits now hold the values that were empty before
             // (losses L5 to L7, L14 and L15). No field of the save was added, removed or renamed. And in step 8: monsters walk,
             // and an untouched trap does not prevent success, so these visits end with other numbers. No field of this text was added, removed or renamed for it.
@@ -534,6 +534,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // rules taken back the old text came back exactly.
             // And in step 2 of milestone 3: the monster classes, continuity format 4. Without ActiveProfile, ProfilePayments, LatestVisit
             // and Achievements, and with the number 3, the old text came back exactly.
+            // And in part 4 of that step: the latest visit of a monster is filled in. It is the only difference, LatestVisit [] became
+            // [3,1,1,8,0,0,0,0]. No field was added, removed or renamed.
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 49; step++) { bench.Admit(); bench.Observe(1); }
 
