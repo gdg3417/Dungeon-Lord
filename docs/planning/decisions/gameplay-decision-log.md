@@ -237,6 +237,16 @@ The owner tried preview 2b of step 2 and found that everything works and makes s
 
 Unchanged: 25 percent, one friend for each use, 15 feet, and only when the help adds something to the friend's next hit (V6).
 
+### 2026-12-29 Decisions on the design of step 3
+
+The owner answered the open points of the [design](../step-3-levels-and-visitors-design-2026-12-29.md), and its independent check is finished.
+
+1. **W1 to W10 are approved as starting values:** how reports turn into danger, reward and certainty, how far word travels, missing parties, how often elites come and how strong they are. They stay in data files, and the owner may change them after a trial.
+2. **Shield Brace lasts three more rounds** (W9), instead of one in workbook M. This is a new decision. The one about lasting help above is only about the Shaman.
+3. **The return fee of Crossbowman and Boneguard** is a quarter of their own part, 6 and 7 mana (W10).
+4. **Three differences from Workshop 5 are accepted for now:** reports do not grow old, there is no expected return time without later visitors, and a survivor also tells what only dead members saw and lets things be forgotten that nobody checked.
+5. **The design may be built.** The eight points of the check are in it. It needs no second check.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
