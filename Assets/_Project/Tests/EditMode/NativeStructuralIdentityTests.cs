@@ -159,6 +159,55 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(reason, Is.EqualTo(NativeStructuralIdentity.InvalidIdentityReason));
         }
 
+        // Review 5 of PR 292, D1c: a new hallway never takes a name that is in use, and its number comes from exactly one record.
+        [TestCase("node")]
+        [TestCase("edge")]
+        [TestCase("fixed")]
+        [TestCase("assignment")]
+        [TestCase("room")]
+        [TestCase("node on another floor")]
+        [TestCase("returned content")]
+        public void EdgeAllocation_NameInUseFailsClosed(string owner)
+        {
+            const string taken = "compat.floor.00.edge.native.00000000";
+            SavedSpatialFloor floor = Floor("compat.floor.00.legacy-room.00"), other = Floor("other.floor.legacy-room.00");
+            other.FloorInstanceId = "other.floor"; other.Layout.FloorId = "other.floor";
+            AssertEdge(State(floor, other), taken, 1);
+            if (owner == "node on another floor") Occupy(other, "node", taken); else Occupy(floor, owner, taken);
+            DetachedCanonicalSpatialSaveState state = State(floor, other);
+            if (owner == "returned content") state.LifecycleAndOwnership.ReturnedContents = new[]
+                { new ReturnedStructuralContent { AssignmentId = taken } };
+            AssertEdge(state, null, -1);
+        }
+
+        [Test]
+        public void Allocation_NeedsExactlyOneNumberRecordInItsRange()
+        {
+            DetachedCanonicalSpatialSaveState state = State(Floor("compat.floor.00.legacy-room.00"));
+            FloorStructuralIdentityLifecycle record = state.LifecycleAndOwnership.Floors[0];
+            void AssertRoom(bool given) => Assert.That(NativeStructuralIdentity.TryAllocateRoomId(state, "compat.floor.00",
+                out _, out _), Is.EqualTo(given));
+            foreach (var records in new[] { null, new FloorStructuralIdentityLifecycle[0], new[] { record, record } })
+            {
+                state.LifecycleAndOwnership.Floors = records;
+                AssertEdge(state, null, -1); AssertRoom(false);
+            }
+            state.LifecycleAndOwnership.Floors = new[] { record };
+            AssertEdge(state, "compat.floor.00.edge.native.00000000", 1); AssertRoom(true);
+            record.NextNativeEdgeOrdinal = 99999999;
+            AssertEdge(state, "compat.floor.00.edge.native.99999999", 100000000);
+            foreach (long outside in new[] { -1L, 100000000L })
+            { record.NextNativeEdgeOrdinal = outside; AssertEdge(state, null, -1); }
+        }
+
+        private static void AssertEdge(DetachedCanonicalSpatialSaveState state, string expected, long next)
+        {
+            Assert.That(NativeStructuralIdentity.TryAllocateFreshEdgeIdentity(state, "compat.floor.00", out string edge,
+                out long nextOrdinal, out string reason), Is.EqualTo(expected != null));
+            Assert.That((edge, nextOrdinal, reason), Is.EqualTo((expected, next,
+                expected == null ? NativeStructuralIdentity.InvalidIdentityReason : null)));
+        }
+
         private static SavedSpatialFloor Floor(params string[] roomIds)
         {
             var rooms = new RoomSpatialInstance[roomIds.Length];
