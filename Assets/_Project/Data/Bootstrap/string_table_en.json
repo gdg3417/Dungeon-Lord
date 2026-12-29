@@ -3172,7 +3172,7 @@
     },
     {
       "key": "ui.player_research.available",
-      "text": "Adventurer Activity Analysis is available."
+      "text": "Available."
     },
     {
       "key": "ui.player_research.in_progress_format",
@@ -3180,15 +3180,15 @@
     },
     {
       "key": "ui.player_research.ready_to_claim",
-      "text": "Adventurer Activity Analysis is ready to claim."
+      "text": "Ready to claim."
     },
     {
       "key": "ui.player_research.completed",
-      "text": "Adventurer Activity Analysis complete."
+      "text": "Complete."
     },
     {
       "key": "ui.player_research.blocked.prerequisite",
-      "text": "Complete a valid adventurer run to make Activity Analysis available."
+      "text": "Complete a valid adventurer run to make this research available."
     },
     {
       "key": "ui.player_research.blocked.slot_occupied",
@@ -3196,31 +3196,31 @@
     },
     {
       "key": "ui.player_research.blocked.unavailable",
-      "text": "Activity Analysis is currently unavailable."
+      "text": "This research is currently unavailable."
     },
     {
       "key": "ui.player_research.blocked.not_ready",
-      "text": "Activity Analysis is not ready to claim."
+      "text": "This research is not ready to claim."
     },
     {
       "key": "ui.player_research.already_active",
-      "text": "Activity Analysis is already in progress."
+      "text": "This research is already in progress."
     },
     {
       "key": "ui.player_research.start_succeeded",
-      "text": "Adventurer Activity Analysis started."
+      "text": "Research started."
     },
     {
       "key": "ui.player_research.claim_succeeded",
-      "text": "Adventurer Activity Analysis completed."
+      "text": "Research completed."
     },
     {
       "key": "ui.player_research.action.start",
-      "text": "Start Activity Analysis"
+      "text": "Start Research"
     },
     {
       "key": "ui.player_research.action.claim",
-      "text": "Claim Activity Analysis"
+      "text": "Claim Research"
     },
     {
       "key": "ui.mvp_primary_next_action.research.start",
@@ -3236,11 +3236,11 @@
     },
     {
       "key": "ui.player_research.blocked.invalid_state",
-      "text": "Research state needs attention before Activity Analysis can continue."
+      "text": "This research needs attention before it can continue."
     },
     {
       "key": "ui.player_research.blocked.claim_authority",
-      "text": "Activity Analysis is complete, but local claim authority is unavailable."
+      "text": "This research is complete, but local claim authority is unavailable."
     },
     {
       "key": "ui.mvp_primary_next_action.research.blocked",

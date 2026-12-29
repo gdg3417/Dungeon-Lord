@@ -44,6 +44,20 @@ On the map: the name of the ability above the Shaman, a ring around the friend, 
 
 *Honest expectation:* damage is counted in whole health points. At the approved 25 percent, help adds 1 point to most hits, and 1 or 2 to a Ravager's hit. Because of rounding it adds nothing in some cases: at level 1 for a Goblin, a Skeleton Warrior or a Bulwark that hits a Warrior, and against a Mage for everybody except a Ravager. Then the Shaman attacks or helps another friend. Nothing is tuned here.
 
+**Measured on 2026-12-29, with the finished rules.** The Shaman gives up its own attack in the round in which it helps. That is 1 or 2 damage. So the help pays off with friends that hit hard and act after the Shaman, and it does not with Goblins. The numbers compare two rounds with one help and one attack of the Shaman against two rounds in which it only attacks. Everybody has the same level. They are the average over the five visitor classes.
+
+| Friend | Level 1 | Level 3 | Level 5 |
+| --- | --- | --- | --- |
+| Zombie Ravager | +17 % | +9 % | +13 % |
+| Skeleton, Zombie | +13 % | +3 to 5 % | +2 % |
+| Skeleton Warrior, Zombie Bulwark | +14 % | +3 % | +3 % |
+| Skeleton Archer | +13 % | +5 % | -6 % |
+| Goblin and its other three classes | 0 % | -7 to -10 % | -6 % |
+
+In whole fights of two monsters and a Shaman against five visitors of the same level, the difference was between 2 damage less and 2 damage more, and the fights took the same number of rounds. The rule V6 asks only whether the help adds something to the hit of the friend. It does not subtract the attack that the Shaman gives up. **Nothing is changed here.** If the owner wants a Shaman that never makes a team weaker, it could help only when the help adds more than its own attack would do. That is a small change of the rule. (Measured with a temporary test, run `1229-131855-help-effect`.)
+
+Two details that came up while building: a Shaman may also help another Shaman, but only one that has to attack next because it waits. And two Shamans never help the same hit.
+
 **The latest fight of a monster.** The monster panel gets a few lines: "Latest visit: 12. 5 attacks, 9 damage dealt, 11 received, 2 prevented. Helped 2 times, 3 extra damage." "Prevented" is only what a protection really prevented: the protection of a badly hurt Zombie, and later abilities like Shield Brace. It is the difference between the damage with and without that protection, after rounding and never more than the health that was left. Normal defense and resistances do not count. If it did not attack, the panel says why: it was defeated first, or nobody was in its reach. Without a fight it says "No fight recorded yet". The game never invents numbers.
 
 **Achievements** stand at the research that needs them. There is no new screen.

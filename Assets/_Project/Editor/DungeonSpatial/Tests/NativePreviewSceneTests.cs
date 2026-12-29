@@ -1441,6 +1441,9 @@ namespace DungeonBuilder.M0.Tests
             Click("researchClaim");
             yield return Until(() => Field("waitingForResearch") == null, "the claim");
             Assert.That(Ui.Q<Label>("researchStatus").text, Does.Contain(Message("ui.research.monster_unlocked", Name(MvpDungeonPlacementIds.ZombieOptionId))));
+            Assert.That(Project().text, Does.Not.Contain(Message("ui.research.starter.name")), "Its state does not name another research.");
+            Assert.That(Ui.Q<Label>("researchStatus").text + Ui.Q<Label>("researchFeedback").text + Ui.Q<Button>("researchStart").text + Ui.Q<Button>("researchClaim").text,
+                Does.Not.Contain("Activity Analysis"));
             Click("researchDungeon");
             yield return Edit();
             yield return Place("monstersCategory", MvpDungeonPlacementIds.ZombieOptionId, 12, 12);
