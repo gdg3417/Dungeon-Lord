@@ -56,11 +56,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             foreach (var member in party.Roster.Members)
                 figures.Add(member.Id, new Figure(member.ClassId, member.Level,
                     rules.Resolve(member.ClassId, member.Level, requireEnabled: false).MaxHealth));
-            var levels = party.Admitted.Records.ToDictionary(row => row.AssignmentId, row => row.Level, StringComparer.Ordinal);
             foreach (var defender in party.Floor.Defenders)
-                if (levels.TryGetValue(defender.Assignment, out int level))
-                    figures[run + defender.Assignment] = new Figure(defender.Option, level,
-                        rules.Resolve(defender.Option, level, requireEnabled: false).MaxHealth);
+                if (party.Admitted.Find(defender.Assignment) is { } monster)
+                    figures[run + defender.Assignment] = new Figure(monster.ProfileOf(defender.Option), monster.Level,
+                        rules.Resolve(monster.ProfileOf(defender.Option), monster.Level, requireEnabled: false).MaxHealth);
             return figures;
         }
     }

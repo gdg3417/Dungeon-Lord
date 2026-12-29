@@ -9,14 +9,26 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 {
     internal enum FineCombatStatus { Active, DefendersDefeated, PartyWiped, ProtectedRetreat, WorkExhausted }
 
-    /// <summary>How one monster chooses its target.</summary>
+    /// <summary>What a monster can do for a friend instead of attacking. Counted in rounds after the one in which it is used.</summary>
+    internal sealed class MonsterAbility
+    {
+        internal readonly string Id;
+        internal readonly int LastingRounds, WaitingRounds;
+        internal MonsterAbility(string id, int lastingRounds, int waitingRounds)
+        {
+            Id = id; LastingRounds = lastingRounds; WaitingRounds = waitingRounds;
+        }
+    }
+
+    /// <summary>How one monster acts: whom it attacks first, and whether it can help.</summary>
     internal sealed class MonsterTactics
     {
         internal readonly string[] TargetClassOrder; // None: the common order of all monsters.
         internal readonly string FocusGroup; // Monsters of one group prefer whom another of them attacked in this round. None: no group.
-        internal MonsterTactics(string[] targetClassOrder, string focusGroup)
+        internal readonly MonsterAbility Ability; // None: it only attacks.
+        internal MonsterTactics(string[] targetClassOrder, string focusGroup, MonsterAbility ability = null)
         {
-            TargetClassOrder = targetClassOrder; FocusGroup = focusGroup;
+            TargetClassOrder = targetClassOrder; FocusGroup = focusGroup; Ability = ability;
         }
     }
 
@@ -73,6 +85,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
         // Whom each group attacked in the open round. A save never holds an open round.
         private HashSet<(string Group, string Target)> focused = new HashSet<(string, string)>();
+        // What outlasts a round: which help a fighter has, from whom and through which round, and from which round on a helper may
+        // help again. Rounds count from 0, as `rounds` does. Between two rounds only what still counts is here.
+        private Dictionary<(string Friend, string Ability), (string Source, int LastRound)> effects =
+            new Dictionary<(string, string), (string, int)>();
+        private Dictionary<string, int> waiting = new Dictionary<string, int>(StringComparer.Ordinal);
         private int rounds, ineffective;
         private int? opportunityIndex;
         private bool roundProgress;
@@ -155,6 +172,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             candidate.retreat = null;
             candidate.observed = new HashSet<string>(observed, StringComparer.Ordinal);
             candidate.focused = new HashSet<(string, string)>(focused);
+            candidate.effects = new Dictionary<(string, string), (string, int)>(effects);
+            candidate.waiting = new Dictionary<string, int>(waiting, StringComparer.Ordinal);
             return candidate;
         }
 
@@ -173,6 +192,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             writer.Write(NextRoundAt ?? -1);
             writer.Write(observed.Count);
             foreach (string id in observed.OrderBy(value => value, StringComparer.Ordinal)) writer.Write(id);
+            writer.Write(effects.Count);
+            foreach (var effect in effects.OrderBy(pair => pair.Key.Friend, StringComparer.Ordinal).ThenBy(pair => pair.Key.Ability, StringComparer.Ordinal))
+            {
+                writer.Write(effect.Key.Friend); writer.Write(effect.Key.Ability);
+                writer.Write(effect.Value.Source); writer.Write(effect.Value.LastRound);
+            }
+            writer.Write(waiting.Count);
+            foreach (var wait in waiting.OrderBy(pair => pair.Key, StringComparer.Ordinal)) { writer.Write(wait.Key); writer.Write(wait.Value); }
         });
 
         internal byte[] CaptureConfirmedRoot()
@@ -219,9 +246,69 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (!result.participants.TryGetValue(id, out var participant) || !participant.Defender || !result.observed.Add(id))
                     throw new InvalidDataException(invalid);
             }
+            result.ReadLasting(reader, invalid);
             if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(result.CaptureConfirmedRoot()))
                 throw new InvalidDataException(invalid);
             return result;
+        }
+
+        // Only what the rules can leave behind between two rounds: it still counts, not longer than its data allows, and nobody
+        // concerned is defeated. Only the giver of help may have fallen.
+        private void ReadLasting(BinaryReader reader, string invalid)
+        {
+            bool fighting = Status == FineCombatStatus.Active && rounds > 0;
+            int count = reader.ReadInt32();
+            if (count < 0 || count > 0 && !fighting) throw new InvalidDataException(invalid);
+            for (int index = 0; index < count; index++)
+            {
+                string friend = reader.ReadString(), id = reader.ReadString(), source = reader.ReadString();
+                int last = reader.ReadInt32();
+                if (!participants.TryGetValue(friend, out var to) || !participants.TryGetValue(source, out var from) || !CanHelp(from, to) ||
+                    AbilityOf(from).Id != id || motion.Health(friend) == 0 || last < rounds || last > rounds - 1 + AbilityOf(from).LastingRounds ||
+                    !effects.TryAdd((friend, id), (source, last))) throw new InvalidDataException(invalid);
+            }
+            count = reader.ReadInt32();
+            if (count < 0 || count > 0 && !fighting) throw new InvalidDataException(invalid);
+            for (int index = 0; index < count; index++)
+            {
+                string id = reader.ReadString();
+                int first = reader.ReadInt32();
+                if (!participants.TryGetValue(id, out var fighter) || AbilityOf(fighter) == null || motion.Health(id) == 0 ||
+                    first <= rounds || first > rounds + AbilityOf(fighter).WaitingRounds || !waiting.TryAdd(id, first))
+                    throw new InvalidDataException(invalid);
+            }
+        }
+
+        private static MonsterAbility AbilityOf(Participant fighter) => fighter.Binding.Tactics?.Ability;
+
+        private static bool CanHelp(Participant source, Participant friend) =>
+            AbilityOf(source) != null && source != friend && source.Defender == friend.Defender;
+
+        internal bool MayHelp(string id) => participants.TryGetValue(id, out var fighter) && AbilityOf(fighter) != null &&
+            motion.Health(id) > 0 && (!waiting.TryGetValue(id, out int first) || first <= rounds);
+
+        internal bool IsHelped(string friend, string ability) =>
+            effects.TryGetValue((friend, ability), out var effect) && effect.LastRound >= rounds;
+
+        // Help begins at once and lasts beyond the open round. The same help from another friend only moves its end.
+        internal void Help(string source, string friend)
+        {
+            if (!opportunityIndex.HasValue || !MayHelp(source) || !participants.TryGetValue(friend, out var to) ||
+                !CanHelp(participants[source], to) || motion.Health(friend) == 0)
+                throw new InvalidOperationException("fine.combat.invalid_help");
+            var ability = AbilityOf(participants[source]);
+            effects[(friend, ability.Id)] = (source, checked(rounds + ability.LastingRounds));
+            waiting[source] = checked(rounds + 1 + ability.WaitingRounds);
+        }
+
+        // At the end of a round, so that no save holds what is over. Help stays when only its giver has fallen (DL-GAME-042).
+        // Monsters fall only in a round. If help can be on an adventurer one day, a trap that defeats them must end it too.
+        private void EndWhatIsOver()
+        {
+            foreach (var over in effects.Where(pair => Status != FineCombatStatus.Active || pair.Value.LastRound < rounds ||
+                motion.Health(pair.Key.Friend) == 0).Select(pair => pair.Key).ToArray()) effects.Remove(over);
+            foreach (string over in waiting.Where(pair => Status != FineCombatStatus.Active || pair.Value <= rounds ||
+                motion.Health(pair.Key) == 0).Select(pair => pair.Key).ToArray()) waiting.Remove(over);
         }
 
         // Validated by the encounter's legitimate observation producer. Physical
@@ -336,6 +423,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (Status == FineCombatStatus.ProtectedRetreat) retreat?.Begin();
             NextRoundAt = nextDue;
             opportunityIndex = null;
+            EndWhatIsOver();
         }
 
         private Hit[] ResolveDueRound(Func<string, string, bool> knownTarget = null)

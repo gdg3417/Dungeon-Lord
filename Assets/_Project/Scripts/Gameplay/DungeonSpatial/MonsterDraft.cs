@@ -213,7 +213,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !StructuralEconomySnapshot.Nonnegative(retirementRefund) || !StructuralEconomySnapshot.Nonnegative(progressionCost))
                 return MonsterProgressionRules.Invalid;
             proposed = new MonsterContinuityState(finalOwned.Keys.OrderBy(id => id, StringComparer.Ordinal)
-                .Select(id => byId[id]).ToArray(), true, prior.HasRevivalRestoration);
+                .Select(id => byId[id]).ToArray(), true, prior.HasRevivalRestoration, prior.Achievements);
             return MonsterContinuity.Valid(proposed, final, rules, int.MaxValue) ? null : MonsterProgressionRules.Invalid;
         }
     }

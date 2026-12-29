@@ -29,10 +29,10 @@ LIMITS = Path(__file__).resolve().parents[2] / "Assets/_Project/Data/Production/
 SCHEMA, OWNER = 24, "fineForeground"
 OWNER_FIELDS = ["SpatialRegistration", "SaveId", "PublicationSequence", "RootPrimary", "Reference", "StoreReferences"]
 MANIFEST, EMPTY_ROOT = "fine.root.occupied.v4", "fine.root.empty.v2"
-MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 3, 64
+MAGIC, CODEC_VERSION, KIND_VERSION, MAXIMUM_KIND_BYTES = b"DLFR", 1, 4, 64
 RECEIPT_TAG = "fine.h1.accepted-input.v1"
 TRANSITION_TAG = "fine.h1.accepted-input.root-transition.v1"
-SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v5", 1024
+SCHEDULER, EXECUTABLE, MAXIMUM_RECEIPT_BYTES = "fine.scheduler.exact.v1", "fine.foreground.starter.v6", 1024
 # Record kind: (byte limit, reference limit) as functions of the limits file.
 KINDS = {
     "fine.record.template": ("MaximumTemplateBytes", lambda l: 0),

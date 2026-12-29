@@ -26,12 +26,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int RetirementRefundNumerator, RetirementRefundDenominator;
             public ClassRow[] Classes;
             public string[] SharedFocusKinds;
+            public AchievementRow[] Achievements;
+            public AbilityRow[] Abilities;
         }
 
         [Serializable] private sealed class ClassRow
         {
             public string Id, Kind;
             public string[] TargetClassOrder;
+        }
+
+        [Serializable] private sealed class AchievementRow { public string Id; public int Needed; }
+
+        [Serializable] private sealed class AbilityRow
+        {
+            public string Id, Profile;
+            public int LastingRounds, WaitingRounds;
         }
 
         internal static MonsterProgressionRules Load()
@@ -47,7 +57,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var limits = new SpatialSerializedInputLimits(MaximumBytes, 256, 128, 4096, 8);
             var issues = new SpatialIssueCollector(8);
             if (!ContractJson.TryParse(exactPolicy, limits, issues, out var node, true) ||
-                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "Classes", "SharedFocusKinds" }, issues))
+                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "Classes", "SharedFocusKinds", "Achievements", "Abilities" }, issues))
                 throw new ArgumentException(Invalid);
             if (!ContractJson.Int(node.Fields[0].Value, out _) || !ContractJson.Int(node.Fields[1].Value, out _) ||
                 node.Fields[2].Value.Kind != ContractJsonKind.Array || node.Fields[2].Value.Items.Any(item => !ContractJson.Int(item, out _)) ||
@@ -56,10 +66,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 node.Fields[7].Value.Kind != ContractJsonKind.Array || node.Fields[7].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "TargetClassOrder" }, issues) ||
                     !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
-                    !Texts(row.Fields[2].Value)) || !Texts(node.Fields[8].Value))
+                    !Texts(row.Fields[2].Value)) || !Texts(node.Fields[8].Value) ||
+                node.Fields[9].Value.Kind != ContractJsonKind.Array || node.Fields[9].Value.Items.Any(row =>
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Needed" }, issues) ||
+                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.Int(row.Fields[1].Value, out _)) ||
+                node.Fields[10].Value.Kind != ContractJsonKind.Array || node.Fields[10].Value.Items.Any(row =>
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "LastingRounds", "WaitingRounds" }, issues) ||
+                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
+                    !ContractJson.Int(row.Fields[2].Value, out _) || !ContractJson.Int(row.Fields[3].Value, out _)))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 2 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 3 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
@@ -77,6 +94,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
                 throw new ArgumentException(Invalid);
+            if (policy.Achievements.Any(row => string.IsNullOrWhiteSpace(row.Id) || row.Needed <= 0) ||
+                policy.Achievements.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Achievements.Length ||
+                policy.Abilities.Any(row => string.IsNullOrWhiteSpace(row.Id) || !combat.IsEnabledMonster(row.Profile) ||
+                    row.LastingRounds < 1 || row.WaitingRounds < 0) ||
+                policy.Abilities.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length ||
+                policy.Abilities.Select(row => row.Profile).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length)
+                throw new ArgumentException(Invalid);
         }
 
         // A kind can be bought and placed. A class is what a monster of a kind can become, and is never bought on its own.
@@ -90,8 +114,22 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             classes.TryGetValue(profile, out var row);
             string kind = row?.Kind ?? profile;
+            var ability = policy.Abilities.SingleOrDefault(item => item.Profile == profile);
             return IsKind(kind) ? new MonsterTactics(row?.TargetClassOrder,
-                policy.SharedFocusKinds.Contains(kind, StringComparer.Ordinal) ? kind : null) : null;
+                policy.SharedFocusKinds.Contains(kind, StringComparer.Ordinal) ? kind : null,
+                ability == null ? null : new MonsterAbility(ability.Id, ability.LastingRounds, ability.WaitingRounds)) : null;
+        }
+
+        // The counts of a dungeon: each known achievement at most once, by name, from 1 up to what it needs.
+        internal bool ValidAchievements(System.Collections.Generic.IReadOnlyList<MonsterAchievement> counts)
+        {
+            for (int i = 0; i < counts.Count; i++)
+            {
+                var needed = policy.Achievements.SingleOrDefault(row => row.Id == counts[i].Id)?.Needed;
+                if (needed == null || counts[i].Count < 1 || counts[i].Count > needed ||
+                    i > 0 && string.CompareOrdinal(counts[i - 1].Id, counts[i].Id) >= 0) return false;
+            }
+            return true;
         }
 
         private static bool Texts(ContractJsonNode node) => node.Kind == ContractJsonKind.Array &&
@@ -126,7 +164,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             advanced = null; charge = 0d;
             if (level > MaximumLevel) return LevelCap;
             if (current == null || recovery == null || level <= current.Level ||
-                !TryGetStats(option, level, out var stats) || !TryGetStats(option, current.Level, out var oldStats) ||
+                !TryGetStats(current.ProfileOf(option), level, out var stats) ||
+                !TryGetStats(current.ProfileOf(option), current.Level, out var oldStats) ||
                 current.Health < 0 || current.Health > oldStats.MaxHealth || current.Health == 0 && !current.RevivalRequired ||
                 current.RevivalRequired && current.Health >= recovery.ReadinessForMaximum(oldStats.MaxHealth) ||
                 current.Investment == null || !current.Investment.Valid(current.Level)) return Invalid;
@@ -135,11 +174,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return RevivalRounding;
             var payments = MarginalPayments(current.Level, level).ToArray();
             var marginal = current.Investment.MarginalMana.Concat(payments);
-            var investment = new MonsterInvestment(current.Investment.BaseMana, current.Investment.ProvenFromLevel, marginal);
+            var investment = new MonsterInvestment(current.Investment.BaseMana, current.Investment.ProvenFromLevel, marginal,
+                current.Investment.Profiles);
             if (!investment.Valid(level)) return Invalid;
             charge = payments.Sum();
             advanced = new MonsterContinuityRecord(current.AssignmentId, level, scaledHealth, current.RevivalRequired, investment,
-                current.AwaitingFullRestoration && scaledHealth < stats.MaxHealth);
+                current.AwaitingFullRestoration && scaledHealth < stats.MaxHealth, current.ActiveProfile, current.LatestVisit);
             return null;
         }
 

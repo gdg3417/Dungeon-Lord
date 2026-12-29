@@ -150,7 +150,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
             if (bytes == null || !ContractJson.TryParse(bytes, limits, issues, out var node) || node.Kind != ContractJsonKind.Object ||
                 node.Fields.Count == 0 || !ContractJson.Int(node.Fields[0].Value, out int format) ||
-                !MonsterContinuity.TryRead(node, limits.MaximumCollectionRecords, out var value, hasInvestment: format != 1) ||
+                !MonsterContinuity.TryRead(node, limits.MaximumCollectionRecords, out var value, hasInvestment: format != 1, hasProfiles: format == 4) ||
                 !bytes.AsSpan().SequenceEqual(encode(value)))
                 throw new InvalidDataException(RootInvalid);
             return value;
@@ -632,6 +632,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     MonsterContinuity.Write(writer, value);
                     return writer.Finish();
                 });
+                // Nobody can have fought in a visit that has not begun.
+                if (!header.Continuity.HasProfiles || header.Continuity.Records.Any(record =>
+                        record.LatestVisit?.Visit >= Math.Max(1, root.Runtime.runHistory.NextRunSequence)))
+                    throw new InvalidDataException(RootInvalid);
                 away = ReadAway(reader, limits.MaximumCollectionRecords, header.Continuity, root.Processed);
                 RunCheckpointCodec.End(reader);
             }
@@ -750,6 +754,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 party.AdmissionPlacements = ReadAddresses(reader, maximum);
                 party.AdmissionRuntime = RecordExactRuntime(admission);
                 var condition = ReadContinuity(party.AdmissionContinuity, limits, ContinuityBytes);
+                // It keeps the monsters as it met them, and nothing of what the dungeon remembers.
+                if (!condition.HasProfiles || condition.Achievements.Count != 0 || condition.Records.Any(record => record.LatestVisit != null))
+                    throw new InvalidDataException(RootInvalid);
                 var before = ReadRuntime(party.AdmissionRuntime);
                 party.Snapshot = Capture(before, condition);
                 party.Admitted = condition;
@@ -794,6 +801,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     bool defender = RunCheckpointCodec.Flag(reader);
                     bindings[i] = new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile),
                         inputs.Progression.Tactics(profile));
+                    if (defender && visit.Defenders.SingleOrDefault(item => runId + "/" + item.Assignment == id) is var monster &&
+                        (monster == null || party.ProfileOf(monster) != profile)) throw new InvalidDataException(RootInvalid);
                     // Only the participant side is consumed for a body no longer present.
                     if (!roster.TryAdd(id, bodies.TryGetValue(id, out var body) ? body : SideOnly(id, !defender)))
                         throw new InvalidDataException(RootInvalid);
@@ -830,7 +839,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             party.Known = FineCellSet.Read(reader, visit.Geometry);
             party.KnownCorpses = FineCellSet.Read(reader, visit.Geometry);
             party.KnownOpenings = FineCellSet.ReadOpenings(reader, visit.Geometry);
-            party.KnownDefenders = ReadDefenders(reader, maximum, visit, runId);
+            party.KnownDefenders = ReadDefenders(reader, maximum, visit, party, runId);
             int observations = RootCount(reader, maximum);
             for (int i = 0; i < observations; i++)
             {
@@ -838,7 +847,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 observation.Cells.UnionWith(FineCellSet.Read(reader, visit.Geometry));
                 observation.Corpses.UnionWith(FineCellSet.Read(reader, visit.Geometry));
                 observation.Openings.UnionWith(FineCellSet.ReadOpenings(reader, visit.Geometry));
-                foreach (var pair in ReadDefenders(reader, maximum, visit, runId))
+                foreach (var pair in ReadDefenders(reader, maximum, visit, party, runId))
                 {
                     if (party.KnownDefenders.TryGetValue(pair.Key, out var shared) && !DefenderObservation.Supersedes(pair.Value, shared))
                         throw new InvalidDataException(RootInvalid);
@@ -925,7 +934,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return profiles;
         }
 
-        private static Dictionary<string, DefenderObservation> ReadDefenders(BinaryReader reader, int maximum, Visit visit, string run)
+        private static Dictionary<string, DefenderObservation> ReadDefenders(BinaryReader reader, int maximum, Visit visit, Expedition party, string run)
         {
             var result = new Dictionary<string, DefenderObservation>(StringComparer.Ordinal);
             int count = RootCount(reader, maximum);
@@ -943,7 +952,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !visit.Geometry.ContainsStationBody(defender.Station, defender.Mask.At(anchor)))
                     throw new InvalidDataException(RootInvalid);
                 var body = DefenderBody(visit, defender, run, anchor, health);
-                result.Add(body.Id, new DefenderObservation(body, at, defender.Option, (DefenderReport)report));
+                result.Add(body.Id, new DefenderObservation(body, at, party.ProfileOf(defender), (DefenderReport)report));
                 last = assignment;
             }
             return result;

@@ -54,7 +54,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
             string primary = Encoding.UTF8.GetString(FinePrimarySegments.Reassemble(split.Skeleton, split.Points, floors, split.History));
             if (globals)
-                foreach (string owner in new[] { "\"trapApparatus\":[", "\"monsterContinuity\":{\"FormatVersion\":3,\"Records\":[" })
+                foreach (string owner in new[] { "\"trapApparatus\":[", "\"monsterContinuity\":{\"FormatVersion\":4,\"Records\":[" })
                 {
                     int start = primary.IndexOf(owner, StringComparison.Ordinal) + owner.Length;
                     var entries = new List<string>();

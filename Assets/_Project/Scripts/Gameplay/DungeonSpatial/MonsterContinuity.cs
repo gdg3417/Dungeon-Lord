@@ -13,21 +13,81 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal bool HasInvestment { get; }
         internal bool HasRevivalRestoration { get; }
+        // Classes, latest visits and achievements exist together, only in native saves.
+        internal bool HasProfiles => Achievements != null;
+        internal IReadOnlyList<MonsterAchievement> Achievements { get; }
         internal MonsterContinuityRecord[] Records;
-        internal MonsterContinuityState(MonsterContinuityRecord[] records, bool hasInvestment = false, bool hasRevivalRestoration = false)
+        internal MonsterContinuityState(MonsterContinuityRecord[] records, bool hasInvestment = false, bool hasRevivalRestoration = false,
+            IEnumerable<MonsterAchievement> achievements = null)
         {
-            if (hasRevivalRestoration && !hasInvestment) throw new ArgumentException(MonsterRecoveryRules.Invalid);
+            if (hasRevivalRestoration && !hasInvestment || achievements != null && !hasRevivalRestoration)
+                throw new ArgumentException(MonsterRecoveryRules.Invalid);
             Records = records; HasInvestment = hasInvestment; HasRevivalRestoration = hasRevivalRestoration;
+            Achievements = achievements == null ? null : Array.AsReadOnly(achievements.ToArray());
         }
         public IReadOnlyList<MonsterContinuityRecord> Inspect() => Array.AsReadOnly((MonsterContinuityRecord[])Records.Clone());
-        internal MonsterContinuityState Copy() => new MonsterContinuityState(Records.Select(r => r.Copy()).ToArray(), HasInvestment, HasRevivalRestoration);
-        internal static MonsterContinuityState Empty(bool hasInvestment = false, bool hasRevivalRestoration = false) =>
-            new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>(), hasInvestment, hasRevivalRestoration);
+        internal MonsterContinuityState Copy() => With(Records.Select(r => r.Copy()));
+        internal MonsterContinuityState With(IEnumerable<MonsterContinuityRecord> records) =>
+            new MonsterContinuityState(records.ToArray(), HasInvestment, HasRevivalRestoration, Achievements);
+        internal static MonsterContinuityState Empty(bool hasInvestment = false, bool hasRevivalRestoration = false, bool hasProfiles = false) =>
+            new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>(), hasInvestment, hasRevivalRestoration,
+                hasProfiles ? Array.Empty<MonsterAchievement>() : null);
+
+        // What a party meets: the monsters themselves, without the memory of the dungeon.
+        internal MonsterContinuityState ForParty() => !HasProfiles ? Copy() : new MonsterContinuityState(
+            Records.Select(r => r.Copy(latestVisit: null)).ToArray(), HasInvestment, HasRevivalRestoration, Array.Empty<MonsterAchievement>());
+
+        // Records are in the order of their names.
+        internal MonsterContinuityRecord Find(string assignment)
+        {
+            int low = 0, high = Records.Length - 1;
+            while (low <= high)
+            {
+                int middle = (low + high) / 2, order = string.CompareOrdinal(Records[middle].AssignmentId, assignment);
+                if (order == 0) return Records[middle];
+                if (order < 0) low = middle + 1; else high = middle - 1;
+            }
+            return null;
+        }
 
         internal MonsterContinuityState AdoptHistoricalCondition(bool hasRevivalRestoration = false) => !HasInvestment
             ? new MonsterContinuityState(Records.Select(record => new MonsterContinuityRecord(record.AssignmentId,
                 record.Level, record.Health, record.RevivalRequired, MonsterInvestment.Historical())).ToArray(), true, hasRevivalRestoration)
             : throw new InvalidOperationException(MonsterRecoveryRules.Invalid);
+    }
+
+    internal readonly struct MonsterAchievement
+    {
+        internal readonly string Id;
+        internal readonly int Count;
+        internal MonsterAchievement(string id, int count) { Id = id; Count = count; }
+    }
+
+    internal enum NoAttackReason { None, DefeatedFirst, NobodyInReach }
+
+    /// <summary>What a monster did in the latest visit that it met.</summary>
+    internal sealed class MonsterVisit
+    {
+        internal const int Size = 8;
+        private readonly int[] numbers;
+        internal int Visit => numbers[0];
+        internal int Attacks => numbers[1];
+        internal int Dealt => numbers[2];
+        internal int Received => numbers[3];
+        internal int Prevented => numbers[4];
+        internal int Helps => numbers[5];
+        internal int ExtraDamage => numbers[6];
+        internal NoAttackReason NoAttack => (NoAttackReason)numbers[7];
+        internal IReadOnlyList<int> Numbers => numbers;
+
+        internal MonsterVisit(int visit, int attacks, int dealt, int received, int prevented, int helps, int extraDamage, NoAttackReason noAttack)
+            : this(new[] { visit, attacks, dealt, received, prevented, helps, extraDamage, (int)noAttack }) { }
+        internal MonsterVisit(int[] numbers)
+        {
+            if (numbers.Length != Size || numbers[0] < 1 || numbers.Any(number => number < 0) ||
+                numbers[7] > (int)NoAttackReason.NobodyInReach) throw new ArgumentException(MonsterRecoveryRules.Invalid);
+            this.numbers = numbers;
+        }
     }
 
     public sealed class MonsterContinuityRecord
@@ -38,14 +98,21 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public bool RevivalRequired { get; internal set; }
         public bool AwaitingFullRestoration { get; internal set; }
         internal MonsterInvestment Investment { get; }
+        // Its class. None: it is plain.
+        internal string ActiveProfile { get; }
+        internal MonsterVisit LatestVisit { get; set; } // None: it has met nobody yet.
+        // The one answer to which values, reach and look a monster of this kind has now.
+        internal string ProfileOf(string kind) => ActiveProfile ?? kind;
         internal MonsterContinuityRecord(string id, int level, int health, bool revival, MonsterInvestment investment = null,
-            bool awaitingFullRestoration = false)
+            bool awaitingFullRestoration = false, string activeProfile = null, MonsterVisit latestVisit = null)
         {
+            ActiveProfile = activeProfile; LatestVisit = latestVisit;
             AssignmentId = id; Level = level; Health = health; RevivalRequired = revival;
             Investment = investment; AwaitingFullRestoration = awaitingFullRestoration;
         }
-        internal MonsterContinuityRecord Copy() => new MonsterContinuityRecord(AssignmentId, Level, Health,
-            RevivalRequired, Investment, AwaitingFullRestoration);
+        internal MonsterContinuityRecord Copy() => Copy(LatestVisit);
+        internal MonsterContinuityRecord Copy(MonsterVisit latestVisit) => new MonsterContinuityRecord(AssignmentId, Level, Health,
+            RevivalRequired, Investment, AwaitingFullRestoration, ActiveProfile, latestVisit);
     }
 
     internal enum OptionalRevivalFunding { UsableManaOnly, TotalRemainingMana }
@@ -131,7 +198,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal int MaximumHealth(string option, MonsterContinuityRecord record) =>
             record.Investment == null ? MaximumHealth(option) :
-            Progression != null && Progression.TryGetStats(option, record.Level, out var stats)
+            Progression != null && Progression.TryGetStats(record.ProfileOf(option), record.Level, out var stats)
                 ? stats.MaxHealth : throw new ArgumentException(Invalid);
 
         internal int Readiness(string option, MonsterContinuityRecord record) => ReadinessForMaximum(MaximumHealth(option, record));
@@ -152,9 +219,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var owned = Owned(spatial).ToDictionary(a => a.Id, a => a.Option, StringComparer.Ordinal);
                 if (value?.Records == null || value.Records.Length > maximumRecords || value.Records.Length != owned.Count ||
                     value.Records.Any(r => r == null) || !value.Records.Select(r => r.AssignmentId).SequenceEqual(owned.Keys.OrderBy(id => id, StringComparer.Ordinal))) return false;
-                if (rules == null || value.HasInvestment && rules.Progression == null) return false;
+                if (rules == null || value.HasInvestment && rules.Progression == null ||
+                    value.HasProfiles && !rules.Progression.ValidAchievements(value.Achievements)) return false;
                 return value.Records.All(r => owned.TryGetValue(r.AssignmentId, out var option) &&
                     (value.HasInvestment ? r.Investment?.Valid(r.Level) == true : r.Investment == null && r.Level == rules.InitialLevel) &&
+                    ProfilesValid(value, r, option, rules) &&
                     r.Health >= 0 && r.Health <= rules.MaximumHealth(option, r) && (r.Health != 0 || r.RevivalRequired) &&
                     (!r.RevivalRequired || r.Health < rules.Readiness(option, r)) &&
                     (!r.AwaitingFullRestoration || value.HasRevivalRestoration && !r.RevivalRequired &&
@@ -162,6 +231,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             catch { return false; }
         }
+        // A monster has only classes of its own kind that were paid, and uses one of them or none.
+        private static bool ProfilesValid(MonsterContinuityState value, MonsterContinuityRecord record, string kind, MonsterRecoveryRules rules)
+        {
+            var paid = record.Investment?.Profiles ?? Array.Empty<ProfilePayment>();
+            if (!value.HasProfiles) return paid.Count == 0 && record.ActiveProfile == null && record.LatestVisit == null;
+            return paid.All(profile => rules.Progression.ClassesOf(kind).Contains(profile.Id, StringComparer.Ordinal)) &&
+                (record.ActiveProfile == null || paid.Any(profile => profile.Id == record.ActiveProfile));
+        }
+
         internal static bool IdentitiesValid(MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial)
         {
             try
@@ -188,15 +266,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var next = Owned(after).OrderBy(a => a.Id, StringComparer.Ordinal).ToArray();
             if (prior.HasInvestment && (next.Length != old.Count || next.Any(a => !old.ContainsKey(a.Id))))
                 throw new ArgumentException(MonsterRecoveryRules.Invalid);
-            return new MonsterContinuityState(next.Select(a => {
+            return prior.With(next.Select(a => {
                 if (old.TryGetValue(a.Id, out var option))
                 { if (option != a.Option) throw new ArgumentException(MonsterRecoveryRules.Invalid); return records[a.Id].Copy(); }
                 return new MonsterContinuityRecord(a.Id, rules.InitialLevel, rules.MaximumHealth(a.Option), false);
-            }).ToArray(), prior.HasInvestment, prior.HasRevivalRestoration);
+            }));
         }
         internal static void Write(ContractJsonWriter w, MonsterContinuityState value)
         {
-            int format = value.HasRevivalRestoration ? 3 : value.HasInvestment ? 2 : 1;
+            int format = value.HasProfiles ? 4 : value.HasRevivalRestoration ? 3 : value.HasInvestment ? 2 : 1;
             w.Node(); w.Token("{\"FormatVersion\":"); w.Token(format.ToString(CultureInfo.InvariantCulture)); w.Token(",\"Records\":[");
             w.Node(); bool first = true;
             foreach (var r in value.Records)
@@ -222,21 +300,50 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     w.Token(",\"AwaitingFullRestoration\":"); w.Token(r.AwaitingFullRestoration ? "true" : "false");
                 }
+                if (value.HasProfiles)
+                {
+                    w.Token(",\"ActiveProfile\":"); w.String(r.ActiveProfile ?? string.Empty);
+                    w.Token(",\"ProfilePayments\":["); w.Node();
+                    for (int i = 0; i < r.Investment.Profiles.Count; i++)
+                    {
+                        if (i != 0) w.Token(",");
+                        w.Node(); w.Token("{\"Id\":"); w.String(r.Investment.Profiles[i].Id);
+                        w.Token(",\"Mana\":"); w.Number(r.Investment.Profiles[i].Mana); w.Token("}");
+                    }
+                    w.Token("],\"LatestVisit\":["); w.Node();
+                    w.Token(string.Join(",", (r.LatestVisit?.Numbers ?? Array.Empty<int>())
+                        .Select(number => number.ToString(CultureInfo.InvariantCulture))));
+                    w.Token("]");
+                }
                 w.Token("}");
             }
-            w.Token("]}");
+            w.Token("]");
+            if (value.HasProfiles)
+            {
+                w.Token(",\"Achievements\":["); w.Node(); first = true;
+                foreach (var achievement in value.Achievements)
+                {
+                    if (!first) w.Token(","); first = false;
+                    w.Node(); w.Token("{\"Id\":"); w.String(achievement.Id);
+                    w.Token(",\"Count\":"); w.Token(achievement.Count.ToString(CultureInfo.InvariantCulture)); w.Token("}");
+                }
+                w.Token("]");
+            }
+            w.Token("}");
         }
         internal static bool TryRead(ContractJsonNode node, int maximumRecords, out MonsterContinuityState value,
-            bool hasInvestment = false)
+            bool hasInvestment = false, bool hasProfiles = false)
         {
             value = null; var issues = new SpatialIssueCollector(8);
-            if (!ContractJson.ValidateShape(node, new[] { "FormatVersion", "Records" }, issues) ||
-                !ContractJson.Int(node.Fields[0].Value, out int format) || (hasInvestment ? format != 2 && format != 3 : format != 1) ||
+            if (!ContractJson.ValidateShape(node, hasProfiles ? new[] { "FormatVersion", "Records", "Achievements" } :
+                    new[] { "FormatVersion", "Records" }, issues) || !ContractJson.Int(node.Fields[0].Value, out int format) ||
+                (hasProfiles ? format != 4 : hasInvestment ? format != 2 && format != 3 : format != 1) ||
                 node.Fields[1].Value.Kind != ContractJsonKind.Array ||
                 node.Fields[1].Value.Items.Count > maximumRecords) return false;
             string[] fields = { "AssignmentId", "Level", "Health", "RevivalRequired" };
             if (hasInvestment) fields = fields.Concat(new[] { "VerifiedBaseMana", "ProvenFromLevel", "MarginalMana" }).ToArray();
-            if (format == 3) fields = fields.Append("AwaitingFullRestoration").ToArray();
+            if (format >= 3) fields = fields.Append("AwaitingFullRestoration").ToArray();
+            if (hasProfiles) fields = fields.Concat(new[] { "ActiveProfile", "ProfilePayments", "LatestVisit" }).ToArray();
             var records = new List<MonsterContinuityRecord>();
             foreach (var n in node.Fields[1].Value.Items)
             {
@@ -245,15 +352,44 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !ContractJson.Int(n.Fields[1].Value, out int level) || level <= 0 ||
                     !ContractJson.Int(n.Fields[2].Value, out int hp) || hp < 0 || n.Fields[3].Value.Kind != ContractJsonKind.Boolean) return false;
                 MonsterInvestment investment = null;
-                if (hasInvestment && !TryReadInvestment(n, level, out investment)) return false;
-                if (format == 3 && n.Fields[7].Value.Kind != ContractJsonKind.Boolean) return false;
+                if (hasInvestment && !TryReadInvestment(n, level, hasProfiles, maximumRecords, out investment)) return false;
+                if (format >= 3 && n.Fields[7].Value.Kind != ContractJsonKind.Boolean) return false;
+                string profile = null; MonsterVisit visit = null;
+                if (hasProfiles && (!ContractJson.String(n.Fields[8].Value, out profile) || !TryReadVisit(n.Fields[10].Value, out visit))) return false;
                 records.Add(new MonsterContinuityRecord(id, level, hp, n.Fields[3].Value.Text == "true", investment,
-                    format == 3 && n.Fields[7].Value.Text == "true"));
+                    format >= 3 && n.Fields[7].Value.Text == "true", string.IsNullOrEmpty(profile) ? null : profile, visit));
             }
-            value = new MonsterContinuityState(records.ToArray(), hasInvestment, format == 3); return true;
+            List<MonsterAchievement> achievements = null;
+            if (hasProfiles)
+            {
+                var counts = node.Fields[2].Value;
+                if (counts.Kind != ContractJsonKind.Array || counts.Items.Count > maximumRecords) return false;
+                achievements = new List<MonsterAchievement>();
+                foreach (var item in counts.Items)
+                {
+                    if (!ContractJson.ValidateShape(item, new[] { "Id", "Count" }, issues) || !ContractJson.String(item.Fields[0].Value, out var id) ||
+                        string.IsNullOrWhiteSpace(id) || !ContractJson.Int(item.Fields[1].Value, out int count) || count < 1) return false;
+                    achievements.Add(new MonsterAchievement(id, count));
+                }
+            }
+            value = new MonsterContinuityState(records.ToArray(), hasInvestment, format >= 3, achievements); return true;
         }
 
-        private static bool TryReadInvestment(ContractJsonNode node, int level, out MonsterInvestment investment)
+        private static bool TryReadVisit(ContractJsonNode node, out MonsterVisit visit)
+        {
+            visit = null;
+            if (node.Kind != ContractJsonKind.Array) return false;
+            if (node.Items.Count == 0) return true;
+            if (node.Items.Count != MonsterVisit.Size) return false;
+            var numbers = new int[MonsterVisit.Size];
+            for (int i = 0; i < numbers.Length; i++)
+                if (!ContractJson.Int(node.Items[i], out numbers[i])) return false;
+            try { visit = new MonsterVisit(numbers); }
+            catch (ArgumentException) { return false; }
+            return true;
+        }
+
+        private static bool TryReadInvestment(ContractJsonNode node, int level, bool hasProfiles, int maximumRecords, out MonsterInvestment investment)
         {
             investment = null;
             var baseline = node.Fields[4].Value;
@@ -269,7 +405,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var payments = new double[marginal.Items.Count];
             for (int index = 0; index < payments.Length; index++)
                 if (!TryReadMana(marginal.Items[index], out payments[index])) return false;
-            investment = new MonsterInvestment(baseMana, from, payments);
+            var profiles = new List<ProfilePayment>();
+            if (hasProfiles)
+            {
+                var paid = node.Fields[9].Value;
+                if (paid.Kind != ContractJsonKind.Array || paid.Items.Count > maximumRecords) return false;
+                foreach (var item in paid.Items)
+                {
+                    if (!ContractJson.ValidateShape(item, new[] { "Id", "Mana" }, new SpatialIssueCollector(8)) ||
+                        !ContractJson.String(item.Fields[0].Value, out var id) || !TryReadMana(item.Fields[1].Value, out double mana)) return false;
+                    profiles.Add(new ProfilePayment(id, mana));
+                }
+            }
+            investment = new MonsterInvestment(baseMana, from, payments, profiles);
             return investment.Valid(level);
         }
 

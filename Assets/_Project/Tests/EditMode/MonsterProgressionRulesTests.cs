@@ -30,7 +30,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("\"FormatVersion\":2", "\"FormatVersion\":1")]
+        [TestCase("\"FormatVersion\":3", "\"FormatVersion\":2")]
         [TestCase("\"MaximumLevel\":5", "\"MaximumLevel\":6")]
         [TestCase("[2,3,4,5]", "[2,3,4,-6]")]
         [TestCase("\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5", "\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1")]
@@ -44,6 +44,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("[\"adventurer.class.mage\",\"adventurer.class.ranger\",\"adventurer.class.cleric\",\"adventurer.class.rogue\",\"adventurer.class.warrior\"]", "[]")]
         [TestCase("\"SharedFocusKinds\":[\"placement.option.monster.goblin\"]", "\"SharedFocusKinds\":[\"combat.profile.monster.goblin_rogue\"]")]
         [TestCase("\"SharedFocusKinds\":[", "\"SharedFocusKinds\":[\"placement.option.monster.goblin\",")]
+        // An achievement or an ability twice, one that needs nothing, one of nobody, and one that never works.
+        [TestCase("achievement.skeleton_warrior.damage_survived", "achievement.goblin_archer.damaging_hits")]
+        [TestCase("\"Needed\":30", "\"Needed\":0")]
+        [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.boneguard\"")]
+        [TestCase("\"LastingRounds\":1", "\"LastingRounds\":0")]
+        [TestCase("\"WaitingRounds\":1", "\"WaitingRounds\":-1")]
         public void RejectsMalformedPolicyValues(string from, string to)
         {
             string authored = UnityEngine.Resources.Load<UnityEngine.TextAsset>("monster_progression").text;

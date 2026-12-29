@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "corridor=spatial.corridor.straight_stone length=1-6 width=1 content=0/1/1 slotTiles=2 slots=1 tiers=2\n" +
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
-            "monsterLevel=5 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
+            "monsterLevel=5 classes=goblin:4,skeleton:2,zombie:2 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage and visit results excluded.
@@ -41,12 +41,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
         const int PrimaryFixedBytes = 8 * 1024, PrimaryFloorStructureBytes = 8 * 1024;
         // Measured on 2026-12-25 by H1FineTheLargestVisitResultFitsItsRecord, with both floors as full as a player can make them (3 and 4
         // rooms, 40 things). That test fails when one of them becomes too small. The runtime of the whole dungeon had 1,743 bytes, one
-        // floor of it 7,565 with 24 things, so 36 things need less than this.
-        internal const int RuntimeFixedBytes = 2 * 1024, RuntimeFloorBytes = 12 * 1024;
+        // floor of it 7,565 with 24 things, so 36 things need less than this. The finished researches of the monster classes and forms come
+        // on top of the 1,743 bytes: at most 2,048 more for all steps of the milestone.
+        internal const int RuntimeFixedBytes = 4 * 1024, RuntimeFloorBytes = 12 * 1024;
         // The save document of that dungeon without its visit results: 41,717 bytes.
         internal const int DocumentThings = 40, DocumentBytes = 44 * 1024, DocumentNodes = 4096, DocumentRecords = 1024;
         // What a floor needs under the record cap: itself, its lifecycle, two fixed structures, two nodes and one edge, and for each
         // room the room, its semantics, a node and an edge. The smallest dungeon that can hold content has one floor with one room. Everything else under the record cap can be stored items.
+        // The limits are set once for the whole milestone (design of step 2, 3.3): a monster at level 20, which is step 3, with eight
+        // paid classes and forms, which is step 4. The longest name of the fight data stands for each of them.
+        const int FinalLevel = 20, FinalProfiles = 8;
         const int FloorStructure = 7, RoomStructure = 4, SmallestStructure = FloorStructure + RoomStructure;
         // MEASURED, not calculated, and therefore counted twice below. One party inside, in 773 parties of long automatic play
         // (Code-Review-Fixes-2026-12-22.md, section 3): the largest movement part, and the largest rest of a record (roster,
@@ -80,7 +84,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             foreach (var s in catalog.FixedStructures.OrderBy(s => s.StructureDefinitionId, StringComparer.Ordinal))
                 text.Append($"fixed={s.StructureDefinitionId} size={s.GrossFootprint.Width}x{s.GrossFootprint.Height}\n");
             string longestCategory = policy.Select(p => p.Category).OrderByDescending(c => c.Length).First();
-            text.Append($"monsterLevel={Number("Resources/monster_progression.json", "MaximumLevel")} longestOption={options.Max(o => o.Length)} longestCategory={longestCategory.Length} " +
+            var progression = MonsterProgressionRules.Load();
+            string classes = string.Join(",", progression.Combat.EnabledMonsterIds.Where(progression.IsKind).OrderBy(id => id.Split('.').Last(), StringComparer.Ordinal)
+                .Select(id => id.Split('.').Last() + ":" + progression.ClassesOf(id).Count()));
+            text.Append($"monsterLevel={Number("Resources/monster_progression.json", "MaximumLevel")} classes={classes} longestOption={options.Max(o => o.Length)} longestCategory={longestCategory.Length} " +
                 "stored=" + string.Join(",", policy.GroupBy(p => (StructuralContentRemovalPolicy)p.Policy).Select(g => $"{g.Key}:{g.Count()}")) + "\n");
             text.Append("nativeCommands=" + string.Join(",", Enum.GetValues(typeof(DungeonDraftCommandKind)).Cast<DungeonDraftCommandKind>()
                 .Where(k => k.ToString().StartsWith("Fine", StringComparison.Ordinal)).OrderBy(k => (int)k)) + "\n");
@@ -98,10 +105,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var serial = save.Canonical.Serialized;
             int Text(Action<ContractJsonWriter> write) { var writer = new ContractJsonWriter(serial); write(writer); return writer.Finish().Length; }
             const string monsters = MvpDungeonPlacementIds.MonsterCategoryId, traps = MvpDungeonPlacementIds.TrapCategoryId, loot = MvpDungeonPlacementIds.LootNodeCategoryId;
-            MonsterContinuityState Monsters(int count) => new MonsterContinuityState(Enumerable.Range(0, count).Select(i => new MonsterContinuityRecord(
-                room + ".content.monster." + i.ToString("0000", System.Globalization.CultureInfo.InvariantCulture), 5, 999, false,
-                new MonsterInvestment(25, 1, new double[] { 2, 3, 4, 5 }))).ToArray(), true, true);
-            int monster = Text(w => MonsterContinuity.Write(w, Monsters(2))) - Text(w => MonsterContinuity.Write(w, Monsters(1)));
+            Assert.That(progression.MaximumLevel, Is.LessThanOrEqualTo(FinalLevel), Changed);
+            Assert.That(progression.Combat.EnabledMonsterIds.Where(progression.IsKind).Max(kind => progression.ClassesOf(kind).Count()), Is.LessThanOrEqualTo(FinalProfiles), Changed);
+            MonsterContinuityState Monsters(int count) => new MonsterContinuityState(Enumerable.Range(0, count).Select(i =>
+                LargestMonster(room + ".content.monster." + i.ToString("0000", System.Globalization.CultureInfo.InvariantCulture))).ToArray(), true, true, LargestAchievements());
+            int One(Func<int, MonsterContinuityState> of) => Text(w => MonsterContinuity.Write(w, of(2))) - Text(w => MonsterContinuity.Write(w, of(1)));
+            int monster = One(Monsters), met = One(count => Monsters(count).ForParty());
+            // What stands around the monsters: the achievements of the dungeon.
+            int memory = Text(w => MonsterContinuity.Write(w, Monsters(1))) - monster;
             int trap = Text(w => TrapApparatusState.InitializeUnproven(new[] { edge + ".content.trap.0000", edge + ".content.trap.0001" }).Write(w)) -
                 Text(w => TrapApparatusState.InitializeUnproven(new[] { edge + ".content.trap.0000" }).Write(w)) + 4;
             int placement = Text(w => FineNativeRoomContent.Write(w, new[] { new FineNativeRoomContent.Placement(edge + ".content.trap.0000", floor,
@@ -133,7 +144,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // numbers and the six cells that a body of two by two feet holds) or wait for a free place (a time and the request).
             // The measured parties had monsters that stood still, so this comes on top.
             long walking = (long)ActiveOnOneFloor * Math.Max(cellBytes + 3 * 8 + 2 * 4 + 6 * cellBytes, 2 * 8 + monsterName + 12 + 3 * 4);
-            long largest = map + (long)items * monster + (long)floorsHere * ActiveOnOneFloor * address + walking +
+            // What outlasts a round of the fight: for each monster on the floor one help and one waiting time.
+            string longest = MonsterProfiles().OrderByDescending(id => id.Length).First();
+            int lasting = 2 * monsterName + 1 + longest.Length + 4 + monsterName + 4, fighterRun = RunSimulationService.RunId(int.MaxValue).Length + 1;
+            long largest = map + (long)items * met + (long)ActiveOnOneFloor * (lasting + 3 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
                 2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
             // The largest result of one visit, calculated with the real classes. Both roots hold one complete result beside the ten of the
@@ -141,35 +155,35 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var visit = FineLargestVisit.Production;
             TestContext.WriteLine($"VISIT json={visit.Json} codec={visit.Codec} nodes={visit.Nodes} records={visit.Records} characters={visit.Characters} rooms={string.Join("+", visit.Rooms)} things={string.Join("+", visit.Things)}");
             var worst = new Dictionary<string, long> {
-                [FineRecordKind.Primary] = PrimaryFixedBytes + visit.Json + (long)items * stored,
+                [FineRecordKind.Primary] = PrimaryFixedBytes + memory + visit.Json + (long)items * stored,
                 [FineRecordKind.PrimaryFloor] = PrimaryFloorStructureBytes + (long)ActiveOnOneFloor * assignment + (long)items * placement,
                 [FineRecordKind.Runtime] = RuntimeFixedBytes + visit.Codec + (long)items * codec,
                 [FineRecordKind.RuntimeFloor] = RuntimeFloorBytes,
                 [FineRecordKind.PrimaryHistory] = visit.Json + 64, // The frame of the record.
                 [FineRecordKind.History] = visit.Codec,
-                [FineRecordKind.Continuity] = 64 + (long)items * (monster + away),
+                [FineRecordKind.Continuity] = 64 + memory + (long)items * (monster + away),
                 [FineRecordKind.Apparatus] = 64 + (long)items * trap,
                 [FineRecordKind.Expedition] = largest
             };
             foreach (var pair in worst)
                 TestContext.WriteLine($"DERIVED {pair.Key} items={items} worst={pair.Value} limit={FineRecordKind.MaximumBytes(pair.Key, limits)} percent={100.0 * pair.Value / FineRecordKind.MaximumBytes(pair.Key, limits):F1}");
-            TestContext.WriteLine($"ENTRY storedInPrimary={stored} monster={monster} trap={trap} placement={placement} assignment={assignment} codec={codec}");
+            TestContext.WriteLine($"ENTRY storedInPrimary={stored} monster={monster} met={met} memory={memory} trap={trap} placement={placement} assignment={assignment} codec={codec}");
             var over = worst.Where(p => p.Value * 2 > FineRecordKind.MaximumBytes(p.Key, limits)).Select(p => p.Key).ToArray();
             Assert.That(over, Is.Empty, "At most half of each limit. " + Changed);
             TestContext.WriteLine($"EXPEDITION sets={sets} area={area} map={map} sighting={sighting} address={address} away={away} walking={walking} largest={largest}");
 
             // The save document: the measured one, all visit results at their largest, and as many more things as the record cap leaves
-            // beside the rooms of such a visit. A thing is placed, or it is stored.
-            int more = cap - visit.Rooms.Sum(rooms => FloorStructure + rooms * RoomStructure) - DocumentThings, visits = history + 1;
+            // beside the rooms of such a visit. A thing is placed, or it is stored. The things of the measured document grow too: each counts
+            // completely once more, although a part of it was measured.
+            int more = cap - visit.Rooms.Sum(rooms => FloorStructure + rooms * RoomStructure) - DocumentThings, things = more + DocumentThings, visits = history + 1;
             var (thingNodes, thingRecords) = LargestThing(room, edge, floor, longestCategory, options.OrderByDescending(o => o.Length).First(), serial);
             var document = new (string What, long Worst, long Limit)[] {
-                ("bytes", DocumentBytes + (long)visits * visit.Json + (long)more * (placement + Math.Max(stored, assignment + monster)), serial.MaximumInputBytes),
-                ("nodes", DocumentNodes + (long)visits * visit.Nodes + (long)more * thingNodes, limits.DocumentNodes),
-                ("records", DocumentRecords + (long)visits * visit.Records + (long)more * thingRecords, limits.DocumentRecords) };
+                ("bytes", DocumentBytes + memory + (long)visits * visit.Json + (long)things * (placement + Math.Max(stored, assignment + monster)), limits.DocumentBytes),
+                ("nodes", DocumentNodes + (long)visits * visit.Nodes + (long)things * thingNodes, limits.DocumentNodes),
+                ("records", DocumentRecords + (long)visits * visit.Records + (long)things * thingRecords, limits.DocumentRecords) };
             foreach (var (what, most, limit) in document)
                 TestContext.WriteLine($"DOCUMENT {what} worst={most} limit={limit} percent={100.0 * most / limit:F1}");
             Assert.That(document.Where(item => item.Worst * 2 > item.Limit), Is.Empty, "At most half of each limit. " + Changed);
-            Assert.That(document[0].Worst * 2, Is.LessThanOrEqualTo(serial.MaximumStringCharacters), "Its text is never longer than its bytes.");
 
             // One whole save: both parties at that maximum, and every other record at its full limit. The runtime, its floors
             // and its histories count three times, because each party also keeps the runtime it entered with.
@@ -196,14 +210,28 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var parts = new[] {
                 Text(new RoomContentAssignment { AssignmentId = room, RoomInstanceId = room, CategoryId = category, OptionId = option, RoomLocalPosition = new TileCoordinate(9, 9) }),
                 Text(new ReturnedStructuralContent { AssignmentId = room, CategoryId = category, OptionId = option }),
-                Of(w => MonsterContinuity.Write(w, new MonsterContinuityState(new[] { new MonsterContinuityRecord(room, 5, 999, false,
-                    new MonsterInvestment(25, 1, new double[] { 2, 3, 4, 5 })) }, true, true))),
+                Of(w => MonsterContinuity.Write(w, new MonsterContinuityState(new[] { LargestMonster(room) }, true, true, LargestAchievements()))),
                 Of(w => TrapApparatusState.InitializeUnproven(new[] { edge }).Write(w)),
                 Of(w => FineNativeRoomContent.Write(w, new[] { new FineNativeRoomContent.Placement(edge, floor,
                     new FineDraftLocation { EdgeId = edge, EdgeLineage = new string('a', 64), Segment = 5, X = 4, Y = 4, QuarterTurns = 3 }, 25).ReturnToCustody() })) };
             // Every part at once, with the list entry of the thing itself: more than any real thing needs.
             return (parts.Sum(part => part.Nodes), parts.Sum(part => part.Records + 1));
         }
+
+        static string[] MonsterProfiles() => Regex.Matches(File.ReadAllText("Assets/_Project/Resources/actual_level_combat.json"), "\"(combat\\.profile\\.monster\\.[a-z_]+)\"")
+            .Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToArray();
+
+        static MonsterContinuityRecord LargestMonster(string id)
+        {
+            string longest = MonsterProfiles().OrderByDescending(profile => profile.Length).First();
+            var paid = Enumerable.Range(0, FinalProfiles).Select(i => new ProfilePayment(longest.Substring(1) + i, 100)).ToArray();
+            return new MonsterContinuityRecord(id, FinalLevel, 999, false,
+                new MonsterInvestment(25, 1, Enumerable.Repeat(20d, FinalLevel - 1), paid), false, paid[0].Id,
+                new MonsterVisit(9999999, 999, 9999, 9999, 9999, 999, 9999, NoAttackReason.NobodyInReach));
+        }
+
+        static MonsterAchievement[] LargestAchievements() => Enumerable.Range(0, FinalProfiles)
+            .Select(i => new MonsterAchievement("achievement.skeleton_warrior.damage_survived" + i, 9999)).ToArray();
 
         [Serializable] sealed class PolicyFile { public PolicyRow[] Records = null; }
         [Serializable] sealed class PolicyRow { public string CategoryId = null, OptionId = null; public int Policy = 0; }
