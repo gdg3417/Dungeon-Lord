@@ -129,6 +129,8 @@
 .moving-room-trap #contextDetails { flex-grow: 1; flex-shrink: 1; min-height: 0; }
 .bottom-chrome ScrollView { flex-grow: 0; }
 .context-details Label { flex-shrink: 0; }
+#monsterClasses { flex-direction: row; flex-wrap: wrap; }
+.class-card { flex-basis: 240px; flex-grow: 1; flex-shrink: 1; min-width: 0; padding-right: var(--space); padding-bottom: var(--space); }
 .sheet { display: none; padding: var(--space); background-color: rgba(31,43,48,0.8); }
 .summary-card { padding: var(--space); border-left-width: 2px; border-left-color: var(--cool); }
 .landscape .summary-card { flex-direction: row; align-items: center; }

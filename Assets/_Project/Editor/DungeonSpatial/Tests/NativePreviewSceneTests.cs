@@ -1470,7 +1470,7 @@ namespace DungeonBuilder.M0.Tests
             string Info(string profile) => ((Label)Class(profile).parent[Class(profile).parent.IndexOf(Class(profile)) + 1]).text;
             string Picture() => controller.World.Figures.Single(figure => figure.ClassId == null && figure.Category == MvpDungeonPlacementIds.MonsterCategoryId).Option;
             string Heading() => Ui.Q<Label>("monsterClassHeading").text;
-            bool Offered(string profile) => Class(profile).style.display != DisplayStyle.None;
+            bool Offered(string profile) => Class(profile).parent.style.display != DisplayStyle.None;
 
             yield return Vacant();
             TapPlace(3, 15);
@@ -1478,12 +1478,13 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Heading(), Is.EqualTo(Message("ui.dungeon.monster.no_class")));
             Assert.That(Ui.Q("monsterClasses").Query<Button>().ToList().Count, Is.EqualTo(4));
             Assert.That(Class(archer).text, Is.EqualTo(Message("ui.dungeon.monster.take_class", Name(archer), Mana(12))));
-            Assert.That(Info(shaman), Does.Contain(Message(shaman + ".role")).And.Contain(Message("ui.dungeon.monster.purchase_wallet", "|", 0).Split('|')[0]));
+            Assert.That(Info(shaman), Does.StartWith(Message(shaman + ".role")).And.Not.Contain("ui."));
             double before = Root.Save.structureRuntime.ManaReserve;
             Click(Class(archer));
             Assert.That(Ui.Q("modal").style.display == DisplayStyle.Flex, Is.True, Shown());
             string review = Ui.Q<Label>("modalText").text;
-            Assert.That(review, Does.Contain(Message("ui.dungeon.monster.class_change", Name(MvpDungeonPlacementIds.GoblinOptionId), Name(archer), Mana(12))));
+            Assert.That(review, Does.Contain(Message("ui.dungeon.monster.class_change", Name(MvpDungeonPlacementIds.GoblinOptionId), Name(archer), Mana(12))).And.Contain(Message(archer + ".role")).And
+                .Contain(Message("ui.dungeon.monster.purchase_wallet", "|", 0).Split('|')[0]));
             Assert.That(review, Does.Not.Contain("ui.").And.Not.Contain("missing"));
             Click("confirm");
             yield return Settled("the class");
@@ -1491,11 +1492,9 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Goblin().ActiveProfile, Is.EqualTo(archer));
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(before - 12).Within(5));
             Assert.That(Picture(), Is.EqualTo(archer), "The map shows the class at once.");
-            // The frame of a selected monster lies over its picture, so it is compared without.
-            TapPlace(3, 5); yield return null;
+            // It is still selected: the mark lies beneath it, so all four pictures can be compared.
             EverySymbolAndPictureIsItsOwn();
             EveryPictureFits();
-            TapPlace(3, 15); yield return null;
             Assert.That(Ui.Q<Label>("monsterStats").text, Is.Not.Empty.And.Not.Contain("ui."));
             Assert.That(Heading(), Does.StartWith(Message("ui.dungeon.monster.has_class", Name(archer))));
             Assert.That(Offered(archer), Is.False, "It is one already.");

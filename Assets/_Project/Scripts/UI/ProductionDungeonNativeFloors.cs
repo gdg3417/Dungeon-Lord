@@ -174,7 +174,9 @@ namespace DungeonBuilder.M0
                 {
                     var button = new Button(() => ReviewMonsterClass(profile)) { name = "changeClass", userData = profile };
                     var info = new Label { name = "changeClassInfo" };
-                    list.Add(button); list.Add(info); monsterClasses.Add((profile, button, info));
+                    var card = new VisualElement { name = "monsterClass" };
+                    card.AddToClassList("class-card"); card.Add(button); card.Add(info);
+                    list.Add(card); monsterClasses.Add((profile, button, info));
                 }
                 SizeForReadingAndTouch(list);
             }
@@ -186,14 +188,14 @@ namespace DungeonBuilder.M0
             foreach (var (profile, button, info) in monsterClasses)
             {
                 var mana = root.Native.AffordClass(root.Save, monster.AssignmentId, profile);
-                button.style.display = info.style.display = mana.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
+                button.parent.style.display = mana.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
                 if (!(mana is FineRoomEditor.Affordability price)) continue;
                 var missing = root.Native.MissingResearch(root.Save, profile);
                 button.text = Format(MonsterProgressionRules.IsPaid(monster, profile) ? "ui.dungeon.monster.return_class" : "ui.dungeon.monster.take_class",
                     ContentName(profile), Mana(price.Price));
                 info.text = ClassText(profile, monster.Level) + (missing != null
                     ? "\n" + Format("ui.dungeon.fine.needs_research", Text(missing.NameKey), Mana(missing.Timing.ManaCost))
-                    : blocker != null ? string.Empty : "\n" + WalletText(price));
+                    : blocker != null || price.IsAffordable ? string.Empty : "\n" + ShortageText(price));
                 button.SetEnabled(missing == null && blocker == null && price.IsAffordable && CanActNative && fineRoomEditor == null);
             }
         }

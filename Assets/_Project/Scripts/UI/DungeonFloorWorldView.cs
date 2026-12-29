@@ -321,7 +321,7 @@ namespace DungeonBuilder.M0
         internal void SelectFineContentFootprint(string assignment)
         {
             if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment, out var cells))
-                PresentFinePlacementPreview(FloorInstanceId, cells, policy.SelectionColor);
+                PresentFinePlacementPreview(FloorInstanceId, cells, policy.SelectionColor, beneath: true); // What is selected can still be seen.
         }
 
         private static Vector3 FineContentCenter(IReadOnlyList<FineCell> cells) =>
@@ -805,14 +805,15 @@ namespace DungeonBuilder.M0
 
         private readonly List<SpriteRenderer> finePlacementPreview = new List<SpriteRenderer>();
 
-        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint, Color? color = null)
+        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint, Color? color = null,
+            bool beneath = false)
         {
             foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
             if (floorId != FloorInstanceId || footprint == null) return;
             float size = 1f / FineProjection.Scale;
             for (int i = 0; i < footprint.Count; i++)
             {
-                var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", 7);
+                var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", beneath ? 1 : 7);
                 var cell = footprint[i];
                 view.sprite = sprite;
                 view.color = color ?? policy.ValidColor;
