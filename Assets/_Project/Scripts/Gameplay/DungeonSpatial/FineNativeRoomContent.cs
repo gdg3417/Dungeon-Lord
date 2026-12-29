@@ -180,6 +180,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, AssignmentId = advance.AssignmentId,
                     ExpectedOptionId = advance.OptionId, ExpectedLevel = advance.Level, TargetLevel = advance.TargetLevel });
             }
+            foreach (var change in roster?.Classes ?? Array.Empty<FineClassChange>())
+            {
+                if (!placements.TryGetValue(change.AssignmentId, out var prior) || !prior.InCustody && prior.FloorInstanceId != intent.FloorInstanceId)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                if (inputs.ResearchProjects.Missing(change.Profile, runtime.completedResearch) != null)
+                    throw new InvalidDataException(ResearchNeededReason);
+                monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.ChangeClass, AssignmentId = change.AssignmentId,
+                    ExpectedOptionId = change.OptionId, ExpectedLevel = change.Level, NewProfile = change.Profile,
+                    ExpectedProfile = string.IsNullOrEmpty(change.FromProfile) ? null : change.FromProfile });
+            }
             workingCorridor = PhaseFiveSaveContracts.Canonicalize(workingCorridor);
             if (!PhaseFiveSaveContracts.Validate(workingCorridor, knowledge, candidate, context.Production, inputs.Configuration,
                 context.Limits.Spatial, permission)) throw new InvalidDataException(Invalid);

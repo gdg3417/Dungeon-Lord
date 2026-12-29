@@ -84,6 +84,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Bootstrap.researchPendingScaffold?.slotId);
             if (researchProjects != null)
                 ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized);
+            // A project unlocks an item or a class of the monsters, and every class needs one.
+            if (ResearchProjects != null && progressionRules != null && (ResearchProjects.Projects.Any(project =>
+                    project.UnlocksOptionId.Length != 0 && !progressionRules.IsClass(project.UnlocksOptionId) &&
+                    !MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(project.UnlocksOptionId)) ||
+                actualRules.EnabledMonsterIds.Where(progressionRules.IsClass).Any(profile => ResearchProjects.Missing(profile, null) == null)))
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             if (TrapRestoration != null && ResearchProjects == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             // Derived process-local mutation guards, never digest inputs or save
             // authority. Identity continues to bind the exact validated bytes.

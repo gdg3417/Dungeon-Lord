@@ -101,7 +101,9 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
                 Is.EqualTo(table.Classes.SelectMany(r=>r.Looks.Select(l=>(r.ClassId,l.Picture,l.Size,l.FootX,l.Padding)))));
             Assert.That(catalog.Classes.All(c=>c.Looks.Length==2&&c.Looks.All(l=>l.Size==1)),Is.True);
             Assert.That(catalog.Contents.All(c=>c.Size>0&&c.Size<=1),Is.True,"Never larger than its space.");
-            Assert.That(catalog.Contents.Select(c=>c.OptionId),Is.EquivalentTo(Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.OrderedOptionIds.Where(o=>!o.Contains(".room."))));
+            var progression=MonsterProgressionRules.Load();
+            Assert.That(catalog.Contents.Select(c=>c.OptionId),Is.EquivalentTo(Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.OrderedOptionIds.Where(o=>!o.Contains(".room."))
+                .Concat(progression.Combat.EnabledMonsterIds.Where(progression.IsClass))),"Everything that can be bought, and every class.");
             Assert.That(catalog.Contents.Where(c=>c.CategoryId==CanonicalSpatialSaveContracts.TrapCategoryId).All(c=>c.Triggered!=null),Is.True);
         }
         // The size rule trusts the empty border that pictures.json names. Here the pixels themselves are measured, on every side.

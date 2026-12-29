@@ -114,7 +114,9 @@ namespace DungeonBuilder.M0
                 if (selected?.CorridorTrapCapacityTier > 0)
                     status += "\n" + Format("ui.research.capacity_claimed", catalog.MaximumCorridorTrapSlots(root.Save.completedResearch));
                 else if (selected?.UnlocksOptionId.Length > 0)
-                    status += "\n" + Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId));
+                    status += "\n" + (MonsterProgression?.IsClass(selected.UnlocksOptionId) == true
+                        ? Format("ui.research.class_unlocked", ContentName(selected.UnlocksOptionId), ContentName(MonsterProgression.KindOf(selected.UnlocksOptionId)))
+                        : Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId)));
                 else
                 {
                     var unlock = root.ResolveMvpPlayerLoopSummary();

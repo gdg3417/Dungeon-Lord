@@ -71,6 +71,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public int Level, TargetLevel;
     }
 
+    // One class for a monster, bought or taken up again. `FromProfile` is the class that it has, and empty when it is plain.
+    [Serializable]
+    internal sealed class FineClassChange
+    {
+        public string AssignmentId, OptionId, FromProfile, Profile;
+        public int Level;
+    }
+
     // Level is that of a monster, and zero for a trap.
     [Serializable]
     internal sealed class FineRetirement
@@ -88,8 +96,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public FineRoomTransfer[] Transfers = Array.Empty<FineRoomTransfer>();
         public FineMonsterAdvance[] Advances = Array.Empty<FineMonsterAdvance>();
         public FineRetirement[] Retirements = Array.Empty<FineRetirement>();
+        public FineClassChange[] Classes = Array.Empty<FineClassChange>();
 
-        internal bool HasRosterWork => PurchaseLevels?.Length + Transfers?.Length + Advances?.Length + Retirements?.Length > 0;
+        internal bool HasRosterWork => PurchaseLevels?.Length + Transfers?.Length + Advances?.Length + Retirements?.Length + Classes?.Length > 0;
 
         internal override bool HasExactPayload => HasValidPlacements && HasRosterWork && Returns != null && Redeployments != null &&
             (Returns.Length + Transfers.Length == 0 ? string.IsNullOrEmpty(RemovalIdentity) : RemovalIdentity?.Length == 64) &&
@@ -102,7 +111,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !string.IsNullOrEmpty(item.SourceFloorInstanceId) && item.SourceFloorInstanceId != FloorInstanceId) &&
             Advances.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) &&
                 item.Level > 0 && item.TargetLevel > item.Level) &&
-            Retirements.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) && item.Level >= 0);
+            Retirements.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) && item.Level >= 0) &&
+            Classes.All(item => !string.IsNullOrEmpty(item?.AssignmentId) && !string.IsNullOrEmpty(item.OptionId) && item.Level > 0 &&
+                !string.IsNullOrEmpty(item.Profile) && item.Profile != item.FromProfile);
 
         internal override FineRoomContentIntent Copy() => JsonUtility.FromJson<FineRoomRosterIntent>(JsonUtility.ToJson(this));
 

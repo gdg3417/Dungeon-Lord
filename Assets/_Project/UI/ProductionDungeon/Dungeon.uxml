@@ -108,6 +108,9 @@
                         <ui:Button name="advanceMonster" /><ui:Button name="replaceMonster" /><ui:Button name="retireMonster" />
                         <ui:Button name="cancelMonsterRetirement" />
                     </ui:VisualElement>
+                    <ui:VisualElement name="monsterClassPanel">
+                        <ui:Label name="monsterClassHeading" /><ui:VisualElement name="monsterClasses" />
+                    </ui:VisualElement>
                 </ui:VisualElement></ui:VisualElement>
                 <ui:VisualElement name="corridorTrapPanel">
                     <ui:Label name="corridorTrapCapacity" />

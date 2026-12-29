@@ -388,7 +388,7 @@ namespace DungeonBuilder.M0
                     var monster = monsters?.Records.SingleOrDefault(m => m.AssignmentId == id);
                     string detail = Text(trapCategory ? "ui.dungeon.trap.recovered" : "ui.dungeon.content.owned") + (monster == null ? string.Empty : "\n" +
                         ProductionDungeonPresenter.MonsterState(monster, returned.OptionId, recoveryPresentationRules, Text, Culture));
-                    Choice(ContentName(returned.OptionId), detail, id, returned.CategoryId, returned.OptionId, () => SelectReturnedContent(id));
+                    Choice(ContentName(monster?.ProfileOf(returned.OptionId) ?? returned.OptionId), detail, id, returned.CategoryId, returned.OptionId, () => SelectReturnedContent(id));
                 }
                 if (!contentBrowserOwned || trapCategory) foreach (var effect in (draftContext.Configuration.MvpPlacementEffects ?? Array.Empty<MvpPlacementEffectConfig>()).Where(e => e.CategoryId == contentCategory).OrderBy(e => e.OptionId, StringComparer.Ordinal))
                 {

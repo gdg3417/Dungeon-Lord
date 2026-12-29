@@ -51,6 +51,102 @@
       "unlocksOptionId": "combat.profile.monster.zombie",
       "nameKey": "ui.research.zombie.name",
       "descriptionKey": "ui.research.zombie.description"
+    },
+    {
+      "projectId": "research.project.goblin_archer",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.goblin_archer.v1.c345fdc647a6a10d9abf34fc1472fed5b206a52788be095f1a51587768735d4d",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.goblinoid",
+      "unlocksOptionId": "combat.profile.monster.goblin_archer",
+      "nameKey": "combat.profile.monster.goblin_archer.display_name",
+      "descriptionKey": "ui.research.goblin_archer.description"
+    },
+    {
+      "projectId": "research.project.goblin_spearman",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.goblin_spearman.v1.faaed4ae4fd9e6a69e01d8d4512463755848c03b8b208c32fa8fb6d4a0d35539",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.goblinoid",
+      "unlocksOptionId": "combat.profile.monster.goblin_spearman",
+      "nameKey": "combat.profile.monster.goblin_spearman.display_name",
+      "descriptionKey": "ui.research.goblin_spearman.description"
+    },
+    {
+      "projectId": "research.project.goblin_rogue",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.goblin_rogue.v1.b5be240d02835b239c8fbbdd2020845d0a53476f257794928ef983640414eb24",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.goblinoid",
+      "unlocksOptionId": "combat.profile.monster.goblin_rogue",
+      "nameKey": "combat.profile.monster.goblin_rogue.display_name",
+      "descriptionKey": "ui.research.goblin_rogue.description"
+    },
+    {
+      "projectId": "research.project.goblin_shaman",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.goblin_shaman.v1.c7b5d352291655b7e08460a02de8b454f45530c3e2f830d4ae920e8eae04b5e9",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.goblinoid",
+      "unlocksOptionId": "combat.profile.monster.goblin_shaman",
+      "nameKey": "combat.profile.monster.goblin_shaman.display_name",
+      "descriptionKey": "ui.research.goblin_shaman.description"
+    },
+    {
+      "projectId": "research.project.skeleton_warrior",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.skeleton_warrior.v1.a5cb1ec5f5a2d919549125d149628b60ccb1a195084556cf7900d79fdd1d8c5f",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.undead",
+      "unlocksOptionId": "combat.profile.monster.skeleton_warrior",
+      "nameKey": "combat.profile.monster.skeleton_warrior.display_name",
+      "descriptionKey": "ui.research.skeleton_warrior.description"
+    },
+    {
+      "projectId": "research.project.skeleton_archer",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.skeleton_archer.v1.5a167e55a0e803f96878de60097c793b6d43901805ae0bebe48fffbdcdb3babd",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.undead",
+      "unlocksOptionId": "combat.profile.monster.skeleton_archer",
+      "nameKey": "combat.profile.monster.skeleton_archer.display_name",
+      "descriptionKey": "ui.research.skeleton_archer.description"
+    },
+    {
+      "projectId": "research.project.zombie_ravager",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.zombie_ravager.v1.5b722672782bb285fd348b23bc048407a2308648f007ace33f0d0aff088475cf",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.zombie",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.undead",
+      "unlocksOptionId": "combat.profile.monster.zombie_ravager",
+      "nameKey": "combat.profile.monster.zombie_ravager.display_name",
+      "descriptionKey": "ui.research.zombie_ravager.description"
+    },
+    {
+      "projectId": "research.project.zombie_bulwark",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.zombie_bulwark.v1.21645c71eb00d0405be287c498d3983bb342ee6e9015e2d612d38561fed0b6ba",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.zombie",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.undead",
+      "unlocksOptionId": "combat.profile.monster.zombie_bulwark",
+      "nameKey": "combat.profile.monster.zombie_bulwark.display_name",
+      "descriptionKey": "ui.research.zombie_bulwark.description"
     }
   ]
 }

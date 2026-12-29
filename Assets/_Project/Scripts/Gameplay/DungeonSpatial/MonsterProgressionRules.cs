@@ -24,6 +24,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int[] ProgressionMana;
             public int AcquisitionRefundNumerator, AcquisitionRefundDenominator;
             public int RetirementRefundNumerator, RetirementRefundDenominator;
+            public int ReturnFeeNumerator, ReturnFeeDenominator;
             public ClassRow[] Classes;
             public string[] SharedFocusKinds;
             public AchievementRow[] Achievements;
@@ -33,6 +34,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         [Serializable] private sealed class ClassRow
         {
             public string Id, Kind;
+            public int Mana;
             public string[] TargetClassOrder;
         }
 
@@ -57,31 +59,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var limits = new SpatialSerializedInputLimits(MaximumBytes, 256, 128, 4096, 8);
             var issues = new SpatialIssueCollector(8);
             if (!ContractJson.TryParse(exactPolicy, limits, issues, out var node, true) ||
-                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "Classes", "SharedFocusKinds", "Achievements", "Abilities" }, issues))
+                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "ReturnFeeNumerator", "ReturnFeeDenominator", "Classes", "SharedFocusKinds", "Achievements", "Abilities" }, issues))
                 throw new ArgumentException(Invalid);
             if (!ContractJson.Int(node.Fields[0].Value, out _) || !ContractJson.Int(node.Fields[1].Value, out _) ||
                 node.Fields[2].Value.Kind != ContractJsonKind.Array || node.Fields[2].Value.Items.Any(item => !ContractJson.Int(item, out _)) ||
                 !ContractJson.Int(node.Fields[3].Value, out _) || !ContractJson.Int(node.Fields[4].Value, out _) ||
                 !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _) ||
-                node.Fields[7].Value.Kind != ContractJsonKind.Array || node.Fields[7].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "TargetClassOrder" }, issues) ||
-                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
-                    !Texts(row.Fields[2].Value)) || !Texts(node.Fields[8].Value) ||
+                !ContractJson.Int(node.Fields[7].Value, out _) || !ContractJson.Int(node.Fields[8].Value, out _) ||
                 node.Fields[9].Value.Kind != ContractJsonKind.Array || node.Fields[9].Value.Items.Any(row =>
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Mana", "TargetClassOrder" }, issues) ||
+                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
+                    !ContractJson.Int(row.Fields[2].Value, out _) || !Texts(row.Fields[3].Value)) || !Texts(node.Fields[10].Value) ||
+                node.Fields[11].Value.Kind != ContractJsonKind.Array || node.Fields[11].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Needed" }, issues) ||
                     !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.Int(row.Fields[1].Value, out _)) ||
-                node.Fields[10].Value.Kind != ContractJsonKind.Array || node.Fields[10].Value.Items.Any(row =>
+                node.Fields[12].Value.Kind != ContractJsonKind.Array || node.Fields[12].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "LastingRounds", "WaitingRounds" }, issues) ||
                     !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
                     !ContractJson.Int(row.Fields[2].Value, out _) || !ContractJson.Int(row.Fields[3].Value, out _)))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 3 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 4 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
                 !ValidFraction(policy.AcquisitionRefundNumerator, policy.AcquisitionRefundDenominator) ||
-                !ValidFraction(policy.RetirementRefundNumerator, policy.RetirementRefundDenominator))
+                !ValidFraction(policy.RetirementRefundNumerator, policy.RetirementRefundDenominator) ||
+                !ValidFraction(policy.ReturnFeeNumerator, policy.ReturnFeeDenominator) || policy.ReturnFeeNumerator == 0)
                 throw new ArgumentException(Invalid);
             this.combat = combat;
             // A class belongs to a kind that can be bought, and says whom it attacks first. Each adventurer class stands there once.
@@ -89,7 +93,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (policy.Classes.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Classes.Length)
                 throw new ArgumentException(Invalid);
             classes = policy.Classes.ToDictionary(row => row.Id, StringComparer.Ordinal);
-            if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) ||
+            if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) || row.Mana <= 0 ||
                     !row.TargetClassOrder.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(adventurers)) ||
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
@@ -108,6 +112,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal System.Collections.Generic.IEnumerable<string> ClassesOf(string kind) =>
             policy.Classes.Where(row => row.Kind == kind).Select(row => row.Id);
+
+        internal bool IsClass(string profile) => profile != null && classes.ContainsKey(profile);
+
+        internal string KindOf(string profile) => classes.TryGetValue(profile, out var row) ? row.Kind : profile;
+
+        internal double ClassMana(string profile) => classes[profile].Mana;
+
+        // A class that was paid before rests. Taking it up again costs a part of its price, rounded up.
+        internal double ReturnMana(string profile) => (int)decimal.Ceiling(
+            (decimal)classes[profile].Mana * policy.ReturnFeeNumerator / policy.ReturnFeeDenominator);
+
+        internal static bool IsPaid(MonsterContinuityRecord monster, string profile) =>
+            monster?.Investment?.Profiles.Any(payment => payment.Id == profile) == true;
 
         // How a monster chooses its target. A kind without a class keeps the common order of all monsters.
         internal MonsterTactics Tactics(string profile)
@@ -180,6 +197,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             charge = payments.Sum();
             advanced = new MonsterContinuityRecord(current.AssignmentId, level, scaledHealth, current.RevivalRequired, investment,
                 current.AwaitingFullRestoration && scaledHealth < stats.MaxHealth, current.ActiveProfile, current.LatestVisit);
+            return null;
+        }
+
+        // The monster keeps its place, its level and its share of health. There is no way back to the plain form.
+        internal string TryChangeClass(MonsterContinuityRecord current, string kind, string profile, MonsterRecoveryRules recovery,
+            out MonsterContinuityRecord changed, out double charge)
+        {
+            changed = null; charge = 0d;
+            if (current == null || recovery == null || !IsClass(profile) || classes[profile].Kind != kind ||
+                current.ActiveProfile == profile || !TryGetStats(profile, current.Level, out var stats) ||
+                !TryGetStats(current.ProfileOf(kind), current.Level, out var oldStats) ||
+                current.Health < 0 || current.Health > oldStats.MaxHealth || current.Health == 0 && !current.RevivalRequired ||
+                current.RevivalRequired && current.Health >= recovery.ReadinessForMaximum(oldStats.MaxHealth) ||
+                current.Investment == null || !current.Investment.Valid(current.Level)) return Invalid;
+            int scaledHealth = ScaleHealth(current.Health, stats.MaxHealth, oldStats.MaxHealth);
+            if (current.RevivalRequired && scaledHealth >= recovery.ReadinessForMaximum(stats.MaxHealth))
+                return RevivalRounding;
+            bool paid = IsPaid(current, profile);
+            charge = paid ? ReturnMana(profile) : ClassMana(profile);
+            // The return fee is never refunded, so it leaves no trace.
+            var investment = paid ? current.Investment : new MonsterInvestment(current.Investment.BaseMana, current.Investment.ProvenFromLevel,
+                current.Investment.MarginalMana, current.Investment.Profiles.Append(new ProfilePayment(profile, charge))
+                    .OrderBy(payment => payment.Id, StringComparer.Ordinal));
+            changed = new MonsterContinuityRecord(current.AssignmentId, current.Level, scaledHealth, current.RevivalRequired, investment,
+                current.AwaitingFullRestoration && scaledHealth < stats.MaxHealth, profile, current.LatestVisit);
             return null;
         }
 

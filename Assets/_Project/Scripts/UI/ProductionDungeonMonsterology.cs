@@ -170,10 +170,10 @@ namespace DungeonBuilder.M0
             var panel = ui.Q("monsterInspection");
             var host = ui.Q(managing ? "ownedMonsterInspectionHost" : "monsterInspectionHost");
             if (panel.parent != host) host.Add(panel);
-            bool inspect = record != null && MonsterProgression.TryGetStats(option, record.Level, out _);
+            bool inspect = record != null && MonsterProgression.TryGetStats(record.ProfileOf(option), record.Level, out _);
             panel.style.display = inspect ? DisplayStyle.Flex : DisplayStyle.None;
             if (!inspect) return;
-            MonsterProgression.TryGetStats(option, record.Level, out var current);
+            MonsterProgression.TryGetStats(record.ProfileOf(option), record.Level, out var current);
             var stats = ui.Q<Label>("monsterStats");
             stats.text = (managing ? ProductionDungeonPresenter.MonsterState(record, option, recoveryPresentationRules, Text, Culture) + "\n" : string.Empty) +
                 ProductionDungeonPresenter.MonsterStats(current, Text, Culture);
@@ -182,10 +182,12 @@ namespace DungeonBuilder.M0
             var replace = ui.Q<Button>("replaceMonster");
             var retire = ui.Q<Button>("retireMonster");
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
+            ui.Q("monsterClassPanel").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
             if (IsNative)
             {
                 replace.style.display = retire.style.display = cancel.style.display = DisplayStyle.None;
-                PresentNativeAdvancement(ui, advance, id, option, record.Level);
+                PresentNativeAdvancement(ui, advance, option, record);
+                PresentMonsterClasses(ui, option, record);
                 return;
             }
             bool confirming = confirmingMonsterRetirement == record.AssignmentId;

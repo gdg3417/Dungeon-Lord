@@ -1261,10 +1261,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // A party meets each monster at the level it had when the party came in. So a monster cannot be raised while a party that
         // goes on has it standing on its own floor, or on a floor of its plan that it has not reached, there alive or dead, because
         // a dead one can be back before the party comes (review 1, C3). Where the monster is now does not matter.
-        internal bool MayStillMeet(string assignment) =>
-            confirmed.Expeditions.Values.Any(party => !party.RetiredAt.IsInitialized && !party.RetreatRequired &&
-                (party.Floors.Skip(party.FloorOrdinal + 1).Any(floor => floor.Defenders.Any(defender => defender.Assignment == assignment)) ||
-                 party.Motion.InspectCommitted().Any(body => body.Id == RunSimulationService.RunId(party.Sequence) + "/" + assignment)));
+        internal bool MayStillMeet(string assignment) => ObserveMonstersStillMet().Contains(assignment);
+        internal HashSet<string> ObserveMonstersStillMet()
+        {
+            var met = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var party in confirmed.Expeditions.Values.Where(item => !item.RetiredAt.IsInitialized && !item.RetreatRequired))
+            {
+                string run = RunSimulationService.RunId(party.Sequence) + "/";
+                met.UnionWith(party.Floors.Skip(party.FloorOrdinal + 1).SelectMany(floor => floor.Defenders).Select(defender => defender.Assignment));
+                met.UnionWith(party.Motion.InspectCommitted().Where(body => !body.Adventurer && body.Id.StartsWith(run, StringComparison.Ordinal))
+                    .Select(body => body.Id.Substring(run.Length)));
+            }
+            return met;
+        }
 
         // Traps in the plan of a party that can do nothing now: used and not restored yet, moved to another tile, stored or given
         // up. They hold nobody up, as in the current game. Inside one tile a moved trap still counts as the same one

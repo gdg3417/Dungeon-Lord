@@ -72,8 +72,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal PictureCheckSettings PictureCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
-        /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
-        /// only: a release build does not contain the code that uses it.</summary>
+        /// <summary>The research that a new dungeon has from the start: permits that no project grants yet, and projects whose result
+        /// is to be tried without waiting. For tests only: a release build does not contain the code that uses it.</summary>
         internal string[] UnlockedResearch { get; private set; }
         /// <summary>How full the button for more mana makes the store. For play tests only, like the permits above.</summary>
         internal double RefillMana { get; private set; }
@@ -89,7 +89,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (record == null || record.Schema != "native_preview" || record.SchemaVersion != 1 ||
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
-                record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
+                record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId &&
+                    id?.StartsWith("research.project.", StringComparison.Ordinal) != true) ||
                 !(record.RefillMana > 0 && record.RefillMana <= double.MaxValue) ||
                 record.FigureScales == null || record.FigureScales.Length == 0 || record.FigureScales[0] != 1 || record.FigureScales.Any(value => !(value >= 1 && value <= 2)) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName ||

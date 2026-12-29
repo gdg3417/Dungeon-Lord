@@ -52,7 +52,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             /// <summary>The monster family that the project needs, or empty.</summary>
             internal string RequiredFamily { get; }
             internal bool FamilyOpen { get; }
-            /// <summary>What can be bought once the project is claimed, or empty.</summary>
+            /// <summary>The item that can be bought, or the class that a monster can take, once the project is claimed. Or empty.</summary>
             internal string UnlocksOptionId { get; }
             internal string NameKey { get; }
             internal string DescriptionKey { get; }
@@ -105,7 +105,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !RecoveryEpisode.TryInteger(row.Fields[5].Value, out long tier) || tier > int.MaxValue - initialSlots ||
                     !ContractJson.String(row.Fields[6].Value, out string family) ||
                     !ContractJson.String(row.Fields[7].Value, out string unlocks) ||
-                    unlocks.Length != 0 && (!MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(unlocks) || !unlocking.TryAdd(unlocks, id)) ||
+                    unlocks.Length != 0 && !unlocking.TryAdd(unlocks, id) ||
                     !Nonempty(row, 8, out string name) || !Nonempty(row, 9, out string description))
                     throw new ArgumentException(Invalid);
 
@@ -132,7 +132,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return id != null && byId.TryGetValue(id, out project);
         }
 
-        /// <summary>The project that must be claimed before this can be bought. Null when nothing is missing.</summary>
+        /// <summary>The project that must be claimed before this item or class can be bought. Null when nothing is missing.</summary>
         internal Project Missing(string optionId, CompletedResearchState completed) =>
             optionId != null && unlocking.TryGetValue(optionId, out string project) && !Claimed(completed, project) ? byId[project] : null;
 

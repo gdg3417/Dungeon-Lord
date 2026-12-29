@@ -106,6 +106,7 @@ namespace DungeonBuilder.M0
             if (EditsFineContents && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
             KeepBuildingDraft();
             UpdateNativeFloors();
+            UpdateMonsterBlocker();
             if (presentedSlowSave != SavesSlowly) { presentedSlowSave = SavesSlowly; Present(); }
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
             var away = root.NativePicture?.Away;
@@ -566,7 +567,8 @@ namespace DungeonBuilder.M0
         private string FineName(string option, string id)
         {
             int level = fineRoomEditor.Level(id);
-            return level <= recoveryPresentationRules.InitialLevel ? ContentName(option) : Format("ui.dungeon.fine.with_level", ContentName(option), level);
+            string name = ContentName(fineRoomEditor.Class(id) ?? option);
+            return level <= recoveryPresentationRules.InitialLevel ? name : Format("ui.dungeon.fine.with_level", name, level);
         }
 
         private void OfferUpgrade(VisualElement choices, string id, string option, string name)

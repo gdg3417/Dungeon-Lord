@@ -30,7 +30,11 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("\"FormatVersion\":3", "\"FormatVersion\":2")]
+        [TestCase("\"FormatVersion\":4", "\"FormatVersion\":3")]
+        // A class for nothing, and a return fee of nothing or more than the class.
+        [TestCase("\"Mana\":12", "\"Mana\":0")]
+        [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":0")]
+        [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":5")]
         [TestCase("\"MaximumLevel\":5", "\"MaximumLevel\":6")]
         [TestCase("[2,3,4,5]", "[2,3,4,-6]")]
         [TestCase("\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5", "\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1")]

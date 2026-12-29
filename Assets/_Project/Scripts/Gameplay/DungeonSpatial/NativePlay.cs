@@ -398,6 +398,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     runtime.structureRuntime.ManaReserve, HeldBack(runtime));
         }
 
+        /// <summary>A class for a monster, bought outside the editor. Null when the monster is not there or has it already.</summary>
+        internal FineRoomEditor.Affordability? AffordClass(SaveData runtime, string assignment, string profile)
+        {
+            var monster = runtime.monsterContinuity?.Records.SingleOrDefault(record => record.AssignmentId == assignment);
+            return monster == null || monster.ActiveProfile == profile ? (FineRoomEditor.Affordability?)null :
+                FineRoomEditor.AffordClass(context.MonsterRecovery, runtime.validatedCanonicalSpatialState, monster, profile,
+                    runtime.structureRuntime.ManaReserve, HeldBack(runtime));
+        }
+
+        /// <summary>The research that this class still needs, or null.</summary>
+        internal ResearchProjectCatalog.Project MissingResearch(SaveData runtime, string profile) =>
+            context.RecoveryInputs.ResearchProjects.Missing(profile, runtime.completedResearch);
+
         /// <summary>Saves, ends the dungeon and then releases the save. True when everything is saved.</summary>
         internal bool Close()
         {

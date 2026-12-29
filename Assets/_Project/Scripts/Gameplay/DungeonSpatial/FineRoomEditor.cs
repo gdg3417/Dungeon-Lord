@@ -89,17 +89,31 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal static Affordability AffordUpgrade(MonsterRecoveryRules rules, DetachedCanonicalSpatialSaveState spatial,
             MonsterContinuityRecord monster, double total, long held)
         {
-            string option = MonsterContinuity.Owned(spatial).Single(item => item.Id == monster.AssignmentId).Option;
-            bool active = spatial.Floors.Any(floor => floor.ActivationState == FloorActivationState.Active &&
-                floor.RoomContents.Assignments.Any(item => item.AssignmentId == monster.AssignmentId));
+            string profile = monster.ProfileOf(MonsterContinuity.Owned(spatial).Single(item => item.Id == monster.AssignmentId).Option);
             return new Affordability(rules.Progression.ProgressionMana(monster.Level, monster.Level + 1),
-                active ? MonsterContinuity.RequiredReserve(option, rules, monster.Level + 1) - MonsterContinuity.RequiredReserve(option, rules, monster.Level) : 0,
-                total, held);
+                AddedReserve(rules, spatial, monster, profile, profile, monster.Level + 1), total, held);
         }
+
+        /// <summary>A class for a monster that the player owns: its price, or the fee for one that was paid before.</summary>
+        internal static Affordability AffordClass(MonsterRecoveryRules rules, DetachedCanonicalSpatialSaveState spatial,
+            MonsterContinuityRecord monster, string profile, double total, long held)
+        {
+            string now = monster.ProfileOf(MonsterContinuity.Owned(spatial).Single(item => item.Id == monster.AssignmentId).Option);
+            return new Affordability(MonsterProgressionRules.IsPaid(monster, profile) ? rules.Progression.ReturnMana(profile) :
+                rules.Progression.ClassMana(profile), AddedReserve(rules, spatial, monster, now, profile, monster.Level), total, held);
+        }
+
+        // Only monsters on an open floor need mana to be held back.
+        private static long AddedReserve(MonsterRecoveryRules rules, DetachedCanonicalSpatialSaveState spatial, MonsterContinuityRecord monster,
+            string from, string to, int level) => spatial.Floors.Any(floor => floor.ActivationState == FloorActivationState.Active &&
+                floor.RoomContents.Assignments.Any(item => item.AssignmentId == monster.AssignmentId))
+            ? MonsterContinuity.RequiredReserve(to, rules, level) - MonsterContinuity.RequiredReserve(from, rules, monster.Level) : 0;
         internal Affordability AffordUpgrade(string assignment) =>
             AffordUpgrade(context.MonsterRecovery, Spatial, Continuity(assignment), ManaAfterDraft, HeldBack);
         /// <summary>The level of a monster as the draft leaves it, or zero.</summary>
         internal int Level(string assignment) => Continuity(assignment)?.Level ?? 0;
+        /// <summary>The class of a monster, or null when it has none.</summary>
+        internal string Class(string assignment) => Continuity(assignment)?.ActiveProfile;
         /// <summary>The mana that comes back when a monster or trap leaves for good: all of it while it is only in the draft.</summary>
         internal double Refund(string assignment)
         {

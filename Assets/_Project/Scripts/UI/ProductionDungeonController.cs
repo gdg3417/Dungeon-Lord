@@ -368,8 +368,9 @@ namespace DungeonBuilder.M0
                 var name = language.entries.Single(e => e.key == key).text;
                 document.rootVisualElement.Q<Label>("selectedName").text = Format("ui.dungeon.room_selected", name, Array.IndexOf(rooms, room) + 1);
             }
-            else document.rootVisualElement.Q<Label>("selectedName").text = MvpDungeonPlacementPresenter.ResolveOptionName(
-                selected.OptionId, (key, fallback) => root.Content.GetString(key, fallback));
+            else document.rootVisualElement.Q<Label>("selectedName").text = ContentName(
+                MonsterInspectionState()?.Records.SingleOrDefault(record => record.AssignmentId == selected.AssignmentId)?.ProfileOf(selected.OptionId) ??
+                selected.OptionId);
         }
         private bool UnfinishedGeometry => structureDragging || monsterDragging || routeDragging && routeDrag != null ||
             draggingIndependentPlacement || PendingDoorways != null || manualRoute != null || attemptReason != null ||

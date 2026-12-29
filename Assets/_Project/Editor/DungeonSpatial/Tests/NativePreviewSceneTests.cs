@@ -51,7 +51,7 @@ namespace DungeonBuilder.M0.Tests
         private ProductionDungeonController controller;
         private bool expectSave;
         private double? startingMana;
-        private bool longerTexts, normalGame;
+        private bool longerTexts, normalGame, monstersFirstNeedResearch;
 
         private GameRoot Root => GameRoot.Instance;
         private FineLiveDungeon Live => Root.Native.Live;
@@ -69,7 +69,7 @@ namespace DungeonBuilder.M0.Tests
                 yield return new EnterPlayMode();
             }
             filename = "phase7a4-scene-" + Guid.NewGuid().ToString("N") + ".json";
-            expectSave = true; startingMana = null; longerTexts = normalGame = false;
+            expectSave = true; startingMana = null; longerTexts = normalGame = monstersFirstNeedResearch = false;
         }
 
         [UnityTearDown]
@@ -87,6 +87,8 @@ namespace DungeonBuilder.M0.Tests
             var value = JsonUtility.FromJson<BuildConfig>(Root.buildConfigJson.text);
             value.save.fileName = value.save.nativeFileName = filename;
             if (normalGame) Root.nativePreviewJson = null; // Without the unlock for tests.
+            else if (monstersFirstNeedResearch)
+                Root.nativePreviewJson = new TextAsset(System.Text.RegularExpressions.Regex.Replace(Root.nativePreviewJson.text, @",\s*""research\.project\.[a-z_]+""", string.Empty));
             config = new TextAsset(JsonUtility.ToJson(value));
             Root.buildConfigJson = config;
             if (startingMana.HasValue)
@@ -1404,8 +1406,8 @@ namespace DungeonBuilder.M0.Tests
         {
             double Wallet() => Root.Save.structureRuntime.ManaReserve;
             Button Project() => Ui.Q("researchCatalog").Query<Button>().ToList().Concat(Ui.Q("blueprintResearchCatalog").Query<Button>().ToList())
-                .Single(item => item.text.Contains(Name(MvpDungeonPlacementIds.ZombieOptionId)));
-            startingMana = 100;
+                .Single(item => item.text.StartsWith(Name(MvpDungeonPlacementIds.ZombieOptionId) + " \u00B7", StringComparison.Ordinal));
+            startingMana = 100; monstersFirstNeedResearch = true;
             yield return Boot();
             Assert.That(Ui.Q<Button>("refillPreviewMana").text, Is.EqualTo(Message("ui.native.preview.refill_mana")), "It says what it does.");
             Click("refillPreviewMana");
@@ -1445,6 +1447,100 @@ namespace DungeonBuilder.M0.Tests
             yield return SaveDraft();
             Assert.That(Placed(MvpDungeonPlacementIds.ZombieOptionId), Is.EqualTo(1));
             yield return FinishedVisit();
+        }
+
+        // A class from the panel of a monster: what it costs and gives is shown before, the monster looks like it at once, and a
+        // party that can still meet it keeps the button off, with the reason.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator MonsterTakesAClassInItsPanelAndLooksLikeIt()
+        {
+            const string archer = "combat.profile.monster.goblin_archer", rogue = "combat.profile.monster.goblin_rogue", shaman = "combat.profile.monster.goblin_shaman";
+            startingMana = 700;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 15);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 15, 3);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.BasicLootNodeOptionId, 15, 15);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 9, 9);
+            yield return SaveDraft();
+            string goblin = Root.Save.monsterContinuity.Records.Single().AssignmentId;
+            MonsterContinuityRecord Goblin() => Root.Save.monsterContinuity.Records.Single(item => item.AssignmentId == goblin);
+            Button Class(string profile) => Ui.Q("monsterClasses").Query<Button>().ToList().Single(item => (string)item.userData == profile);
+            string Info(string profile) => ((Label)Class(profile).parent[Class(profile).parent.IndexOf(Class(profile)) + 1]).text;
+            string Picture() => controller.World.Figures.Single(figure => figure.ClassId == null && figure.Category == MvpDungeonPlacementIds.MonsterCategoryId).Option;
+            string Heading() => Ui.Q<Label>("monsterClassHeading").text;
+            bool Offered(string profile) => Class(profile).style.display != DisplayStyle.None;
+
+            yield return Vacant();
+            TapPlace(3, 15);
+            yield return null;
+            Assert.That(Heading(), Is.EqualTo(Message("ui.dungeon.monster.no_class")));
+            Assert.That(Ui.Q("monsterClasses").Query<Button>().ToList().Count, Is.EqualTo(4));
+            Assert.That(Class(archer).text, Is.EqualTo(Message("ui.dungeon.monster.take_class", Name(archer), Mana(12))));
+            Assert.That(Info(shaman), Does.Contain(Message(shaman + ".role")).And.Contain(Message("ui.dungeon.monster.purchase_wallet", "|", 0).Split('|')[0]));
+            double before = Root.Save.structureRuntime.ManaReserve;
+            Click(Class(archer));
+            Assert.That(Ui.Q("modal").style.display == DisplayStyle.Flex, Is.True, Shown());
+            string review = Ui.Q<Label>("modalText").text;
+            Assert.That(review, Does.Contain(Message("ui.dungeon.monster.class_change", Name(MvpDungeonPlacementIds.GoblinOptionId), Name(archer), Mana(12))));
+            Assert.That(review, Does.Not.Contain("ui.").And.Not.Contain("missing"));
+            Click("confirm");
+            yield return Settled("the class");
+            Assert.That(Shown(), Is.EqualTo(Message("ui.dungeon.monster.class_changed")));
+            Assert.That(Goblin().ActiveProfile, Is.EqualTo(archer));
+            Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(before - 12).Within(5));
+            Assert.That(Picture(), Is.EqualTo(archer), "The map shows the class at once.");
+            // The frame of a selected monster lies over its picture, so it is compared without.
+            TapPlace(3, 5); yield return null;
+            EverySymbolAndPictureIsItsOwn();
+            EveryPictureFits();
+            TapPlace(3, 15); yield return null;
+            Assert.That(Ui.Q<Label>("monsterStats").text, Is.Not.Empty.And.Not.Contain("ui."));
+            Assert.That(Heading(), Does.StartWith(Message("ui.dungeon.monster.has_class", Name(archer))));
+            Assert.That(Offered(archer), Is.False, "It is one already.");
+
+            // Another class, and back for the fee.
+            yield return Vacant();
+            Click(Class(rogue)); Click("confirm");
+            yield return Settled("the second class");
+            Assert.That(Goblin().ActiveProfile, Is.EqualTo(rogue));
+            Assert.That(Class(archer).text, Is.EqualTo(Message("ui.dungeon.monster.return_class", Name(archer), Mana(3))));
+
+            // While a party can meet it.
+            yield return Until(() => Root.NativePicture.StillMet?.Contains(goblin) == true, "a party", 240);
+            yield return null; yield return null;
+            Assert.That(Class(archer).enabledSelf, Is.False); Assert.That(Ui.Q<Button>("advanceMonster").enabledSelf, Is.False);
+            Assert.That(Ui.Q<Label>("monsterAdvanceInfo").text, Does.Contain(Message(MonsterCapturedObligations.Blocked)));
+            Assert.That(Picture(), Is.EqualTo(rogue), "During the visit too.");
+            yield return Until(() => Root.NativePicture.StillMet?.Contains(goblin) == false, "the end of the danger", 400);
+            yield return null; yield return null;
+            Assert.That(Ui.Q<Label>("monsterAdvanceInfo").text, Does.Not.Contain(Message(MonsterCapturedObligations.Blocked)));
+
+            // It is what it was after closing the game.
+            yield return Boot(1);
+            Assert.That(Goblin().ActiveProfile, Is.EqualTo(rogue)); Assert.That(Picture(), Is.EqualTo(rogue));
+        }
+
+        // Without its research a class is shown with what it needs.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ClassWithoutItsResearchSaysWhatIsMissing()
+        {
+            startingMana = 700; monstersFirstNeedResearch = true;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.SkeletonOptionId, 3, 15);
+            yield return SaveDraft();
+            TapPlace(3, 15);
+            yield return null;
+            var classes = Ui.Q("monsterClasses").Query<Button>().ToList();
+            Assert.That(classes.Select(item => (string)item.userData), Is.EqualTo(new[] { "combat.profile.monster.skeleton_warrior", "combat.profile.monster.skeleton_archer" }));
+            foreach (var item in classes)
+            {
+                Assert.That(item.enabledSelf, Is.False);
+                Assert.That(((Label)item.parent[item.parent.IndexOf(item) + 1]).text, Does.EndWith(Message("ui.dungeon.fine.needs_research", Name((string)item.userData), Mana(25))));
+            }
         }
 
         // On the real map, where Unity draws many pictures in one go: every symbol and picture on the screen is the right one,
@@ -1513,8 +1609,12 @@ namespace DungeonBuilder.M0.Tests
         private void EverythingIsInsideItsSpace()
         {
             controller.World.PresentScale(100, 1, Time.unscaledTime, Root.Save.trapApparatus);
-            const float exact = .001f;
             Assert.That(controller.World.Figures.Count(), Is.GreaterThanOrEqualTo(6));
+            EveryPictureFits();
+        }
+        private void EveryPictureFits()
+        {
+            const float exact = .001f;
             foreach (var figure in controller.World.Figures)
             {
                 string name = figure.ClassId ?? figure.Option;
