@@ -661,7 +661,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
-                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 3,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 4, // The fourth only tells which format holds the monster classes.
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 4,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
