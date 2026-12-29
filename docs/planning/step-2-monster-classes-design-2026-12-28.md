@@ -93,7 +93,7 @@ Source: workbook C, sheets Profiles and Resistances. Growth with level, resistan
 
 ### Values from the owner's decision of 2026-12-28
 
-No earlier text covers these. The owner approved them as starting values. All stand in data files, and the owner may change them after the trial.
+No earlier text covers these. The owner approved them as starting values. All stand in data files, and the owner may change them after the trial: V1 to V4 in `monster_progression.json`, V5 to V7 in `fine_geometry.csv` and V8 in `pictures.json`. V6 and the picture sizes come with parts 3 and 4.
 
 | | Value | Starting value | Why |
 | --- | --- | --- | --- |
@@ -209,7 +209,32 @@ A party plays against the monsters as they were when it came in.
 
 **The panel says why.** The button is off, and the reason stands beside it: "A party inside can still meet this monster. Try again when that party has left." The same text counts for levels.
 
-**How long is the wait?** The owner asked for a measurement in a busy dungeon: how often a class change is refused and how long the player waits, for a monster near the entrance and for one near the end. The result comes into this section before preview 2a. If the wait is long, a simple solution is proposed there, for example that the change happens by itself as soon as it is allowed. It is not built without the owner's yes.
+**How long is the wait?** Measured on 2026-12-28 as the owner asked, with the real rules and 40 minutes of play per line. Every second the test asked whether one monster may be changed. "Refused" is the share of the time in which it may not. "Wait" is the average for a player who asks at a refused moment. In the busiest play a new party is sent in as soon as one may enter.
+
+| Dungeon | Play | Monster in the first room: refused, wait, longest | Monster in the last room of floor 2: refused, wait, longest |
+| --- | --- | --- | --- |
+| One floor, one monster | Normal | 18 percent, 3 s, 7 s | |
+| One floor, one monster | Busiest | 35 percent, 2 s, 6 s | |
+| Two floors, 2 monsters | Normal | 16 percent, 3 s, 7 s | **83 percent, 103 s, 364 s** |
+| Two floors, 2 monsters | Busiest | 17 percent, 2 s, 7 s | **100 percent, never free in 40 minutes** |
+| Two floors, 5 monsters | Normal | 13 percent, 3 s, 8 s | 37 percent, 11 s, 74 s |
+| Two floors, 5 monsters | Busiest | 32 percent, 3 s, 7 s | **95 percent, 16 s, 111 s** |
+
+Runs: `1228-203344-waiting-1` and `1228-204507-waiting-2`. In the first run the dungeon with 5 monsters was built wrongly by the test and refused, so the second run measured it.
+
+- **Near the entrance** the wait does not matter.
+- **Near the end** it is too long. The next party often comes in before the last one has passed the monster. In the busiest play a monster that is free again is free for only one second, so "try again later" is a matter of luck. A strong dungeon waits less, because it turns parties back earlier.
+- Levels have the same wait in the game today, because they use the same check.
+
+**Proposal, not built. It needs the owner's yes:**
+
+1. If the change is refused, the player can press "Change when free". The panel then shows "Waiting for the party inside" and a button to cancel.
+2. While a change waits, no new party comes in. The parties inside finish their visit as always. Without this the change might never happen, as the busiest play shows.
+3. As soon as no party can meet the monster, the change happens by itself, and visitors come again. The mana is paid at that moment. If there is not enough mana by then, nothing changes and the panel says so.
+4. Only one change waits at a time. It is not saved: after closing the game, the monster is as before and nothing was paid. So the save format needs nothing for it.
+5. Levels use the same button.
+
+A party alone blocked the last monster for about 15 to 35 seconds in the normal play. That is the wait I expect with this proposal. It is an estimate and is measured when it is built. The price is a short pause without new visitors.
 
 A class change follows the approved rule for levels in one more case: a defeated monster stays defeated, and a change that would revive it by rounding is refused.
 
@@ -246,10 +271,10 @@ As with levels today, a class is bought directly and not as part of an open buil
 
 **How no test gets left out again.** Last time nine tests were in no group, because the lists were kept by hand outside the repository. Now:
 
-1. The lists and the check move into the repository, under `Tools/`.
-2. The last group is no longer a list. It is calculated: everything that no other group names. A new test is in it automatically.
-3. The test runner makes this check before every start. It refuses to start if a test is in no group.
-4. The packet for the review compares the number of tests in the code with the number that ran.
+1. The lists and the check stand in the repository, in `Tools/Testing/test_groups.json` and `test_groups.py`.
+2. The last group is no longer a list. It is calculated: everything that no other group names. So a new test is always in a group.
+3. The test runner takes its groups from there. It refuses to start if a test stands in two groups. `check` compares the lists with all tests that Unity knows, and also finds names that no longer exist.
+4. `ran` compares all tests in the code with the results of the runs and names every test that has not run or did not pass. The packet for the review contains its answer.
 
 **What runs when.** While building: only the tests of the changed part, in the background at low priority. Before the review of pull request B: all native groups once in both modes, and the long plays. Screen tests wait until the PC is unused. After a correction only the affected tests run again.
 
@@ -285,7 +310,7 @@ Step 3 follows on the same branch. The one full review comes at the end of pull 
 
 **Added by the owner:** the measurement of the wait (section 6), the reason in the panel (section 6), and a preview 2a in which all classes can be compared without waiting for research (section 9).
 
-Nothing else is open. These follow from approved rules or from the owner's request, and I only name them:
+**One new question is open:** the proposal "Change when free" in section 6. It is needed before preview 2a. These follow from approved rules or from the owner's request, and I only name them:
 
 - Class changes are refused while a party may still meet the monster, as for levels.
 - Reports and reputation are not stored yet, so step 3 brings its own small format change.
