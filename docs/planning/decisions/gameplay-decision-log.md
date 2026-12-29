@@ -204,6 +204,16 @@ The owner tried the preview of step 1 twice before the review. The first trial s
 5. **The size button of a preview** offers 100, 110 and 120 percent and starts at 100. A release build has none. The owner confirmed on 2026-12-28 that the sizes at 100 percent are right.
 6. **Open until it is needed:** the first body that is not square needs a decision of the owner: how its picture looks when the monster is placed turned by 90 degrees.
 
+### 2026-12-28 Scope of the save format in step 2
+
+The owner decided this with the request for the design of step 2. It replaces the older text that the format change of step 2 must cover steps 3 and 4 completely.
+
+1. **Store only what steps 2, 3 and 4 clearly need.** What cannot be named exactly yet is left out and not built on a guess.
+2. **Another format change later is allowed during development.** The owner's saves do not matter now, and there are no live players. No safeguards that protect nobody.
+3. **An older dungeon is recognised, kept, and a new one is offered.**
+
+The [design](../step-2-monster-classes-design-2026-12-28.md) is a proposal. Its values V1 to V8 and the question of a way back to the plain form are not decided yet.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

@@ -1,0 +1,305 @@
+# Step 2: monster classes, the design
+
+Planning only. No game code exists for this yet. It waits for a short independent check and for the owner's answers in section 10.
+
+- **Belongs to:** [the plan of milestone 3](milestone-3-monsterology-plan-2026-12-28.md), pull request B (steps 2 and 3).
+- **Base:** `main` at `0e772ef9116bf5629d5a09d3bf6040bb7ce735d9`, after PR #293.
+- **Model:** Opus 5.6 High, recommended and used. Class of work: High-Risk, because the save format changes. If Opus 5.6 is not available, the work pauses and the owner is asked.
+- **Names:** a *profile* is one row of the fight data, for example Goblin or Goblin Archer. The *active profile* of a monster is its class, or its plain form if it has none.
+
+## 1. What the player notices
+
+**Researching a class.** The research screen gets eight new entries: Goblin Archer, Spearman, Rogue and Shaman, Skeleton Warrior and Archer, Zombie Ravager and Bulwark. They work like the Zombie: pay, wait, claim. The two Zombie classes ask for the Zombie first. Crossbowman and Boneguard already appear as locked entries with their real requirement and the count so far, for example "Hits by your Goblin Archers: 12 of 30". They open in step 3.
+
+**Giving a class to a monster.** Tap a monster. Below "Advance", the present panel shows one button for each class of its kind.
+
+- A researched class shows price, new values, and the mana that is left. One confirmation, as for a level.
+- A class without research says which research is missing.
+- A new monster always starts plain. Every class works at every level.
+- After the purchase the name, the picture and the values change. The monster keeps its place, its level and its share of health: a Goblin with half its health becomes an Archer with half its health.
+
+**Switching.** A monster has one active class. Classes it paid for before stay its own and rest. Going back to one costs 25 percent of the class price, rounded up: 3 mana for Archer, Spearman and Rogue, 5 for the Shaman, 4 for the Skeleton Warrior, 3 for the Skeleton Archer, 5 for each Zombie class. This fee is never refunded. Selling returns 80 percent of all class prices that were paid, resting classes included.
+
+**What each class does differently, at level 1.** Calculated with the approved values against level 1 visitors.
+
+| Monster | Health | Damage for each hit | What is special |
+| --- | --- | --- | --- |
+| Goblin | 8 | 1, Mage 2 | Cheap |
+| Goblin Archer | 6 | 2, Mage 3 | Shoots 20 feet, past its friends. Dies quickly |
+| Goblin Spearman | 8 | 2, Mage 3 | The simple upgrade: twice the damage, same health |
+| Goblin Rogue | 6 | 2, Mage 3 | Acts before almost everybody, goes for the weakest visitor in reach |
+| Goblin Shaman | 6 | 1 | Helps a friend instead of attacking |
+| Skeleton | 10 | 2, Mage 3 | Reliable |
+| Skeleton Warrior | 14 | 1, Mage 2 | Takes 1 instead of 2 from Warriors and Rangers |
+| Skeleton Archer | 8 | 2, Mage 3 | Shoots 20 feet |
+| Zombie | 17 | 2, Mage 3 | Slow, a lot of health |
+| Zombie Ravager | 14 | 4, Mage 5 | The hardest hit of this step |
+| Zombie Bulwark | 22 | 1, Mage 2 | A wall. Takes 1 from Warriors and Rangers |
+
+**How the Shaman helps.** On its turn it looks for one friend of any family whose next hit would do more damage with help. It picks the friend with the highest damage. That friend hits 25 percent harder at once and in the next round. The Shaman then has to wait one round and attacks normally in between. So it helps every second round. If nobody gains from it, it attacks.
+
+On the map: the name of the ability above the Shaman, a ring around the friend, and a mark at the friend while the help lasts.
+
+*Honest expectation:* damage is counted in whole health points. At the approved 25 percent, help adds 1 point to most hits, and 1 or 2 to a Ravager's hit. Because of rounding it adds nothing in some cases: at level 1 for a Goblin, a Skeleton Warrior or a Bulwark that hits a Warrior, and against a Mage for everybody except a Ravager. Then the Shaman attacks or helps another friend. Nothing is tuned here.
+
+**The latest fight of a monster.** The monster panel gets a few lines: "Latest visit: 12. 5 attacks, 9 damage dealt, 11 received, 2 prevented. Helped 2 times, 3 extra damage." If it did not attack, the panel says why: it was defeated first, or nobody was in its reach. Without a fight it says "No fight recorded yet". The game never invents numbers.
+
+**Achievements** stand at the research that needs them. There is no new screen.
+
+## 2. All values
+
+"Workbook M" is `Dungeon_Lord_Monsterology_Balance_v0.1.xlsx`, approved 2026-11-30 as tunable (M6). "Workbook C" is the combat workbook v0.1, approved 2026-12-02 (DL-GAME-039). The fight data of today's game already holds every row of workbook C, and I compared them.
+
+### Prices and research
+
+| Class | Price | Return fee | Research mana / minutes | Needs |
+| --- | --- | --- | --- | --- |
+| Goblin Archer, Spearman, Rogue | 12 each | 3 | 25 / 5 each | Goblinoid family |
+| Goblin Shaman | 18 | 5 | 35 / 8 | Goblinoid family |
+| Skeleton Warrior | 15 | 4 | 25 / 5 | Undead family |
+| Skeleton Archer | 12 | 3 | 25 / 5 | Undead family |
+| Zombie Ravager | 18 | 5 | 35 / 8 | Zombie research |
+| Zombie Bulwark | 20 | 5 | 35 / 8 | Zombie research |
+
+Source: workbook M. Fee: M1.03 and M6.02, 25 percent, rounded up. Refund: M1.04 and DL-GAME-008, 80 percent. All eight researches together: 230 mana and 49 minutes.
+
+### Fight values at level 1
+
+| Class | Health | Power | Initiative | Defense physical / magic | Reach | Type | Badly hurt: below, prevents |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Goblin Archer | 6 | 3.1 | 35 | 0.7 / 0.6 | 20 feet | Piercing | none |
+| Goblin Spearman | 8 | 3.1 | 34 | 0.9 / 0.6 | 1.5 feet | Piercing | none |
+| Goblin Rogue | 6 | 3.1 | 48 | 0.7 / 0.7 | 1.5 feet | Piercing | none |
+| Goblin Shaman | 6 | 2.1 | 32 | 0.6 / 1.1 | 15 feet | Arcane | none |
+| Skeleton Warrior | 14 | 2.1 | 23 | 1.8 / 0.7 | 1.5 feet | Slashing | none |
+| Skeleton Archer | 8 | 3.1 | 30 | 0.9 / 0.7 | 20 feet | Piercing | none |
+| Zombie Ravager | 14 | 5.1 | 22 | 1.0 / 0.5 | 1.5 feet | Slashing | 30 %, 10 % |
+| Zombie Bulwark | 22 | 2.1 | 12 | 2.2 / 0.6 | 1.5 feet | Bludgeoning | 35 %, 15 % |
+
+Source: workbook C, sheets Profiles and Resistances. Growth with level, resistances and rounding come from the same place (DL-GAME-039, 040). A melee reach of one tile counts as 1.5 feet, as for today's monsters. Four tiles are 20 feet, three are 15.
+
+### Ability, achievements, body
+
+| Value | Number | Source |
+| --- | --- | --- |
+| Shaman Support | 25 % more outgoing power, 1 round, 1 round of waiting, repeatable, one friend of any family, not itself | Workbook M (Effects), M3.03, M4.05 |
+| When an effect starts and ends | At once for later actions of the round, plus the next full round. Ends with the fight | AP6.01, DL-GAME-042 |
+| Waiting time of 1 | Blocks the next full round. A skipped action starts nothing | AP6.02, DL-GAME-042 |
+| Mana from helping | Level x 0.25 x 0.35 | DL-GAME-041 |
+| Crossbowman | 30 finished ranged attacks of Goblin Archers that do damage | D182, workbook M |
+| Boneguard | 80 damage that Skeleton Warriors survive. The deadly hit counts nothing | D183, workbook M |
+| Body and room space | 2 by 2 feet, Goblins 3.5 feet tall, others 6 feet | Plan, "Body sizes" |
+| How far a monster notices visitors | 15 feet | Movement design, 2026-12-23 |
+
+### Values that are not approved anywhere
+
+These are my proposals. All stand in data files.
+
+| | Value | Proposal | Why |
+| --- | --- | --- | --- |
+| V1 | Whom a Goblin Rogue attacks first | Mage, Cleric, Ranger, Rogue, Warrior | Its approved role is "vulnerable target". The exact order was left open (M3.02) |
+| V2 | Whom both Archers attack first | Mage, Ranger, Cleric, Rogue, Warrior | They shoot those who also stand behind |
+| V3 | All other classes | Warrior, Rogue, Ranger, Cleric, Mage | Today's order |
+| V4 | Goblins focus | Between two visitors of the same class, the one another Goblin already attacked in this round | The approved rule (M4.01) gives no exact form |
+| V5 | How far the Shaman can help | 15 feet with a free line, the same as its attack | One number for both |
+| V6 | When help is "worthwhile" | It adds at least 1 health point of damage to the friend's next hit | The smallest amount that changes anything |
+| V7 | Height from which Goblins shoot and cast | 3 feet | A human shoots from 4.5 feet, which is higher than a Goblin |
+| V8 | Picture sizes | Goblin classes 0.76, all others 1, like Goblin and Skeleton today | Never above 1, so a picture never leaves its space |
+
+## 3. The new save format
+
+The version number of the records goes from 3 to 4. Three things are added. Everything else stays as it is.
+
+### 3.1 What is stored
+
+| Entry | What | Why | Limit | Damaged, impossible or too large |
+| --- | --- | --- | --- | --- |
+| **Active profile** of each monster | One name. Empty means plain | Without it a class is lost after a restart | One of the profiles of its kind | Refused if it does not belong to this kind of monster, or was never paid |
+| **Payments for profiles** of each monster | A list of name and paid mana. Resting classes are the ones in the list that are not active | Return fee, 80 percent refund, and no second full price | One entry for each profile. 4 in step 2, 5 in step 3, at most 8 in step 4 | Refused: unknown name, double entry, negative or broken amount |
+| **Latest visit** of each monster | Visit number, attacks, damage dealt, received, prevented, times helped, extra damage by helping, reason for no attack | The lines in the panel | Eight numbers | Refused if negative or if the visit does not exist yet |
+| **Achievement counts** of the dungeon | A list of name and count | Research needs them | Counting stops at the needed number | Refused: unknown name, double entry, more than needed |
+| **Running fight: effects** | Who is affected, by whom, which effect, last round in which it counts | The fight must go on the same after a restart | One for each friend and effect name. A new one of the same name only moves the end | Refused: unknown fighter or effect, already over, or longer than the data allows |
+| **Running fight: waiting times** | For each fighter with an ability, the first round in which it may use it again | Same reason | One for each fighter | Refused: earlier than now, or later than the data allows |
+
+"Refused" means what happens today with any damaged save: the game does not guess and does not repair. It says that the save does not open and offers the copy before it. Each record also has a fingerprint, so damage on the disk is found before these checks.
+
+"Too large" cannot happen in play, because the limits come from the largest dungeon that can be built (3.3). If it happened, saving would be refused with a message and the last good save would stay.
+
+**What makes each achievement count only once.** The count goes up in the same step as the damage it belongs to. Both are saved together or not at all. After a restart the game continues from the saved moment. So no list of receipts is needed.
+
+**One rule for all counts:** they follow the damage that the dungeon really has. A monster that was sold while a party still fights it gets no damage, so it earns nothing either.
+
+**Two parties at the same time.** If a monster was moved and a second party meets it, the panel shows the newer visit. Damage from the older one is not mixed in.
+
+**Same effect twice.** The approved rule is "the strongest counts". In this milestone an effect of one name always has the same strength, so only the later end matters. That is why one entry is enough.
+
+### 3.2 What of the plan's list is stored, and what is left out
+
+| From the list in the plan | Now |
+| --- | --- |
+| Class, class payments, resting and active class | Stored |
+| Achievement counts, each credit once | Stored |
+| Effects, waiting times, used abilities, damage prevented | Stored. "Used once in this fight" (step 3) fits into the waiting time as "not again" |
+| Latest fight of each monster | Stored |
+| Form, form payments and forward path (step 4) | **Needs nothing extra.** A form is also a profile. The same list holds its payment, and the paid forms are the path |
+| Two boss abilities (step 4) | **Need nothing extra.** The list of effects already works for monsters and visitors |
+| Level and elite status of a visitor (step 3) | Already in the saved party |
+| Bodies that are not square | Position and direction are already saved. Nothing to do |
+| **Reports, missing parties, reputation (step 3)** | **Left out.** We know what the player should experience, but not yet which facts, how many reports, and how certainty fades. Anything stored now would be a guess |
+
+So step 3 probably needs one more format change, for the reports only. That costs one new dungeon, which every step needs anyway because the rules change. I will write its small design before step 3 starts. Step 4 probably needs none.
+
+### 3.3 The largest possible save
+
+Two full floors, all storage used, two parties inside, ten old visits. Calculated in the same way as the present limits (`FineRootLimitDerivationTests`). The rule stays: each part uses at most half of its limit.
+
+| Part | Worst today | Worst step 2 | Worst step 4 | Limit today | New limit |
+| --- | --- | --- | --- | --- | --- |
+| One monster | 222 bytes | 639 | 909 | | |
+| Dungeon record | 122,883 | 187,101 | 228,681 | 262,144 | 458,752 |
+| Monster record | 46,110 | 110,584 | 152,164 | 131,072 | 327,680 |
+| One party inside | 158,697 | 226,243 | 267,823 | 327,680 | 557,056 |
+| Progress record | 66,042 | 67,066 | 68,090 | 147,456 | unchanged |
+| Save document | 655,148 | 691,039 | 714,473 | 1,376,846 | 1,572,864 |
+| **Whole save** | **5,494,738** | **6,023,046** | **6,106,206** | 6,815,744 | unchanged |
+
+- Step 4 counts level 20 with its 19 payments and eight paid profiles for every one of the 154 things that fit. Real dungeons are far smaller: the previews so far need about 0.3 MB on disk.
+- "Whole save" counts most records at their full new limit and not only at their worst size, as the present calculation does. That is why it is larger than the sum of the rows.
+- The limits are set once for step 4. They are only numbers in a data file, and this avoids doing it three times. Step 3 calculates them again for the reports.
+- The whole save stays below its limit and below the owner's 8,000,000 bytes.
+- The limit for values in the document must also rise, from 49,152 to 57,344. I estimate 25,150 values at worst. The test calculates the exact number.
+- Visit results are already at 49.5 percent of their limit. Nothing is added there.
+- The space counted for finished research is almost used up (1,743 of 2,048 bytes). I count 1,024 bytes more for step 2 and 2,048 for all steps, and the test measures it.
+
+## 4. Kept simple on purpose
+
+- One list for classes and forms, not two.
+- No list of receipts for achievements.
+- No upgrade of older dungeons. A new one is offered.
+- No statistics over a whole life, only the latest visit.
+- "Any two of these classes" as a research requirement is first needed by the Hobgoblin. It moves to step 4. It is not stored anywhere, so this has no effect on the format.
+- The list of allowed monsters stands twice today, in the data and in the code. The one in the code goes.
+- No new screen, no animation, no choice of targets by the player.
+
+## 5. Recognising an older dungeon
+
+**Today:** a dungeon with other rules but the same format is recognised, kept, and a new one is offered. A dungeon with an older format is not recognised, because the check reads every record in the present format. So the player only gets "Try again".
+
+**Change:** the check first makes sure that the save file and its receipt belong together, as today. Then it reads the version number at the start of the first record. If that number is lower than the present one, the dungeon counts as "played with another version of the game". Its records are not read.
+
+The rest exists: the message, the question "Start a new dungeon?", and the old files that move into a folder of their own. The program keeps every file and deletes nothing.
+
+A higher number, a broken file, or a receipt that does not fit are still treated as today.
+
+**Test:** a small real dungeon, saved by the present game before the format changes, is kept as test data. The new game must offer a new dungeon and leave every byte of the old one unchanged. A damaged copy of it must not be mistaken for a healthy old one.
+
+## 6. Changes while a party is inside
+
+A party plays against the monsters as they were when it came in.
+
+| Action | Level (today) | Class (new) |
+| --- | --- | --- |
+| Raise the level, buy a class, or switch, while the party may still meet the monster | Refused | **Refused, by the same check** |
+| The same after the party has passed or turned back | Allowed | Allowed |
+| Move or store | Allowed. The party still fights it at its old place. The damage reaches the real monster | The same. It keeps its class |
+| Sell | Allowed. The party still fights it. No damage and no cost for the dungeon. Refund as always | The same. The refund includes 80 percent of the class payments. No achievement counts |
+| Hire a new monster | Allowed. Only the next party meets it | The same |
+
+**Why refuse?** The party would fight an Archer with 6 health while the panel shows a Spearman with 8. The damage of one could not be charged fairly to the other. The check is exact and exists already (`MayStillMeet`).
+
+The text becomes clearer for both: "A party inside can still meet this monster. Try again when that party has left."
+
+A class change follows the approved rule for levels in one more case: a defeated monster stays defeated, and a change that would revive it by rounding is refused.
+
+As with levels today, a class is bought directly and not as part of an open building draft. The approved text M5.01 also names Edit Mode. The present game already does levels without it, and I keep both the same.
+
+## 7. The same fight after closing and reopening
+
+- The game saves only between rounds, never in the middle of one. That is so today.
+- So effects and waiting times are stored in rounds and not in seconds. Example: help given in round 3 is stored as "counts until round 4", the waiting time as "again from round 5".
+- Whom the Goblins focus on is forgotten after each round. It never has to be saved.
+- Everything else follows from data already saved: who fights, class, level, health, place, order.
+- At the end of a fight, all effects and waiting times are gone.
+
+**Test:** the same fight is played twice, once without a break and once closed and reopened after every round. Both must end in exactly the same state: health, effects, waiting times, counts, latest visit, mana. The fight has a Shaman, an active effect, a running waiting time, and a friend that dies while it is helped. The same is checked with two parties inside, and for a class change before and after a reopen.
+
+## 8. How it is tested
+
+| What | How |
+| --- | --- |
+| Every class | Values at level 1 and 5 against the workbook. A real visit against each class |
+| Class change | Price, return fee, refund, share of health, defeated monsters. No gain by switching to and fro. Not enough mana. Refused while a party may meet the monster |
+| Shaman | Picks the right friend, attacks when help adds nothing, waiting time, end of the effect, another family, blocked line |
+| Archers | Shoot past friends, not through walls. Stop walking when they can shoot |
+| Achievements | Count at the hit. Nothing for zero damage, a deadly hit, or a sold monster. Stop at the needed number. Once only after a failed save |
+| Save format | Every entry of 3.1 once damaged, once impossible, and at its largest. The size calculation of 3.3 |
+| Older dungeon | Section 5 |
+| Pictures | A picture never leaves its space, for all new ones, with the present test |
+| **E3** | A test measures the empty border of every picture in its pixels and compares it with the data. **It comes before the new pictures** |
+| **E2** | Saving fails exactly while early research prepares the dungeon. Afterwards the dungeon, the mana and the research are all old or all new |
+| **D1 b** | The last check refuses an unknown floor, an unknown room, a hallway type that is not allowed, and an entrance of the wrong kind |
+| **D1 c** | A hallway name in use is refused. So are missing and double numbering records |
+| **D1 d** | The text reader refuses broken characters and too deep nesting. At each exact limit it accepts, one above it refuses |
+| **E4** | The speed check once with the new drawing, with the preview, when the PC is free |
+
+**How no test gets left out again.** Last time nine tests were in no group, because the lists were kept by hand outside the repository. Now:
+
+1. The lists and the check move into the repository, under `Tools/`.
+2. The last group is no longer a list. It is calculated: everything that no other group names. A new test is in it automatically.
+3. The test runner makes this check before every start. It refuses to start if a test is in no group.
+4. The packet for the review compares the number of tests in the code with the number that ran.
+
+**What runs when.** While building: only the tests of the changed part, in the background at low priority. Before the review of pull request B: all native groups once in both modes, and the long plays. Screen tests wait until the PC is unused. After a correction only the affected tests run again.
+
+## 9. Order and time
+
+My own working time, without waiting for the owner or the check. The basis is step 1, where three previews and their corrections took most of one day.
+
+| Part | Content | Time |
+| --- | --- | --- |
+| 1 | The test groups. The picture border test (E3). Eight classes with values, reach and targets | about 1.5 hours |
+| 2 | The whole new save format at once, limits, recognising the older dungeon | about 1.5 hours |
+| 3 | Research, class buttons in the panel, eight pictures, texts | about 1.5 hours |
+| **Preview 2a** | **Research classes, give them, switch, and watch them fight** | **after about 4.5 hours** |
+| 4 | The Shaman's help with ring and name, achievements, latest visit | about 2 hours |
+| **Preview 2b** | **The complete step 2** | **after about 6.5 hours** |
+| 5 | D1 b, c, d and E2. The speed check (E4). Wider tests | about 1.5 hours, plus about 2 hours of tests in the background |
+
+The format comes whole in part 2, so it does not change between the two previews. In preview 2a the Shaman only attacks, and the panel says so. The previews start with several researches finished and with the mana button, so nobody has to wait 49 minutes.
+
+Step 3 follows on the same branch. The one full review comes at the end of pull request B, as planned.
+
+**Risks**
+
+- *The class of a monster is asked in about 20 places in the code that today only know its kind.* A missed place would show a Goblin's values for an Archer. One function answers the question for all of them, and a test compares the panel, the map and the fight.
+- *Archers could make a room too strong or too dull.* That is for the owner's trial. All numbers are data.
+- *Longer fights could hit the limit of 32 rounds.* A Bulwark with a Shaman is measured. The approved retreat after 3 rounds without damage stays.
+
+## 10. What the owner decides
+
+**Decision 1: the values that are not approved anywhere (V1 to V8 in section 2).** Mostly: the Goblin Rogue and the Archers go for Mages first, and the Shaman helps within 15 feet and only when it adds damage. *Recommendation: yes, as a start. Each is one entry in a data file and can change after the trial.*
+
+**Decision 2: may a monster go back to being plain?** For example, an Archer becomes an ordinary Goblin again. The approved rules only name a price for returning to a class that was paid for. A plain Goblin has no price, so 25 percent of it would be free, and free switching was never approved. *Recommendation: no. The player can switch between paid classes, or sell the monster and hire a new one. It can be added later without a new format.*
+
+Nothing else is open. These follow from approved rules or from the owner's request, and I only name them:
+
+- Class changes are refused while a party may still meet the monster, as for levels.
+- Reports and reputation are not stored yet, so step 3 brings its own small format change.
+
+## Approved texts that differ, and which one counts
+
+| Texts | What counts |
+| --- | --- |
+| The plan: the format change of step 2 covers steps 3 and 4 completely. The owner's request of 2026-12-28 (step 2 design): store only what is clearly needed | The newer request |
+| The plan: "any two of" comes in step 2. The first research that needs it is the Hobgoblin | Step 4 |
+| Workbook M: at least 1 damage, at most 65 percent protection. DL-GAME-040: zero damage is possible, at most 80 percent | DL-GAME-040, as in today's game |
+| M5.01: classes also in Edit Mode. Today's game: levels only as a direct purchase | Direct purchase, the same for both |
+
+## Questions for the independent check
+
+1. Does the list of payments with one active profile really cover forms in step 4, including the forward path?
+2. Is counting in the same step as the damage enough, or is there a way to count a hit twice or lose it?
+3. Can an older dungeon be recognised wrongly, so that a damaged save of today looks like an old one?
+4. Is the size calculation right, above all for a party that keeps a copy of all monsters?
+5. Does anything in a running fight need saving that this design leaves out?
+6. Is anything here more than steps 2, 3 and 4 clearly need?
