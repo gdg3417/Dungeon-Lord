@@ -10,7 +10,7 @@ Base: `main` at `3dcde6a4dae017d24ba2a397177a0cf6c97a5e8c`, after PR #292.
 | --- | --- | --- | --- |
 | 1 | New still pictures for monsters, traps, loot and adventurers, fights that can be followed, the Zombie | No change | A |
 | 2 | Goblin Archer, Spearman, Rogue and Shaman, Skeleton Warrior and Archer, Zombie Ravager and Bulwark, first helper ability, achievements | **Changes.** [Design](step-2-monster-classes-design-2026-12-28.md) | B |
-| 3 | Levels up to 20, stronger and elite visitors through reports, Crossbowman with Precision Shot, Boneguard with Shield Brace, recovery research | Probably one small change, for the reports of visitors | B |
+| 3 | Levels up to 20, stronger and elite visitors through reports, Crossbowman with Precision Shot, Boneguard with Shield Brace, recovery research | One small change, for the reports, and for level and elite status of visitors. [Design](step-3-levels-and-visitors-design-2026-12-29.md) | B |
 | 4 | Hobgoblin, Tactician, Bugbear, Crusher, Wight, Sentinel, Reaper, Ghoul, and the two optional bosses with Rallying Order and Dread Presence | No further change planned | C |
 
 Every step changes the rules of play, so each one needs a new dungeon. The game refuses a save of other rules, keeps the old files and offers a new dungeon (K6).
@@ -27,7 +27,7 @@ Every step changes the rules of play, so each one needs a new dungeon. The game 
 | Hiring directly in an advanced form, at the same total price | Step 4, together with the forms. A hired monster starts in its baseline class (DL-GAME-029) |
 | The latest fight result of one monster (M5.04) | Step 2: damage dealt, received and prevented, abilities used, and why it did not attack. If nothing is recorded, the screen says so |
 | The next research with its real requirements (M5.05) | Step 1 for the Zombie. Step 2 for classes with achievement counters. Step 4 for "any two of", which the Hobgoblin needs first. Steps 3 and 4 add their branches to the same list |
-| Elite visitors | Step 3, together with visitor levels. The factor 2.5 for the mana of an elite death is approved. How often an elite comes is not approved anywhere and is a proposal of the step 3 check |
+| Elite visitors | Step 3, together with visitor levels. The factor 2.5 for the mana of an elite death is approved. How often an elite comes is open. Only the old Spec 04 names 1 percent. The [design of step 3](step-3-levels-and-visitors-design-2026-12-29.md) proposes it |
 
 ## Mana
 
