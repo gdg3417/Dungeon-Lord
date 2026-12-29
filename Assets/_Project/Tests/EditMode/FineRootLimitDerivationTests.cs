@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "corridor=spatial.corridor.straight_stone length=1-6 width=1 content=0/1/1 slotTiles=2 slots=1 tiers=2\n" +
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
-            "monsterLevel=5 classes=goblin:4,skeleton:2,zombie:2 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
+            "monsterLevel=20 classes=goblin:5,skeleton:3,zombie:2 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage and visit results excluded.
@@ -144,9 +144,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // numbers and the six cells that a body of two by two feet holds) or wait for a free place (a time and the request).
             // The measured parties had monsters that stood still, so this comes on top.
             long walking = (long)ActiveOnOneFloor * Math.Max(cellBytes + 3 * 8 + 2 * 4 + 6 * cellBytes, 2 * 8 + monsterName + 12 + 3 * 4);
-            // What outlasts a round of the fight: for each monster on the floor one help and one waiting time.
+            // What outlasts a round of the fight: for each monster on the floor the help of a friend, its own shield, and one waiting time or mark.
             string longest = MonsterProfiles().OrderByDescending(id => id.Length).First();
-            int lasting = 2 * monsterName + 1 + longest.Length + 4 + monsterName + 4, fighterRun = RunSimulationService.RunId(int.MaxValue).Length + 1;
+            int lasting = 2 * (2 * monsterName + 1 + longest.Length + 4) + monsterName + 4, fighterRun = RunSimulationService.RunId(int.MaxValue).Length + 1;
             long largest = map + (long)items * met + (long)ActiveOnOneFloor * (lasting + 3 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
                 2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
