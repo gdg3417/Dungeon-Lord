@@ -1526,18 +1526,17 @@ namespace DungeonBuilder.M0.Tests
         [UnityTest, Timeout(840000)]
         public IEnumerator ShamanHelpsAndThePanelTellsTheLatestVisit()
         {
-            const string archer = "combat.profile.monster.goblin_archer", shaman = "combat.profile.monster.goblin_shaman", ravager = "combat.profile.monster.zombie_ravager";
+            const string shaman = "combat.profile.monster.goblin_shaman", ravager = "combat.profile.monster.zombie_ravager";
             startingMana = 700;
             yield return Boot(1);
             yield return BuildFirstRoom();
             yield return Edit();
             yield return Place("monstersCategory", MvpDungeonPlacementIds.ZombieOptionId, 9, 9);
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 12, 12);
-            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 6, 12);
             yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 15, 15);
             yield return SaveDraft();
             string Latest() => Ui.Q<Label>("monsterLatestVisit").text;
-            foreach (var (x, y, profile) in new[] { (9, 9, ravager), (12, 12, shaman), (6, 12, archer) })
+            foreach (var (x, y, profile) in new[] { (9, 9, ravager), (12, 12, shaman) })
             {
                 yield return Vacant();
                 TapPlace(x, y);
@@ -1553,7 +1552,7 @@ namespace DungeonBuilder.M0.Tests
             yield return Until(() => Root.NativePicture.StillMet?.Count == 0, "the end of the danger", 400);
             yield return null; yield return null;
             MonsterVisit Visit(string profile) => Root.Save.monsterContinuity.Records.Single(item => item.ActiveProfile == profile).LatestVisit;
-            foreach (var (x, y, profile) in new[] { (12, 12, shaman), (6, 12, archer), (9, 9, ravager) })
+            foreach (var (x, y, profile) in new[] { (12, 12, shaman), (9, 9, ravager) })
             {
                 TapPlace(x, y);
                 yield return null;

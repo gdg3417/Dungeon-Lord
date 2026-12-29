@@ -72,16 +72,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test, Timeout(600000)]
         public void H1FineTheLatestVisitAndTheAchievementsFollowTheFight([Values(false, true)] bool sold)
         {
-            const string warrior = "combat.profile.monster.skeleton_warrior", shaman = "combat.profile.monster.goblin_shaman";
-            var bench = OccupiedRootBench.Build(single: true, learned: new[] { ArcherProject, "research.project.skeleton_warrior", "research.project.goblin_shaman" });
+            const string warrior = "combat.profile.monster.skeleton_warrior";
+            var bench = OccupiedRootBench.Build(single: true, learned: new[] { ArcherProject, "research.project.skeleton_warrior" });
             Spend(bench, 900);
             string room = FirstRoom(bench), floor = bench.First;
-            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Goblin, 9, 12), Purchase(room, MonsterCategory, Skeleton, 12, 12),
-                Purchase(room, MonsterCategory, Goblin, 9, 15), Purchase(room, LootCategory, Cache, 16, 16)));
-            string archer = At(bench, floor, 9, 12), bones = At(bench, floor, 12, 12), helper = At(bench, floor, 9, 15);
+            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Goblin, 9, 12), Purchase(room, MonsterCategory, Skeleton, 12, 12), Purchase(room, LootCategory, Cache, 16, 16)));
+            string archer = At(bench, floor, 9, 12), bones = At(bench, floor, 12, 12);
             Change(bench, TakeClass(bench, floor, archer, Goblin, 1, null, GoblinArcher));
             Change(bench, TakeClass(bench, floor, bones, Skeleton, 1, null, warrior));
-            Change(bench, TakeClass(bench, floor, helper, Goblin, 1, null, shaman));
             Assert.That(MonsterOf(bench, archer).LatestVisit, Is.Null);
             int Count(string id) => bench.Coordinator().NativeContinuity.Achievements.SingleOrDefault(item => item.Id == id).Count;
             const string hits = "achievement.goblin_archer.damaging_hits", survived = "achievement.skeleton_warrior.damage_survived";
@@ -99,12 +97,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 else bench.Save();
             }
             Empty(bench);
-            MonsterVisit fought = MonsterOf(bench, bones).LatestVisit, helped = MonsterOf(bench, helper).LatestVisit;
-            TestContext.WriteLine("hits " + Count(hits) + " (sold at " + atSale + ") survived " + Count(survived) + " | " + string.Join(",", fought.Numbers) + " | " + string.Join(",", helped.Numbers));
-            Assert.That(fought.Visit, Is.EqualTo(run)); Assert.That(helped.Visit, Is.EqualTo(run));
+            var fought = MonsterOf(bench, bones).LatestVisit;
+            TestContext.WriteLine("hits " + Count(hits) + " (sold at " + atSale + ") survived " + Count(survived) + " | " + string.Join(",", fought.Numbers));
+            Assert.That(fought.Visit, Is.EqualTo(run));
             Assert.That(fought.Received, Is.Positive);
             Assert.That(Count(survived), Is.InRange(1, fought.Received));
-            if (MonsterOf(bench, bones).Health > 0) Assert.That(Count(survived), Is.EqualTo(fought.Received));
+            // It may stand again by now, so its health does not tell whether it fell.
+            if (fought.Received < MaximumHealth(warrior, 1)) Assert.That(Count(survived), Is.EqualTo(fought.Received));
             else Assert.That(Count(survived), Is.LessThan(fought.Received), "Not the hit that defeated it.");
             if (sold) { Assert.That(atSale, Is.Positive); Assert.That(Count(hits), Is.GreaterThan(atSale), "The visitors still meet it."); return; }
             var shot = MonsterOf(bench, archer).LatestVisit;

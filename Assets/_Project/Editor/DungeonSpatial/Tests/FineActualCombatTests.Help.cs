@@ -89,7 +89,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         {
             var actors = new[] { ("a", Warrior, 10, 2), ("one", Ravager, 9, 2), ("shaman", Shaman, 13, 2), ("shaman2", Shaman, 13, 3) };
             var hits = Round(Small(actors, Harmless));
-            Assert.That(hits.Count(hit => hit.Ability != null), Is.EqualTo(1), Tell(hits));
+            // The second one makes the next attack of the first one stronger: that one waits now, so it will attack.
+            CollectionAssert.AreEquivalent(new[] { "one", "shaman" }, hits.Where(hit => hit.Ability != null).Select(hit => hit.Target), Tell(hits));
             hits = Round(Small(actors.Append(("two", Ravager, 10, 1)).ToArray(), Harmless));
             CollectionAssert.AreEquivalent(new[] { "one", "two" }, hits.Where(hit => hit.Ability != null).Select(hit => hit.Target), Tell(hits));
         }
@@ -99,19 +100,19 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [TestCase("helps", Ravager, null)]
         [TestCase("attacks", Bulwark, null)]
         [TestCase("falls", Ravager, "shaman")]
-        [TestCase("friend", Ravager, "friend")]
+        [TestCase("friend", Ravager, "tank")]
         public void AFightWithHelpIsTheSameAfterEveryReopening(string what, string friend, string weak)
         {
             // Near enough to be struck only when it shall fall.
-            var actors = new[] { ("a", Warrior, 10, 2), ("friend", friend, 9, 2), ("shaman", Shaman, what == "falls" ? 11 : 13, 2) };
+            var actors = new[] { ("a", Warrior, 10, 2), ("tank", friend, 9, 2), ("shaman", Shaman, what == "falls" ? 11 : 13, 2) };
             var whole = Fight(false, out var closed); var parts = Fight(true, out var reopened);
             TestContext.WriteLine(string.Join("\n", whole));
             CollectionAssert.AreEqual(whole, parts);
             CollectionAssert.AreEqual(closed, reopened);
             string all = string.Join(" ", whole);
-            Assert.That(all.Contains("shaman+friend"), Is.EqualTo(what != "attacks"), all);
-            Assert.That(all, Does.Contain(what == "falls" ? "shaman:1" : what == "friend" ? "friend:1" : "shaman>a"));
-            if (what == "falls") Assert.That(whole.Any(round => round.Contains("| friend<shaman") && !round.Contains(" shaman:")), Is.True, "Its help stays.");
+            Assert.That(all.Contains("shaman+tank"), Is.EqualTo(what != "attacks"), all);
+            Assert.That(all, Does.Contain(what == "falls" ? "shaman:1" : what == "friend" ? "tank:1" : "shaman>a"));
+            if (what == "falls") Assert.That(whole.Any(round => round.Contains("| tank<shaman") && !round.Contains(" shaman:")), Is.True, "Its help stays.");
 
             List<string> Fight(bool reopen, out byte[] end)
             {

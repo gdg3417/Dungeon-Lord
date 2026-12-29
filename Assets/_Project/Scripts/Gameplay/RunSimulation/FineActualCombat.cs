@@ -464,6 +464,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 bool thisRound = index >= opportunityIndex.Value;
                 int round = thisRound ? rounds : checked(rounds + 1);
                 if (effects.TryGetValue((friend.Binding.Id, ability.Id), out var given) && given.LastRound >= round) continue;
+                // One that may help itself by then does not attack for sure.
+                if (AbilityOf(friend) != null && (!waiting.TryGetValue(friend.Binding.Id, out int free) || free <= round)) continue;
                 var target = Target(friend, bodies, thisRound, null, out _);
                 if (target == null) continue;
                 int plain = Strike(friend, target, bodies, round, out _, out _).Damage;
