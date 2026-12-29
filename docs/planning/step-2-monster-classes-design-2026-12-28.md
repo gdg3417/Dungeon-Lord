@@ -28,7 +28,7 @@
 | Goblin Archer | 6 | 2, Mage 3 | Shoots 20 feet, past its friends. Dies quickly |
 | Goblin Spearman | 8 | 2, Mage 3 | The simple upgrade: twice the damage, same health |
 | Goblin Rogue | 6 | 2, Mage 3 | Acts before almost everybody, goes for the weakest visitor in reach |
-| Goblin Shaman | 6 | 1 | Helps a friend instead of attacking |
+| Goblin Shaman | 6 | 1 | Helps its friends first, then attacks |
 | Skeleton | 10 | 2, Mage 3 | Reliable |
 | Skeleton Warrior | 14 | 1, Mage 2 | Takes 1 instead of 2 from Warriors and Rangers |
 | Skeleton Archer | 8 | 2, Mage 3 | Shoots 20 feet |
@@ -36,27 +36,33 @@
 | Zombie Ravager | 14 | 4, Mage 5 | The hardest hit of this step |
 | Zombie Bulwark | 22 | 1, Mage 2 | A wall. Takes 1 from Warriors and Rangers |
 
-**How the Shaman helps.** On its turn it looks for one friend of any family whose next hit would do more damage with help. It picks the friend with the highest damage. From then on that friend hits 25 percent harder for the rest of this round and in the next round. The Shaman then has to wait one round and attacks normally in between. So it helps every second round. If nobody gains from it, it attacks.
+**How the Shaman helps** (owner's rule of 2026-12-29, after the trial of preview 2b). First it helps every friend once, one in each round. Then it attacks. When its help on a friend has worn off, it helps that friend again before it goes on attacking.
 
-How many hits this reaches depends on the order of a round. A friend that acts **after** the Shaman gets two stronger hits: one in this round and one in the next. A friend that acts **before** it has already attacked, so it gets one, in the next round. At the same level every Goblin, with or without a class, acts before the Shaman and gets one stronger hit. Zombies, the plain Skeleton and the Skeleton Warrior of the same level act after it and get two. The Skeleton Archer gets two up to level 3 and one from level 4, because its speed grows faster. The effect on the damage of a whole fight is measured with preview 2b and reported to the owner. Nothing is tuned here.
+- The friend whose next hit becomes the strongest comes first, whatever its family. A friend whose help still counts gets none again, also not from a second Shaman. The same help never adds up.
+- A friend whose next hit would gain nothing is left out (V6), and so is one that reaches nobody or that the Shaman cannot reach.
+- The friend hits 25 percent harder for the rest of the round and for **three more rounds**. There is no waiting time any more.
+- **Why three:** the largest room holds four monsters, so a Shaman has at most three friends. With three rounds it can help all of them, attacks once, and then starts again. With one round it would only renew its help and never attack beside two or more friends. In the measured fights, four rounds gave nearly the same result as three. Two rounds were a little weaker in a full room.
+- All of this stands in `monster_progression.json`: how long it lasts, the waiting time, how much harder the hits are. It can be tuned without a change of the code.
+
+A friend that acts **after** the Shaman gets four stronger hits, one that acts **before** it has already attacked in the first round and gets three. At the same level every Goblin acts before the Shaman.
 
 On the map: the name of the ability above the Shaman, a ring around the friend, and a mark at the friend while the help lasts.
 
 *Honest expectation:* damage is counted in whole health points. At the approved 25 percent, help adds 1 point to most hits, and 1 or 2 to a Ravager's hit. Because of rounding it adds nothing in some cases: at level 1 for a Goblin, a Skeleton Warrior or a Bulwark that hits a Warrior, and against a Mage for everybody except a Ravager. Then the Shaman attacks or helps another friend. Nothing is tuned here.
 
-**Measured on 2026-12-29, with the finished rules.** The Shaman gives up its own attack in the round in which it helps. That is 1 or 2 damage. So the help pays off with friends that hit hard and act after the Shaman, and it does not with Goblins. The numbers compare two rounds with one help and one attack of the Shaman against two rounds in which it only attacks. Everybody has the same level. They are the average over the five visitor classes.
+**Measured on 2026-12-29 with this rule.** The Shaman gives up its own attack in the round in which it helps, which is 1 or 2 damage. The numbers compare four rounds with one help and three attacks against four rounds in which the Shaman only attacks. They are the damage of the Shaman and one friend together, everybody at the same level, as the average over the five visitor classes.
 
 | Friend | Level 1 | Level 3 | Level 5 |
 | --- | --- | --- | --- |
-| Zombie Ravager | +17 % | +9 % | +13 % |
-| Skeleton, Zombie | +13 % | +3 to 5 % | +2 % |
-| Skeleton Warrior, Zombie Bulwark | +14 % | +3 % | +3 % |
-| Skeleton Archer | +13 % | +5 % | -6 % |
-| Goblin and its other three classes | 0 % | -7 to -10 % | -6 % |
+| Zombie Ravager | +22 % | +16 % | +19 % |
+| Skeleton, Zombie | +19 % | +11 to 15 % | +12 % |
+| Skeleton Warrior, Zombie Bulwark | +20 % | +15 % | +10 % |
+| Skeleton Archer | +19 % | +15 % | +9 % |
+| Goblin and its other three classes | +13 to 14 % | +8 to 9 % | +6 to 10 % |
 
-In whole fights of two monsters and a Shaman against five visitors of the same level, the difference was between 2 damage less and 2 damage more, and the fights took the same number of rounds. The rule V6 asks only whether the help adds something to the hit of the friend. It does not subtract the attack that the Shaman gives up. **Nothing is changed here.** If the owner wants a Shaman that never makes a team weaker, it could help only when the help adds more than its own attack would do. That is a small change of the rule. (Measured with a temporary test, run `1229-131855-help-effect`.)
+This counts only while the friend stays alive. In whole fights against five visitors of the same level, small teams last 2 to 5 rounds and a full room 7 to 11. There, the total damage with help was between 2 less and 4 more than without. Teams of Goblins still lost 1 or 2 every time, because they fall before the help pays off. Nothing else was tuned. (Temporary tests, runs `1229-141713-help-effect` and `1229-142609-help-effect`. The rule before, with one round and a waiting time, made Goblins 6 to 10 percent weaker at levels 3 and 5: run `1229-131855-help-effect`.)
 
-Two details that came up while building: a Shaman may also help another Shaman, but only one that has to attack next because it waits. And two Shamans never help the same hit.
+A Shaman also helps another Shaman, once that one has nobody left to help itself.
 
 **The latest fight of a monster.** The monster panel gets a few lines: "Latest visit: 12. 5 attacks, 9 damage dealt, 11 received, 2 prevented. Helped 2 times, 3 extra damage." "Prevented" is only what a protection really prevented: the protection of a badly hurt Zombie, and later abilities like Shield Brace. It is the difference between the damage with and without that protection, after rounding and never more than the health that was left. Normal defense and resistances do not count. If it did not attack, the panel says why: it was defeated first, or nobody was in its reach. Without a fight it says "No fight recorded yet". The game never invents numbers.
 
@@ -100,9 +106,10 @@ Source: workbook C, sheets Profiles and Resistances. Growth with level, resistan
 
 | Value | Number | Source |
 | --- | --- | --- |
-| Shaman Support | 25 % more outgoing power, 1 round, 1 round of waiting, repeatable, one friend of any family, not itself | Workbook M (Effects), M3.03, M4.05 |
+| Shaman Support | 25 % more outgoing power, one friend of any family for each use, not itself, repeatable | Workbook M (Effects), M3.03, M4.05 |
+| How long it lasts | 3 more rounds, no waiting time (workbook M: 1 and 1) | Owner, 2026-12-29 |
 | When an effect starts and ends | At once for later actions of the round, plus the next full round. Ends with the fight | AP6.01, DL-GAME-042 |
-| Waiting time of 1 | Blocks the next full round. A skipped action starts nothing | AP6.02, DL-GAME-042 |
+| Waiting time of 1 (no ability uses one at the moment, the rule stays for later ones) | Blocks the next full round. A skipped action starts nothing | AP6.02, DL-GAME-042 |
 | Mana from helping | Level x 0.25 x 0.35 | DL-GAME-041 |
 | Crossbowman | 30 finished ranged attacks of Goblin Archers that do damage | D182, workbook M |
 | Boneguard | 80 damage that Skeleton Warriors survive. The deadly hit counts nothing | D183, workbook M |
@@ -148,7 +155,7 @@ The version number of the records goes from 3 to 4. Three things are added. Ever
 3. the effects on a defeated friend,
 4. the waiting time of a defeated Shaman.
 
-An effect that was already given stays when only its caster falls (DL-GAME-042). At the end of a fight everything goes. So in a healthy save no entry is ever over, and the checks in the table refuse only what cannot happen. The rounds are counted from 0. Example: help given in round 3 counts until round 4, and the Shaman may help again in round 5. After round 3 both entries are saved. When round 4 closes, both go.
+An effect that was already given stays when only its caster falls (DL-GAME-042). At the end of a fight everything goes. So in a healthy save no entry is ever over, and the checks in the table refuse only what cannot happen. The rounds are counted from 0. Example with one round of help and one of waiting, as the tests use it: help given in round 3 counts until round 4, and the Shaman may help again in round 5. After round 3 both entries are saved. When round 4 closes, both go.
 
 **"Not again in this fight" (step 3)** is not a waiting time with a very late round, because the check above would refuse it. It gets its own marking: the number -1 in the place of the first allowed round. It is accepted only for an ability that the data marks as "once in a fight", and it goes only when its fighter falls or the fight ends. Step 2 has no such ability, so today -1 is refused.
 
@@ -293,7 +300,7 @@ As with levels today, a class is bought directly and not as part of an open buil
 ## 7. The same fight after closing and reopening
 
 - The game saves only between rounds, never in the middle of one. That is so today.
-- So effects and waiting times are stored in rounds and not in seconds. Example: help given in round 3 is stored as "counts until round 4", the waiting time as "again from round 5". When a round closes, what is over is removed (3.1).
+- So effects and waiting times are stored in rounds and not in seconds. Example with one round of each: help given in round 3 is stored as "counts until round 4", the waiting time as "again from round 5". When a round closes, what is over is removed (3.1).
 - Whom the Goblins focus on is forgotten after each round. It never has to be saved.
 - Everything else follows from data already saved: who fights, class, level, health, place, order.
 - At the end of a fight, all effects and waiting times are gone.
@@ -307,7 +314,7 @@ As with levels today, a class is bought directly and not as part of an open buil
 | Every class | Values at level 1 and 5 against the workbook. A real visit against each class |
 | Class change | Price, return fee, refund, share of health, defeated monsters. Not enough mana. Refused while a party may meet the monster |
 | Switching to and fro | Every pair of classes, every level and every health. Rounding may change the health by 1. Expected: never more than 1 after switching there and back, and switching is never cheaper than healing the same health |
-| Shaman | Picks the right friend, attacks when help adds nothing, waiting time, end of the effect, another family, blocked line |
+| Shaman | Helps every friend once, the strongest first, then attacks, and starts again when help has worn off. Attacks when help adds nothing, waiting time, another family, blocked line, two Shamans |
 | Archers | Shoot past friends, not through walls. Stop walking when they can shoot |
 | Achievements | Count at the hit. Archer: also after it was sold, nothing for zero damage. Skeleton Warrior: only health that the real monster loses, nothing for the hit that defeats it, nothing after it was sold. Stop at the needed number. Once only after a failed save |
 | Save format | Every entry of 3.1 once damaged, once impossible, and at its largest. The size calculation of 3.3 |
@@ -362,6 +369,8 @@ Step 3 follows on the same branch. The one full review comes at the end of pull 
 **Added by the owner:** the measurement of the wait (section 6), the reason in the panel (section 6), and a preview 2a in which all classes can be compared without waiting for research (section 9).
 
 **Decision 3, on 2026-12-29: "Change when free"? Answer: no, only refuse for now.** The proposal stays in section 6 for the time when the second floor opens (Architecture).
+
+**Decision 4, on 2026-12-29, after the trial of preview 2b:** the Shaman first helps its friends, each once, and then attacks. It helps again when the help has worn off. Help lasts several rounds and can be tuned. See section 1.
 
 Nothing else is open. These follow from approved rules or from the owner's request, and I only name them:
 

@@ -448,8 +448,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return action;
         }
 
-        // The friend whose next attack becomes the strongest one, if help adds at least one health to it (V6 of the design).
-        private Participant FriendToHelp(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) between)
+        // First every friend gets help once, the one with the strongest next attack first. A friend whose help still counts gets none
+        // again, and nobody gets help that adds nothing (V6 of the design). With no friend left, the monster attacks (owner, 2026-12-29).
+        private Participant FriendToHelp(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) between,
+            bool helpers = true)
         {
             between = default;
             if (!source.Defender || !observed.Contains(source.Binding.Id) || !MayHelp(source.Binding.Id)) return null;
@@ -463,9 +465,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 // Who has had its turn attacks next in the following round.
                 bool thisRound = index >= opportunityIndex.Value;
                 int round = thisRound ? rounds : checked(rounds + 1);
-                if (effects.TryGetValue((friend.Binding.Id, ability.Id), out var given) && given.LastRound >= round) continue;
-                // One that may help itself by then does not attack for sure.
-                if (AbilityOf(friend) != null && (!waiting.TryGetValue(friend.Binding.Id, out int free) || free <= round)) continue;
+                if (effects.ContainsKey((friend.Binding.Id, ability.Id))) continue;
+                // One that will help somebody itself does not attack next.
+                if (AbilityOf(friend) != null && (!helpers || (!waiting.TryGetValue(friend.Binding.Id, out int free) || free <= round) &&
+                    FriendToHelp(friend, bodies, out _, helpers: false) != null)) continue;
                 var target = Target(friend, bodies, thisRound, null, out _);
                 if (target == null) continue;
                 int plain = Strike(friend, target, bodies, round, out _, out _).Damage;

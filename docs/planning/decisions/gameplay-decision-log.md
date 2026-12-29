@@ -226,6 +226,17 @@ The owner answered the open points of the [design](../step-2-monster-classes-des
 1. **The design may be built.** The ten points of the check are in the [design](../step-2-monster-classes-design-2026-12-28.md). It needs no second check.
 2. **"Change when free" is not built for now. A class or level change that is not possible is only refused, with its reason.** The proposal stays in the design for the time when the second floor opens (Architecture). It would stop new parties while a change waits. The decision of 2026-12-16 "Do not suspend admissions" was made for the save history. It does not settle this case, but it must be named when the proposal comes back.
 
+### 2026-12-29 How the Shaman helps
+
+The owner tried preview 2b of step 2 and found that everything works and makes sense. The owner then decided how the Shaman mixes help and attacks:
+
+1. **First help, then attack.** The Shaman helps its friends one after the other. When all of them have help, it attacks.
+2. **No help twice.** A friend whose help still counts gets none again, and the same help does not add up.
+3. **When help has worn off,** the Shaman helps again before it goes on attacking.
+4. **Help lasts several rounds, and this can be tuned.** The starting value is three rounds after the one in which it is given, with no waiting time. It replaces the one round and one round of waiting of workbook M. It is the smallest value with which a Shaman in a full room of four monsters can help everybody and still attack.
+
+Unchanged: 25 percent, one friend for each use, 15 feet, and only when the help adds something to the friend's next hit (V6).
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

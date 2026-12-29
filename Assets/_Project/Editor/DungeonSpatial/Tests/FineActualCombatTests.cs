@@ -414,6 +414,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             ("a", "adventurer.class.warrior", 10, 2), ("shaman", Shaman, 10, 3), ("wall", Bulwark, 9, 2) },
             Apart = { Helpers[0], ("shaman", Shaman, 13, 2), Helpers[2] };
 
+        // Help with its own numbers, so that these tests say what the rules do, whatever the data says.
+        private static Func<FineActualCombat.Binding, FineActualCombat.Binding> Helping(int lasting, int waiting) => actor =>
+            actor.Tactics?.Ability is not MonsterAbility ability ? actor : new FineActualCombat.Binding(actor.Id, actor.Profile, 1, actor.Height, 0, actor.Attack,
+                new MonsterTactics(actor.Tactics.TargetClassOrder, actor.Tactics.FocusGroup, new MonsterAbility(ability.Id, lasting, waiting, 25, ability.ManaPercent)));
+        private static readonly Func<FineActualCombat.Binding, FineActualCombat.Binding> Waits = Helping(1, 1);
+
         // One round in which the Shaman may help first. Then the fight is saved and opened again, and goes on from there.
         private static void Round(ref FineActualCombat encounter, ref FineMotion motion, bool help, string friend = "wall")
         {
@@ -429,7 +435,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             while (encounter.HasOpportunity) encounter.ApplyNextOpportunity(encounter.CompletedRounds, encounter.NextOpportunityIndex.Value);
             encounter.CloseDueRound();
             byte[] saved = encounter.CaptureConfirmedRoot();
-            encounter = Reopen(saved, ref motion, bodies);
+            encounter = Reopen(saved, ref motion, bodies, change: Waits);
             CollectionAssert.AreEqual(saved, encounter.CaptureConfirmedRoot());
         }
 
@@ -440,12 +446,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             .GroupBy(body => body.Id).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
         private static FineActualCombat Reopen(byte[] saved, ref FineMotion motion, Dictionary<string, FineMotion.ActorDefinition> bodies,
-            (string, string, int, int)[] actors = null)
+            (string, string, int, int)[] actors = null, Func<FineActualCombat.Binding, FineActualCombat.Binding> change = null)
         {
             var limits = new SpatialSerializedInputLimits(4096, 512, 32, 1024, 4);
             motion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, Floor(false), bodies, Timing[0], Timing[1], Timing[4], null, 1000000, .5);
             return FineActualCombat.RestoreRoot(saved, limits, Floor(false), motion, new FineWithdrawal(Floor(false), motion, Policy()), Progression.Combat,
-                PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(), "room", (actors ?? Helpers).Select(actor => Bind(actor.Item1, actor.Item2, 1)).ToArray(),
+                PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(), "room", (actors ?? Helpers).Select(actor => Bind(actor.Item1, actor.Item2, 1)).Select(change ?? (binding => binding)).ToArray(),
                 checked(Timing[2] * Timing[6]), Timing[5], null, bodies);
         }
 
@@ -455,7 +461,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         public void HelpAndItsWaitingTimeLeaveTheSaveWhenTheyAreOver()
         {
             // The Shaman stands out of the warrior's reach, so that nobody falls in four rounds.
-            var encounter = Small(Apart, out var motion);
+            var encounter = Small(Apart, out var motion, Waits);
             Assert.That(encounter.MayHelp("shaman"), Is.True); Assert.That(encounter.MayHelp("wall"), Is.False); Assert.That(encounter.MayHelp("a"), Is.False);
             Round(ref encounter, ref motion, help: true);
             Assert.That(encounter.IsHelped("wall", Support), Is.True); Assert.That(encounter.MayHelp("shaman"), Is.False, "It waits one round.");
@@ -472,7 +478,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [Test]
         public void HelpStaysWhenOnlyItsGiverFalls()
         {
-            var encounter = Small(Helpers, out var motion, weak: "shaman");
+            var encounter = Small(Helpers, out var motion, Waits, weak: "shaman");
             Round(ref encounter, ref motion, help: true);
             Assert.That(motion.Health("shaman"), Is.Zero);
             Assert.That(Lasting(encounter), Is.EqualTo("wall<shaman:1"));
@@ -483,12 +489,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [Test]
         public void HelpEndsWithTheHelpedFriendAndWithTheFight()
         {
-            var encounter = Small(Apart, out var motion, weak: "wall");
+            var encounter = Small(Apart, out var motion, Waits, weak: "wall");
             Round(ref encounter, ref motion, help: true);
             Assert.That(motion.Health("wall"), Is.Zero);
             Assert.That(Lasting(encounter), Is.EqualTo("shaman:2"));
 
-            encounter = Small(Helpers, out motion, weak: "a");
+            encounter = Small(Helpers, out motion, Waits, weak: "a");
             Round(ref encounter, ref motion, help: true);
             Assert.That(encounter.Status, Is.EqualTo(FineCombatStatus.PartyWiped));
             Assert.That(Lasting(encounter), Is.Empty);
@@ -497,15 +503,15 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [Test]
         public void ADamagedOrImpossibleHelpIsRefused()
         {
-            var encounter = Small(Helpers, out var motion, weak: "shaman");
+            var encounter = Small(Helpers, out var motion, Waits, weak: "shaman");
             Round(ref encounter, ref motion, help: true);
             Refuses(new[] { ("wall", Support, "shaman", 1) }, new[] { ("shaman", 2) }, "a defeated fighter does not wait");
             // The warrior strikes the Shaman first, so the wall falls only when it stands alone in reach.
-            encounter = Small(Apart, out motion, weak: "wall");
+            encounter = Small(Apart, out motion, Waits, weak: "wall");
             Round(ref encounter, ref motion, help: true);
             Refuses(new[] { ("wall", Support, "shaman", 1) }, new[] { ("shaman", 2) }, "a defeated friend has no help");
 
-            encounter = Small(Helpers, out motion);
+            encounter = Small(Helpers, out motion, Waits);
             Assert.That(encounter.Begin(), Is.True);
             Refuses(new[] { ("wall", Support, "shaman", 0) }, null, "nobody acted yet");
             Refuses(null, new[] { ("shaman", 1) }, "nobody acted yet");
@@ -530,7 +536,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             void Try((string, string, string, int)[] effects, (string, int)[] waiting)
             {
                 var copy = motion;
-                Reopen(Bytes(effects, waiting), ref copy, Bodies(motion));
+                Reopen(Bytes(effects, waiting), ref copy, Bodies(motion), change: Waits);
             }
             byte[] Bytes((string, string, string, int)[] effects, (string, int)[] waiting)
             {

@@ -15,5 +15,5 @@
     {"Id":"achievement.skeleton_warrior.damage_survived","Profile":"combat.profile.monster.skeleton_warrior","Counts":"damage_survived","Opens":"combat.profile.monster.boneguard","Needed":80}
   ],
   "Abilities":[
-    {"Id":"ability.shaman_support","Profile":"combat.profile.monster.goblin_shaman","LastingRounds":1,"WaitingRounds":1,"PowerPercent":25,"ManaPercent":25}
+    {"Id":"ability.shaman_support","Profile":"combat.profile.monster.goblin_shaman","LastingRounds":3,"WaitingRounds":0,"PowerPercent":25,"ManaPercent":25}
   ]}
