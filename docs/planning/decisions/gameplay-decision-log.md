@@ -212,7 +212,14 @@ The owner decided this with the request for the design of step 2. It replaces th
 2. **Another format change later is allowed during development.** The owner's saves do not matter now, and there are no live players. No safeguards that protect nobody.
 3. **An older dungeon is recognised, kept, and a new one is offered.**
 
-The [design](../step-2-monster-classes-design-2026-12-28.md) is a proposal. Its values V1 to V8 and the question of a way back to the plain form are not decided yet.
+### 2026-12-28 Decisions on the design of step 2
+
+The owner answered the open points of the [design](../step-2-monster-classes-design-2026-12-28.md). Its independent check is still open, and the save format does not change before it.
+
+1. **The values V1 to V8 are approved as starting values.** They say whom each class attacks first, how Goblins focus, how far and when the Shaman helps, from which height Goblins shoot, and how large the pictures are. They stay in data files. The owner may change them after the trial.
+2. **No way back to the plain form for now.**
+3. **A class change is refused while a party inside may still meet the monster.** The panel says why. The wait is measured in a busy dungeon, near the entrance and near the end. If it is long, a simple solution is proposed before the preview. Nothing of it is built without the owner's yes.
+4. **Preview 2a lets the owner compare all classes without waiting for research.** The approved research times of the normal game do not change.
 
 ## Active milestone dispositions (2026-11-27)
 

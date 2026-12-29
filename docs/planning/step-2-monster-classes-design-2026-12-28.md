@@ -1,6 +1,6 @@
 # Step 2: monster classes, the design
 
-Planning only. No game code exists for this yet. It waits for a short independent check and for the owner's answers in section 10.
+**The owner answered the open decisions on 2026-12-28 (section 10).** A short independent check follows. Until it is finished the save format does not change. Only part 1 of section 9 is built before that: test groups, picture border test, and the values, reach and targets of the classes.
 
 - **Belongs to:** [the plan of milestone 3](milestone-3-monsterology-plan-2026-12-28.md), pull request B (steps 2 and 3).
 - **Base:** `main` at `0e772ef9116bf5629d5a09d3bf6040bb7ce735d9`, after PR #293.
@@ -91,11 +91,11 @@ Source: workbook C, sheets Profiles and Resistances. Growth with level, resistan
 | Body and room space | 2 by 2 feet, Goblins 3.5 feet tall, others 6 feet | Plan, "Body sizes" |
 | How far a monster notices visitors | 15 feet | Movement design, 2026-12-23 |
 
-### Values that are not approved anywhere
+### Values from the owner's decision of 2026-12-28
 
-These are my proposals. All stand in data files.
+No earlier text covers these. The owner approved them as starting values. All stand in data files, and the owner may change them after the trial.
 
-| | Value | Proposal | Why |
+| | Value | Starting value | Why |
 | --- | --- | --- | --- |
 | V1 | Whom a Goblin Rogue attacks first | Mage, Cleric, Ranger, Rogue, Warrior | Its approved role is "vulnerable target". The exact order was left open (M3.02) |
 | V2 | Whom both Archers attack first | Mage, Ranger, Cleric, Rogue, Warrior | They shoot those who also stand behind |
@@ -207,7 +207,9 @@ A party plays against the monsters as they were when it came in.
 
 **Why refuse?** The party would fight an Archer with 6 health while the panel shows a Spearman with 8. The damage of one could not be charged fairly to the other. The check is exact and exists already (`MayStillMeet`).
 
-The text becomes clearer for both: "A party inside can still meet this monster. Try again when that party has left."
+**The panel says why.** The button is off, and the reason stands beside it: "A party inside can still meet this monster. Try again when that party has left." The same text counts for levels.
+
+**How long is the wait?** The owner asked for a measurement in a busy dungeon: how often a class change is refused and how long the player waits, for a monster near the entrance and for one near the end. The result comes into this section before preview 2a. If the wait is long, a simple solution is proposed there, for example that the change happens by itself as soon as it is allowed. It is not built without the owner's yes.
 
 A class change follows the approved rule for levels in one more case: a defeated monster stays defeated, and a change that would revive it by rounding is refused.
 
@@ -265,7 +267,7 @@ My own working time, without waiting for the owner or the check. The basis is st
 | **Preview 2b** | **The complete step 2** | **after about 6.5 hours** |
 | 5 | D1 b, c, d and E2. The speed check (E4). Wider tests | about 1.5 hours, plus about 2 hours of tests in the background |
 
-The format comes whole in part 2, so it does not change between the two previews. In preview 2a the Shaman only attacks, and the panel says so. The previews start with several researches finished and with the mana button, so nobody has to wait 49 minutes.
+The format comes whole in part 2, so it does not change between the two previews. In preview 2a the Shaman only attacks, and the panel says so. **Every preview of step 2 starts with all eight class researches finished** and with the mana button, so the owner can compare all classes at once (owner, 2026-12-28). The normal game keeps its research times.
 
 Step 3 follows on the same branch. The one full review comes at the end of pull request B, as planned.
 
@@ -275,11 +277,13 @@ Step 3 follows on the same branch. The one full review comes at the end of pull 
 - *Archers could make a room too strong or too dull.* That is for the owner's trial. All numbers are data.
 - *Longer fights could hit the limit of 32 rounds.* A Bulwark with a Shaman is measured. The approved retreat after 3 rounds without damage stays.
 
-## 10. What the owner decides
+## 10. What the owner decided on 2026-12-28
 
-**Decision 1: the values that are not approved anywhere (V1 to V8 in section 2).** Mostly: the Goblin Rogue and the Archers go for Mages first, and the Shaman helps within 15 feet and only when it adds damage. *Recommendation: yes, as a start. Each is one entry in a data file and can change after the trial.*
+**Decision 1: the values V1 to V8 in section 2. Answer: yes, as starting values.** They stay in data files and may change after the trial. Mostly: the Goblin Rogue and the Archers go for Mages first, and the Shaman helps within 15 feet and only when it adds damage.
 
-**Decision 2: may a monster go back to being plain?** For example, an Archer becomes an ordinary Goblin again. The approved rules only name a price for returning to a class that was paid for. A plain Goblin has no price, so 25 percent of it would be free, and free switching was never approved. *Recommendation: no. The player can switch between paid classes, or sell the monster and hire a new one. It can be added later without a new format.*
+**Decision 2: may a monster go back to being plain? Answer: no, not for now.** For example, an Archer becomes an ordinary Goblin again. The approved rules only name a price for returning to a class that was paid for. A plain Goblin has no price, so 25 percent of it would be free, and free switching was never approved. The player can switch between paid classes, or sell the monster and hire a new one. A way back can be added later without a new format.
+
+**Added by the owner:** the measurement of the wait (section 6), the reason in the panel (section 6), and a preview 2a in which all classes can be compared without waiting for research (section 9).
 
 Nothing else is open. These follow from approved rules or from the owner's request, and I only name them:
 
