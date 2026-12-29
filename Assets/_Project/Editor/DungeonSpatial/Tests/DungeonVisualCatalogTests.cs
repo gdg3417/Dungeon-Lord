@@ -29,7 +29,7 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
                 var path=AssetDatabase.GetAssetPath(sprite);
                 var importer=AssetImporter.GetAtPath(path) as TextureImporter;
                 Assert.That(importer.textureType,Is.EqualTo(TextureImporterType.Sprite));
-                Assert.That(importer.mipmapEnabled,Is.False);
+                Assert.That(importer.mipmapEnabled,Is.EqualTo(DungeonVisualAssetAuthoring.IsPicture(path)),path+": pictures of any size need smaller copies, tiles do not");
                 AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceUpdate);
                 Assert.That(AssetDatabase.LoadAllAssetsAtPath(path).OfType<Sprite>().Any(s=>s.name==sprite.name),Is.True);
             }
@@ -37,8 +37,9 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
                 Is.EqualTo(catalog));
         }
         [TestCase("placement.category.monster","placement.option.monster.skeleton","skeleton")]
+        [TestCase("placement.category.monster","combat.profile.monster.zombie","zombie")]
         [TestCase("placement.category.trap","placement.option.trap.spike","spike")]
-        [TestCase("placement.category.loot_node","placement.option.loot_node.glittering_hoard","hoard")]
+        [TestCase("placement.category.loot_node","placement.option.loot_node.glittering_hoard","glittering-hoard")]
         public void ActualAuthoredOptionsResolveByCategoryAndStableIdentity(string category,string option,string spriteName)
         {
             var catalog=AssetDatabase.LoadAssetAtPath<DungeonVisualCatalog>(Path);
@@ -84,21 +85,24 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
         public void CatalogContainsOnlyPresentationReferencesAndDoesNotOwnAuthorityFields()
         {
             var fields=typeof(DungeonContentVisual).GetFields().Select(f=>f.Name).ToArray();
-            CollectionAssert.AreEquivalent(new[] {"CategoryId","OptionId","Sprite"},fields);
+            CollectionAssert.AreEquivalent(new[] {"CategoryId","OptionId","Sprite","Triggered","Size","FootX","Padding"},fields);
             Assert.That(typeof(DungeonVisualCatalog).GetFields().Any(f=>f.FieldType==typeof(SaveData)),Is.False);
         }
-        [TestCase("placement.category.monster","placement.option.monster.goblin")]
-        [TestCase("placement.category.trap","placement.option.trap.chilling_sigil")]
-        [TestCase("placement.category.trap","placement.option.trap.snare")]
-        [TestCase("placement.category.loot_node","placement.option.loot_node.hidden_cache")]
-        [TestCase("placement.category.loot_node","placement.option.loot_node.basic")]
-        public void AcceptedUnillustratedOptionsRetainCategoryFallbacks(string category,string option)
+        // Everything that can be bought has its own picture. A picture that is missing leaves a replacement, never a gap.
+        [Test]
+        public void EveryOptionHasItsAuthoredPictureAndEveryClassItsSymbol()
         {
             var catalog=AssetDatabase.LoadAssetAtPath<DungeonVisualCatalog>(Path);
-            Assert.That(catalog.Contents.Any(c=>c.OptionId==option),Is.False);
-            var fallback=category==CanonicalSpatialSaveContracts.MonsterCategoryId ? catalog.MonsterFallback :
-                category==CanonicalSpatialSaveContracts.TrapCategoryId ? catalog.TrapFallback : catalog.LootFallback;
-            Assert.That(catalog.Resolve(category,option),Is.EqualTo(fallback));
+            var table=DungeonVisualAssetAuthoring.ReadPictures();
+            Assert.That(catalog.Contents.Select(c=>(c.CategoryId,c.OptionId,c.Sprite.name,c.Triggered==null?"":c.Triggered.name,c.Size,c.FootX,c.Padding)),
+                Is.EqualTo(table.Pictures.Select(r=>(r.CategoryId,r.OptionId,r.Picture,r.Triggered??"",r.Size,r.FootX,r.Padding))));
+            Assert.That(catalog.Classes.Select(c=>(c.ClassId,c.Sprite.name)),Is.EqualTo(table.Classes.Select(r=>(r.ClassId,r.Picture))));
+            Assert.That(catalog.Classes.SelectMany(c=>c.Looks.Select(l=>(c.ClassId,l.Sprite.name,l.Size,l.FootX,l.Padding))),
+                Is.EqualTo(table.Classes.SelectMany(r=>r.Looks.Select(l=>(r.ClassId,l.Picture,l.Size,l.FootX,l.Padding)))));
+            Assert.That(catalog.Classes.All(c=>c.Looks.Length==2&&c.Looks.All(l=>l.Size==1)),Is.True);
+            Assert.That(catalog.Contents.All(c=>c.Size>0&&c.Size<=1),Is.True,"Never larger than its space.");
+            Assert.That(catalog.Contents.Select(c=>c.OptionId),Is.EquivalentTo(Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.OrderedOptionIds.Where(o=>!o.Contains(".room."))));
+            Assert.That(catalog.Contents.Where(c=>c.CategoryId==CanonicalSpatialSaveContracts.TrapCategoryId).All(c=>c.Triggered!=null),Is.True);
         }
     }
 }

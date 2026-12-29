@@ -28,6 +28,7 @@ namespace DungeonBuilder.M0
 #if DUNGEON_LORD_NATIVE_PREVIEW
         private static bool RunsSpeedCheck => Environment.GetCommandLineArgs().Contains(NativePreviewSpeedCheck.Argument);
         private static bool RunsCrashCheck => Environment.GetCommandLineArgs().Contains(NativePreviewCrashCheck.Argument);
+        private static bool RunsPictureCheck => Environment.GetCommandLineArgs().Contains(NativePreviewPictureCheck.Argument);
 #endif
 
         // The old save file is never even named here: from now on the save service only knows the new one.
@@ -38,7 +39,8 @@ namespace DungeonBuilder.M0
 #if DUNGEON_LORD_NATIVE_PREVIEW
             var preview = NativePreviewSettings.Load(nativePreviewJson);
             if (preview?.ProductName != Application.productName) return false;
-            file = RunsSpeedCheck ? preview.SpeedCheck.SaveFileName : RunsCrashCheck ? preview.CrashCheck.SaveFileName : preview.SaveFileName;
+            file = RunsSpeedCheck ? preview.SpeedCheck.SaveFileName : RunsCrashCheck ? preview.CrashCheck.SaveFileName :
+                RunsPictureCheck ? preview.PictureCheck.SaveFileName : preview.SaveFileName;
 #endif
             if (file == null || !NativePlay.IsAllowed(NativePlay.Product, System.IO.Path.Combine(NativePlay.Folder, file)) ||
                 !(configured?.endAfterSavedSeconds >= 1 && configured.endAfterSavedSeconds <= 60)) return false;
@@ -132,6 +134,7 @@ namespace DungeonBuilder.M0
 #if DUNGEON_LORD_NATIVE_PREVIEW
                 if (RunsSpeedCheck) gameObject.AddComponent<NativePreviewSpeedCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).SpeedCheck);
                 if (RunsCrashCheck) gameObject.AddComponent<NativePreviewCrashCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).CrashCheck);
+                if (RunsPictureCheck) gameObject.AddComponent<NativePreviewPictureCheck>().Begin(this, NativePreviewSettings.Load(nativePreviewJson).PictureCheck);
 #endif
                 return true;
             }
@@ -270,6 +273,20 @@ namespace DungeonBuilder.M0
         }
 
 #if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+        /// <summary>The sizes of the figures that a play test can choose from (owner decision 2026-12-28).</summary>
+        internal float[] PreviewFigureScales => NativePreviewSettings.Load(nativePreviewJson)?.FigureScales;
+
+        /// <summary>More mana for a play test (owner decision 2026-12-28). It is saved like every other action.</summary>
+        internal FineLiveDungeon.PlayerAction RefillPreviewMana()
+        {
+            double mana = Math.Min(NativePreviewSettings.Load(nativePreviewJson).RefillMana, _passiveManaService.ManaCapacity);
+            return Native.Live.Request(FineNativeBootstrap.PlayerActionKind.Research, research: runtime =>
+            {
+                runtime.structureRuntime.ManaReserve = Math.Max(runtime.structureRuntime.ManaReserve, mana);
+                return new PlayerResearchActionResult { Succeeded = true, StateChanged = true };
+            });
+        }
+
         /// <summary>Closes the dungeon and plays on from its save, or from a copy of another one, in memory only:
         /// see <see cref="NativePlay.PlayAhead"/>.</summary>
         internal double NativeCloseMs { get; private set; }

@@ -37,15 +37,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Load();
         }
 
-        /// <summary>How much of a room the items of one category take in the draft, and how much there is. The smallest item of
-        /// the category counts as one, so a large one can count as two. Null when the draft does not have this room.</summary>
+        /// <summary>How much of a room the items of one category take in the draft, and how much there is, in the largest unit
+        /// that counts every item of the category exactly. Null when the draft does not have this room.</summary>
         internal (int Used, int Maximum)? RoomUse(string floor, string room, string category)
         {
             sizes ??= UnityEngine.JsonUtility.FromJson<FineDetachedForeground.Manifest>(System.Text.Encoding.UTF8.GetString(context.GetFineManifest())).Rows;
             var (kind, column) = category == MvpDungeonPlacements.MvpDungeonPlacementIds.MonsterCategoryId ? (FineCategory.Monster, 0) :
                 category == MvpDungeonPlacements.MvpDungeonPlacementIds.TrapCategoryId ? (FineCategory.Trap, 1) : (FineCategory.Loot, 2);
             var items = sizes.Where(row => row.Kind == kind.ToString()).ToDictionary(row => row.Id, row => row.Values[0]);
-            int one = items.Values.Min();
+            int Common(int a, int b) { while (b != 0) (a, b) = (b, a % b); return a; }
+            int one = items.Values.Aggregate(Common);
             var owner = Spatial.Floors.SingleOrDefault(item => item.FloorInstanceId == floor);
             string definition = owner?.Layout.Rooms.SingleOrDefault(item => item.RoomInstanceId == room)?.RoomDefinitionId;
             if (definition == null) return null;
@@ -58,6 +59,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>The mana that a new item costs, from the same prices that the dungeon charges.</summary>
         internal bool TryPrice(string category, string option, out double mana)
         { mana = 0; return context.FineContentPricing?.TryPrice(category, option, out mana) == true; }
+
+        /// <summary>The research that is still missing for this item, or null.</summary>
+        internal ResearchProjectCatalog.Project MissingResearch(string option) =>
+            context.RecoveryInputs.ResearchProjects.Missing(option, live.Latest.Runtime.completedResearch);
 
         /// <summary>Whether mana allows a change on top of the draft, in the numbers that a player sees.</summary>
         internal readonly struct Affordability

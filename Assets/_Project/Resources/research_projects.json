@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "tilesPerPotentialTrapSlot": 2,
   "initialTrapSlots": 1,
+  "openFamilies": [ "monster.family.goblinoid", "monster.family.undead" ],
   "projects": [
     {
       "projectId": "research.project.m7_a2_scaffold",
@@ -10,6 +11,8 @@
       "requiresCompletedRun": true,
       "prerequisiteProjectId": "",
       "corridorTrapCapacityTier": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
       "nameKey": "ui.research.starter.name",
       "descriptionKey": "ui.research.starter.description"
     },
@@ -20,6 +23,8 @@
       "requiresCompletedRun": false,
       "prerequisiteProjectId": "research.project.m7_a2_scaffold",
       "corridorTrapCapacityTier": 1,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
       "nameKey": "ui.research.corridor_trap_capacity_i.name",
       "descriptionKey": "ui.research.corridor_trap_capacity_i.description"
     },
@@ -30,8 +35,22 @@
       "requiresCompletedRun": false,
       "prerequisiteProjectId": "research.project.corridor_trap_capacity_i",
       "corridorTrapCapacityTier": 2,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
       "nameKey": "ui.research.corridor_trap_capacity_ii.name",
       "descriptionKey": "ui.research.corridor_trap_capacity_ii.description"
+    },
+    {
+      "projectId": "research.project.zombie",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.zombie.v1.a0426bd4bcdd6c3e0b567e0be6333af27f8d8a1c4e278ade5d9e01f332ffefc8",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "",
+      "corridorTrapCapacityTier": 0,
+      "requiredFamily": "monster.family.undead",
+      "unlocksOptionId": "combat.profile.monster.zombie",
+      "nameKey": "ui.research.zombie.name",
+      "descriptionKey": "ui.research.zombie.description"
     }
   ]
 }

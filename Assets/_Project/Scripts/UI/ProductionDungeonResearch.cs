@@ -83,10 +83,13 @@ namespace DungeonBuilder.M0
             ui.Q<Label>("researchDescription").text = selected == null ? string.Empty : Text(selected.DescriptionKey);
             bool completedRun = authority?.HasCompletedRun ?? RunHistoryState.HasCompletedAdventurerRun(root.Save.runHistory);
             string prerequisite = selected?.RequiresCompletedRun != false ?
-                Text(completedRun ? "ui.research.prerequisite_met" : "ui.player_research.blocked.prerequisite") : string.Empty;
+                Text(completedRun ? "ui.research.prerequisite_met" : "ui.player_research.blocked.prerequisite") : Text("ui.research.no_prerequisite");
             if (selected != null && catalog.TryProject(selected.PrerequisiteProjectId, out var prerequisiteProject))
                 prerequisite = Format(selected.MeetsPrerequisites(root.Save) ? "ui.research.project_prerequisite_met" :
                     "ui.research.project_prerequisite", Text(prerequisiteProject.NameKey));
+            if (selected?.RequiredFamily.Length > 0)
+                prerequisite = Format(selected.FamilyOpen ? "ui.research.family_met" : "ui.research.family_missing",
+                    Text(selected.RequiredFamily + ".name")) + "\n" + prerequisite;
             ui.Q<Label>("researchPrerequisite").text = prerequisite;
             bool started = state.State == PlayerResearchState.InProgress || state.State == PlayerResearchState.ReadyToClaim ||
                 authority?.State == PlayerResearchAuthorityState.ClaimBlocked;
@@ -110,6 +113,8 @@ namespace DungeonBuilder.M0
             {
                 if (selected?.CorridorTrapCapacityTier > 0)
                     status += "\n" + Format("ui.research.capacity_claimed", catalog.MaximumCorridorTrapSlots(root.Save.completedResearch));
+                else if (selected?.UnlocksOptionId.Length > 0)
+                    status += "\n" + Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId));
                 else
                 {
                     var unlock = root.ResolveMvpPlayerLoopSummary();

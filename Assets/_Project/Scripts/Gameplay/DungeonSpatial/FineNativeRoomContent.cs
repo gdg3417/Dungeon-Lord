@@ -18,7 +18,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // A fixture whose oriented footprint leaves its room or passage segment. Preview,
         // commit and restore all refuse with this one localized reason.
         internal const string BlockedReason = "fine.placement.blocked", LootUnreachableReason = "fine.placement.loot_unreachable";
-        internal const string WayClosedReason = "fine.placement.way_closed", RoomClosedReason = "fine.placement.room_closed";
+        internal const string WayClosedReason = "fine.placement.way_closed", RoomClosedReason = "fine.placement.room_closed",
+            ResearchNeededReason = "fine.placement.research_needed";
         internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
@@ -147,6 +148,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId &&
                     !inputs.Progression.Combat.IsEnabledMonster(purchase.OptionId))
                     throw new InvalidDataException(Invalid);
+                if (inputs.ResearchProjects.Missing(purchase.OptionId, runtime.completedResearch) != null)
+                    throw new InvalidDataException(ResearchNeededReason);
                 long sequence = floor.RoomContents.NextSequence;
                 string assignmentId;
                 if (purchase.Location.Segment >= 0)

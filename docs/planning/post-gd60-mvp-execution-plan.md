@@ -17,7 +17,8 @@ The spatial successor of point 2 is built. [PR #285](https://github.com/gdg3417/
 - **Left out on purpose:** the detailed replay, the 30-second undo after saving (Phase 7A0 Decision 83), three small functions of the editor that wait for the new screen (L26, L27, L30), and editing on an upright tablet with large letters. Some rules of a visit differ with approval, for example each trap counts for itself. The [comparison](native-root-format/Fight-And-Visit-Comparison-2026-12-23.md) names every difference. The old save file is not carried over. It stays untouched.
 - **Closed until Architecture:** the second floor and side branches. They are built and tested, but their permits cannot be earned yet.
 - **Balance is unchanged.** The numbers measured in step 11 are the baseline for the assessment after Monsterology, Architecture and Core.
-- **Next, in this order:** a small pull request that deletes the old code ([what went and what stays](native-root-format/Old-Code-Table.md)) and adds a build step for the real game, then Monsterology and combat progression (milestone 3).
+- **Now (2026-12-28):** [PR #292](https://github.com/gdg3417/Dungeon-Lord/pull/292) deleted the old code and is merged as `3dcde6a4`. Milestone 3 follows its [approved plan](milestone-3-monsterology-plan-2026-12-28.md) in four playable steps and three pull requests.
+- **The order before that:** a small pull request that deletes the old code ([what went and what stays](native-root-format/Old-Code-Table.md)) and adds a build step for the real game, then Monsterology and combat progression (milestone 3).
 - **Before five floors:** a save format version that splits the save by floor and writes each fact of a visit only once, and a shorter pause after a building change.
 - **Before the first public release:** the [list of rare save and drive problems](native-root-format/Requirement-Checklist.md#step-13-the-switch-over-2026-12-27).
 

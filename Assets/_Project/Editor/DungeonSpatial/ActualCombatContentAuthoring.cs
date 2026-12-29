@@ -18,7 +18,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     {
         internal const string Invalid = "combat.actual_level.authoring_invalid";
         internal const string WorkbookSha256 = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
-        internal const string ResourceSha256 = "2a94d3edd849076667870a86b335b5413deeed26d19a20dac10aa3a21fcc9446";
+        internal const string ResourceSha256 = "87177c55de2cb625252485fa0572739d565d83faff9b59cf63b3ca1191a21178";
 
         private const string WorkbookRelativePath = "docs/planning/decisions/evidence/2026-12-02-adventurer-combat-workshop/Dungeon_Lord_Adventurer_Combat_Balance_v0.1.xlsx";
         private const string ResourceRelativePath = "Assets/_Project/Resources/actual_level_combat.json";
@@ -68,7 +68,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(22, "Skeleton Warrior", "combat.profile.monster.skeleton_warrior", true, false, "Adjacent"),
             new ProfileMapping(23, "Skeleton Archer", "combat.profile.monster.skeleton_archer", true, false, "LineOfSight"),
             new ProfileMapping(24, "Boneguard", "combat.profile.monster.boneguard", true, false, "Adjacent"),
-            new ProfileMapping(25, "Zombie", "combat.profile.monster.zombie", true, false, "Adjacent"),
+            new ProfileMapping(25, "Zombie", "combat.profile.monster.zombie", true, true, "Adjacent"),
             new ProfileMapping(26, "Zombie Ravager", "combat.profile.monster.zombie_ravager", true, false, "Adjacent"),
             new ProfileMapping(27, "Zombie Bulwark", "combat.profile.monster.zombie_bulwark", true, false, "Adjacent"),
             new ProfileMapping(28, "Wight", "combat.profile.monster.wight", true, false, "Adjacent"),

@@ -761,6 +761,44 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 new FineMotion.Request("b", -1, 0) }), Is.Empty);
         }
 
+        // The size of a monster stands twice in the data. When the two differ, the export stops.
+        [TestCase(3, 2)] [TestCase(2, 3)]
+        public void ASizeThatIsWrittenTwiceCannotDisagree(int width, int depth)
+        {
+            string csv = File.ReadAllText(FineGeometryAuthoring.InputPath, Encoding.UTF8).Replace("\r\n", "\n");
+            const string zombie = "combat.profile.monster.zombie";
+            foreach (var (from, to) in new[] { (",Actor,2,2,5,24,18,,", $",Actor,{width},{depth},5,24,18,,"), (",Monster,2,2,2,1,0,0,", $",Monster,2,{width},{depth},1,0,0,") })
+            {
+                StringAssert.Contains(zombie + from, csv);
+                Assert.That(Assert.Throws<InvalidDataException>(() => FineGeometryAuthoring.Build(Encoding.UTF8.GetBytes(csv.Replace(zombie + from, zombie + to)))).Message,
+                    Is.EqualTo("fine.authoring.body_sizes_disagree"));
+            }
+        }
+
+        // Two rooms with a wall between them and a doorway of five feet. Every body up to that width walks through, also when
+        // it lies across the way, and a wider one stays in its room.
+        [TestCase(1, 2, true)] [TestCase(2, 1, true)] [TestCase(3, 3, true)] [TestCase(5, 5, true)]
+        [TestCase(5, 6, false)] [TestCase(6, 6, false)]
+        public void BodiesOfEverySizeWalkThroughADoorwayOrStayInTheirRoom(int width, int depth, bool passes)
+        {
+            var floor = Floor(new[] { (0, 0, "room:a"), (1, 0, "room:a"), (0, 1, "room:a"), (1, 1, "room:a"),
+                (2, 0, "room:b"), (3, 0, "room:b"), (2, 1, "room:b"), (3, 1, "room:b") }, new[] { (1, 0, 2, 0) });
+            var body = new FineMask(from x in Enumerable.Range(0, width) from y in Enumerable.Range(0, depth) select new FineCell(x, y));
+            var seen = new HashSet<FineCell> { new FineCell(0, 0) };
+            var open = new Queue<FineCell>(seen);
+            while (open.Count > 0)
+            {
+                var at = open.Dequeue();
+                foreach (var way in FineWalkGrid.Directions)
+                {
+                    var next = at.Offset(way.X, way.Y);
+                    if (floor.CanStep(body, at, way.X, way.Y) && seen.Add(next)) open.Enqueue(next);
+                }
+            }
+            Assert.That(seen.Any(at => body.At(at).All(cell => floor.Region(cell) == "room:b")), Is.EqualTo(passes));
+            Assert.That(seen.SelectMany(at => body.At(at)).All(floor.Walkable), Is.True);
+        }
+
         [Test]
         public void RetreatPolicyAuthoringFailsClosedForUnsupportedIdentityOrVersion()
         {

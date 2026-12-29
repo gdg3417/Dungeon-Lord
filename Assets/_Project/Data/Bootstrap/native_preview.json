@@ -4,6 +4,8 @@
   "ProductName": "Dungeon Lord Preview",
   "SaveFileName": "preview_save.json",
   "UnlockedResearch": [ "ac_100", "ac_300" ],
+  "RefillMana": 1000,
+  "FigureScales": [ 1.0, 1.1, 1.2 ],
   "SpeedCheck": {
     "SaveFileName": "preview_speed_check.json",
     "ReportFileName": "preview_speed_check.report.json",
@@ -26,5 +28,14 @@
     "CategoryId": "placement.category.loot_node",
     "OptionId": "placement.option.loot_node.hidden_cache",
     "Places": [ { "X": 5, "Y": 5 }, { "X": 0, "Y": 0 }, { "X": 0, "Y": 5 }, { "X": 5, "Y": 0 } ]
+  },
+  "PictureCheck": {
+    "SaveFileName": "preview_picture_check.json",
+    "ReportFileName": "preview_picture_check.report.json",
+    "Seconds": 420,
+    "SecondsBetween": 4,
+    "TimesInVisit": 6,
+    "NearPixels": 100,
+    "FarPixels": 20
   }
 }

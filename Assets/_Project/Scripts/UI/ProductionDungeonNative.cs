@@ -207,6 +207,44 @@ namespace DungeonBuilder.M0
 
         private void RetryNative() { root.RetryNativePlay(); Present(); }
 
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+        /// <summary>The whole floor with its symbols or with its pictures, to compare what the screen shows.</summary>
+        internal DungeonPictureCheck CheckPictures(float pixelsPerTile, bool symbols)
+        {
+            world.PresentScale(pixelsPerTile, 1, Time.unscaledTime, root.Save.trapApparatus, symbols ? 1 : float.PositiveInfinity);
+            var area = world.Bounds;
+            return new DungeonPictureCheck(world, presentationPolicy, worldCamera, new Rect(area.x - 1, area.y - 1, area.width + 2, area.height + 2));
+        }
+
+        // Only for play tests: a preview must not end because the mana is used up, and the owner tries how large figures should be.
+        // At the right edge of the map, so that they take no room from the buttons of the game.
+        private void AddPreviewTools()
+        {
+            // The normal game in the Editor has no preview settings and no such buttons.
+            if (root.PreviewFigureScales is not float[] sizes) return;
+            var tools = new VisualElement { name = "previewTools", pickingMode = PickingMode.Ignore };
+            tools.style.position = Position.Absolute; tools.style.right = 4; tools.style.top = 4; tools.style.alignItems = Align.FlexEnd;
+            var refill = new Button { name = "refillPreviewMana", text = Text("ui.native.preview.refill_mana") };
+            refill.clicked += () =>
+            {
+                if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
+            };
+            tools.Add(refill);
+            var size = new Button { name = "previewFigureSize" };
+            void ShowSize() => size.text = Format("ui.native.preview.figure_size", Mathf.RoundToInt(world.FigureScale * 100));
+            size.clicked += () =>
+            {
+                int now = Array.FindIndex(sizes, value => Mathf.Approximately(value, world.FigureScale));
+                world.TryFigureScale(sizes[(now + 1) % sizes.Length]);
+                ShowSize();
+            };
+            ShowSize();
+            tools.Add(size);
+            document.rootVisualElement.Q("mapArea").Add(tools);
+            SizeForReadingAndTouch(tools);
+        }
+#endif
+
         private void BuildNativeFirstRoom()
         {
             if (!CanActNative) return;
@@ -467,6 +505,14 @@ namespace DungeonBuilder.M0
                     string optionId = option.OptionId;
                     int level = category == MvpDungeonPlacementIds.MonsterCategoryId ? monsterRecruitmentLevel : 0;
                     if (!fineRoomEditor.TryPrice(category, optionId, level, out double mana)) continue;
+                    if (fineRoomEditor.MissingResearch(optionId) is ResearchProjectCatalog.Project missing)
+                    {
+                        var locked = new Button { text = Format("ui.dungeon.fine.locked_item", ContentName(optionId)) };
+                        locked.SetEnabled(false);
+                        choices.Add(locked);
+                        choices.Add(new Label(Format("ui.dungeon.fine.needs_research", Text(missing.NameKey), Mana(missing.Timing.ManaCost))));
+                        continue;
+                    }
                     string replaced = fineReplacing ? fineAssignment : null;
                     OfferFine(choices, () => {
                         fineOption = optionId; if (!fineReplacing) fineAssignment = null;

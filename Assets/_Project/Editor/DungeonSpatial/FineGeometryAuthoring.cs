@@ -62,6 +62,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             if (retreat.Length != 1)
                 throw new InvalidDataException("fine.authoring.invalid_retreat_policy_count");
             ReadPolicy(retreat[0]);
+            // The size of a monster stands twice: as a walking body and as the space it takes in a room. Both must agree.
+            foreach (var monster in content.Where(row => row.Kind == "Monster"))
+                if (!actors.TryGetValue(monster.Id, out var body) || body.Values[0] != monster.Values[1] || body.Values[1] != monster.Values[2])
+                    throw new InvalidDataException("fine.authoring.body_sizes_disagree");
             // Every monster says how far it notices, and there is one value each for the sight of adventurers, the way back of
             // monsters and the patience of a party.
             if (!content.Where(row => row.Kind == "Monster").Select(row => row.Id).SequenceEqual(content.Where(row => row.Kind == "Notice").Select(row => row.Id)))

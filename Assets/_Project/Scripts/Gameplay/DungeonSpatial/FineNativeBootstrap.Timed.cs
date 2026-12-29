@@ -131,7 +131,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         if (!Core.HasNativeLayout) state.EnsureNativeLayout(validated(), VisitorOrigin());
                         Core.AdmitManual(VisitorOrigin());
                         break;
-                    case PlayerActionKind.Research: Core.ApplyNativeResearch(research); break;
+                    case PlayerActionKind.Research:
+                        // A dungeon that no visitor has seen yet can already learn. Without a room it is refused below.
+                        if (!Core.HasNativeLayout && Core.CaptureNativeRuntime().validatedCanonicalSpatialState.Floors.Length > 0)
+                            state.EnsureNativeLayout(validated(), VisitorOrigin());
+                        Core.ApplyNativeResearch(research);
+                        break;
                     default: throw new InvalidDataException(Invalid);
                 }
             }

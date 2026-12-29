@@ -316,6 +316,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         private const string KnownPlaces = @"
 Core/GameRoot.Native.cs 1
 Core/NativePreviewCrashCheck.cs 1
+Core/NativePreviewPictureCheck.cs 1
 Core/NativePreviewSpeedCheck.cs 1
 Gameplay/DungeonSpatial/DetachedCanonicalSaveSession.cs 2
 Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs 1

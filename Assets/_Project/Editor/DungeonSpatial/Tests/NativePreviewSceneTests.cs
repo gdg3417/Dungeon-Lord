@@ -426,6 +426,12 @@ namespace DungeonBuilder.M0.Tests
                     MvpDungeonPlacementIds.TryGetCategoryForOption(id, out string owner) && owner == category).ToArray())
                 {
                     if (!Editor.TryPrice(category, option, out double price)) continue;
+                    // What still needs research has no button to buy it.
+                    if (Editor.MissingResearch(option) != null)
+                    {
+                        Assert.That(Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.locked_item", Name(option))).enabledSelf, Is.False);
+                        continue;
+                    }
                     var mana = Editor.Afford(floor, category, option, price);
                     var offered = Choices.OfType<Button>().Single(item => item.text == Message("ui.dungeon.fine.buy_item", Name(option), Mana(price)));
                     var why = (Label)Choices[Choices.IndexOf(offered) + 1];
@@ -1390,6 +1396,169 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Status(), Does.Not.Contain("ui.")); Assert.That(Answer(), Does.Not.Contain("ui.").And.Not.Contain("missing"));
             yield return Boot(1);
             Assert.That(Root.Save.completedResearch.ProjectIds, Does.Contain(project), "It is saved.");
+        }
+
+        // What a play test of the Zombie needs: its research, and mana that never runs out.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator ZombieIsResearchedAndPlacedAndAPreviewRefillsItsMana()
+        {
+            double Wallet() => Root.Save.structureRuntime.ManaReserve;
+            Button Project() => Ui.Q("researchCatalog").Query<Button>().ToList().Concat(Ui.Q("blueprintResearchCatalog").Query<Button>().ToList())
+                .Single(item => item.text.Contains(Name(MvpDungeonPlacementIds.ZombieOptionId)));
+            startingMana = 100;
+            yield return Boot();
+            Assert.That(Ui.Q<Button>("refillPreviewMana").text, Is.EqualTo(Message("ui.native.preview.refill_mana")), "It says what it does.");
+            Click("refillPreviewMana");
+            Assert.That(Field("nativeAction"), Is.Null, "There is no dungeon to refill yet.");
+            yield return BuildFirstRoom();
+            Click("openResearch");
+            Click(Project());
+            Assert.That(Ui.Q<Label>("researchPrerequisite").text, Is.EqualTo(Message("ui.research.family_met", Root.Content.GetString("monster.family.undead.name", "missing")) +
+                "\n" + Message("ui.research.no_prerequisite")));
+            yield return Until(() => Shown("researchStart"), "the offer to start");
+            Click("researchStart");
+            yield return Until(() => Field("waitingForResearch") == null, "the start");
+            Assert.That(Wallet(), Is.LessThan(60));
+            Click("researchDungeon");
+
+            yield return Edit();
+            yield return Place("lootCategory", CheapLoot, 5, 5);
+            Click("refillPreviewMana");
+            yield return Settled("the mana");
+            Assert.That(Wallet(), Is.EqualTo(1000));
+            Assert.That(Editor.Changes.Count, Is.EqualTo(1), "The draft stays.");
+            Assert.That(Shown(), Does.Contain(Message("ui.native.preview.mana_refilled")));
+            yield return SaveDraft();
+
+            yield return Boot(4, clock.WallAdded + 3600);
+            yield return Until(() => Ui.Q("modal").style.display == DisplayStyle.Flex, "the report");
+            Click("confirm");
+            Click("openResearch");
+            Assert.That(Project().enabledSelf, Is.False, "What is researched now is chosen already.");
+            yield return Until(() => Shown("researchClaim"), "the finished research", 240);
+            Click("researchClaim");
+            yield return Until(() => Field("waitingForResearch") == null, "the claim");
+            Assert.That(Ui.Q<Label>("researchStatus").text, Does.Contain(Message("ui.research.monster_unlocked", Name(MvpDungeonPlacementIds.ZombieOptionId))));
+            Click("researchDungeon");
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.ZombieOptionId, 12, 12);
+            yield return SaveDraft();
+            Assert.That(Placed(MvpDungeonPlacementIds.ZombieOptionId), Is.EqualTo(1));
+            yield return FinishedVisit();
+        }
+
+        // On the real map, where Unity draws many pictures in one go: every symbol and picture on the screen is the right one,
+        // after zooming in both directions, before, during and after a visit. Nobody stands on a wall. The preview program
+        // makes the same comparison with -pictureCheck. An adventurer keeps its look, also when the game was closed meanwhile.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator PicturesOnTheMapAreTheirOwnAndAdventurersKeepTheirLook()
+        {
+            startingMana = 400;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 15);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 3, 3);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.BasicLootNodeOptionId, 15, 3);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 9, 9);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.ChillingSigilOptionId, 15, 15);
+            // As close to the upper wall as the rules allow.
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.SkeletonOptionId, 9, 18);
+            yield return SaveDraft();
+            EverySymbolAndPictureIsItsOwn();
+            EverythingIsInsideItsSpace();
+            // Trying another size changes the drawing at once, and nothing else.
+            foreach (int percent in new[] { 100, 110, 120 })
+            {
+                Assert.That(Ui.Q<Button>("previewFigureSize").text, Is.EqualTo(Message("ui.native.preview.figure_size", percent)));
+                Assert.That(controller.World.FigureScale, Is.EqualTo(percent / 100f).Within(.001f));
+                Click("previewFigureSize");
+            }
+            Assert.That(controller.World.FigureScale, Is.EqualTo(1));
+            EverythingIsInsideItsSpace();
+
+            IEnumerable<DungeonFloorWorldView.Figure> Visitors() => controller.World.Figures.Where(figure => figure.ClassId != null);
+            yield return Until(() => Visitors().Count() == 5, "a party of five", 240);
+            var looks = new Dictionary<string, string>();
+            string Look(DungeonFloorWorldView.Figure figure) => ((DungeonPresentationPolicy)Field("presentationPolicy")).Visuals.FindClass(figure.ClassId).LookOf(figure.Identity).Sprite.name;
+            foreach (var visitor in Visitors()) looks.Add(visitor.Identity, Look(visitor));
+            EverySymbolAndPictureIsItsOwn();
+            EverythingIsInsideItsSpace();
+            // Near, everything is there to read. Further away the levels go, and then the symbols stand for the pictures.
+            int Seen(string name) => controller.World.GetComponentsInChildren<Transform>().Count(item => item.name == name);
+            foreach (var (pixels, pictures, symbols, levels) in new[] { (120f, 5, 5, 5), (64f, 5, 5, 0), (30f, 5, 5, 0), (20f, 0, 0, 0) })
+            {
+                controller.World.PresentScale(pixels, 1, Time.unscaledTime, Root.Save.trapApparatus, pixels / 20);
+                Assert.That((Visitors().Count(visitor => visitor.Pictured), Seen("AdventurerClass"), Seen("AdventurerLevel")), Is.EqualTo((pictures, symbols, levels)), pixels + " pixels");
+            }
+            yield return Boot(1);
+            yield return Until(() => Visitors().Any(), "the same party after a restart");
+            foreach (var visitor in Visitors()) Assert.That(Look(visitor), Is.EqualTo(looks[visitor.Identity]), visitor.Identity);
+            yield return Until(() => !Visitors().Any(), "the end of the visit", 400);
+            EverySymbolAndPictureIsItsOwn();
+        }
+
+        private void EverySymbolAndPictureIsItsOwn()
+        {
+            foreach (var (pixels, symbols) in new[] { (20f, true), (100f, false), (20f, true), (100f, false) })
+                using (var check = controller.CheckPictures(pixels, symbols))
+                {
+                    var result = check.Compare(symbols);
+                    Assert.That(result.Wrong, Is.Empty, string.Join("; ", result.Wrong));
+                    Assert.That(result.Compared, Is.GreaterThan(3));
+                }
+        }
+
+        // What is drawn stays inside the space of its item, so also inside the room, close to a wall too.
+        private void EverythingIsInsideItsSpace()
+        {
+            controller.World.PresentScale(100, 1, Time.unscaledTime, Root.Save.trapApparatus);
+            const float exact = .001f;
+            Assert.That(controller.World.Figures.Count(), Is.GreaterThanOrEqualTo(6));
+            foreach (var figure in controller.World.Figures)
+            {
+                string name = figure.ClassId ?? figure.Option;
+                Assert.That(Mathf.Abs(figure.Middle.x - figure.Body.center.x) + figure.Width / 2, Is.LessThanOrEqualTo(figure.Body.width / 2 + exact), name);
+                Assert.That(Mathf.Abs(figure.Middle.y - figure.Body.center.y) + figure.Height / 2, Is.LessThanOrEqualTo(figure.Body.height / 2 + exact), name);
+            }
+        }
+
+        // On the screen itself: symbols only at the view of the whole floor, pictures as soon as the player zooms in a little and
+        // always when looking at one room, with every text size and on a phone too.
+        [UnityTest, Timeout(600000)]
+        public IEnumerator PicturesStayUntilTheWholeFloorIsShown([Values(DungeonTextSize.Default, DungeonTextSize.Large)] DungeonTextSize text, [Values(false, true)] bool phone)
+        {
+            startingMana = 400;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 3, 15);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 3, 3);
+            yield return SaveDraft();
+            var size = phone ? new Vector2Int(720, 1280) : new Vector2Int(1280, 720);
+            EditorTools.ProductionDungeonScreenshots.SetGameViewSize(size.x, size.y);
+            yield return Settle(size);
+            controller.SetTextSize(text);
+            var view = controller.Viewport; var policy = (DungeonPresentationPolicy)Field("presentationPolicy");
+            IEnumerator Shows(bool symbols, string when)
+            {
+                yield return null; yield return null; yield return null;
+                float pixels = view.ScreenRect.height / (2 * view.Size);
+                Assert.That(controller.World.ShowsSymbols, Is.EqualTo(symbols), when + ", " + pixels + " pixels, whole floor " + view.FitSize + ", now " + view.Size);
+                Assert.That(controller.World.Figures.Count(), Is.EqualTo(2)); Assert.That(controller.World.Figures.All(figure => figure.Marker == symbols), Is.True, when);
+            }
+            controller.FitFloor();
+            bool small = view.ScreenRect.height / (2 * view.FitSize) >= policy.PictureTilePixels * policy.PictureReturnFactor;
+            yield return Shows(!small, "the whole floor");
+            view.Zoom(policy.WheelZoomRatio(1, false), view.ScreenRect.center);
+            typeof(ProductionDungeonController).GetMethod("ApplyCamera", Any).Invoke(controller, null);
+            typeof(ProductionDungeonController).GetField("autoFit", Any).SetValue(controller, false);
+            yield return Shows(false, "one step closer");
+            controller.FitFloor();
+            yield return Shows(!small, "the whole floor again");
+            typeof(ProductionDungeonController).GetField("selectedRoomId", Any).SetValue(controller, SelectedFloor.Layout.Rooms.Single().RoomInstanceId);
+            controller.FocusRoom();
+            yield return Shows(false, "one room");
         }
     }
 }

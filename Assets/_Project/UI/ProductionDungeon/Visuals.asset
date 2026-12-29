@@ -63,13 +63,135 @@ MonoBehaviour:
   MonsterFallback: {fileID: 969088348386297420, guid: 8ae06e2fb537c1b4b9e2c31ea06160b8, type: 3}
   TrapFallback: {fileID: 21300000, guid: 272a60af77ad16e4b98eeceafef1703c, type: 3}
   LootFallback: {fileID: 21300000, guid: a24bf5309948cf5448e6f121e73612ad, type: 3}
+  ClassFallback: {fileID: 21300000, guid: fb4f77fb6888faf46a4667d8d35e314b, type: 3}
+  MonsterMarker: {fileID: 21300000, guid: fde338c2e4f475e4fa0b86d344df104a, type: 3}
+  TrapMarker: {fileID: 21300000, guid: 862cb75cf4ead734f9c72c0cd9e0dc5b, type: 3}
+  UsedTrapMarker: {fileID: 21300000, guid: dc1ce091ab710024a8b1c2fd9759bc9b, type: 3}
+  LootMarker: {fileID: 21300000, guid: ab9cb254496678d479814985ce7f3ebf, type: 3}
+  DefeatedMark: {fileID: 21300000, guid: a93767ba4679f944598fce82118a967b, type: 3}
+  BlockedMark: {fileID: 21300000, guid: daa6dbf7faf93df4fba1274944dfe5f4, type: 3}
+  UsedMark: {fileID: 21300000, guid: 1f4011e549e252d4d92895360285e45b, type: 3}
+  ArrowMark: {fileID: 21300000, guid: 3b7b99bab0a3c3b4da6d83390510ae08, type: 3}
+  TargetMark: {fileID: 21300000, guid: 8105303f19c2cf4409c753a899d6e6d3, type: 3}
+  Outline: {fileID: 4800000, guid: f3acb71bb7a401942b62d53f4d9db13f, type: 3}
+  Plain: {fileID: 2100000, guid: 9dfc825aed78fcd4ba02077103263b40, type: 2}
   Contents:
   - CategoryId: placement.category.monster
+    OptionId: placement.option.monster.goblin
+    Sprite: {fileID: 21300000, guid: 74d16b2a4071aa042bd474774ea81a4b, type: 3}
+    Triggered: {fileID: 0}
+    Size: 0.76
+    FootX: 0.471
+    Padding: 24
+  - CategoryId: placement.category.monster
     OptionId: placement.option.monster.skeleton
-    Sprite: {fileID: 9041215885573642433, guid: 8ae06e2fb537c1b4b9e2c31ea06160b8, type: 3}
+    Sprite: {fileID: 21300000, guid: 268ef27dc3ec4c64fa23fce0a75a001a, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.505
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.zombie
+    Sprite: {fileID: 21300000, guid: 1fd7a45668f94d24180597a6059408ed, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.467
+    Padding: 24
   - CategoryId: placement.category.trap
     OptionId: placement.option.trap.spike
-    Sprite: {fileID: -2824769512332431091, guid: 8ae06e2fb537c1b4b9e2c31ea06160b8, type: 3}
+    Sprite: {fileID: 21300000, guid: 3b64f86754ceb2044a55741559456dcb, type: 3}
+    Triggered: {fileID: 21300000, guid: a7f8d871f80910a468332a45ffd8ef85, type: 3}
+    Size: 1
+    FootX: 0.5
+    Padding: 16
+  - CategoryId: placement.category.trap
+    OptionId: placement.option.trap.snare
+    Sprite: {fileID: 21300000, guid: b8ce4618c4e05ca4583230cde4b377e1, type: 3}
+    Triggered: {fileID: 21300000, guid: ab19aa2ba41875a44a08df247cc3a171, type: 3}
+    Size: 1
+    FootX: 0.5
+    Padding: 16
+  - CategoryId: placement.category.trap
+    OptionId: placement.option.trap.chilling_sigil
+    Sprite: {fileID: 21300000, guid: bc0cbae506646b84c9db8461d4c00a97, type: 3}
+    Triggered: {fileID: 21300000, guid: a5c7e921a08541745ab01d3ba753fa29, type: 3}
+    Size: 1
+    FootX: 0.5
+    Padding: 16
+  - CategoryId: placement.category.loot_node
+    OptionId: placement.option.loot_node.basic
+    Sprite: {fileID: 21300000, guid: cc89ee1afade9ba4181d6b10219448aa, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.5
+    Padding: 16
+  - CategoryId: placement.category.loot_node
+    OptionId: placement.option.loot_node.hidden_cache
+    Sprite: {fileID: 21300000, guid: 3416057817a0b374982fe3acd4700c76, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.5
+    Padding: 16
   - CategoryId: placement.category.loot_node
     OptionId: placement.option.loot_node.glittering_hoard
-    Sprite: {fileID: -5196411299654786292, guid: 8ae06e2fb537c1b4b9e2c31ea06160b8, type: 3}
+    Sprite: {fileID: 21300000, guid: 5e4a3f23e25f19140a4f4a6f8262e8cf, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.5
+    Padding: 16
+  Classes:
+  - ClassId: adventurer.class.warrior
+    Sprite: {fileID: 21300000, guid: 9540b3ba42e30c14d98f9c1dbcd6603f, type: 3}
+    Looks:
+    - Sprite: {fileID: 21300000, guid: f2b4b84ecb2e298409c00d349ece5e3d, type: 3}
+      Size: 1
+      FootX: 0.595
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: b788c704979c96a48a4b87e690e14ae4, type: 3}
+      Size: 1
+      FootX: 0.593
+      Padding: 24
+  - ClassId: adventurer.class.cleric
+    Sprite: {fileID: 21300000, guid: 5694528be5fd69643989d80e6f9a769d, type: 3}
+    Looks:
+    - Sprite: {fileID: 21300000, guid: 6876d4416bf31ae4980e520eb552cb06, type: 3}
+      Size: 1
+      FootX: 0.547
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: 10193350865aff6499347babd85ec13d, type: 3}
+      Size: 1
+      FootX: 0.527
+      Padding: 24
+  - ClassId: adventurer.class.rogue
+    Sprite: {fileID: 21300000, guid: 0a5571b9ab909974687b404f4dd29f37, type: 3}
+    Looks:
+    - Sprite: {fileID: 21300000, guid: d2516bd04c1f51e4983d3a02dcb7d84b, type: 3}
+      Size: 1
+      FootX: 0.49
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: d32dc00aeaa5fce4694aeeb7c1cc815f, type: 3}
+      Size: 1
+      FootX: 0.505
+      Padding: 24
+  - ClassId: adventurer.class.ranger
+    Sprite: {fileID: 21300000, guid: e71b75bd75ea80540bcb5fae5410d858, type: 3}
+    Looks:
+    - Sprite: {fileID: 21300000, guid: 1609395e9bb396c4184628bc9ea2125e, type: 3}
+      Size: 1
+      FootX: 0.436
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: 2e599262f6dab5f4a9de86a0fddbec92, type: 3}
+      Size: 1
+      FootX: 0.446
+      Padding: 24
+  - ClassId: adventurer.class.mage
+    Sprite: {fileID: 21300000, guid: 9486afd93c49b71459f580182cc47dc1, type: 3}
+    Looks:
+    - Sprite: {fileID: 21300000, guid: f71aacd6bf1f5bb408c6a7cb7f8d92c9, type: 3}
+      Size: 1
+      FootX: 0.486
+      Padding: 24
+    - Sprite: {fileID: 21300000, guid: a4c37106177c35243b376ceaaccad9d4, type: 3}
+      Size: 1
+      FootX: 0.521
+      Padding: 24

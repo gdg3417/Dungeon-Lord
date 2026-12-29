@@ -27,6 +27,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Where the monsters of empty floors are that still walk back to their posts.
             internal IReadOnlyDictionary<string, FineCell[]> Walking;
             internal int FinishedRuns;
+            // The latest blows and trap effects, oldest first. Only the map shows them.
+            internal IReadOnlyList<FineDetachedForeground.Sight> Sights;
             // Refreshed less often than the floors: the values panels show, and what a draft is tied to.
             internal SaveData Runtime;
             internal string Layout;
@@ -908,7 +910,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var before = picture;
             var next = new Picture {
                 At = running.Core.ProcessedThrough, OccupiedFloors = running.Core.ObserveOccupiedFloors(),
-                Walking = running.Core.ObserveMonstersOnTheirWay(),
+                Walking = running.Core.ObserveMonstersOnTheirWay(), Sights = running.Core.RecentSights,
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
                 Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away,
                 NoVisitors = before?.NoVisitors, NoFreeMana = before?.NoFreeMana == true

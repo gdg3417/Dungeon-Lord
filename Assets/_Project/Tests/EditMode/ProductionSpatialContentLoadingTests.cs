@@ -620,7 +620,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 6, // The message about a slow save since step 11b.
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 7, // The message about a slow save since step 11b, and the mana refill of previews.
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
@@ -740,7 +740,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 File.ReadAllText("ProjectSettings/ProjectSettings.asset"));
             var preview = NativePreviewSettings.Load(AssetDatabase.LoadAssetAtPath<TextAsset>(NativePreviewSettings.ProductionPath));
             Assert.That(preview, Is.Not.Null);
-            foreach (string file in new[] { preview.SaveFileName, preview.SpeedCheck.SaveFileName, preview.CrashCheck.SaveFileName })
+            foreach (string file in new[] { preview.SaveFileName, preview.SpeedCheck.SaveFileName, preview.CrashCheck.SaveFileName, preview.PictureCheck.SaveFileName })
                 Assert.That(NativePlay.IsAllowed(preview.ProductName, Path.Combine(folder, file)), Is.True, file);
 
             const string symbol = "DUNGEON_LORD_NATIVE_PREVIEW", developer = "UNITY_EDITOR || DEVELOPMENT_BUILD";
@@ -760,10 +760,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(LinesOnlyIn(entry, testBuilds, "UnlockedResearch") + LinesOnlyIn(start, testBuilds, "UnlockedResearch"), Is.GreaterThan(0));
             foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => File.ReadAllText(path).Contains("UnlockedResearch")))
                 Assert.That(Path.GetFileName(file), Is.EqualTo("NativePlay.cs").Or.EqualTo("GameRoot.Native.cs").Or.EqualTo("NativePreviewSettings.cs"));
+            // The same for the button that refills the mana (owner decision 2026-12-28).
+            foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => !path.EndsWith("NativePreviewSettings.cs")))
+                LinesOnlyIn(File.ReadAllText(file).Replace("\r\n", "\n"), testBuilds, "RefillPreviewMana", "AddPreviewTools", "RefillMana", "ui.native.preview.",
+                    "FigureScales", "TryFigureScale", "previewScale", "CheckPictures");
+            Assert.That(LinesOnlyIn(start, testBuilds, "RefillMana"), Is.GreaterThan(0));
+            Assert.That(preview.RefillMana, Is.EqualTo(1000));
+            Assert.That(preview.FigureScales, Is.EqualTo(new[] { 1, 1.1f, 1.2f }));
             CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
-                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs" },
+                    "Assets/_Project/Scripts/Core/NativePreviewPictureCheck.cs", "Assets/_Project/Scripts/UI/DungeonPictureCheck.cs",
+                    "Assets/_Project/Scripts/UI/DungeonFloorWorldFigures.cs", "Assets/_Project/Scripts/UI/ProductionDungeonController.cs",
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs", "Assets/_Project/Scripts/UI/ProductionDungeonNative.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
                     .SelectMany(place => Directory.GetFiles(place, "*.*", SearchOption.AllDirectories))
                     .Where(path => path.EndsWith(".cs") || path.EndsWith(".asmdef") || path.EndsWith(".rsp"))
@@ -814,7 +823,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             StringAssert.Contains("public bool Save(SaveData data, SaveReason reason)\n        {\n            if (!PrepareForegroundAction(ref data)) return false;", service);
             // Every file that is written without the shared file system, which only the native store and the authority above use.
             Assert.That(Places(@"\bFile\.(Write|Delete|Move|Copy|Replace|Create|Append|Open)\w*\s*\(|\bnew (FileStream|StreamWriter|FileInfo)\b"), Is.EqualTo(
-                "DetachedSpatialMigrationTransaction.cs 4, FileDungeonDraftStore.cs 1, NativePreviewCrashCheck.cs 1, NativePreviewSpeedCheck.cs 1, SaveService.cs 9, WindowsSpatialMigrationFileSystem.cs 2"));
+                "DetachedSpatialMigrationTransaction.cs 4, FileDungeonDraftStore.cs 1, NativePreviewCrashCheck.cs 1, NativePreviewPictureCheck.cs 2, NativePreviewSpeedCheck.cs 1, SaveService.cs 9, WindowsSpatialMigrationFileSystem.cs 2"));
         }
 
         [Test]

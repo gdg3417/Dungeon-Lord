@@ -28,13 +28,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string BlueprintSlotId = "research.slot.blueprint";
 
         private static readonly string[] CatalogFields =
-            { "formatVersion", "tilesPerPotentialTrapSlot", "initialTrapSlots", "projects" };
+            { "formatVersion", "tilesPerPotentialTrapSlot", "initialTrapSlots", "openFamilies", "projects" };
         private static readonly string[] ProjectFields =
             { "projectId", "slotId", "timingRuleReference", "requiresCompletedRun", "prerequisiteProjectId",
-                "corridorTrapCapacityTier", "nameKey", "descriptionKey" };
+                "corridorTrapCapacityTier", "requiredFamily", "unlocksOptionId", "nameKey", "descriptionKey" };
 
         private readonly Dictionary<string, Project> byId = new Dictionary<string, Project>(StringComparer.Ordinal);
         private readonly List<Project> capacityTiers = new List<Project>();
+        private readonly Dictionary<string, string> unlocking = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly int tilesPerPotentialSlot;
         private readonly int initialSlots;
         internal IReadOnlyList<Project> Projects { get; }
@@ -48,21 +49,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool RequiresCompletedRun { get; }
             internal string PrerequisiteProjectId { get; }
             internal int CorridorTrapCapacityTier { get; }
+            /// <summary>The monster family that the project needs, or empty.</summary>
+            internal string RequiredFamily { get; }
+            internal bool FamilyOpen { get; }
+            /// <summary>What can be bought once the project is claimed, or empty.</summary>
+            internal string UnlocksOptionId { get; }
             internal string NameKey { get; }
             internal string DescriptionKey { get; }
 
             internal Project(ResearchTimingRule timing, bool requiresCompletedRun, string prerequisite,
-                int capacityTier, string nameKey, string descriptionKey)
+                int capacityTier, string family, bool familyOpen, string unlocks, string nameKey, string descriptionKey)
             {
                 Timing = timing;
                 RequiresCompletedRun = requiresCompletedRun;
                 PrerequisiteProjectId = prerequisite;
                 CorridorTrapCapacityTier = capacityTier;
+                RequiredFamily = family; FamilyOpen = familyOpen; UnlocksOptionId = unlocks;
                 NameKey = nameKey;
                 DescriptionKey = descriptionKey;
             }
 
-            internal bool MeetsPrerequisites(SaveData save) => save != null &&
+            internal bool MeetsPrerequisites(SaveData save) => save != null && FamilyOpen &&
                 (!RequiresCompletedRun || RunHistoryState.HasCompletedAdventurerRun(save.runHistory)) &&
                 (PrerequisiteProjectId.Length == 0 || Claimed(save.completedResearch, PrerequisiteProjectId));
         }
@@ -76,11 +83,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !RecoveryEpisode.TryInteger(root.Fields[0].Value, out long format) || format != 1 ||
                 !TryPositiveInt(root.Fields[1].Value, out tilesPerPotentialSlot) ||
                 !TryPositiveInt(root.Fields[2].Value, out initialSlots) ||
-                root.Fields[3].Value.Kind != ContractJsonKind.Array)
+                root.Fields[3].Value.Kind != ContractJsonKind.Array || root.Fields[4].Value.Kind != ContractJsonKind.Array)
                 throw new ArgumentException(Invalid);
+            // Both families are open until the Core milestone brings the choice between them.
+            var families = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in root.Fields[3].Value.Items)
+                if (!ContractJson.String(item, out string open) || string.IsNullOrWhiteSpace(open) || !families.Add(open))
+                    throw new ArgumentException(Invalid);
 
             var projects = new List<Project>();
-            foreach (var row in root.Fields[3].Value.Items)
+            foreach (var row in root.Fields[4].Value.Items)
             {
                 if (!ContractJson.ValidateShape(row, ProjectFields, issues) ||
                     !Nonempty(row, 0, out string id) || byId.ContainsKey(id) ||
@@ -91,7 +103,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !ContractJson.String(row.Fields[4].Value, out string prerequisite) ||
                     prerequisite.Length != 0 && !byId.ContainsKey(prerequisite) ||
                     !RecoveryEpisode.TryInteger(row.Fields[5].Value, out long tier) || tier > int.MaxValue - initialSlots ||
-                    !Nonempty(row, 6, out string name) || !Nonempty(row, 7, out string description))
+                    !ContractJson.String(row.Fields[6].Value, out string family) ||
+                    !ContractJson.String(row.Fields[7].Value, out string unlocks) ||
+                    unlocks.Length != 0 && (!MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(unlocks) || !unlocking.TryAdd(unlocks, id)) ||
+                    !Nonempty(row, 8, out string name) || !Nonempty(row, 9, out string description))
                     throw new ArgumentException(Invalid);
 
                 bool requiresRun = row.Fields[3].Value.Text == "true";
@@ -101,7 +116,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     prerequisite != capacityTiers[capacityTiers.Count - 1].Id))
                     throw new ArgumentException(Invalid);
 
-                var project = new Project(rule, requiresRun, prerequisite, (int)tier, name, description);
+                var project = new Project(rule, requiresRun, prerequisite, (int)tier,
+                    family, family.Length == 0 || families.Contains(family), unlocks, name, description);
                 byId.Add(id, project);
                 projects.Add(project);
                 if (tier > 0)
@@ -115,6 +131,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             project = null;
             return id != null && byId.TryGetValue(id, out project);
         }
+
+        /// <summary>The project that must be claimed before this can be bought. Null when nothing is missing.</summary>
+        internal Project Missing(string optionId, CompletedResearchState completed) =>
+            optionId != null && unlocking.TryGetValue(optionId, out string project) && !Claimed(completed, project) ? byId[project] : null;
 
         internal int CorridorTrapCapacity(int physicalLength, CompletedResearchState completed) =>
             TrapPermission(completed).Capacity(physicalLength);

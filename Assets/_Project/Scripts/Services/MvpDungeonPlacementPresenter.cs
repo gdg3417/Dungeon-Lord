@@ -18,6 +18,7 @@ namespace DungeonBuilder.M0
         public const string BasicRoomOptionKey = "placement.option.room.basic.display_name";
         public const string NarrowHallOptionKey = "placement.option.room.narrow_hall.display_name";
         public const string SkeletonOptionKey = "placement.option.monster.skeleton.display_name";
+        public const string ZombieOptionKey = "combat.profile.monster.zombie.display_name";
         public const string GoblinOptionKey = "placement.option.monster.goblin.display_name";
         public const string SpikeTrapOptionKey = "placement.option.trap.spike.display_name";
         public const string SnareTrapOptionKey = "placement.option.trap.snare.display_name";
@@ -28,6 +29,7 @@ namespace DungeonBuilder.M0
         public const string BasicRoomPreviewKey = "ui.mvp_placement_preview.room.basic";
         public const string NarrowHallPreviewKey = "ui.mvp_placement_preview.room.narrow_hall";
         public const string SkeletonPreviewKey = "ui.mvp_placement_preview.monster.skeleton";
+        public const string ZombiePreviewKey = "ui.mvp_placement_preview.monster.zombie";
         public const string GoblinPreviewKey = "ui.mvp_placement_preview.monster.goblin";
         public const string SpikeTrapPreviewKey = "ui.mvp_placement_preview.trap.spike";
         public const string SnareTrapPreviewKey = "ui.mvp_placement_preview.trap.snare";
@@ -122,6 +124,9 @@ namespace DungeonBuilder.M0
                 case MvpDungeonPlacementIds.GoblinOptionId:
                     key = GoblinOptionKey;
                     return true;
+                case MvpDungeonPlacementIds.ZombieOptionId:
+                    key = ZombieOptionKey;
+                    return true;
                 case MvpDungeonPlacementIds.SpikeTrapOptionId:
                     key = SpikeTrapOptionKey;
                     return true;
@@ -158,6 +163,8 @@ namespace DungeonBuilder.M0
                     return SkeletonPreviewKey;
                 case MvpDungeonPlacementIds.GoblinOptionId:
                     return GoblinPreviewKey;
+                case MvpDungeonPlacementIds.ZombieOptionId:
+                    return ZombiePreviewKey;
                 case MvpDungeonPlacementIds.SpikeTrapOptionId:
                     return SpikeTrapPreviewKey;
                 case MvpDungeonPlacementIds.SnareTrapOptionId:

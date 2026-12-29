@@ -39,6 +39,25 @@ namespace DungeonBuilder.M0
         public float ReplayDeathMarkerSize = .48f, ReplayCasualtyCountTextSize = 16;
         public Vector2 ReplayMonsterDefeatOffset = new Vector2(.4f,.05f);
         public Color ReplayDefeatedMonsterColor = new Color(.32f,.32f,.4f,.65f);
+        // Pictures on the map. Pixels are those of a screen with the default text size and grow with the text setting.
+        // Symbols stand for the pictures until the map is SymbolZoom times larger than in the view of the whole floor. A small floor
+        // keeps its pictures even there, when a tile has at least PictureTilePixels. The factor keeps both from flickering.
+        public float SymbolZoom = 1.1f, PictureTilePixels = 70, PictureReturnFactor = 1.1f;
+        public float MarkerPixels = 14, ClassMinimumPixels = 18, ActingSymbolFactor = 1.35f;
+        public float OutlinePixels = 1.5f, ActingOutlinePixels = 3.5f, OutlineShare = .04f;
+        public Color OutlineColor = new Color(1, .96f, .84f, .85f);
+        public Color MonsterOutlineColor = new Color(1, .36f, .3f), AdventurerOutlineColor = new Color(.4f, .78f, 1);
+        public Color MonsterMarkerColor = new Color(1, .318f, .463f), TrapMarkerColor = new Color(1, .859f, .302f);
+        public Color LootMarkerColor = new Color(.314f, 1, .604f), UsedTrapMarkerColor = new Color(.62f, .62f, .66f);
+        public Color DefeatedPictureColor = new Color(.42f, .42f, .46f, .85f), UsedTrapColor = new Color(.3f, .3f, .33f, .9f);
+        public Color DefeatedMarkColor = new Color(1, .35f, .4f), UsedMarkColor = new Color(.8f, .8f, .84f);
+        // A visit while it happens.
+        public float LiveAttackSeconds = .8f, LiveDamageSeconds = 1.2f, LiveTrapSeconds = 1.5f, LiveStaggerSeconds = .12f;
+        public float LiveAttackPixels = 3, LiveDamagePixels = 26, LiveDamageRisePixels = 26, LiveBlockedPixels = 20;
+        public float LiveArrowPixels = 15, LiveArrowMinimumPixels = 26, LiveTargetPixels = 8, LiveSmallestArrow = .6f;
+        public float LiveLevelPixels = 20, LiveHealthPixels = 4, LiveClassPixels = 15, LiveDetailPixels = 80, LiveHealthMinimumPixels = 16;
+        public Color LiveDamageColor = new Color(1, .08f, .1f);
+        public Color LiveAdventurerAttackColor = new Color(.4f, .78f, 1), LiveMonsterAttackColor = new Color(1, .36f, .3f);
         public float ReferenceShortSide = 720;
         public Color SelectionColor = new Color(.96f,.76f,.37f);
         public float SmallText = 16, DefaultText = 20, LargeText = 26;

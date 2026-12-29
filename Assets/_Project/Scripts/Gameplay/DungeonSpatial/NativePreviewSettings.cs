@@ -40,6 +40,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !string.IsNullOrEmpty(CategoryId) && !string.IsNullOrEmpty(OptionId);
         }
 
+        /// <summary>Compares every symbol and picture on the map with what must be there. It has its own save.</summary>
+        [Serializable]
+        internal sealed class PictureCheckSettings
+        {
+            public string SaveFileName, ReportFileName;
+            public double Seconds, SecondsBetween;
+            public int TimesInVisit;
+            public float NearPixels, FarPixels; // How large a tile is on the screen.
+
+            internal bool IsValid => IsFileName(SaveFileName) && IsFileName(ReportFileName) && SaveFileName != ReportFileName &&
+                Seconds > 0 && SecondsBetween >= 0 && TimesInVisit > 0 && FarPixels > 0 && NearPixels > FarPixels;
+        }
+
         [Serializable]
         private sealed class Record
         {
@@ -47,17 +60,26 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int SchemaVersion;
             public string ProductName, SaveFileName;
             public string[] UnlockedResearch;
+            public double RefillMana;
+            public float[] FigureScales;
             public SpeedCheckSettings SpeedCheck;
             public CrashCheckSettings CrashCheck;
+            public PictureCheckSettings PictureCheck;
         }
 
         internal SpeedCheckSettings SpeedCheck { get; private set; }
         internal CrashCheckSettings CrashCheck { get; private set; }
+        internal PictureCheckSettings PictureCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
         /// <summary>The permits that a new dungeon has from the start, because no research project grants them yet. For tests
         /// only: a release build does not contain the code that uses it.</summary>
         internal string[] UnlockedResearch { get; private set; }
+        /// <summary>How full the button for more mana makes the store. For play tests only, like the permits above.</summary>
+        internal double RefillMana { get; private set; }
+        /// <summary>The sizes of the pictures on the map that can be tried. 1 fills the space exactly and comes first. For play tests
+        /// only as well.</summary>
+        internal float[] FigureScales { get; private set; }
 
         internal static NativePreviewSettings Load(TextAsset asset)
         {
@@ -68,11 +90,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 string.IsNullOrWhiteSpace(record.ProductName) || !IsFileName(record.SaveFileName) ||
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId) ||
+                !(record.RefillMana > 0 && record.RefillMana <= double.MaxValue) ||
+                record.FigureScales == null || record.FigureScales.Length == 0 || record.FigureScales[0] != 1 || record.FigureScales.Any(value => !(value >= 1 && value <= 2)) ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName ||
-                record.CrashCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName }.Contains(record.CrashCheck.SaveFileName)) return null;
+                record.CrashCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName }.Contains(record.CrashCheck.SaveFileName) ||
+                record.PictureCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName, record.CrashCheck.SaveFileName }.Contains(record.PictureCheck.SaveFileName)) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                UnlockedResearch = record.UnlockedResearch, SpeedCheck = record.SpeedCheck,
-                CrashCheck = record.CrashCheck };
+                UnlockedResearch = record.UnlockedResearch, RefillMana = record.RefillMana, FigureScales = record.FigureScales, SpeedCheck = record.SpeedCheck,
+                CrashCheck = record.CrashCheck, PictureCheck = record.PictureCheck };
         }
 
         internal static bool IsFileName(string name) => !string.IsNullOrWhiteSpace(name) && Path.GetFileName(name) == name &&

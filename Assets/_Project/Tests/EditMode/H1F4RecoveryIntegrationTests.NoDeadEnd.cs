@@ -131,7 +131,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(policy.HeatConcernMaximum, Is.EqualTo(HighestHeat), "The highest Heat");
             foreach (string monster in policy.MvpPlacementEffects.Where(effect => effect.CategoryId == MonsterCategory).Select(effect => effect.OptionId))
             {
-                var bench = OccupiedRootBench.Build(single: true);
+                // The Zombie can only be bought after its research.
+                var bench = OccupiedRootBench.Build(single: true, learned: ZombieProject);
                 bench.Saves = false;
                 Spend(bench, 5000);
                 string room = FirstRoom(bench);

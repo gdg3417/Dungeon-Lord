@@ -28,7 +28,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 CombatC0QualificationConfig.InitiativeOrder, rounds, participants, encounters, events, work,
                 classProfiles ?? Classes.Select(c => new CombatC0AttackProfile(Class(c), "test.basic.member", memberDamage,
                     memberInitiative, 0, Array.Empty<string>())).ToArray(),
-                monsterProfiles ?? new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId }
+                monsterProfiles ?? new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId }
                     .Select(c => new CombatC0AttackProfile(c, "test.basic.monster", monsterDamage,
                         monsterInitiative, monsterHealth, Classes.Select(Class).ToArray())).ToArray());
         private static RunParty Party(params string[] classes)
@@ -225,7 +225,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void InputsAreOwnedAndNestedPolicyMutationCannotChangeRun()
         {
             var priorities = Classes.Select(Class).ToArray();
-            var monsters = new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId }
+            var monsters = new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId }
                 .Select(c => new CombatC0AttackProfile(c, "test.attack", 10, 50, 5, priorities)).ToArray();
             var classes = Config().Classes.ToArray(); var config = Config(classProfiles: classes, monsterProfiles: monsters);
             var p = Party("mage", "warrior"); var placements = new[] { Placement() }; var k = new CombatC0Kernel(p, config, placements);

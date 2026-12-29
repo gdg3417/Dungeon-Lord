@@ -88,13 +88,17 @@ namespace DungeonBuilder.M0
             if (ReferenceEquals(fineView, view) && fineGeometry == ReconstructionCount) return;
             fineView = view;
             fineGeometry = ReconstructionCount;
-            foreach (var defender in suppressedFineDefenders) defender.enabled = true;
+            foreach (var defender in suppressedFineDefenders) { defender.enabled = true; if (figures.TryGetValue(defender, out var shown)) Draw(shown); }
             suppressedFineDefenders.Clear();
             fineBodies.Clear();
             finePartyBounds = null;
-            foreach (var body in fineBodyPool) body.gameObject.SetActive(false);
+            foreach (var body in fineBodyPool)
+            {
+                body.gameObject.SetActive(false);
+                if (figures.TryGetValue(body, out var gone)) Draw(gone);
+            }
             foreach (var corpse in fineCorpsePool) corpse.gameObject.SetActive(false);
-            if (view == null || floor == null || policy == null) return;
+            if (view == null || floor == null || policy == null) { PlaceMonsterHealth(); PlaceActorHealth(); return; }
 
             string prefix = RunSimulationService.RunId(view.Sequence) + "/";
             var defenderViews = new Dictionary<string, SpriteRenderer>(StringComparer.Ordinal);
@@ -102,48 +106,56 @@ namespace DungeonBuilder.M0
                 if (identities[i].CategoryId == CanonicalSpatialSaveContracts.MonsterCategoryId)
                     defenderViews.Add(prefix + identities[i].AssignmentId, pool[i]);
 
+            int used = 0;
+            var covered = new HashSet<FineCell>();
+            foreach (var body in view.Fallen)
+            {
+                covered.UnionWith(body.Mask.At(body.Anchor));
+                Present(body, defeated: true);
+            }
             foreach (var actor in view.Actors)
             {
-                var body = actor.Body;
-                defenderViews.TryGetValue(body.Id, out var placed);
-                if (placed != null)
-                {
-                    placed.enabled = false;
-                    suppressedFineDefenders.Add(placed);
-                }
-                if (body.Health <= 0) continue;
-                var rendered = ReplayView(fineBodyPool, fineBodies.Count, "ConfirmedFineActor", 6);
-                // A monster that the player has moved to another floor or stored is still here for this party.
-                rendered.sprite = placed != null ? placed.sprite : policy.Visuals != null && view.Monsters.TryGetValue(body.Id, out string kind)
-                    ? policy.Visuals.Resolve(CanonicalSpatialSaveContracts.MonsterCategoryId, kind) : anchorSprite;
-                rendered.color = body.Adventurer ? policy.ReplayPartyColor : Color.white;
-                var offsets = body.Mask.Offsets;
-                float left = offsets.Min(cell => cell.X), bottom = offsets.Min(cell => cell.Y);
-                float right = offsets.Max(cell => cell.X) + 1, top = offsets.Max(cell => cell.Y) + 1;
-                rendered.transform.localPosition = new Vector3((body.Anchor.X + (left + right) * .5f) / FineProjection.Scale,
-                    (body.Anchor.Y + (bottom + top) * .5f) / FineProjection.Scale);
-                var art = rendered.sprite.bounds.size;
-                rendered.transform.localScale = new Vector3((right - left) / (FineProjection.Scale * art.x),
-                    (top - bottom) / (FineProjection.Scale * art.y), 1);
-                rendered.gameObject.SetActive(true);
-                fineBodies.Add(body.Id, rendered);
-                if (body.Adventurer)
-                {
-                    var bounds = finePartyBounds ?? rendered.bounds;
-                    bounds.Encapsulate(rendered.bounds);
-                    finePartyBounds = bounds;
-                }
+                if (actor.Body.Health <= 0) { Suppress(actor.Body.Id); continue; }
+                var rendered = Present(actor.Body, defeated: false);
+                fineBodies.Add(actor.Body.Id, rendered);
+                if (!actor.Body.Adventurer) continue;
+                var bounds = finePartyBounds ?? rendered.bounds;
+                bounds.Encapsulate(rendered.bounds);
+                finePartyBounds = bounds;
             }
 
-            for (int i = 0; i < view.CorpseCells.Count; i++)
+            // Bodies whose pictures are known no longer. The ground stays harder to fight on there.
+            int cells = 0;
+            foreach (var cell in view.CorpseCells)
             {
-                var cell = view.CorpseCells[i];
-                var corpse = ReplayView(fineCorpsePool, i, "ConfirmedFineCorpseCell", 4);
+                if (covered.Contains(cell)) continue;
+                var corpse = ReplayView(fineCorpsePool, cells++, "ConfirmedFineCorpseCell", 4);
                 corpse.sprite = sprite;
                 corpse.color = policy.ReplayCasualtyColor;
                 corpse.transform.localScale = new Vector3(1f / FineProjection.Scale, 1f / FineProjection.Scale, 1);
                 corpse.transform.localPosition = new Vector3((cell.X + .5f) / FineProjection.Scale, (cell.Y + .5f) / FineProjection.Scale);
                 corpse.gameObject.SetActive(true);
+            }
+            PlaceMonsterHealth();
+            PlaceActorHealth();
+
+            // The picture at the post is hidden while the party meets this monster.
+            void Suppress(string id)
+            {
+                if (!defenderViews.TryGetValue(id, out var placed) || !placed.enabled) return;
+                placed.enabled = false;
+                suppressedFineDefenders.Add(placed);
+                if (figures.TryGetValue(placed, out var figure)) Draw(figure);
+            }
+
+            SpriteRenderer Present(FineMotion.ActorDefinition body, bool defeated)
+            {
+                Suppress(body.Id);
+                var rendered = ReplayView(fineBodyPool, used++, "ConfirmedFineActor", defeated ? 5 : 7);
+                rendered.gameObject.SetActive(true);
+                view.Figures.TryGetValue(body.Id, out var known);
+                ShowActor(rendered, known.Kind, body.Adventurer, body, defeated);
+                return rendered;
             }
         }
 

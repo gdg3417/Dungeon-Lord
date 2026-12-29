@@ -219,6 +219,13 @@
       "MaximumDamage": 3
     },
     {
+      "OptionId": "combat.profile.monster.zombie",
+      "CategoryId": "placement.category.monster",
+      "TargetingPolicyId": "run.targeting.lead_active",
+      "MinimumDamage": 1,
+      "MaximumDamage": 3
+    },
+    {
       "OptionId": "placement.option.trap.snare",
       "CategoryId": "placement.category.trap",
       "TargetingPolicyId": "run.targeting.lead_active",
@@ -419,6 +426,17 @@
       "LootBonus": 0,
       "Attraction": 0,
       "ExplanationKey": "ui.mvp_placement_effects.explanation.monster.skeleton"
+    },
+    {
+      "CategoryId": "placement.category.monster",
+      "OptionId": "combat.profile.monster.zombie",
+      "PathCapacity": 0,
+      "Danger": 3,
+      "ManaPressure": 2,
+      "HeatPressure": 0,
+      "LootBonus": 0,
+      "Attraction": 0,
+      "ExplanationKey": "ui.mvp_placement_effects.explanation.monster.zombie"
     },
     {
       "CategoryId": "placement.category.trap",
@@ -631,6 +649,15 @@
         "MaxHealth": 10,
         "Damage": 2,
         "Initiative": 25,
+        "Range": 1
+      },
+      {
+        "Id": "combat.profile.monster.zombie",
+        "AttackId": "combat.c0.basic.zombie.v1",
+        "AttackType": "combat.c0.attack.melee",
+        "MaxHealth": 17,
+        "Damage": 2,
+        "Initiative": 15,
         "Range": 1
       }
     ]

@@ -13,14 +13,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
         internal const int MaximumSupportedLevel = 20;
-        private const string AuthoredRulesSha256 = "2a94d3edd849076667870a86b335b5413deeed26d19a20dac10aa3a21fcc9446";
+        private const string AuthoredRulesSha256 = "87177c55de2cb625252485fa0572739d565d83faff9b59cf63b3ca1191a21178";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
         private static readonly string[] Subtypes = { "Slashing", "Piercing", "Bludgeoning", "Arcane", "Fire", "Ice",
             "Water", "Earth", "Lightning", "Radiant", "Necrotic" };
         private static readonly string[] Enabled = { "adventurer.class.cleric", "adventurer.class.mage",
             "adventurer.class.ranger", "adventurer.class.rogue", "adventurer.class.warrior",
-            "placement.option.monster.goblin", "placement.option.monster.skeleton" };
+            "combat.profile.monster.zombie", "placement.option.monster.goblin", "placement.option.monster.skeleton" };
 
         [Serializable] private sealed class Data
         {
@@ -98,7 +98,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     (p.Category != "Physical" && p.Category != "Magical") ||
                     (p.Category == "Magical") != (Array.IndexOf(Subtypes, p.Subtype) >= 3) ||
                     (p.Positioning != "LineOfSight" && (p.Positioning != "Adjacent" || p.Range != 1)) ||
-                    string.IsNullOrWhiteSpace(p.Ability) || p.Enabled && (p.Ability != "Basic attack" || p.WoundedMitigation != 0))
+                    string.IsNullOrWhiteSpace(p.Ability) || p.Enabled && p.Ability != "Basic attack")
                     throw new ArgumentException(Invalid);
                 foreach (var reduction in p.SubtypeReductions) Number(reduction, -1, 1);
                 Number(p.WoundedThreshold, 0, 1);
@@ -145,12 +145,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             decimal weakness = (decimal)data.WeaknessCap;
             decimal reduction = (decimal)profiles[targetProfile].SubtypeReductions[subtype];
             reduction = Math.Max(-weakness, Math.Min((decimal)data.SubtypeCap, reduction));
+            // A badly hurt monster with resilience takes less damage. Its health before the attack decides.
+            if (IsWounded(targetProfile, target, remaining)) tacticalPenalty -= (decimal)profiles[targetProfile].WoundedMitigation;
             // Apply the eligible terrain disadvantage once with other incoming
             // tactical modifiers, then use the existing combined cap and HP rounding.
             decimal applied = Math.Max(-weakness, Math.Min((decimal)data.CombinedCap, reduction - tacticalPenalty));
             int damage = Math.Min(remaining, Round(Math.Max(0, actor.Attack - defense) / 10m * (1m - applied), 1));
             return new TypedAttack(actor.Action, actor.Subtype, actor.Category, actor.Level, actor.Attack, defense, reduction, applied, damage);
         }
+
+        internal bool IsWounded(string profile, ActualCombatStats stats, int health) =>
+            health <= (decimal)profiles[profile].WoundedThreshold * stats.MaxHealth;
 
         internal decimal Spill(TypedAttack action, bool monster) => action.Power / 10m *
             (decimal)data.ActionCoefficients[ActionIndex(action.Action)] * (monster ? (decimal)data.MonsterFactor : 1m);
