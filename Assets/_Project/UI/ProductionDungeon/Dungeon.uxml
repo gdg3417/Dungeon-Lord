@@ -103,6 +103,7 @@
                 <ui:Label name="inspectionInfo" />
                 <ui:VisualElement name="monsterInspectionHost"><ui:VisualElement name="monsterInspection">
                     <ui:Label name="monsterStats" />
+                    <ui:Label name="monsterLatestVisit" />
                     <ui:Label name="monsterAdvanceInfo" />
                     <ui:VisualElement class="row">
                         <ui:Button name="advanceMonster" /><ui:Button name="replaceMonster" /><ui:Button name="retireMonster" />

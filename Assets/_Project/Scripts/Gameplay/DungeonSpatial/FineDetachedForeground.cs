@@ -744,6 +744,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // Everybody that can be on this floor, by the name of the body, and who fell here.
             internal IReadOnlyDictionary<string, Figure> Figures { get; }
             internal IReadOnlyList<FineMotion.ActorDefinition> Fallen { get; }
+            // The monsters that hit harder now, because another one helps them.
+            internal IReadOnlyCollection<string> Helped { get; }
             private readonly byte[] admission;
             private readonly Visit plan;
 
@@ -780,6 +782,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 CorpseCells = party.Motion.InspectCorpseCells();
                 Figures = FineDetachedForeground.Figures(party, rules);
                 Fallen = party.Fallen;
+                Helped = party.Combat?.Helped() ?? Array.Empty<string>();
             }
 
             internal static FloorObservation FromConfirmed(FineDetachedForeground owner, string floor)
@@ -2930,7 +2933,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !fact.Absent && fact.Body.Anchor.Equals(body.Anchor) &&
                 fact.Body.Mask.Offsets.SequenceEqual(body.Mask.Offsets)))
             {
-                Note(state, expedition, currentBodies[hit.Source], null, currentBodies[hit.Target], hit.Before - hit.After, hit.After == 0);
+                Note(state, expedition, currentBodies[hit.Source], null, currentBodies[hit.Target], hit.Before - hit.After, hit.After == 0,
+                    hit.Ability?.Id);
                 expedition.ActionCount = checked(expedition.ActionCount + 1);
                 expedition.ActionEvidence = RunCheckpointCodec.Identity(RunCheckpointCodec.Bytes(writer =>
                 {
@@ -2944,6 +2948,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     writer.Write(hit.To.Y);
                     writer.Write(hit.Before);
                     writer.Write(hit.After);
+                    if (hit.Ability != null) { writer.Write(hit.Ability.Id); return; }
                     writer.Write(hit.Action.Action);
                     writer.Write(hit.Action.Subtype);
                     writer.Write(hit.Action.Category);
@@ -2955,6 +2960,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     writer.Write(hit.Action.AppliedReduction);
                 }));
                 bool monsterStrike = defenders.TryGetValue(hit.Source, out var defender);
+                if (hit.Ability != null)
+                {
+                    expedition.MonsterSpill += rules.AbilitySpill(expedition.Admitted.Find(defender.Assignment).Level, hit.Ability.ManaPercent);
+                    expedition.ReachedAssignments.Add(defender.Assignment);
+                    Remember(state, expedition, defender.Assignment, helps: 1);
+                    continue;
+                }
                 if (monsterStrike) expedition.MonsterSpill += rules.Spill(hit.Action, true);
                 else
                 {
@@ -2969,6 +2981,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     defender = defenders[hit.Target];
                 }
                 expedition.ReachedAssignments.Add(defender.Assignment);
+                if (monsterStrike)
+                {
+                    Remember(state, expedition, defender.Assignment, attacks: 1, dealt: hit.Before - hit.After);
+                    if (hit.Helper != null) Remember(state, expedition, defenders[hit.Helper].Assignment, extraDamage: hit.Extra);
+                    // Also when the player has given it up: the visitor really has less health (D182).
+                    if (hit.After < hit.Before)
+                        state.Continuity = inputs.Progression.Count(state.Continuity, expedition.ProfileOf(defender), MonsterProgressionRules.DamagingHits, 1);
+                }
                 if (!monsterStrike && hit.After == 0)
                     expedition.Report(hit.Source, hit.Target, new DefenderObservation(
                         currentBodies[hit.Target], expedition.AdmittedAt.AddMicroseconds(due), expedition.ProfileOf(defender), DefenderReport.Defeated));
@@ -2990,9 +3010,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!monsterStrike && stands >= 0 && stands < openFloors.Length)
                     Restand(state, openFloors[stands], expedition.AdmittedAt.AddMicroseconds(due), Charge);
                 else if (!monsterStrike) Charge();
+                if (!monsterStrike)
+                {
+                    int lost = before - record.Health;
+                    Remember(state, expedition, defender.Assignment, received: lost, prevented: hit.Action.Prevented);
+                    // Only what it survived, and only what it really lost (D183).
+                    if (record.Health > 0)
+                        state.Continuity = inputs.Progression.Count(state.Continuity, expedition.ProfileOf(defender), MonsterProgressionRules.DamageSurvived, lost);
+                }
                 if (before == record.Health && !topped) continue;
                 if (stands >= 0) state.ConditionRevisions[stands] = checked(state.ConditionRevisions[stands] + 1);
             }
+            // Who has met the party and did nothing has a reason for it, too.
+            foreach (string id in expedition.Combat.Met()) Remember(state, expedition, defenders[id].Assignment);
             switch (expedition.Combat.Status)
             {
                 case FineCombatStatus.Active: return;
@@ -3001,6 +3031,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             expedition.Combat = null;
             ObserveDefenders(state, expedition);
+        }
+
+        // What a monster of the dungeon does in its latest visit. An older party that still fights a moved monster adds nothing,
+        // and one that the player has given up has no memory.
+        private static void Remember(State state, Expedition party, string assignment, int attacks = 0, int dealt = 0, int received = 0,
+            int prevented = 0, int helps = 0, int extraDamage = 0)
+        {
+            var record = state.Continuity.HasProfiles ? state.Continuity.Find(assignment) : null;
+            if (record == null || record.LatestVisit?.Visit > party.Sequence) return;
+            record.LatestVisit = MonsterVisit.Add(record.LatestVisit, party.Sequence, record.Health == 0, attacks, dealt, received, prevented, helps, extraDamage);
         }
 
         // The number of the opened floor on which a monster stands now, or -1.

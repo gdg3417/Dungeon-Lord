@@ -183,8 +183,10 @@ namespace DungeonBuilder.M0
             var retire = ui.Q<Button>("retireMonster");
             var cancel = ui.Q<Button>("cancelMonsterRetirement");
             ui.Q("monsterClassPanel").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
+            ui.Q("monsterLatestVisit").style.display = IsNative ? DisplayStyle.Flex : DisplayStyle.None;
             if (IsNative)
             {
+                ui.Q<Label>("monsterLatestVisit").text = VisitText(record.LatestVisit);
                 replace.style.display = retire.style.display = cancel.style.display = DisplayStyle.None;
                 PresentNativeAdvancement(ui, advance, option, record);
                 PresentMonsterClasses(ui, option, record);

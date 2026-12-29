@@ -10,7 +10,7 @@ using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Editor.DungeonSpatial
 {
-    public sealed class FineActualCombatTests
+    public sealed partial class FineActualCombatTests
     {
         private const string Rogue = "adventurer.class.rogue";
         private const string Ranger = "adventurer.class.ranger";
@@ -434,17 +434,18 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         }
 
         // Everybody, also who has fallen: a real save knows them from the party and the dungeon.
-        private static Dictionary<string, FineMotion.ActorDefinition> Bodies(FineMotion motion) =>
-            motion.InspectDefinitions().Concat(Helpers.Select(actor => new FineMotion.ActorDefinition(actor.Item1, new FineCell(actor.Item3, actor.Item4),
-                new FineMask(new[] { new FineCell(0, 0) }), 5, 1, adventurer: actor.Item1 == "a", station: actor.Item1 == "a" ? null : "room")))
+        private static Dictionary<string, FineMotion.ActorDefinition> Bodies(FineMotion motion, (string, string, int, int)[] actors = null) =>
+            motion.InspectDefinitions().Concat((actors ?? Helpers).Select(actor => new FineMotion.ActorDefinition(actor.Item1, new FineCell(actor.Item3, actor.Item4),
+                new FineMask(new[] { new FineCell(0, 0) }), 5, 1, adventurer: actor.Item2.StartsWith("adventurer."), station: actor.Item2.StartsWith("adventurer.") ? null : "room")))
             .GroupBy(body => body.Id).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
-        private static FineActualCombat Reopen(byte[] saved, ref FineMotion motion, Dictionary<string, FineMotion.ActorDefinition> bodies)
+        private static FineActualCombat Reopen(byte[] saved, ref FineMotion motion, Dictionary<string, FineMotion.ActorDefinition> bodies,
+            (string, string, int, int)[] actors = null)
         {
             var limits = new SpatialSerializedInputLimits(4096, 512, 32, 1024, 4);
             motion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, Floor(false), bodies, Timing[0], Timing[1], Timing[4], null, 1000000, .5);
             return FineActualCombat.RestoreRoot(saved, limits, Floor(false), motion, new FineWithdrawal(Floor(false), motion, Policy()), Progression.Combat,
-                PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(), "room", Helpers.Select(actor => Bind(actor.Item1, actor.Item2, 1)).ToArray(),
+                PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(), "room", (actors ?? Helpers).Select(actor => Bind(actor.Item1, actor.Item2, 1)).ToArray(),
                 checked(Timing[2] * Timing[6]), Timing[5], null, bodies);
         }
 

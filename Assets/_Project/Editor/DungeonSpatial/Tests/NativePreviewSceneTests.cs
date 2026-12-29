@@ -1521,6 +1521,62 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Goblin().ActiveProfile, Is.EqualTo(rogue)); Assert.That(Picture(), Is.EqualTo(rogue));
         }
 
+        // The Shaman helps during a visit: its name is shown, and a ring lies around the friend while the help lasts. Afterwards the
+        // panel tells what each monster did, and the research screen how far the achievements are.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator ShamanHelpsAndThePanelTellsTheLatestVisit()
+        {
+            const string archer = "combat.profile.monster.goblin_archer", shaman = "combat.profile.monster.goblin_shaman", ravager = "combat.profile.monster.zombie_ravager";
+            startingMana = 700;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.ZombieOptionId, 9, 9);
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 12, 12);
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 6, 12);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 15, 15);
+            yield return SaveDraft();
+            string Latest() => Ui.Q<Label>("monsterLatestVisit").text;
+            foreach (var (x, y, profile) in new[] { (9, 9, ravager), (12, 12, shaman), (6, 12, archer) })
+            {
+                yield return Vacant();
+                TapPlace(x, y);
+                yield return null;
+                Assert.That(Latest(), Is.EqualTo(Message("ui.dungeon.monster.visit_none")));
+                Click(Ui.Q("monsterClasses").Query<Button>().ToList().Single(item => (string)item.userData == profile)); Click("confirm");
+                yield return Settled("the class " + profile);
+            }
+            bool Seen(string name) => controller.World.GetComponentsInChildren<Transform>().Any(item => item.name == name);
+            yield return Until(() => Seen("LiveAbility"), "the help", 400);
+            Assert.That(controller.World.GetComponentsInChildren<TextMesh>().First(item => item.name == "LiveAbility").text, Is.EqualTo(Message("ability.shaman_support.name")));
+            yield return Until(() => Seen("LiveHelped"), "the ring", 60);
+            yield return Until(() => Root.NativePicture.StillMet?.Count == 0, "the end of the danger", 400);
+            yield return null; yield return null;
+            MonsterVisit Visit(string profile) => Root.Save.monsterContinuity.Records.Single(item => item.ActiveProfile == profile).LatestVisit;
+            foreach (var (x, y, profile) in new[] { (12, 12, shaman), (6, 12, archer), (9, 9, ravager) })
+            {
+                TapPlace(x, y);
+                yield return null;
+                var visit = Visit(profile);
+                Assert.That(Latest(), Does.StartWith(visit.NoAttack == NoAttackReason.None
+                    ? Message("ui.dungeon.monster.visit", visit.Visit, visit.Attacks, visit.Dealt, visit.Received, visit.Prevented)
+                    : Message(visit.NoAttack == NoAttackReason.DefeatedFirst ? "ui.dungeon.monster.visit_fell" : "ui.dungeon.monster.visit_no_reach", visit.Visit, visit.Received, visit.Prevented)));
+                Assert.That(Latest().Contains(Message("ui.dungeon.monster.visit_helped", visit.Helps, visit.ExtraDamage)), Is.EqualTo(visit.Helps > 0), Latest());
+                Assert.That(Latest(), Does.Not.Contain("ui.").And.Not.Contain("missing"));
+                TestContext.WriteLine(profile + ": " + Latest());
+            }
+            Assert.That(Visit(shaman).Helps, Is.Positive); Assert.That(Visit(shaman).ExtraDamage, Is.Positive);
+
+            int hits = Root.Save.monsterContinuity.Achievements.SingleOrDefault(item => item.Id == "achievement.goblin_archer.damaging_hits").Count;
+            Click("openResearch");
+            var locked = Ui.Q("blueprintResearchCatalog").Query<Button>("achievementResearch").ToList();
+            Assert.That(locked.Select(item => item.text), Is.EqualTo(new[] { "crossbowman", "boneguard" }.Select(name =>
+                Message("ui.research.project_row", Name("combat.profile.monster." + name), Message("ui.research.project_locked")))));
+            Assert.That(locked.All(item => !item.enabledSelf), Is.True);
+            Assert.That(Ui.Q("blueprintResearchCatalog").Query<Label>("achievementCount").ToList().Select(item => item.text), Is.EqualTo(new[] {
+                Message("achievement.goblin_archer.damaging_hits.progress", hits, 30), Message("achievement.skeleton_warrior.damage_survived.progress", 0, 80) }));
+        }
+
         // Without its research a class is shown with what it needs.
         [UnityTest, Timeout(600000)]
         public IEnumerator ClassWithoutItsResearchSaysWhatIsMissing()

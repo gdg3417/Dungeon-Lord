@@ -11,11 +11,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     {
         internal const int MaximumSights = 96;
 
-        /// <summary>One blow or one trap effect. A blow has a source; a trap has an assignment.</summary>
+        /// <summary>One blow, one trap effect or help. A blow has a source; a trap has an assignment; help has an ability.</summary>
         internal sealed class Sight
         {
             internal long Number;
-            internal string Floor, Trap;
+            internal string Floor, Trap, Ability;
             internal int Sequence;
             internal FineMotion.ActorDefinition Source, Target;
             internal int Damage;
@@ -37,12 +37,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal IReadOnlyList<Sight> RecentSights => confirmed.Sights;
 
         private void Note(State state, Expedition party, FineMotion.ActorDefinition source, string trap,
-            FineMotion.ActorDefinition target, int damage, bool defeated)
+            FineMotion.ActorDefinition target, int damage, bool defeated, string ability = null)
         {
             if (!RecordsSights) return;
             var sight = new Sight {
                 Number = state.Sights.Length == 0 ? 1 : state.Sights[state.Sights.Length - 1].Number + 1,
-                Floor = party.Floor.Floor, Sequence = party.Sequence, Source = source, Trap = trap, Target = target,
+                Floor = party.Floor.Floor, Sequence = party.Sequence, Source = source, Trap = trap, Ability = ability, Target = target,
                 Damage = damage, Defeated = defeated
             };
             state.Sights = state.Sights.Skip(Math.Max(0, state.Sights.Length + 1 - MaximumSights)).Append(sight).ToArray();

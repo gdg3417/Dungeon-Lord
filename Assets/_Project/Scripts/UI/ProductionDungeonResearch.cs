@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine.UIElements;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 
@@ -167,6 +168,17 @@ namespace DungeonBuilder.M0
                 button.SetEnabled(project.Id != selectedResearchProjectId);
                 list.Add(button);
             }
+            // A class that still waits for what the monsters do. It has no project yet, so it shows only what it asks for.
+            if (slot == ResearchProjectCatalog.BlueprintSlotId && root.IsNativePlay && MonsterProgression != null)
+                foreach (var goal in MonsterProgression.Achievements)
+                {
+                    int count = root.Save.monsterContinuity?.Achievements.SingleOrDefault(item => item.Id == goal.Id).Count ?? 0;
+                    var locked = new Button { name = "achievementResearch", userData = goal.Id,
+                        text = Format("ui.research.project_row", ContentName(goal.Opens), Text("ui.research.project_locked")) };
+                    locked.AddToClassList("research-action"); locked.SetEnabled(false);
+                    list.Add(locked);
+                    list.Add(new Label { name = "achievementCount", userData = goal.Id, text = Format(goal.Id + ".progress", count, goal.Needed) });
+                }
             return list.childCount != 0;
         }
 

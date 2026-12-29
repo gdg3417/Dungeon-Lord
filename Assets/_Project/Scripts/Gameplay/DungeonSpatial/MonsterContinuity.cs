@@ -29,6 +29,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal MonsterContinuityState Copy() => With(Records.Select(r => r.Copy()));
         internal MonsterContinuityState With(IEnumerable<MonsterContinuityRecord> records) =>
             new MonsterContinuityState(records.ToArray(), HasInvestment, HasRevivalRestoration, Achievements);
+        internal MonsterContinuityState With(IEnumerable<MonsterAchievement> achievements) => new MonsterContinuityState(Records, HasInvestment,
+            HasRevivalRestoration, achievements.OrderBy(item => item.Id, StringComparer.Ordinal));
         internal static MonsterContinuityState Empty(bool hasInvestment = false, bool hasRevivalRestoration = false, bool hasProfiles = false) =>
             new MonsterContinuityState(Array.Empty<MonsterContinuityRecord>(), hasInvestment, hasRevivalRestoration,
                 hasProfiles ? Array.Empty<MonsterAchievement>() : null);
@@ -87,6 +89,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (numbers.Length != Size || numbers[0] < 1 || numbers.Any(number => number < 0) ||
                 numbers[7] > (int)NoAttackReason.NobodyInReach) throw new ArgumentException(MonsterRecoveryRules.Invalid);
             this.numbers = numbers;
+        }
+
+        // This visit and what the monster has just done in it. Attacks and help belong together: who did neither has a reason.
+        internal static MonsterVisit Add(MonsterVisit latest, int visit, bool fallen, int attacks, int dealt, int received, int prevented,
+            int helps, int extraDamage)
+        {
+            var old = latest?.Visit == visit ? latest.numbers : new[] { visit, 0, 0, 0, 0, 0, 0, 0 };
+            checked { attacks += old[1]; helps += old[5]; }
+            var reason = attacks + (long)helps > 0 ? NoAttackReason.None :
+                fallen || old[7] == (int)NoAttackReason.DefeatedFirst ? NoAttackReason.DefeatedFirst : NoAttackReason.NobodyInReach;
+            return checked(new MonsterVisit(visit, attacks, old[2] + dealt, old[3] + received, old[4] + prevented, helps, old[6] + extraDamage, reason));
         }
     }
 

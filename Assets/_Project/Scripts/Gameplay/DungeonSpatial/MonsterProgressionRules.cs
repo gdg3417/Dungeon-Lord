@@ -38,12 +38,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public string[] TargetClassOrder;
         }
 
-        [Serializable] private sealed class AchievementRow { public string Id; public int Needed; }
+        [Serializable] private sealed class AchievementRow { public string Id, Profile, Counts, Opens; public int Needed; }
 
         [Serializable] private sealed class AbilityRow
         {
             public string Id, Profile;
-            public int LastingRounds, WaitingRounds;
+            public int LastingRounds, WaitingRounds, PowerPercent, ManaPercent;
         }
 
         internal static MonsterProgressionRules Load()
@@ -71,12 +71,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
                     !ContractJson.Int(row.Fields[2].Value, out _) || !Texts(row.Fields[3].Value)) || !Texts(node.Fields[10].Value) ||
                 node.Fields[11].Value.Kind != ContractJsonKind.Array || node.Fields[11].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Needed" }, issues) ||
-                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.Int(row.Fields[1].Value, out _)) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Counts", "Opens", "Needed" }, issues) ||
+                    row.Fields.Take(4).Any(field => !ContractJson.String(field.Value, out _)) || !ContractJson.Int(row.Fields[4].Value, out _)) ||
                 node.Fields[12].Value.Kind != ContractJsonKind.Array || node.Fields[12].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "LastingRounds", "WaitingRounds" }, issues) ||
-                    !ContractJson.String(row.Fields[0].Value, out _) || !ContractJson.String(row.Fields[1].Value, out _) ||
-                    !ContractJson.Int(row.Fields[2].Value, out _) || !ContractJson.Int(row.Fields[3].Value, out _)))
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "LastingRounds", "WaitingRounds", "PowerPercent", "ManaPercent" }, issues) ||
+                    row.Fields.Take(2).Any(field => !ContractJson.String(field.Value, out _)) ||
+                    row.Fields.Skip(2).Any(field => !ContractJson.Int(field.Value, out _))))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
             if (policy == null || policy.FormatVersion != 4 || policy.MaximumLevel < 1 ||
@@ -98,10 +98,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
                 throw new ArgumentException(Invalid);
-            if (policy.Achievements.Any(row => string.IsNullOrWhiteSpace(row.Id) || row.Needed <= 0) ||
+            if (policy.Achievements.Any(row => string.IsNullOrWhiteSpace(row.Id) || row.Needed <= 0 ||
+                    !combat.IsEnabledMonster(row.Profile) || row.Counts != DamagingHits && row.Counts != DamageSurvived ||
+                    string.IsNullOrWhiteSpace(row.Opens)) ||
                 policy.Achievements.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Achievements.Length ||
+                policy.Achievements.Select(row => (row.Profile, row.Counts)).Distinct().Count() != policy.Achievements.Length ||
                 policy.Abilities.Any(row => string.IsNullOrWhiteSpace(row.Id) || !combat.IsEnabledMonster(row.Profile) ||
-                    row.LastingRounds < 1 || row.WaitingRounds < 0) ||
+                    row.LastingRounds < 1 || row.WaitingRounds < 0 || row.PowerPercent < 1 || row.PowerPercent > 1000 ||
+                    row.ManaPercent < 0 || row.ManaPercent > 1000) ||
                 policy.Abilities.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length ||
                 policy.Abilities.Select(row => row.Profile).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length)
                 throw new ArgumentException(Invalid);
@@ -134,7 +138,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var ability = policy.Abilities.SingleOrDefault(item => item.Profile == profile);
             return IsKind(kind) ? new MonsterTactics(row?.TargetClassOrder,
                 policy.SharedFocusKinds.Contains(kind, StringComparer.Ordinal) ? kind : null,
-                ability == null ? null : new MonsterAbility(ability.Id, ability.LastingRounds, ability.WaitingRounds)) : null;
+                ability == null ? null : new MonsterAbility(ability.Id, ability.LastingRounds, ability.WaitingRounds,
+                    ability.PowerPercent, ability.ManaPercent)) : null;
+        }
+
+        // What a class has to do before a research opens: its own hits that took health, or health that it lost and survived.
+        internal const string DamagingHits = "damaging_hits", DamageSurvived = "damage_survived";
+
+        internal System.Collections.Generic.IEnumerable<(string Id, string Opens, int Needed)> Achievements =>
+            policy.Achievements.Select(row => (row.Id, row.Opens, row.Needed));
+
+        // The dungeon after something that may count. Counting stops at the needed number.
+        internal MonsterContinuityState Count(MonsterContinuityState dungeon, string profile, string counts, int amount)
+        {
+            var row = policy.Achievements.SingleOrDefault(item => item.Profile == profile && item.Counts == counts);
+            if (row == null || amount <= 0 || !dungeon.HasProfiles) return dungeon;
+            int before = dungeon.Achievements.SingleOrDefault(item => item.Id == row.Id).Count;
+            return before == row.Needed ? dungeon : dungeon.With(dungeon.Achievements.Where(item => item.Id != row.Id)
+                .Append(new MonsterAchievement(row.Id, (int)Math.Min(row.Needed, (long)before + amount))));
         }
 
         // The counts of a dungeon: each known achievement at most once, by name, from 1 up to what it needs.

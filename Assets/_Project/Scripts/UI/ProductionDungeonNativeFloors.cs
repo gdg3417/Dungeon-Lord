@@ -157,6 +157,16 @@ namespace DungeonBuilder.M0
             ui.Q<Label>("monsterAdvanceInfo").text = information;
         }
 
+        // What the monster did in the latest visit that it met. Help is named only when it has helped.
+        private string VisitText(MonsterVisit visit)
+        {
+            if (visit == null) return Text("ui.dungeon.monster.visit_none");
+            string did = visit.NoAttack == NoAttackReason.DefeatedFirst ? Format("ui.dungeon.monster.visit_fell", visit.Visit, visit.Received, visit.Prevented) :
+                visit.NoAttack == NoAttackReason.NobodyInReach ? Format("ui.dungeon.monster.visit_no_reach", visit.Visit, visit.Received, visit.Prevented) :
+                Format("ui.dungeon.monster.visit", visit.Visit, visit.Attacks, visit.Dealt, visit.Received, visit.Prevented);
+            return visit.Helps == 0 ? did : did + " " + Format("ui.dungeon.monster.visit_helped", visit.Helps, visit.ExtraDamage);
+        }
+
         private string WalletText(FineRoomEditor.Affordability mana) => mana.IsAffordable
             ? Format("ui.dungeon.monster.purchase_wallet", mana.Total - mana.Price, mana.Held + mana.Added) : ShortageText(mana);
 

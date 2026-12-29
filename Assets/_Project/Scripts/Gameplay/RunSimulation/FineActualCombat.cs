@@ -14,9 +14,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     {
         internal readonly string Id;
         internal readonly int LastingRounds, WaitingRounds;
-        internal MonsterAbility(string id, int lastingRounds, int waitingRounds)
+        // How much stronger the attacks of the friend are, and what one use counts for the mana of the dungeon.
+        internal readonly int PowerPercent, ManaPercent;
+        internal MonsterAbility(string id, int lastingRounds, int waitingRounds, int powerPercent, int manaPercent)
         {
-            Id = id; LastingRounds = lastingRounds; WaitingRounds = waitingRounds;
+            Id = id; LastingRounds = lastingRounds; WaitingRounds = waitingRounds; PowerPercent = powerPercent; ManaPercent = manaPercent;
         }
     }
 
@@ -49,6 +51,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
         }
 
+        // An attack, or help for a friend: then there is an ability and no action, and nobody loses health.
         internal readonly struct Hit
         {
             internal readonly long At;
@@ -56,10 +59,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal readonly FineCell From, To;
             internal readonly int Before, After;
             internal readonly TypedAttack Action;
+            internal readonly MonsterAbility Ability;
+            // Who made this attack stronger, and by how much health.
+            internal readonly string Helper;
+            internal readonly int Extra;
 
             internal Hit(long at, string source, string target, (FineCell Source, FineCell Target) pair,
-                int before, int after, TypedAttack action)
+                int before, int after, TypedAttack action, MonsterAbility ability = null, string helper = null, int extra = 0)
             {
+                Ability = ability; Helper = helper; Extra = extra;
                 At = at; Source = source; Target = target; From = pair.Source; To = pair.Target;
                 Before = before; After = after; Action = action;
             }
@@ -290,6 +298,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal bool IsHelped(string friend, string ability) =>
             effects.TryGetValue((friend, ability), out var effect) && effect.LastRound >= rounds;
 
+        // The monsters whose attacks are stronger now, for the view. Between two rounds that is everybody who still has help.
+        internal string[] Helped() => effects.Keys.Select(key => key.Friend).Distinct(StringComparer.Ordinal).ToArray();
+
+        // The monsters that this party has met here, whatever has become of them.
+        internal string[] Met() => observed.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+
         // Help begins at once and lasts beyond the open round. The same help from another friend only moves its end.
         internal void Help(string source, string friend)
         {
@@ -377,28 +391,87 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             opportunityIndex++;
             if (motion.Held(source.Binding.Id)) return null;
             var bodies = Bodies();
-            string group = source.Binding.Tactics?.FocusGroup;
+            if (FriendToHelp(source, bodies, out var between) is Participant friend)
+            {
+                Help(source.Binding.Id, friend.Binding.Id);
+                int health = motion.Health(friend.Binding.Id);
+                return new Hit(motion.Now, source.Binding.Id, friend.Binding.Id, between, health, health, null, AbilityOf(source));
+            }
+            var target = Target(source, bodies, thisRound: true, knownTarget, out var pair);
+            if (target == null) return null;
+            string id = target.Binding.Id;
+            int before = motion.Health(id);
+            var action = Strike(source, target, bodies, rounds, out string helper, out int extra);
+            if (source.Binding.Tactics?.FocusGroup is string group) focused.Add((group, id));
+            motion.ApplyDamage(id, action.Damage);
+            int after = motion.Health(id);
+            roundProgress |= target.Defender && after < before;
+            roundTerminal = TerminalStatus();
+            return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action, null, helper, extra);
+        }
+
+        // Whom a fighter attacks from where everybody stands now. What its group has attacked counts only in the open round.
+        private Participant Target(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, bool thisRound,
+            Func<string, string, bool> knownTarget, out (FineCell, FineCell) pair)
+        {
+            string group = thisRound ? source.Binding.Tactics?.FocusGroup : null;
             foreach (var target in order.Where(item => item.Defender != source.Defender)
                 .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
                 .ThenBy(item => group != null && focused.Contains((group, item.Binding.Id)) ? 0 : 1)
                 .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
             {
                 if (!source.Defender && knownTarget != null && !knownTarget(source.Binding.Id, target.Binding.Id)) continue;
-                if (!Eligible(source, target, bodies, out var pair)) continue;
-                string id = target.Binding.Id;
-                int before = motion.Health(id);
-                var victim = bodies[id];
-                bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
-                var action = rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats, before,
-                    penalized ? corpsePercent : 100);
-                if (group != null) focused.Add((group, id));
-                motion.ApplyDamage(id, action.Damage);
-                int after = motion.Health(id);
-                roundProgress |= target.Defender && after < before;
-                roundTerminal = TerminalStatus();
-                return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action);
+                if (Eligible(source, target, bodies, out pair)) return target;
             }
+            pair = default;
             return null;
+        }
+
+        // An attack with all help that counts in a round. `extra` is the health that only the help has taken.
+        private TypedAttack Strike(Participant source, Participant target, Dictionary<string, FineMotion.ActorDefinition> bodies,
+            int round, out string helper, out int extra, int morePercent = 0)
+        {
+            var victim = bodies[target.Binding.Id];
+            bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
+            TypedAttack With(int percent) => rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats,
+                motion.Health(target.Binding.Id), penalized ? corpsePercent : 100, percent);
+            helper = null;
+            int help = morePercent;
+            foreach (var effect in effects.Where(pair => pair.Key.Friend == source.Binding.Id && pair.Value.LastRound >= round)
+                .OrderBy(pair => pair.Key.Ability, StringComparer.Ordinal))
+            {
+                help = checked(help + AbilityOf(participants[effect.Value.Source]).PowerPercent);
+                helper ??= effect.Value.Source;
+            }
+            var action = With(help);
+            extra = help == 0 ? 0 : action.Damage - With(0).Damage;
+            return action;
+        }
+
+        // The friend whose next attack becomes the strongest one, if help adds at least one health to it (V6 of the design).
+        private Participant FriendToHelp(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) between)
+        {
+            between = default;
+            if (!source.Defender || !observed.Contains(source.Binding.Id) || !MayHelp(source.Binding.Id)) return null;
+            var ability = AbilityOf(source);
+            Participant best = null;
+            int strongest = 0;
+            for (int index = 0; index < order.Length; index++)
+            {
+                var friend = order[index];
+                if (!CanHelp(source, friend) || motion.Health(friend.Binding.Id) == 0 || motion.Held(friend.Binding.Id)) continue;
+                // Who has had its turn attacks next in the following round.
+                bool thisRound = index >= opportunityIndex.Value;
+                int round = thisRound ? rounds : checked(rounds + 1);
+                if (effects.TryGetValue((friend.Binding.Id, ability.Id), out var given) && given.LastRound >= round) continue;
+                var target = Target(friend, bodies, thisRound, null, out _);
+                if (target == null) continue;
+                int plain = Strike(friend, target, bodies, round, out _, out _).Damage;
+                int helped = Strike(friend, target, bodies, round, out _, out _, ability.PowerPercent).Damage;
+                if (helped <= plain || helped <= strongest || !Reaches(source, friend, bodies, out var pair)) continue;
+                best = friend; strongest = helped; between = pair;
+            }
+            return best;
         }
 
         internal bool HasOpportunity => opportunityIndex.HasValue && opportunityIndex.Value < order.Length &&
@@ -455,8 +528,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) pair)
         {
             pair = default;
-            if (source.Defender == target.Defender || !observed.Contains((source.Defender ? source : target).Binding.Id) ||
-                !bodies.TryGetValue(source.Binding.Id, out var from) || !bodies.TryGetValue(target.Binding.Id, out var to) ||
+            return source.Defender != target.Defender && observed.Contains((source.Defender ? source : target).Binding.Id) &&
+                Reaches(source, target, bodies, out pair);
+        }
+
+        // Whether an attack or an ability gets from one to the other: both in the room, near enough, and nothing in between.
+        private bool Reaches(Participant source, Participant target,
+            Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) pair)
+        {
+            pair = default;
+            if (!bodies.TryGetValue(source.Binding.Id, out var from) || !bodies.TryGetValue(target.Binding.Id, out var to) ||
                 !floor.ContainsStationBody(room, from.Mask.At(from.Anchor)) ||
                 !floor.ContainsStationBody(room, to.Mask.At(to.Anchor)) ||
                 source.Binding.Attack.TargetHeightQuarterFeet > target.Binding.Height)

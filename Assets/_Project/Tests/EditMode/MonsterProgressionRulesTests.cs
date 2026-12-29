@@ -54,6 +54,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.boneguard\"")]
         [TestCase("\"LastingRounds\":1", "\"LastingRounds\":0")]
         [TestCase("\"WaitingRounds\":1", "\"WaitingRounds\":-1")]
+        [TestCase("\"PowerPercent\":25", "\"PowerPercent\":0")]
+        [TestCase("\"ManaPercent\":25", "\"ManaPercent\":-1")]
+        [TestCase("\"Counts\":\"damaging_hits\"", "\"Counts\":\"wishes\"")]
+        [TestCase("\"Counts\":\"damaging_hits\",\"Opens\":\"combat.profile.monster.crossbowman\"", "\"Counts\":\"damaging_hits\",\"Opens\":\"\"")]
         public void RejectsMalformedPolicyValues(string from, string to)
         {
             string authored = UnityEngine.Resources.Load<UnityEngine.TextAsset>("monster_progression").text;
@@ -63,6 +67,71 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var combat = ActualLevelCombatRules.Load();
             Assert.DoesNotThrow(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(authored), combat));
             Assert.Throws<ArgumentException>(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(changed), combat));
+        }
+
+        // Its own deeds count for a class, up to what is needed, and nothing else changes.
+        [Test]
+        public void AchievementsCountOnlyTheirOwnDeedsAndStopWhenTheyAreFull()
+        {
+            var rules = MonsterProgressionRules.Load();
+            const string archer = "combat.profile.monster.goblin_archer", warrior = "combat.profile.monster.skeleton_warrior";
+            var dungeon = MonsterContinuityState.Empty(true, true, true);
+            Assert.That(rules.Count(dungeon, archer, MonsterProgressionRules.DamageSurvived, 5), Is.SameAs(dungeon));
+            Assert.That(rules.Count(dungeon, MvpDungeonPlacementIds.GoblinOptionId, MonsterProgressionRules.DamagingHits, 1), Is.SameAs(dungeon));
+            Assert.That(rules.Count(dungeon, archer, MonsterProgressionRules.DamagingHits, 0), Is.SameAs(dungeon));
+            dungeon = rules.Count(dungeon, warrior, MonsterProgressionRules.DamageSurvived, 79);
+            for (int hit = 0; hit < 31; hit++) dungeon = rules.Count(dungeon, archer, MonsterProgressionRules.DamagingHits, 1);
+            dungeon = rules.Count(dungeon, warrior, MonsterProgressionRules.DamageSurvived, 6);
+            Assert.That(dungeon.Achievements.Select(item => (item.Id, item.Count)), Is.EqualTo(new[] {
+                ("achievement.goblin_archer.damaging_hits", 30), ("achievement.skeleton_warrior.damage_survived", 80) }));
+            Assert.That(rules.ValidAchievements(dungeon.Achievements), Is.True);
+        }
+
+        [Test]
+        public void TheLatestVisitAddsUpAndANewOneReplacesIt()
+        {
+            string Numbers(MonsterVisit visit) => string.Join(",", visit.Numbers);
+            var visit = MonsterVisit.Add(null, 4, false, 0, 0, 0, 0, 0, 0);
+            Assert.That(visit.NoAttack, Is.EqualTo(NoAttackReason.NobodyInReach));
+            visit = MonsterVisit.Add(visit, 4, false, 0, 0, 3, 1, 0, 0);
+            Assert.That(Numbers(MonsterVisit.Add(visit, 4, true, 0, 0, 5, 0, 0, 0)), Is.EqualTo("4,0,0,8,1,0,0," + (int)NoAttackReason.DefeatedFirst));
+            visit = MonsterVisit.Add(MonsterVisit.Add(visit, 4, false, 1, 2, 0, 0, 0, 0), 4, false, 0, 0, 0, 0, 1, 0);
+            Assert.That(Numbers(MonsterVisit.Add(visit, 4, true, 0, 0, 0, 0, 0, 2)), Is.EqualTo("4,1,2,3,1,1,2,0"));
+            Assert.That(Numbers(MonsterVisit.Add(visit, 5, false, 1, 0, 0, 0, 0, 0)), Is.EqualTo("5,1,0,0,0,0,0,0"));
+        }
+
+        // Help is counted in the attack before any defense. Prevented is only what the resilience of a hurt Zombie saves.
+        [Test]
+        public void HelpAndResilienceChangeADamageAsWritten()
+        {
+            var combat = MonsterProgressionRules.Load().Combat;
+            const string warrior = "adventurer.class.warrior";
+            foreach (string id in combat.EnabledMonsterIds)
+                for (int level = 1; level <= 5; level++)
+                {
+                    var stats = combat.Resolve(id, level);
+                    var plain = combat.ResolveSpatialAttack(stats, warrior, combat.Resolve(warrior, 1), 1000, 100);
+                    var helped = combat.ResolveSpatialAttack(stats, warrior, combat.Resolve(warrior, 1), 1000, 100, 25);
+                    Assert.That((plain.Power, plain.Prevented), Is.EqualTo((stats.Attack, 0)));
+                    Assert.That(helped.Power, Is.EqualTo((int)Math.Round(stats.Attack * 1.25m, MidpointRounding.AwayFromZero)));
+                    Assert.That(helped.Damage, Is.InRange(plain.Damage, plain.Damage + 3), id);
+                }
+            Assert.That(combat.AbilitySpill(2, 25), Is.EqualTo(2 * .25m * .35m));
+
+            const string zombie = "combat.profile.monster.zombie";
+            var hurt = combat.Resolve(zombie, 5);
+            int prevented = 0;
+            foreach (string id in combat.AdventurerIds)
+            {
+                var whole = combat.ResolveSpatialAttack(combat.Resolve(id, 5), zombie, hurt, hurt.MaxHealth, 100);
+                int left = whole.Damage + 1;
+                Assert.That(whole.Prevented, Is.Zero, "Not hurt yet.");
+                var wounded = combat.ResolveSpatialAttack(combat.Resolve(id, 5), zombie, hurt, left, 100);
+                Assert.That(wounded.Damage + wounded.Prevented, Is.EqualTo(whole.Damage), id);
+                Assert.That(combat.ResolveSpatialAttack(combat.Resolve(id, 5), zombie, hurt, 1, 100).Prevented, Is.Zero, "It had only one health left.");
+                prevented += wounded.Prevented;
+            }
+            Assert.That(prevented, Is.Positive);
         }
 
         // A class fights, but it is never bought or recruited on its own.

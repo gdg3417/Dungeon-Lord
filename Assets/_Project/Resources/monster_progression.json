@@ -11,9 +11,9 @@
   ],
   "SharedFocusKinds":["placement.option.monster.goblin"],
   "Achievements":[
-    {"Id":"achievement.goblin_archer.damaging_hits","Needed":30},
-    {"Id":"achievement.skeleton_warrior.damage_survived","Needed":80}
+    {"Id":"achievement.goblin_archer.damaging_hits","Profile":"combat.profile.monster.goblin_archer","Counts":"damaging_hits","Opens":"combat.profile.monster.crossbowman","Needed":30},
+    {"Id":"achievement.skeleton_warrior.damage_survived","Profile":"combat.profile.monster.skeleton_warrior","Counts":"damage_survived","Opens":"combat.profile.monster.boneguard","Needed":80}
   ],
   "Abilities":[
-    {"Id":"ability.shaman_support","Profile":"combat.profile.monster.goblin_shaman","LastingRounds":1,"WaitingRounds":1}
+    {"Id":"ability.shaman_support","Profile":"combat.profile.monster.goblin_shaman","LastingRounds":1,"WaitingRounds":1,"PowerPercent":25,"ManaPercent":25}
   ]}

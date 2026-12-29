@@ -100,6 +100,9 @@ MonoBehaviour:
   LiveDamageColor: {r: 1, g: 0.08, b: 0.1, a: 1}
   LiveAdventurerAttackColor: {r: 0.4, g: 0.78, b: 1, a: 1}
   LiveMonsterAttackColor: {r: 1, g: 0.36, b: 0.3, a: 1}
+  LiveHelpColor: {r: 0.8, g: 0.6, b: 1, a: 1}
+  LiveAbilityPixels: 15
+  LiveHelpRingPixels: 9
   ReferenceShortSide: 720
   SelectionColor: {r: 0.96, g: 0.76, b: 0.37, a: 1}
   SmallText: 16

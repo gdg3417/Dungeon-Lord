@@ -68,6 +68,58 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(WalletOf(bench), Is.EqualTo(wallet + refund).Within(1e-9));
         }
 
+        // What the monsters do is remembered and counted, and none of it is lost or counted twice by saving and opening.
+        [Test, Timeout(600000)]
+        public void H1FineTheLatestVisitAndTheAchievementsFollowTheFight([Values(false, true)] bool sold)
+        {
+            const string warrior = "combat.profile.monster.skeleton_warrior", shaman = "combat.profile.monster.goblin_shaman";
+            var bench = OccupiedRootBench.Build(single: true, learned: new[] { ArcherProject, "research.project.skeleton_warrior", "research.project.goblin_shaman" });
+            Spend(bench, 900);
+            string room = FirstRoom(bench), floor = bench.First;
+            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Goblin, 9, 12), Purchase(room, MonsterCategory, Skeleton, 12, 12),
+                Purchase(room, MonsterCategory, Goblin, 9, 15), Purchase(room, LootCategory, Cache, 16, 16)));
+            string archer = At(bench, floor, 9, 12), bones = At(bench, floor, 12, 12), helper = At(bench, floor, 9, 15);
+            Change(bench, TakeClass(bench, floor, archer, Goblin, 1, null, GoblinArcher));
+            Change(bench, TakeClass(bench, floor, bones, Skeleton, 1, null, warrior));
+            Change(bench, TakeClass(bench, floor, helper, Goblin, 1, null, shaman));
+            Assert.That(MonsterOf(bench, archer).LatestVisit, Is.Null);
+            int Count(string id) => bench.Coordinator().NativeContinuity.Achievements.SingleOrDefault(item => item.Id == id).Count;
+            const string hits = "achievement.goblin_archer.damaging_hits", survived = "achievement.skeleton_warrior.damage_survived";
+
+            Assert.That(bench.Admit(), Is.True);
+            int run = RunOf(OnlyParty(bench)), atSale = -1;
+            for (int second = 0; Inside(bench, run); second++)
+            {
+                Assert.That(second, Is.LessThan(300)); bench.Observe();
+                if (sold && atSale < 0 && Count(hits) > 0)
+                {
+                    Change(bench, GiveUp(bench, floor, archer, Goblin, 1));
+                    atSale = Count(hits);
+                }
+                else bench.Save();
+            }
+            Empty(bench);
+            MonsterVisit fought = MonsterOf(bench, bones).LatestVisit, helped = MonsterOf(bench, helper).LatestVisit;
+            TestContext.WriteLine("hits " + Count(hits) + " (sold at " + atSale + ") survived " + Count(survived) + " | " + string.Join(",", fought.Numbers) + " | " + string.Join(",", helped.Numbers));
+            Assert.That(fought.Visit, Is.EqualTo(run)); Assert.That(helped.Visit, Is.EqualTo(run));
+            Assert.That(fought.Received, Is.Positive);
+            Assert.That(Count(survived), Is.InRange(1, fought.Received));
+            if (MonsterOf(bench, bones).Health > 0) Assert.That(Count(survived), Is.EqualTo(fought.Received));
+            else Assert.That(Count(survived), Is.LessThan(fought.Received), "Not the hit that defeated it.");
+            if (sold) { Assert.That(atSale, Is.Positive); Assert.That(Count(hits), Is.GreaterThan(atSale), "The visitors still meet it."); return; }
+            var shot = MonsterOf(bench, archer).LatestVisit;
+            Assert.That(shot.Attacks, Is.Positive); Assert.That(Count(hits), Is.InRange(1, shot.Attacks)); Assert.That(shot.Dealt, Is.GreaterThanOrEqualTo(Count(hits)));
+
+            // The next visit begins anew. What was counted stays.
+            int before = Count(hits);
+            Spend(bench, 900);
+            Assert.That(bench.Admit(), Is.True);
+            run = RunOf(OnlyParty(bench));
+            for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(300)); bench.Observe(); bench.Save(); }
+            Assert.That(MonsterOf(bench, archer).LatestVisit.Visit, Is.InRange(run - 1, run));
+            Assert.That(Count(hits), Is.GreaterThanOrEqualTo(before));
+        }
+
         [Test, Timeout(600000)]
         public void H1FineAClassThatCannotBeTakenIsRefusedClearlyAndCostsNothing()
         {
