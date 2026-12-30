@@ -475,7 +475,8 @@ namespace DungeonBuilder.M0.Tests
             yield return Edit();
             yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0);
             yield return SaveDraft();
-            yield return Until(() => Activity().Contains(noMana), "the hint about mana");
+            // At once, or after a visit if some mana has come in meanwhile.
+            yield return Until(() => Activity().Contains(noMana), "the hint about mana", 240);
 
             // Both at the same time: both hints are there. The rules behind the second one have their own test.
             var picture = typeof(FineLiveDungeon).GetField("picture", Any);

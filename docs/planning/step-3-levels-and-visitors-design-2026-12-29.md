@@ -86,6 +86,22 @@ Three honest remarks:
 - **Fame matters less than danger.** With one open floor, W5 moves these numbers by only 1 or 2 percent. It will matter more when several floors offer different things.
 - **Whether a level 10 dungeon wins against such visitors is not known yet.** I will measure it with preview 3b and report it. Nothing is tuned without the owner.
 
+### Measured whole visits, 2026-12-30
+
+Twenty visits each with the built code of `aae0dbd8`. One floor with a first room and a large chamber, six monsters (Crossbowman, Spearman, Shaman, Ravager, Boneguard, Skeleton Warrior), loot of value as in preview 3b, no traps and no recovery research. All monsters have the same level and are healed before each visit. The mana is what one visit brings minus all healing after it. Income over time between visits is not counted.
+
+| Monsters | Reports | Highest member, average | Parties lost | Visitors defeated | Visits in which all six monsters fell | Mana per visit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Level 1 | none | 3.2 | 11 of 20 | 51 of 79 | 9 of 20 | -12.9 |
+| Level 1 | 50 | 7.1 | 4 of 20 | 33 of 79 | 16 of 20 | -23.6 |
+| Level 5 | 50 | 10.0 | 5 of 20 | 35 of 79 | 15 of 20 | -6.7 |
+| Level 10 | 50 | 14.1 | 4 of 20 | 35 of 79 | 16 of 20 | +17.6 |
+| Level 20 | 50 | 19.5 | 10 of 20 | 56 of 79 | 9 of 20 | +147.8 |
+
+- A known dungeon gets visitors about four to six levels above its monsters, up to level 10. There all monsters fall in about four of five visits. At level 20 the visitors cannot be higher, and the dungeon holds in about half of the visits.
+- A visit to a known dungeon costs mana at levels 1 and 5 and brings mana from level 10 on. With only two Goblins the mana still ran out at level 10 and above, because they defeat too few visitors.
+- Twenty visits are few, so the numbers are rough. Nothing was tuned. The owner decides after trying preview 3b.
+
 ## 3. How it works
 
 **Who comes.** When a party arrives, the game looks at the reports as they stand at that moment. For each level from 1 to 20 it calculates how likely that level is, and picks one. One member gets exactly this level. The others get levels close to it, inside the allowed span. The choice uses the fixed number of the visit, as party size and classes do today. So it does not touch the random numbers of the fight, and the same dungeon always gives the same visitors.
