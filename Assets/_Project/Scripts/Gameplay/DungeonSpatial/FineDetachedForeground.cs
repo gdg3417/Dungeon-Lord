@@ -3504,7 +3504,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var empty = vacancies.Where(floor => floor < openFloors.Length).Select(floor => openFloors[floor]).ToArray();
             DungeonRestorationResult result = default;
             void Heal() => result = MonsterContinuity.RestoreVacant(state.Continuity, state.Runtime.validatedCanonicalSpatialState, inputs.Monsters,
-                before, occupied, inputs.TrapRestoration, state.Apparatus, Corridors(state));
+                before, occupied, inputs.TrapRestoration, state.Apparatus, Corridors(state), inputs.ResearchProjects?.Restoration(state.Runtime.completedResearch) ?? default);
             // The rooms of every empty floor, one around the other, so that all of them are asked before and after the healing.
             empty.Aggregate((Action)Heal, (inner, floor) => () => Restand(state, floor, at, inner))();
             state.Runtime.structureRuntime.ManaReserve = result.Wallet;

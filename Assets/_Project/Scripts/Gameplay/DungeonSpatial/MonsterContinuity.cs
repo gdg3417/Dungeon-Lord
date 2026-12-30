@@ -469,30 +469,33 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // The caller supplies vacancy and owns the final atomic publication.
         internal static DungeonRestorationResult RestoreVacant(MonsterContinuityState value,
             DetachedCanonicalSpatialSaveState spatial, MonsterRecoveryRules rules, double wallet, ISet<string> occupiedFloors,
-            TrapRestorationRules trapRules, TrapApparatusState traps, CorridorContentAuthority corridor)
+            TrapRestorationRules trapRules, TrapApparatusState traps, CorridorContentAuthority corridor, RestorationTerms terms = default)
         {
             var eligible = RecoveryOrder(value, spatial, rules, wallet, occupiedFloors);
-            double afterMandatory = RecoverRequired(eligible, value.HasRevivalRestoration, rules, wallet, out bool monstersPending);
+            double afterMandatory = RecoverRequired(eligible, value.HasRevivalRestoration, rules, wallet, out bool monstersPending, terms.HealingDiscountPercent);
             double afterReusable = afterMandatory;
             bool trapsPending = false;
             long reserve = trapRules != null || value.HasRevivalRestoration ? RequiredReserve(spatial, rules, value) : 0;
             if (trapRules != null)
                 traps = trapRules.Restore(traps, spatial, corridor, occupiedFloors, reserve,
-                    afterMandatory, out afterReusable, out trapsPending);
+                    afterMandatory, out afterReusable, out trapsPending, terms.TrapDiscountPercent);
 
             // Additional authorized reusable resources are restored at this priority.
             double remaining = afterReusable;
             if (value.HasRevivalRestoration && !monstersPending && !trapsPending)
             {
                 long protectedMana = rules.OptionalFunding == OptionalRevivalFunding.UsableManaOnly ? reserve : 0;
-                foreach (var (assignment, monster) in eligible)
-                {
-                    if (!monster.AwaitingFullRestoration) continue;
-                    int maximum = rules.MaximumHealth(assignment.OptionId, monster);
-                    if (!RestoreHealth(monster, maximum, rules.ManaPerHealth, protectedMana, ref remaining, exact: true))
-                        break;
-                    monster.AwaitingFullRestoration = false;
-                }
+                // Those that stood up again first, then with Improved Recovery the survivors.
+                foreach (bool raised in terms.HealsFully ? new[] { true, false } : new[] { true })
+                    foreach (var (assignment, monster) in eligible)
+                    {
+                        int maximum = rules.MaximumHealth(assignment.OptionId, monster);
+                        if (raised ? !monster.AwaitingFullRestoration : monster.Health >= maximum) continue;
+                        if (!RestoreHealth(monster, maximum, rules.ManaPerHealth, protectedMana, ref remaining, exact: true, terms.HealingDiscountPercent))
+                            goto done;
+                        monster.AwaitingFullRestoration = false;
+                    }
+                done: ;
             }
             return new DungeonRestorationResult(remaining, wallet - afterMandatory, afterReusable - remaining,
                 afterMandatory - afterReusable, traps);
@@ -518,14 +521,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private static double RecoverRequired((RoomContentAssignment Assignment, MonsterContinuityRecord Monster)[] eligible,
-            bool trackRevival, MonsterRecoveryRules rules, double wallet, out bool pending)
+            bool trackRevival, MonsterRecoveryRules rules, double wallet, out bool pending, int discountPercent = 0)
         {
             foreach (bool revival in new[] { false, true })
                 foreach (var (assignment, monster) in eligible)
                 {
                     int readiness = rules.Readiness(assignment.OptionId, monster);
                     if (monster.RevivalRequired != revival || monster.Health >= readiness) continue;
-                    if (!RestoreHealth(monster, readiness, rules.ManaPerHealth, 0, ref wallet, exact: trackRevival))
+                    if (!RestoreHealth(monster, readiness, rules.ManaPerHealth, 0, ref wallet, exact: trackRevival, discountPercent))
                     {
                         pending = true;
                         return wallet;
@@ -542,14 +545,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         }
 
         private static bool RestoreHealth(MonsterContinuityRecord monster, int target, int price, long protectedMana,
-            ref double wallet, bool exact)
+            ref double wallet, bool exact, int discountPercent)
         {
             double available = Math.Max(0, wallet - protectedMana);
-            int restored = (int)Math.Min(target - monster.Health, Math.Floor(available / price));
+            int restored = (int)Math.Min(target - monster.Health, Math.Floor(available / RestorationTerms.Cost(price, discountPercent)));
+            double Cost(int health) => RestorationTerms.Cost(checked((long)health * price), discountPercent);
+            // A price with a discount is no whole number, and the division may be off by its last digit.
+            if (discountPercent != 0 && restored > 0 && wallet - Cost(restored) < protectedMana) restored--;
             if (restored <= 0) return false;
-            long cost = checked((long)restored * price);
-            double next = wallet - cost;
-            if (exact && (next < protectedMana || wallet - next != cost))
+            double cost = Cost(restored), next = wallet - cost;
+            if (exact && (next < protectedMana || discountPercent == 0 && wallet - next != cost))
                 throw new InvalidOperationException(MonsterRecoveryRules.Invalid);
             wallet = next;
             monster.Health += restored;

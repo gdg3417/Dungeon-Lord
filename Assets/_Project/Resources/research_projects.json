@@ -17,7 +17,10 @@
       "requiredFamily": "",
       "unlocksOptionId": "",
       "nameKey": "ui.research.starter.name",
-      "descriptionKey": "ui.research.starter.description"
+      "descriptionKey": "ui.research.starter.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.corridor_trap_capacity_i",
@@ -31,7 +34,10 @@
       "requiredFamily": "",
       "unlocksOptionId": "",
       "nameKey": "ui.research.corridor_trap_capacity_i.name",
-      "descriptionKey": "ui.research.corridor_trap_capacity_i.description"
+      "descriptionKey": "ui.research.corridor_trap_capacity_i.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.corridor_trap_capacity_ii",
@@ -45,7 +51,10 @@
       "requiredFamily": "",
       "unlocksOptionId": "",
       "nameKey": "ui.research.corridor_trap_capacity_ii.name",
-      "descriptionKey": "ui.research.corridor_trap_capacity_ii.description"
+      "descriptionKey": "ui.research.corridor_trap_capacity_ii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.zombie",
@@ -59,7 +68,10 @@
       "requiredFamily": "monster.family.undead",
       "unlocksOptionId": "combat.profile.monster.zombie",
       "nameKey": "ui.research.zombie.name",
-      "descriptionKey": "ui.research.zombie.description"
+      "descriptionKey": "ui.research.zombie.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.goblin_archer",
@@ -73,7 +85,10 @@
       "requiredFamily": "monster.family.goblinoid",
       "unlocksOptionId": "combat.profile.monster.goblin_archer",
       "nameKey": "combat.profile.monster.goblin_archer.display_name",
-      "descriptionKey": "ui.research.goblin_archer.description"
+      "descriptionKey": "ui.research.goblin_archer.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.goblin_spearman",
@@ -87,7 +102,10 @@
       "requiredFamily": "monster.family.goblinoid",
       "unlocksOptionId": "combat.profile.monster.goblin_spearman",
       "nameKey": "combat.profile.monster.goblin_spearman.display_name",
-      "descriptionKey": "ui.research.goblin_spearman.description"
+      "descriptionKey": "ui.research.goblin_spearman.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.goblin_rogue",
@@ -101,7 +119,10 @@
       "requiredFamily": "monster.family.goblinoid",
       "unlocksOptionId": "combat.profile.monster.goblin_rogue",
       "nameKey": "combat.profile.monster.goblin_rogue.display_name",
-      "descriptionKey": "ui.research.goblin_rogue.description"
+      "descriptionKey": "ui.research.goblin_rogue.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.goblin_shaman",
@@ -115,7 +136,10 @@
       "requiredFamily": "monster.family.goblinoid",
       "unlocksOptionId": "combat.profile.monster.goblin_shaman",
       "nameKey": "combat.profile.monster.goblin_shaman.display_name",
-      "descriptionKey": "ui.research.goblin_shaman.description"
+      "descriptionKey": "ui.research.goblin_shaman.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.skeleton_warrior",
@@ -129,7 +153,10 @@
       "requiredFamily": "monster.family.undead",
       "unlocksOptionId": "combat.profile.monster.skeleton_warrior",
       "nameKey": "combat.profile.monster.skeleton_warrior.display_name",
-      "descriptionKey": "ui.research.skeleton_warrior.description"
+      "descriptionKey": "ui.research.skeleton_warrior.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.skeleton_archer",
@@ -143,7 +170,10 @@
       "requiredFamily": "monster.family.undead",
       "unlocksOptionId": "combat.profile.monster.skeleton_archer",
       "nameKey": "combat.profile.monster.skeleton_archer.display_name",
-      "descriptionKey": "ui.research.skeleton_archer.description"
+      "descriptionKey": "ui.research.skeleton_archer.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.zombie_ravager",
@@ -157,7 +187,10 @@
       "requiredFamily": "monster.family.undead",
       "unlocksOptionId": "combat.profile.monster.zombie_ravager",
       "nameKey": "combat.profile.monster.zombie_ravager.display_name",
-      "descriptionKey": "ui.research.zombie_ravager.description"
+      "descriptionKey": "ui.research.zombie_ravager.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.zombie_bulwark",
@@ -171,7 +204,10 @@
       "requiredFamily": "monster.family.undead",
       "unlocksOptionId": "combat.profile.monster.zombie_bulwark",
       "nameKey": "combat.profile.monster.zombie_bulwark.display_name",
-      "descriptionKey": "ui.research.zombie_bulwark.description"
+      "descriptionKey": "ui.research.zombie_bulwark.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.monster_level_i",
@@ -185,7 +221,10 @@
       "requiredFamily": "",
       "unlocksOptionId": "",
       "nameKey": "ui.research.monster_level_i.name",
-      "descriptionKey": "ui.research.monster_level_i.description"
+      "descriptionKey": "ui.research.monster_level_i.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.monster_level_ii",
@@ -199,7 +238,10 @@
       "requiredFamily": "",
       "unlocksOptionId": "",
       "nameKey": "ui.research.monster_level_ii.name",
-      "descriptionKey": "ui.research.monster_level_ii.description"
+      "descriptionKey": "ui.research.monster_level_ii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.monster_level_iii",
@@ -213,7 +255,10 @@
       "requiredFamily": "",
       "unlocksOptionId": "",
       "nameKey": "ui.research.monster_level_iii.name",
-      "descriptionKey": "ui.research.monster_level_iii.description"
+      "descriptionKey": "ui.research.monster_level_iii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.crossbowman",
@@ -227,7 +272,10 @@
       "requiredFamily": "monster.family.goblinoid",
       "unlocksOptionId": "combat.profile.monster.crossbowman",
       "nameKey": "combat.profile.monster.crossbowman.display_name",
-      "descriptionKey": "ui.research.crossbowman.description"
+      "descriptionKey": "ui.research.crossbowman.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
     },
     {
       "projectId": "research.project.boneguard",
@@ -241,7 +289,129 @@
       "requiredFamily": "monster.family.undead",
       "unlocksOptionId": "combat.profile.monster.boneguard",
       "nameKey": "combat.profile.monster.boneguard.display_name",
-      "descriptionKey": "ui.research.boneguard.description"
+      "descriptionKey": "ui.research.boneguard.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
+    },
+    {
+      "projectId": "research.project.improved_recovery",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.improved_recovery.v1.9e55c8578247244f1219e3e3d928575a275fe58ee0322abf2751f16047a82bd6",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.m7_a2_scaffold",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.improved_recovery.name",
+      "descriptionKey": "ui.research.improved_recovery.description",
+      "healsFully": true,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0
+    },
+    {
+      "projectId": "research.project.recovery_efficiency_i",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.recovery_efficiency_i.v1.3b36be1ee675009f7d688241d64565fe061de48a1436188dfd1f9ae564a51e41",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.m7_a2_scaffold",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.recovery_efficiency_i.name",
+      "descriptionKey": "ui.research.recovery_efficiency_i.description",
+      "healsFully": false,
+      "healingDiscountPercent": 5,
+      "trapRepairDiscountPercent": 0
+    },
+    {
+      "projectId": "research.project.recovery_efficiency_ii",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.recovery_efficiency_ii.v1.d61fbc5f8c1cf63c8fa54c533b75be8ba07b85c4ba6a5b446c3ec9bf4e5bec02",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.recovery_efficiency_i",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.recovery_efficiency_ii.name",
+      "descriptionKey": "ui.research.recovery_efficiency_ii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 10,
+      "trapRepairDiscountPercent": 0
+    },
+    {
+      "projectId": "research.project.recovery_efficiency_iii",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.recovery_efficiency_iii.v1.a85b3606518785a21707680030f0879350b22882cb18391f3582461e16cf308a",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.recovery_efficiency_ii",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.recovery_efficiency_iii.name",
+      "descriptionKey": "ui.research.recovery_efficiency_iii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 15,
+      "trapRepairDiscountPercent": 0
+    },
+    {
+      "projectId": "research.project.trap_repair_efficiency_i",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.trap_repair_efficiency_i.v1.17092a1b54985a46859b13be9281f79671e0ea0f6d7483f676adc852a2ca2ab4",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.m7_a2_scaffold",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.trap_repair_efficiency_i.name",
+      "descriptionKey": "ui.research.trap_repair_efficiency_i.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 5
+    },
+    {
+      "projectId": "research.project.trap_repair_efficiency_ii",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.trap_repair_efficiency_ii.v1.8901c331cf9d3e6329ead9ea6c949e849e251352ca79b50929c912cb2f8cdb4e",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.trap_repair_efficiency_i",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.trap_repair_efficiency_ii.name",
+      "descriptionKey": "ui.research.trap_repair_efficiency_ii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 10
+    },
+    {
+      "projectId": "research.project.trap_repair_efficiency_iii",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.trap_repair_efficiency_iii.v1.1571aa35cd546c87ce439ae5f94d86259d3b5a4cf4185872cb01abf131550c52",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.trap_repair_efficiency_ii",
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.trap_repair_efficiency_iii.name",
+      "descriptionKey": "ui.research.trap_repair_efficiency_iii.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 15
     }
   ]
 }

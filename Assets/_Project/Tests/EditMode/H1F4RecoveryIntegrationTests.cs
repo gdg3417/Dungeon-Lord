@@ -1815,7 +1815,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "\",\"timingRuleReference\":\"" + reference +
                 "\",\"requiresCompletedRun\":true,\"prerequisiteProjectId\":\"\",\"corridorTrapCapacityTier\":0,\"monsterLevelLimit\":0,\"monsterLevelStep\":0," +
                 "\"requiredFamily\":\"\",\"unlocksOptionId\":\"\"," +
-                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\"}";
+                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\",\"healsFully\":false,\"healingDiscountPercent\":0,\"trapRepairDiscountPercent\":0}";
             string catalog = File.ReadAllText("Assets/_Project/Resources/research_projects.json");
             catalog = catalog.Insert(catalog.LastIndexOf(']'), row);
             byte[][] archive = Directory.GetFiles(Path.GetDirectoryName(ResearchRulePath), "*.json")
