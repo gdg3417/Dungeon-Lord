@@ -98,8 +98,9 @@
   {
    "Mode": "EditMode",
    "Name": "native-5",
-   "Minutes": 13,
+   "Minutes": 14,
    "Tests": [
+    "H1FineAStrongerDungeonDrawsStrongerVisitorsUpToTheHighestLevel",
     "AcceptedTicksAndResearchDrainAcrossTwoCrashesWithoutReplayingClosedPrefix",
     "FineDetachedForegroundDeliberateExitDistinguishesBypassedThreats",
     "FineDetachedForegroundLandsAllSurvivorsBeforeReleasingSource",
@@ -392,8 +393,9 @@
   {
    "Mode": "PlayMode",
    "Name": "native-5",
-   "Minutes": 13,
+   "Minutes": 14,
    "Tests": [
+    "H1FineAStrongerDungeonDrawsStrongerVisitorsUpToTheHighestLevel",
     "AcceptedTicksAndResearchDrainAcrossTwoCrashesWithoutReplayingClosedPrefix",
     "ActualNativeCreationUsesDurableSAndHandsOnlySuccessfulMonotonicSuffixToForeground",
     "AnEmptyPlaceDoesNotHideAMonsterSeenAtAnotherPlace",

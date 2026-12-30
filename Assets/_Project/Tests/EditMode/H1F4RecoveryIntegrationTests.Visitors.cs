@@ -94,6 +94,42 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(ReportsOf(bench).MissingLevel, Is.Zero);
         }
 
+        // From an unknown dungeon to visitors of every level by play alone: the monsters are raised step by step, and only what the
+        // visitors tell of them brings stronger ones (DL-GAME-037).
+        [Test, Timeout(900000)]
+        public void H1FineAStrongerDungeonDrawsStrongerVisitorsUpToTheHighestLevel()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            bench.Saves = false;
+            Spend(bench, 900);
+            string room = FirstRoom(bench), floor = bench.First;
+            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Goblin, 9, 12), Purchase(room, MonsterCategory, Goblin, 12, 9),
+                Purchase(room, LootCategory, MvpDungeonPlacementIds.GlitteringHoardOptionId, 15, 15)));
+            var highest = new List<int>(); int lost = 0;
+            foreach (int level in new[] { 1, 5, 10, 15, 20 })
+            {
+                Empty(bench);
+                ChangeMonsters(bench, monsters => monsters.With(monsters.Records.Select(record => new MonsterContinuityRecord(record.AssignmentId, level,
+                    MaximumHealth(Goblin, level), false, new MonsterInvestment(record.Investment.BaseMana, 1, Enumerable.Range(1, level - 1).Select(step =>
+                        bench.Inputs.Progression.ProgressionMana(step, step + 1)))))));
+                var levels = new List<int>(); int before = lost;
+                for (int visit = 0; visit < 20; visit++)
+                {
+                    if (bench.Dungeon.Core.ObserveOccupiedFloors().Count == 0) Assert.That(bench.Admit(), Is.True);
+                    int run = RunOf(OnlyParty(bench)), told = ReportsOf(bench).Returned;
+                    levels.Add(RosterOf(OnlyParty(bench)).Members.Max(member => member.Level));
+                    for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(400)); bench.Observe(); }
+                    if (ReportsOf(bench).Returned == told) lost++;
+                }
+                highest.Add(levels.Max());
+                var talk = bench.Dungeon.Core.ObserveToldDungeon();
+                TestContext.WriteLine($"WAY monsters {level}: highest member per party {string.Join(",", levels)}; lost {lost - before}; expected {talk.ExpectedLowest}-{talk.ExpectedHighest}; " +
+                    $"mana {WalletOf(bench):F0}");
+            }
+            bench.Save();
+            Assert.That(highest[1], Is.GreaterThanOrEqualTo(6)); Assert.That(highest[2], Is.GreaterThanOrEqualTo(11)); Assert.That(highest.Max(), Is.EqualTo(20));
+        }
+
         // An elite has more health than its class and level allow. It fights on after every reopening like one that never stopped.
         [Test, Timeout(600000)]
         public void H1FineAnEliteFightsTheSameAfterEveryReopening()

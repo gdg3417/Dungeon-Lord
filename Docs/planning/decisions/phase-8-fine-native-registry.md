@@ -10,7 +10,7 @@ Independent ChatGPT accepted the registry at reviewed PR #285 head `a55384c60411
 | H1 recovery context | `DL-H1F4-context-v8`. Keep v3–v7 and the narrow schema-22 trap-restoration LF/CRLF exception. |
 | Start and global foreground reference | `fine.admission` / 1 and `fine.foreground.reference` / 1. Leave numeric checkpoint 6 unallocated. |
 | Completed replay | `fine.replay` / 1 |
-| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v6` (`v4` until 2026-12-24, `v5` until 2026-12-29) and `retreat.protected` / 1. |
+| Native scheduler and gameplay | `fine.scheduler.exact.v1`, binding `fine.foreground.starter.v7` (`v4` until 2026-12-24, `v5` and `v6` until 2026-12-29) and `retreat.protected` / 1. |
 
 Native creation uses the existing missing-path and H1 recovery gates. The fine opener refuses obsolete development schemas including 19–23 without changing the bytes. Existing historical contexts keep their compatible migrations and frozen readers. Keep the owner-authorized native break. An unknown save, invalid save or outstanding recovery obligation cannot authorize a reset.
 
@@ -104,6 +104,15 @@ Owner decisions of 2026-12-18 on an independent design review and check. The [de
 - `monster_progression.json` has format 3, with the achievements and abilities.
 - A dungeon of an older record version is recognised by its document, receipt and manifest only. Its records are not read. It is kept byte for byte and a new dungeon is offered. An unknown higher version is refused as before.
 - Limits: `primary` 262,144 to 475,136 bytes, `expedition` 327,680 to 557,056, `continuity` 131,072 to 327,680, the values of the document 49,152 to 65,536, its list entries 24,576 to 32,768, and for native saves only its bytes 1,376,846 to 1,572,864 (`MaximumDocumentBytes`). The whole save stays at 6,815,744. `FineRootLimitDerivationTests` derives them.
+
+**Second format change of 2026-12-29: visitors and reports** (Monsterology, step 3; [design](../step-3-levels-and-visitors-design-2026-12-29.md), sections 3 and 4). It replaces the versions above:
+
+- Every record kind has version 5 and the executable is `fine.foreground.starter.v7`. The root kind stays `fine.root.occupied.v4`. There is no migration, as before.
+- The continuity record also holds what adventurers tell: each thing with its floor, kind, level and how often it was told, the number of parties that told something, the highest level that is known to be missing, and one lost party that is not known yet. It stands only there, not in the save document.
+- A party inside also holds the level of each member and whether it is elite, and a running fight whether an adventurer in it is elite.
+- The mark -1 for "not again in this fight" is allocated for abilities that the data marks "once in a fight".
+- `monster_progression.json` has format 6, with the rules for visitors (`Visitors`).
+- Limits: `continuity` 327,680 to 360,448 bytes. The whole save stays at 6,815,744.
 
 **Allocations.** All were version 1 except the root kind.
 
