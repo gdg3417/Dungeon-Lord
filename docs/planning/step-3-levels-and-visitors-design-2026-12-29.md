@@ -131,6 +131,8 @@ Example: a monster of level 5 that is certain (5.0) decides over one of level 6 
 
 **An elite in a running fight.** Today a running fight knows only class and level of each visitor. After reopening, a healthy elite would have more health than its class and level allow, and the save would be refused (`fine.combat.invalid_health`). So the elite status goes into the bindings of the fight, and into `DerivedIdentity`, which compares the fight before and after.
 
+**Recovery research, as built.** Healing still happens at the same moments: when the last party leaves a floor, and before a party comes. Finished research counts from the next of these moments. Monsters that must stand up again come first. With Improved Recovery the others heal fully after them, only with mana that is free, so mana that is held back stays. The discount applies to healing, standing up again and trap repair. The result is an exact amount and is not rounded. The mana held back for healing is still counted without the discount. So it is never too little, and the player can spend slightly less than would be possible.
+
 **A living monster keeps at least 1 health** in a class change. Without this, a badly hurt Boneguard that becomes a Skeleton Archer would round to 0.
 
 ## 4. The save format
