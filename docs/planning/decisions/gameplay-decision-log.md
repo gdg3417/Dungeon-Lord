@@ -258,6 +258,18 @@ The owner tried preview 3b, which holds steps 2 and 3 together. The game works a
 
 This replaces the measurement of mana at the end of step 4 (point 1 of the [decisions of 2026-12-28](#2026-12-28-milestone-3-monsterology-and-combat-progression)), and the interim assessments of balance after Monsterology, Architecture and Core in the execution plan. The measurements that exist stay as they are.
 
+### 2026-12-30 Decisions on the design of step 4
+
+The owner answered the open points of the [design](../step-4-forms-and-bosses-design-2026-12-30.md), and the independent check of its save format is finished.
+
+1. **X1 to X9 are approved as starting values.** They stay in data files.
+2. **One fight is one running fight** (X7), the same as for "once in a fight". A hidden monster can start a second fight in the same room. Nothing more is stored for this.
+3. **When Shaman and Warlord help the same hit** (X9), the Shaman gets what its help alone adds, and the Warlord gets the rest.
+4. **Bosses are forms.** They can be hired directly for 165 and 195 mana, only into a Large Chamber. A monster that skips a step pays all missing parts.
+5. **Only a boss that stands in a room must stand in a Large Chamber.** A boss in storage is valid. For a party inside, its own copy of the rooms counts. Hiring, moving, taking out of storage and evolving into a boss are refused anywhere else, with the reason. A monster in storage cannot evolve into a boss.
+6. **In preview 4b the research of both bosses is finished.**
+7. **The design may be built.** It needs no second check.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
