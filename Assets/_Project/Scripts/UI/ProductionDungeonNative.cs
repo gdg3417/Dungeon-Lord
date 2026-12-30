@@ -225,7 +225,9 @@ namespace DungeonBuilder.M0
             // The normal game in the Editor has no preview settings and no such buttons.
             if (root.PreviewFigureScales is not float[] sizes) return;
             var tools = new VisualElement { name = "previewTools", pickingMode = PickingMode.Ignore };
-            tools.style.position = Position.Absolute; tools.style.right = 4; tools.style.top = 4; tools.style.alignItems = Align.FlexEnd;
+            tools.style.position = Position.Absolute; tools.style.right = 4; tools.style.top = 4;
+            // Beside each other where there is room, and never over the buttons at the left edge.
+            tools.style.flexDirection = FlexDirection.Row; tools.style.flexWrap = Wrap.Wrap; tools.style.justifyContent = Justify.FlexEnd; tools.style.maxWidth = Length.Percent(75);
             var refill = new Button { name = "refillPreviewMana", text = Text("ui.native.preview.refill_mana") };
             refill.clicked += () =>
             {

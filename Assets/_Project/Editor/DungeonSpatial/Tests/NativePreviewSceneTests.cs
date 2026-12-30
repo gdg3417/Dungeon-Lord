@@ -58,10 +58,15 @@ namespace DungeonBuilder.M0.Tests
         private VisualElement Ui => controller.GetComponent<UIDocument>().rootVisualElement;
         private string SavePath => Path.GetFullPath(Path.Combine(Application.persistentDataPath, filename));
 
+        private static readonly Type Runner = typeof(UnityTestAttribute).Assembly.GetType("UnityEngine.TestTools.TestEnumerator", true);
+
         [UnitySetUp]
         public IEnumerator SetUp()
         {
             Assert.That(Application.productName, Does.StartWith(IsolatedProduct), "Native scene tests need an isolated product.");
+            // A test that fails while it waits for a part of itself leaves its position behind in Unity's test runner, and the next
+            // test would begin there instead of at its first line, and could "pass" without testing anything.
+            Runner.GetMethod("Reset", BindingFlags.Static | BindingFlags.Public).Invoke(null, null);
             if (!Application.isPlaying)
             {
                 UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,
@@ -75,11 +80,16 @@ namespace DungeonBuilder.M0.Tests
         [UnityTearDown]
         public IEnumerator TearDown()
         {
+            // Only a test that has reached its end has passed.
+            object body = Runner.GetProperty("Enumerator", BindingFlags.Static | BindingFlags.Public).GetValue(null);
+            bool unfinished = body != null && TestContext.CurrentContext.Result.Outcome.Status == NUnit.Framework.Interfaces.TestStatus.Passed &&
+                (int)body.GetType().GetField("<>1__state", Any).GetValue(body) >= 0;
             SceneManager.sceneLoaded -= Isolate;
             if (controller != null) UnityEngine.Object.Destroy(controller.gameObject);
             if (Root != null) UnityEngine.Object.Destroy(Root.gameObject);
             yield return null; yield return null;
             LogAssert.ignoreFailingMessages = false;
+            Assert.That(unfinished, Is.False, "The test stopped before its end.");
         }
 
         private void Isolate(Scene scene, LoadSceneMode mode)
@@ -123,8 +133,10 @@ namespace DungeonBuilder.M0.Tests
             Focus(true);
         }
 
+        private bool left;
         private void Focus(bool focused)
         {
+            left = !focused;
             typeof(GameRoot).GetMethod("OnApplicationPause", Any).Invoke(Root, new object[] { !focused });
             typeof(GameRoot).GetMethod("OnApplicationFocus", Any).Invoke(Root, new object[] { focused });
         }
@@ -137,6 +149,8 @@ namespace DungeonBuilder.M0.Tests
                 if (watch.Elapsed.TotalSeconds > seconds)
                     Assert.Fail("Waited too long for " + what + ". Banner: " + Root?.BannerMessage + " Dungeon: " +
                         Root?.Native?.Live.Status + " " + Root?.Native?.Live.Diagnostic + " Feedback: " + Field("feedback"));
+                // Somebody uses the PC meanwhile: Unity's window lost the focus, not the player's.
+                if (!left && controller != null && Root?.Native?.Live.Status == FineLiveDungeon.State.Paused) Focus(true);
                 yield return null;
             }
         }

@@ -156,7 +156,7 @@
     {"key":"ui.research.family_missing","text":"Needs the monster family {0}. You do not have it yet."},
     {"key":"ui.native.preview.refill_mana","text":"Refill mana (test)"},
     {"key":"ui.native.preview.mana_refilled","text":"Your mana store is full again. This button exists only in previews."},
-    {"key":"ui.native.preview.reports","text":"Known or unknown dungeon (test)"},
+    {"key":"ui.native.preview.reports","text":"Known dungeon (test)"},
     {"key":"ui.native.preview.reports_changed","text":"What adventurers say has changed. It counts for the next party. This button exists only in previews."},
     {"key":"ui.native.told.nobody","text":"What adventurers say: nobody has come back to tell of your dungeon yet."},
     {"key":"ui.native.told.title","text":"What adventurers say:"},
