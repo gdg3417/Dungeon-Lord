@@ -33,7 +33,7 @@ Every step changes the rules of play, so each one needs a new dungeon. The game 
 
 No step changes a price or an income. Balance waits, because not all parts that create or use mana exist yet, and there are no live players. A normal dungeon that runs out of mana is known. It blocks no step and no merge.
 
-- At the end of step 4 mana is measured once with the dungeons of step 11, and the numbers are recorded for the later balance check. Nothing is tuned.
+- **Changed by the owner on 2026-12-30:** balance is its own milestone, after everything is built. So mana is not measured again at the end of step 4. Only a dead end, in which a player cannot continue at all, is reported. The numbers of step 11 and the [20 visits of step 3](step-3-levels-and-visitors-design-2026-12-29.md#measured-whole-visits-2026-12-30) are the starting point.
 - A preview starts with enough mana and has a simple way to refill it. This exists only in preview builds and never in a release build.
 
 ## Research times

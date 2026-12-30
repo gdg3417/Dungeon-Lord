@@ -247,6 +247,17 @@ The owner answered the open points of the [design](../step-3-levels-and-visitors
 4. **Three differences from Workshop 5 are accepted for now:** reports do not grow old, there is no expected return time without later visitors, and a survivor also tells what only dead members saw and lets things be forgotten that nobody checked.
 5. **The design may be built.** The eight points of the check are in it. It needs no second check.
 
+### 2026-12-30 The trial of preview 3b, and balance as its own milestone
+
+The owner tried preview 3b, which holds steps 2 and 3 together. The game works as intended, and the owner understands and can see what happens. Nothing was named as unclear. Then the owner decided:
+
+1. **All values stay as they are.**
+2. **Balance is its own milestone, after everything is built.** Until then nothing is tuned and nothing more is measured for balance, and the owner is not asked balance questions in the coming steps.
+3. **Only a dead end is reported:** a state in which a player cannot continue at all.
+4. **The table of 20 visits is kept as a starting point for that milestone.** It stands in the [design of step 3](../step-3-levels-and-visitors-design-2026-12-29.md#measured-whole-visits-2026-12-30).
+
+This replaces the measurement of mana at the end of step 4 (point 1 of the [decisions of 2026-12-28](#2026-12-28-milestone-3-monsterology-and-combat-progression)), and the interim assessments of balance after Monsterology, Architecture and Core in the execution plan. The measurements that exist stay as they are.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

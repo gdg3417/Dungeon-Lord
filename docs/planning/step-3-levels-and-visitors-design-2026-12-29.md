@@ -1,6 +1,6 @@
 # Step 3: higher levels, two advanced classes and stronger visitors, the design
 
-**State on 2026-12-29: the owner approved W1 to W10 as starting values (section 9). The independent check of sections 3 and 4 is finished, and its eight points are in this text.** Section 11 shows where. No second check of the design is needed. Part 1 is being built, and part 2 may follow.
+**State on 2026-12-29: the owner approved W1 to W10 as starting values (section 9). The independent check of sections 3 and 4 is finished, and its eight points are in this text.** Section 11 shows where. No second check of the design is needed. Parts 1 to 3 are built. The owner tried preview 3b on 2026-12-30 and keeps all values.
 
 - **Belongs to:** [the plan of milestone 3](milestone-3-monsterology-plan-2026-12-28.md), pull request B (steps 2 and 3). It follows the [design of step 2](step-2-monster-classes-design-2026-12-28.md).
 - **Model:** Opus 5.6 High, recommended and used. Class of work: High-Risk, because the save format changes. If Opus 5.6 is not available, the work pauses and the owner is asked.
@@ -100,7 +100,7 @@ Twenty visits each with the built code of `aae0dbd8`. One floor with a first roo
 
 - A known dungeon gets visitors about four to six levels above its monsters, up to level 10. There all monsters fall in about four of five visits. At level 20 the visitors cannot be higher, and the dungeon holds in about half of the visits.
 - A visit to a known dungeon costs mana at levels 1 and 5 and brings mana from level 10 on. With only two Goblins the mana still ran out at level 10 and above, because they defeat too few visitors.
-- Twenty visits are few, so the numbers are rough. Nothing was tuned. The owner decides after trying preview 3b.
+- Twenty visits are few, so the numbers are rough. Nothing was tuned. **The owner keeps all values (2026-12-30).** Balance is its own milestone, after everything is built, and this table is a starting point for it.
 
 ## 3. How it works
 
