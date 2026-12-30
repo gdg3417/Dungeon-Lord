@@ -579,6 +579,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal SortedDictionary<string, (FineCell Place, FineOuterTime At)> Away =
                 new SortedDictionary<string, (FineCell Place, FineOuterTime At)>(StringComparer.Ordinal);
             internal double RestorationSpent;
+            // What adventurers tell about the dungeon. It never changes; an event replaces it.
+            internal DungeonReports Reports = DungeonReports.None;
             // For the screens only. No rule reads it, no comparison counts it, and no save holds it.
             internal Sight[] Sights = Array.Empty<Sight>();
 
@@ -601,7 +603,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Expeditions = new SortedDictionary<int, Expedition>(Expeditions.ToDictionary(p => p.Key, p => p.Value.Fork())),
                 PendingMaintenance = PendingMaintenance, Continuity = Continuity.Copy(),
                 Away = new SortedDictionary<string, (FineCell Place, FineOuterTime At)>(Away, StringComparer.Ordinal),
-                MaintenanceGeneration = MaintenanceGeneration, RestorationSpent = RestorationSpent, Sights = Sights
+                MaintenanceGeneration = MaintenanceGeneration, RestorationSpent = RestorationSpent, Reports = Reports, Sights = Sights
             };
         }
 
@@ -760,7 +762,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     runtime.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>(), stood);
             }
 
-            private FloorObservation(FineOuterTime processedAt, Expedition party, bool changedSince, ActualLevelCombatRules rules)
+            private FloorObservation(FineOuterTime processedAt, Expedition party, bool changedSince, MonsterProgressionRules rules)
             {
                 ChangedSince = changedSince;
                 admission = party.AdmissionRuntime; plan = party.Floor;
@@ -791,7 +793,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var occupant = cut.Expeditions.Values.SingleOrDefault(party =>
                     !party.RetiredAt.IsInitialized && party.Floor.Floor == floor);
                 return occupant == null ? null : new FloorObservation(cut.Clock.ProcessedThrough, occupant,
-                    !owner.openFloors.Any(open => open.Floor == floor && SameFloor(open, occupant.Floor)), owner.inputs.Progression.Combat);
+                    !owner.openFloors.Any(open => open.Floor == floor && SameFloor(open, occupant.Floor)), owner.inputs.Progression);
             }
         }
 
@@ -1017,6 +1019,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 writer.Write(maintenance.Episode); writer.Write(maintenance.Funding); writer.Write(maintenance.Condition);
             }
             WriteAway(writer, s.Away);
+            s.Reports.Write(writer);
             writer.Write(s.Expeditions.Count);
             foreach (var party in s.Expeditions.Values) WriteExpedition(writer, party);
         }));
@@ -1683,13 +1686,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] admissionRuntime = native ? RecordExactRuntime(state.Runtime) : null;
             byte[] admissionContinuity = native ? ContinuityBytes(met) : null;
             string runId = RunSimulationService.RunId(nextSequence);
-            var roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
+            var comers = RunPartyGenerator.Create(config.PhaseFiveB, runId);
+            var (levels, elite) = inputs.Progression.Visitors.Choose(runId, comers.Members.Count, Talk(state), state.Reports.Returned);
+            var roster = ActualAdmittedRoster.FromSelection(comers, levels, elite);
             var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
             admission.Validate(snapshot);
             var floors = openFloors;
             if (checked(roster.Members.Count * floors.Sum(floor => floor.Deployments.Length)) > maximumEvents)
                 throw new InvalidOperationException("fine.foreground.work_exhausted");
-            var party = roster.CreateParty(config.PhaseFiveB, runId, rules);
+            var party = roster.CreateParty(config.PhaseFiveB, runId, rules, inputs.Progression.Visitors.Elite);
             var visit = floors[0];
             var admitted = party.Members.Select(member =>
             {
@@ -2203,7 +2208,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private RunParty CurrentParty(Expedition expedition)
         {
             var party = expedition.Roster.CreateParty(inputs.Configuration.PhaseFiveB,
-                RunSimulationService.RunId(expedition.Sequence), inputs.Progression.Combat);
+                RunSimulationService.RunId(expedition.Sequence), inputs.Progression.Combat, inputs.Progression.Visitors.Elite);
             foreach (var member in party.Members)
                 member.ApplyDamage(checked(member.CurrentHealth -
                     expedition.Motion.Health(expedition.Roster.Members[member.MemberOrdinal].Id)));
@@ -2897,7 +2902,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var admitted = expedition.Roster.Members.Select((member, i) => (Member: member, Index: i))
                     .Where(item => bodies.ContainsKey(item.Member.Id))
-                    .Select(item => Bind(item.Member.Id, item.Member.ClassId, item.Member.Level, item.Index));
+                    .Select(item => Bind(item.Member.Id, item.Member.ClassId, item.Member.Level, item.Index, item.Member.Elite));
                 var defenders = visit.Defenders.Where(defender => defender.Station == station &&
                     bodies.ContainsKey(run + "/" + defender.Assignment)).Select(defender =>
                     Bind(run + "/" + defender.Assignment, expedition.ProfileOf(defender),
@@ -2910,9 +2915,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 expedition.Combat.ObserveDefender(run + "/" + defender.Assignment);
             if (expedition.Combat.NextRoundAt == null) expedition.Combat.Begin();
 
-            FineActualCombat.Binding Bind(string id, string profile, int level, long order) =>
+            FineActualCombat.Binding Bind(string id, string profile, int level, long order, bool elite = false) =>
                 new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile),
-                    inputs.Progression.Tactics(profile));
+                    inputs.Progression.Tactics(profile), elite ? inputs.Progression.Visitors.Elite : null);
         }
 
         private void ApplyCombat(State state, Expedition expedition, long due)
@@ -3120,6 +3125,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expected.Expeditions.All(p => p.Value.SameAs(actual.Expeditions[p.Key])) &&
             ContinuityBytes(expected.Continuity).SequenceEqual(ContinuityBytes(actual.Continuity)) &&
             expected.Away.SequenceEqual(actual.Away) &&
+            ReportsBytes(expected.Reports).SequenceEqual(ReportsBytes(actual.Reports)) &&
             ApparatusBytes(expected.Apparatus).SequenceEqual(ApparatusBytes(actual.Apparatus));
 
         private void ConsumeOpportunity(State state, FineForegroundClock.Cut cut)
@@ -3360,6 +3366,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (state.Runtime.structureRuntime.ManaReserve != before)
                 state.FundingRevision = checked(state.FundingRevision + 1);
             LeaveMonsters(state, expedition, cut.At);
+            TellReports(state, expedition, party.IsWiped);
             expedition.CompletedRun = new TerminalReceipt(cut.At, outcome, credit, activatedTraps.Select(trap => trap.Owner.AssignmentId),
                 expedition.TrapResults);
             expedition.RetiredAt = cut.At;

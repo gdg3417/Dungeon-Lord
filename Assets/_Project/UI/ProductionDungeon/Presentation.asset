@@ -104,6 +104,8 @@ MonoBehaviour:
   LiveAbilityPixels: 15
   LiveHelpRingPixels: 9
   LiveStrongAttack: 2
+  LiveEliteColor: {r: 1, g: 0.84, b: 0.2, a: 1}
+  LiveElitePixels: 18
   ReferenceShortSide: 720
   SelectionColor: {r: 0.96, g: 0.76, b: 0.37, a: 1}
   SmallText: 16

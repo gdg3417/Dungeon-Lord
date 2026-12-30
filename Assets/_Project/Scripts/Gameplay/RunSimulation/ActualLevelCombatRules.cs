@@ -108,7 +108,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
         }
 
-        internal ActualCombatStats Resolve(string id, int level, bool requireEnabled = false)
+        internal ActualCombatStats Resolve(string id, int level, bool requireEnabled = false, EliteBonus elite = null)
         {
             if (id == null || !profiles.TryGetValue(id, out var p) || level < 1 || level > MaximumSupportedLevel || requireEnabled && !p.Enabled)
                 throw new ArgumentException(Invalid);
@@ -118,8 +118,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             decimal dex = Attribute("DEX");
             int hp = Round(Number(p.HpAnchor, 0, 500) + Attribute("CON") * (decimal)data.HpCon, 1);
             if (hp == 0) throw new ArgumentException(Invalid);
-            return new ActualCombatStats(level, hp, attributes,
-                Round(Number(p.AttackAnchor, 0, 500) + Attribute(p.AttackAttribute) * (decimal)data.AttackWeight, 10),
+            int power = Round(Number(p.AttackAnchor, 0, 500) + Attribute(p.AttackAttribute) * (decimal)data.AttackWeight, 10);
+            if (elite != null)
+            {
+                hp = Round(hp * (100 + elite.HealthPercent) / 100m, 1);
+                power = Round(power * (100 + elite.PowerPercent) / 100m, 1);
+            }
+            return new ActualCombatStats(level, hp, attributes, power,
                 Round(Number(p.InitiativeAnchor, 0, 500) + dex * (decimal)data.InitiativeDex, 10),
                 Round(dex * (decimal)data.PhysicalDex + Attribute(p.PhysicalSecondary) * (decimal)data.PhysicalWeight +
                     Number(p.PhysicalInnate, 0, 100), 10),

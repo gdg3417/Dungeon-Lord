@@ -4,7 +4,7 @@ namespace DungeonBuilder.M0
 {
     public static class RunHeatDeltaResolver
     {
-        public static RunHeatDeltaSummary Resolve(RunSimulationConfig config, RunSurvivalSummary survivalSummary, RunLootExtractionSummary extractionSummary, int deterministicSeed)
+        public static RunHeatDeltaSummary Resolve(RunSimulationConfig config, RunSurvivalSummary survivalSummary, RunLootExtractionSummary extractionSummary, int deterministicSeed, int eliteDeathCount = 0)
         {
             var summary = new RunHeatDeltaSummary
             {
@@ -28,9 +28,8 @@ namespace DungeonBuilder.M0
             }
 
             int deathCount = Math.Max(0, survivalSummary.DeathCount);
-            // M6-B0 has no explicit elite-death source on the run outcome/survival model yet.
-            // Keep elite heat inactive until actual elite death data exists instead of inferring it from forecast/planning signals.
-            int eliteDeathCount = 0;
+            // An elite counts as a death like the others, and in addition as an elite.
+            eliteDeathCount = Math.Max(0, Math.Min(deathCount, eliteDeathCount));
             int survivorCount = Math.Max(0, survivalSummary.SurvivorCount);
             bool fullPartySurvived = survivalSummary.PartySize > 0 && survivorCount == survivalSummary.PartySize;
             double extractedTradeableValue = Math.Max(0d, extractionSummary.TotalExtractedTradeableWorldValue);

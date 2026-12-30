@@ -28,7 +28,7 @@ namespace DungeonBuilder.M0
         private readonly List<(SpriteRenderer Track, SpriteRenderer Fill)> actorHealthPool = new List<(SpriteRenderer, SpriteRenderer)>();
         private readonly List<(TextMesh Shadow, TextMesh Text)> levelPool = new List<(TextMesh, TextMesh)>();
         private readonly List<SpriteRenderer> classPool = new List<SpriteRenderer>();
-        private readonly List<SpriteRenderer> helpPool = new List<SpriteRenderer>();
+        private readonly List<SpriteRenderer> helpPool = new List<SpriteRenderer>(), starPool = new List<SpriteRenderer>();
         private long? lastSight;
 
         internal int ActiveLiveEffects { get { int count = 0; foreach (var item in liveEffects) if (item.Active) count++; return count; } }
@@ -242,7 +242,7 @@ namespace DungeonBuilder.M0
         // health only of the hurt, and no levels. The class stays, because the classes look alike when they are small.
         private void PlaceActorHealth()
         {
-            int bars = 0, levels = 0, classes = 0, helped = 0;
+            int bars = 0, levels = 0, classes = 0, helped = 0, stars = 0;
             bool near = pixelsPerUnit >= policy.LiveDetailPixels * textScale;
             if (fineView != null && pixelsPerUnit > 0)
                 foreach (var actor in fineView.Actors)
@@ -257,6 +257,7 @@ namespace DungeonBuilder.M0
                         if (bars == actorHealthPool.Count) actorHealthPool.Add((Entity("LiveHealthTrack", 8), Entity("LiveHealthFill", 9)));
                         PlaceBar(actorHealthPool[bars++], figure, health, actor.Body.Adventurer ? policy.LiveAdventurerAttackColor : policy.ValidColor);
                     }
+                    if (known.Elite && policy.Visuals != null) PlaceStar(figure, ref stars);
                     if (!actor.Body.Adventurer || figure.Marker) continue;
                     if (figure.Pictured) PlaceClass(figure, bar, ref classes);
                     if (!near) continue;
@@ -273,10 +274,23 @@ namespace DungeonBuilder.M0
                 }
             for (; bars < actorHealthPool.Count; bars++)
             { actorHealthPool[bars].Track.gameObject.SetActive(false); actorHealthPool[bars].Fill.gameObject.SetActive(false); }
+            for (; stars < starPool.Count; stars++) starPool[stars].gameObject.SetActive(false);
             for (; helped < helpPool.Count; helped++) helpPool[helped].gameObject.SetActive(false);
             for (; classes < classPool.Count; classes++) classPool[classes].gameObject.SetActive(false);
             for (; levels < levelPool.Count; levels++)
             { levelPool[levels].Shadow.gameObject.SetActive(false); levelPool[levels].Text.gameObject.SetActive(false); }
+        }
+
+        // Above the head of an elite visitor, over the health bar and the symbol of the class.
+        private void PlaceStar(Figure figure, ref int used)
+        {
+            if (used == starPool.Count) starPool.Add(Entity("LiveElite", 11));
+            var star = starPool[used++];
+            star.gameObject.SetActive(true);
+            star.sprite = policy.Visuals.EliteMark; star.color = policy.LiveEliteColor;
+            star.transform.localPosition = new Vector2(figure.Middle.x,
+                BarHeight(figure) + (policy.LiveClassPixels + policy.LiveElitePixels) * .5f * textScale / pixelsPerUnit);
+            star.transform.localScale = Vector3.one * (policy.LiveElitePixels * textScale / pixelsPerUnit);
         }
 
         // On the ground around a monster, as long as it hits harder or its shield is up.

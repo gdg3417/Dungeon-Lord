@@ -48,7 +48,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 (restored.Starter == null || Identity(restored.Template, context.Limits.Serialized) == Identity(running.Template, context.Limits.Serialized));
         }
 
-        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission, Research, FloorClosing }
+        internal enum PlayerActionKind { Starter, RoomContent, FloorLayout, FloorShell, FloorActivation, ManualAdmission, Research, FloorClosing,
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+            PreviewReports
+#endif
+        }
 
         // The dungeon in memory. One thread owns an instance; a copy shares nothing that either side changes.
         internal sealed class RunningDungeon
@@ -137,6 +141,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                             state.EnsureNativeLayout(validated(), VisitorOrigin());
                         Core.ApplyNativeResearch(research);
                         break;
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+                    case PlayerActionKind.PreviewReports:
+                        if (!Core.HasNativeLayout) state.EnsureNativeLayout(validated(), VisitorOrigin());
+                        Core.SetPreviewReports(int.Parse(System.Text.Encoding.ASCII.GetString(journal), System.Globalization.CultureInfo.InvariantCulture));
+                        break;
+#endif
                     default: throw new InvalidDataException(Invalid);
                 }
             }

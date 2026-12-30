@@ -258,6 +258,29 @@ namespace DungeonBuilder.M0
                 ClassText(profile, monster.Level) + PartsText(monster, profile) + "\n" + Text("ui.dungeon.monster.class_keeps") + "\n" + WalletText(mana);
         }
 
+        // What adventurers say, below the information about the floor.
+        private FineDetachedForeground.ToldDungeon presentedTold;
+        private void UpdateToldDungeon()
+        {
+            var told = root.NativePicture?.Told;
+            var label = document.rootVisualElement.Q<Label>("toldDungeon");
+            label.style.display = told == null || NeedsFirstRoom ? DisplayStyle.None : document.rootVisualElement.Q("floorSummary").style.display;
+            if (told == presentedTold) return;
+            presentedTold = told;
+            label.text = told == null ? string.Empty : ToldText(told);
+        }
+
+        private string ToldText(FineDetachedForeground.ToldDungeon told)
+        {
+            string text = told.Returned == 0 ? Text("ui.native.told.nobody") :
+                Text("ui.native.told.title") + " " + (told.StrongestKind == null ? Text("ui.native.told.no_monster") :
+                    Format("ui.native.told.strongest", ContentName(told.StrongestKind), told.StrongestLevel, told.StrongestCertainty)) + " " +
+                Format("ui.native.told.things", told.Traps, told.Loot);
+            if (told.MissingLevel > 0) text += "\n" + Format("ui.native.told.missing", told.MissingLevel);
+            return text + "\n" + (told.ExpectedLowest == told.ExpectedHighest ? Format("ui.native.told.expected_one", told.ExpectedLowest) :
+                Format("ui.native.told.expected", told.ExpectedLowest, told.ExpectedHighest));
+        }
+
         // A party came in or left while the panel of a monster is open.
         private bool presentedStillMet;
         private void UpdateMonsterBlocker()

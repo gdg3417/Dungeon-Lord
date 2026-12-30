@@ -61,6 +61,9 @@ namespace DungeonBuilder.M0
         // Help for a friend: the line and the name of the ability, and the ring that stays while the help lasts.
         public Color LiveHelpColor = new Color(.8f, .6f, 1);
         public float LiveAbilityPixels = 15, LiveHelpRingPixels = 9, LiveStrongAttack = 2;
+        // The star of an elite visitor, near and far.
+        public Color LiveEliteColor = new Color(1, .84f, .2f);
+        public float LiveElitePixels = 18;
         public float ReferenceShortSide = 720;
         public Color SelectionColor = new Color(.96f,.76f,.37f);
         public float SmallText = 16, DefaultText = 20, LargeText = 26;

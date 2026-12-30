@@ -620,7 +620,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 7, // The message about a slow save since step 11b, and the mana refill of previews.
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 8, // The message about a slow save since step 11b, and two buttons of previews.
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
@@ -763,7 +763,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // The same for the button that refills the mana (owner decision 2026-12-28).
             foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => !path.EndsWith("NativePreviewSettings.cs")))
                 LinesOnlyIn(File.ReadAllText(file).Replace("\r\n", "\n"), testBuilds, "RefillPreviewMana", "AddPreviewTools", "RefillMana", "ui.native.preview.",
-                    "FigureScales", "TryFigureScale", "previewScale", "CheckPictures");
+                    "FigureScales", "TryFigureScale", "previewScale", "CheckPictures", "PreviewReports", "KnownReports");
             Assert.That(LinesOnlyIn(start, testBuilds, "RefillMana"), Is.GreaterThan(0));
             Assert.That(preview.RefillMana, Is.EqualTo(1000));
             Assert.That(preview.FigureScales, Is.EqualTo(new[] { 1, 1.1f, 1.2f }));
@@ -777,7 +777,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewPictureCheck.cs", "Assets/_Project/Scripts/UI/DungeonPictureCheck.cs",
                     "Assets/_Project/Scripts/UI/DungeonFloorWorldFigures.cs", "Assets/_Project/Scripts/UI/ProductionDungeonController.cs",
-                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs", "Assets/_Project/Scripts/UI/ProductionDungeonNative.cs" },
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs", "Assets/_Project/Scripts/UI/ProductionDungeonNative.cs",
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.Reports.cs",
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
                     .SelectMany(place => Directory.GetFiles(place, "*.*", SearchOption.AllDirectories))
                     .Where(path => path.EndsWith(".cs") || path.EndsWith(".asmdef") || path.EndsWith(".rsp"))

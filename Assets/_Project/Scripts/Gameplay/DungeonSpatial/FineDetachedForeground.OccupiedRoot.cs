@@ -308,11 +308,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return result;
         }
 
-        // The condition of the monsters, and where those are that stand away from their post on an empty floor.
+        // The condition of the monsters, where those are that stand away from their post on an empty floor, and what is told of the dungeon.
         private byte[] MonstersBytes(State state) => RunCheckpointCodec.Bytes(writer =>
         {
             RunCheckpointCodec.Blob(writer, ContinuityBytes(state.Continuity));
             WriteAway(writer, state.Away);
+            state.Reports.Write(writer);
         });
 
         private static void WriteAway(BinaryWriter writer, SortedDictionary<string, (FineCell Place, FineOuterTime At)> away)
@@ -501,9 +502,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(party.RetreatProgress.HasValue); writer.Write((int)(party.RetreatProgress ?? 0));
             writer.Write(party.AdventurerSpill); writer.Write(party.MonsterSpill);
 
-            // Admission capture. The snapshot, roster and depth objective regenerate from it.
+            // Admission capture. The snapshot and the depth objective regenerate from it.
             writer.Write(live);
+            // Who the members are follows from the number of the visit. Their levels came from reports that have changed since.
             writer.Write(party.Roster != null);
+            if (party.Roster != null)
+                foreach (var member in party.Roster.Members) { writer.Write(member.Level); writer.Write(member.Elite); }
             // The admission runtime is the expedition record's basis reference.
             if (live)
             {
@@ -530,7 +534,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (var item in bindings)
                 {
                     writer.Write(item.Binding.Id); writer.Write(item.Binding.Profile); writer.Write(item.Binding.Level);
-                    writer.Write(item.Binding.Order); writer.Write(item.Defender);
+                    writer.Write(item.Binding.Order); writer.Write(item.Defender); writer.Write(item.Binding.Elite != null);
                 }
             }
             writer.Write(party.Withdrawal != null);
@@ -624,6 +628,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new InvalidDataException(RootInvalid);
             var header = new RootHeader { OpeningSequence = root.OpeningSequence, OpportunityPredecessor = root.OpportunityPredecessor };
             SortedDictionary<string, (FineCell Place, FineOuterTime At)> away;
+            DungeonReports reports;
             using (var reader = new BinaryReader(new MemoryStream(root.Continuity, false), RootEncoding, false))
             {
                 header.Continuity = ReadContinuity(RunCheckpointCodec.Blob(reader), limits, value =>
@@ -637,6 +642,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         record.LatestVisit?.Visit >= Math.Max(1, root.Runtime.runHistory.NextRunSequence)))
                     throw new InvalidDataException(RootInvalid);
                 away = ReadAway(reader, limits.MaximumCollectionRecords, header.Continuity, root.Processed);
+                reports = DungeonReports.Read(reader, context.RecoveryInputs.Progression, root.Runtime.spatialFloors.Select(floor => floor.FloorInstanceId).ToArray(),
+                    visit => visit > 0 && visit < root.Runtime.runHistory.NextRunSequence);
                 RunCheckpointCodec.End(reader);
             }
 
@@ -658,7 +665,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Clock = FineForegroundClock.RestoreConfirmed(root.Accepted, root.Processed), Apparatus = apparatus,
                 // A second exact decode, not a shared object: the restored runtime must equal the captured one bit for bit.
                 Runtime = FineRootRecords.ReadFull(FineRootRecords.Full(root.Runtime, bounds), bounds),
-                Continuity = header.Continuity.Copy(), Away = away,
+                Continuity = header.Continuity.Copy(), Away = away, Reports = reports,
                 TickOrdinal = root.Tick, FundingRevision = root.Funding, OpportunityOrdinal = root.OpportunityOrdinal,
                 TerminalCount = root.Terminal, NextOpportunity = root.Next, LastOpportunity = root.Last,
                 PendingMaintenance = root.PendingMaintenance, MaintenanceGeneration = root.MaintenanceGeneration,
@@ -687,6 +694,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 state.Expeditions.Add(party.Sequence, party);
             }
             foreach (var party in state.Expeditions.Values) result.FindIdleTraps(state, party);
+            // As long as nobody knows of a lost party, it is over and every later one is still inside.
+            if (reports.LostVisit != 0 && (LaterEnded(state, reports.LostVisit) ||
+                    state.Expeditions.TryGetValue(reports.LostVisit, out var lost) && !lost.RetiredAt.IsInitialized))
+                throw new InvalidDataException(RootInvalid);
             result.CheckAway(state);
             result.confirmed = state;
             result.nativeScheduleSeeded = root.Seeded;
@@ -746,7 +757,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var config = inputs.Configuration;
             party.DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId);
             bool live = RunCheckpointCodec.Flag(reader), hasRoster = RunCheckpointCodec.Flag(reader);
-            if (hasRoster) party.Roster = ActualAdmittedRoster.FromSelection(RunPartyGenerator.Create(config.PhaseFiveB, runId), null, null);
+            if (hasRoster)
+            {
+                var comers = RunPartyGenerator.Create(config.PhaseFiveB, runId);
+                var levels = new int[comers.Members.Count];
+                var elite = new bool[levels.Length];
+                for (int i = 0; i < levels.Length; i++) { levels[i] = reader.ReadInt32(); elite[i] = RunCheckpointCodec.Flag(reader); }
+                if (!inputs.Progression.Visitors.MayBeTogether(levels) || elite.Count(value => value) > 1) throw new InvalidDataException(RootInvalid);
+                party.Roster = ActualAdmittedRoster.FromSelection(comers, levels, elite);
+            }
             if (live != (admission != null)) throw new InvalidDataException(RootInvalid);
             if (live)
             {
@@ -798,9 +817,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     string id = reader.ReadString(), profile = reader.ReadString();
                     int level = reader.ReadInt32();
                     long order = reader.ReadInt64();
-                    bool defender = RunCheckpointCodec.Flag(reader);
+                    bool defender = RunCheckpointCodec.Flag(reader), elite = RunCheckpointCodec.Flag(reader);
                     bindings[i] = new FineActualCombat.Binding(id, profile, level, ActorHeight(profile), order, AttackProfile(profile),
-                        inputs.Progression.Tactics(profile));
+                        inputs.Progression.Tactics(profile), elite ? inputs.Progression.Visitors.Elite : null);
+                    if (!defender && !(party.Roster?.Members.Any(member => member.Id == id && member.ClassId == profile && member.Level == level &&
+                            member.Elite == elite) == true)) throw new InvalidDataException(RootInvalid);
                     if (defender && visit.Defenders.SingleOrDefault(item => runId + "/" + item.Assignment == id) is var monster &&
                         (monster == null || party.ProfileOf(monster) != profile)) throw new InvalidDataException(RootInvalid);
                     // Only the participant side is consumed for a body no longer present.
@@ -1053,7 +1074,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(party.Roster != null);
             if (party.Roster != null)
                 foreach (var member in party.Roster.Members)
-                { writer.Write(member.Id); writer.Write(member.ClassId); writer.Write(member.Level); }
+                { writer.Write(member.Id); writer.Write(member.ClassId); writer.Write(member.Level); writer.Write(member.Elite); }
             WritePlan(writer, party.Floors);
             writer.Write(party.Admitted != null);
             if (party.Admitted != null) RunCheckpointCodec.Blob(writer, ContinuityBytes(party.Admitted));
@@ -1087,7 +1108,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (var item in party.Combat.RootBindings)
                 {
                     var binding = item.Binding;
-                    writer.Write(binding.Id); writer.Write(binding.Profile); writer.Write(binding.Level); writer.Write(binding.Height);
+                    writer.Write(binding.Id); writer.Write(binding.Profile); writer.Write(binding.Level); writer.Write(binding.Elite != null); writer.Write(binding.Height);
                     writer.Write(binding.Order); writer.Write((int)binding.Attack.Delivery); writer.Write(binding.Attack.ReachQuarterFeet);
                     writer.Write(binding.Attack.SourceHeightQuarterFeet); writer.Write(binding.Attack.TargetHeightQuarterFeet);
                     writer.Write(item.Defender);

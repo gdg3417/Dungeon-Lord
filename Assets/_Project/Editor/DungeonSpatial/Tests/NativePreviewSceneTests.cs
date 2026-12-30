@@ -1524,6 +1524,57 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Goblin().ActiveProfile, Is.EqualTo(rogue)); Assert.That(Picture(), Is.EqualTo(rogue));
         }
 
+        // The panel of the floor says what adventurers tell. In a preview a button makes the dungeon known or unknown. An elite has a star.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator WhatAdventurersSayIsShownAndAnEliteHasAStar()
+        {
+            startingMana = 400;
+            yield return Boot(1);
+            Assert.That(Ui.Q("toldDungeon").style.display == DisplayStyle.None, Is.True, "There is nothing to tell yet.");
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 9, 9);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 3, 3);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 15, 15);
+            yield return SaveDraft();
+            string Told() => Ui.Q<Label>("toldDungeon").text;
+            string few = Message("ui.native.told.nobody") + "\n" + Message("ui.native.told.expected", 1, 3);
+            yield return Until(() => Told() == few, "what is told of a new dungeon");
+            Assert.That(Ui.Q("toldDungeon").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            yield return Vacant();
+            Click("previewReports");
+            yield return Settled("the reports");
+            Assert.That(Shown(), Does.Contain(Message("ui.native.preview.reports_changed")));
+            string known = Message("ui.native.told.title") + " " + Message("ui.native.told.strongest", Name(MvpDungeonPlacementIds.GoblinOptionId), 1, 100) + " ";
+            yield return Until(() => Told().StartsWith(known, StringComparison.Ordinal), "what is told of a known dungeon");
+            Assert.That(Told(), Does.Contain("Traps: 1.").And.Contain(Message("ui.native.told.expected", 1, 4)).And.Not.Contain("ui.").And.Not.Contain("missing"));
+
+            yield return Until(() => Root.NativePicture.OccupiedFloors?.Count > 0, "a party", 240);
+            yield return null; yield return null;
+            var view = Root.Native.Live.Latest.OccupiedFloors.Values.Single();
+            var figures = (Dictionary<string, FineDetachedForeground.Figure>)view.Figures;
+            string first = view.Actors.First(actor => actor.Body.Adventurer).Body.Id;
+            controller.World.PresentFineForeground(view);
+            void Draw() => typeof(DungeonFloorWorldView).GetMethod("PlaceActorHealth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(controller.World, null);
+            SpriteRenderer[] Stars() => controller.World.GetComponentsInChildren<SpriteRenderer>().Where(item => item.name == "LiveElite").ToArray();
+            var was = figures[first];
+            figures[first] = new FineDetachedForeground.Figure(was.Kind, was.Level, was.MaximumHealth); Draw();
+            int others = Stars().Length;
+            figures[first] = new FineDetachedForeground.Figure(was.Kind, was.Level, was.MaximumHealth, elite: true); Draw();
+            Assert.That(Stars(), Has.Length.EqualTo(others + 1));
+            var policy = (DungeonPresentationPolicy)Field("presentationPolicy");
+            Assert.That(Stars().All(star => star.sprite == policy.Visuals.EliteMark && star.color == policy.LiveEliteColor), Is.True);
+            figures[first] = was;
+
+            // It is saved. The same button makes the dungeon unknown again.
+            yield return Boot(1);
+            yield return Until(() => Told().StartsWith(Message("ui.native.told.title"), StringComparison.Ordinal), "the reports of the save");
+            yield return Vacant();
+            Click("previewReports");
+            yield return Settled("no reports");
+            yield return Until(() => Told() == few, "an unknown dungeon");
+        }
+
         // The Shaman helps during a visit: its name is shown, and a ring lies around the friend while the help lasts. Afterwards the
         // panel tells what each monster did.
         [UnityTest, Timeout(840000)]

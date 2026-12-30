@@ -54,10 +54,12 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal readonly long Order;
             internal readonly FineAttackProfile Attack;
             internal readonly MonsterTactics Tactics; // Follows from the profile, so a save does not hold it.
+            internal readonly EliteBonus Elite; // A save holds only whether there is one.
 
-            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack, MonsterTactics tactics = null)
+            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack, MonsterTactics tactics = null,
+                EliteBonus elite = null)
             {
-                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack; Tactics = tactics;
+                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack; Tactics = tactics; Elite = elite;
             }
         }
 
@@ -163,9 +165,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (string.IsNullOrEmpty(spec.Id) || !roster.TryGetValue(spec.Id, out var actor) ||
                     spec.Order < 0 || spec.Height <= 0 || spec.Attack.ReachQuarterFeet <= 0 ||
                     spec.Attack.SourceHeightQuarterFeet > spec.Height ||
-                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer || actor.Adventurer && spec.Tactics != null)
+                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer || actor.Adventurer && spec.Tactics != null || !actor.Adventurer && spec.Elite != null)
                     throw new ArgumentException("fine.combat.invalid_binding");
-                var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true);
+                var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true, elite: spec.Elite);
                 // The common order stands at every kind of the older rules and is the same for all.
                 var targets = actor.Adventurer ? null : spec.Tactics?.TargetClassOrder ?? config.Monsters[0].TargetClassOrder;
                 if (motion.Health(spec.Id) > stats.MaxHealth)

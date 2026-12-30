@@ -150,6 +150,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             long largest = map + (long)items * met + (long)ActiveOnOneFloor * (lasting + 3 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
                 2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
+            // The level of each member and whether it is elite, and that again for everybody in the fight.
+            largest += 5 * members + members + ActiveOnOneFloor;
+
+            // What adventurers tell: every thing that the two largest floors can hold, with the longest names.
+            var talk = progression.Visitors.Values;
+            Assert.That(talk.MaximumThings, Is.GreaterThanOrEqualTo(FineLargestVisit.Production.Things.Sum()), Changed);
+            long told = RunCheckpointCodec.Bytes(new DungeonReports(Enumerable.Range(0, talk.MaximumThings).Select(i => (new DungeonThing(
+                room + ".content.monster." + i.ToString("0000", System.Globalization.CultureInfo.InvariantCulture), floor, longest, FinalLevel), talk.CertaintyPerMille.Length)),
+                talk.MaximumReports, FinalLevel, int.MaxValue, FinalLevel).Write).Length;
+
             // The largest result of one visit, calculated with the real classes. Both roots hold one complete result beside the ten of the
             // history, and the save document holds all eleven.
             var visit = FineLargestVisit.Production;
@@ -161,7 +171,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 [FineRecordKind.RuntimeFloor] = RuntimeFloorBytes,
                 [FineRecordKind.PrimaryHistory] = visit.Json + 64, // The frame of the record.
                 [FineRecordKind.History] = visit.Codec,
-                [FineRecordKind.Continuity] = 64 + memory + (long)items * (monster + away),
+                [FineRecordKind.Continuity] = 64 + memory + (long)items * (monster + away) + told,
                 [FineRecordKind.Apparatus] = 64 + (long)items * trap,
                 [FineRecordKind.Expedition] = largest
             };
@@ -170,7 +180,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             TestContext.WriteLine($"ENTRY storedInPrimary={stored} monster={monster} met={met} memory={memory} trap={trap} placement={placement} assignment={assignment} codec={codec}");
             var over = worst.Where(p => p.Value * 2 > FineRecordKind.MaximumBytes(p.Key, limits)).Select(p => p.Key).ToArray();
             Assert.That(over, Is.Empty, "At most half of each limit. " + Changed);
-            TestContext.WriteLine($"EXPEDITION sets={sets} area={area} map={map} sighting={sighting} address={address} away={away} walking={walking} largest={largest}");
+            TestContext.WriteLine($"EXPEDITION sets={sets} area={area} map={map} sighting={sighting} address={address} away={away} told={told} walking={walking} largest={largest}");
 
             // The save document: the measured one, all visit results at their largest, and as many more things as the record cap leaves
             // beside the rooms of such a visit. A thing is placed, or it is stored. The things of the measured document grow too: each counts

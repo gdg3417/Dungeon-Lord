@@ -88,12 +88,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         // ---- Dungeons of the format before ----
 
-        const string OldDungeons = "Assets/_Project/Tests/EditMode/native-save-format-3.zip";
+        const string OldDungeons = "Assets/_Project/Tests/EditMode/native-save-format-";
 
-        // Real dungeons of the game before the classes: one with a party inside, and one without its first room.
-        static Dictionary<string, byte[]> OldDungeon(string name)
+        // Real dungeons of the game before the classes (3), one with a party inside and one without its first room, and one of the game before
+        // the reports (4).
+        static Dictionary<string, byte[]> OldDungeon(string name, int format)
         {
-            using var zip = ZipFile.OpenRead(OldDungeons);
+            using var zip = ZipFile.OpenRead(OldDungeons + format + ".zip");
             return zip.Entries.Where(entry => entry.FullName.StartsWith(name + "/", StringComparison.Ordinal) && entry.Name.Length != 0).ToDictionary(
                 entry => entry.FullName.Substring(name.Length + 1), entry =>
                 {
@@ -101,13 +102,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 });
         }
 
-        [Test, Timeout(600000)]
-        public void H1FineADungeonOfTheFormatBeforeIsKeptAndANewOneStarts([Values("played", "without-a-room")] string name)
+        [TestCase("played", 3)] [TestCase("without-a-room", 3)] [TestCase("played", 4)] [Timeout(600000)]
+        public void H1FineADungeonOfTheFormatBeforeIsKeptAndANewOneStarts(string name, int format)
         {
             var bench = OccupiedRootBench.Build(single: true);
             Release(bench.Path);
             string path = bench.Path, directory = Path.GetDirectoryName(path), receipt = path + ".fine-input.receipt";
-            var old = OldDungeon(name);
+            var old = OldDungeon(name, format);
             Assert.That(old.ContainsKey("save.json"), Is.True); Assert.That(old.Keys.Any(key => key.Contains(".fine-records/")), Is.EqualTo(name == "played"));
             RestoreDirectory(directory, old);
             var setup = PreviewSetup(bench, new LiveClock(1));

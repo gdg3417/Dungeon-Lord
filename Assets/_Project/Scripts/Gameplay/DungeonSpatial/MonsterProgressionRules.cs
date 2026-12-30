@@ -17,6 +17,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private readonly System.Collections.Generic.Dictionary<string, ClassRow> classes;
         internal int MaximumLevel => policy.MaximumLevel;
         internal ActualLevelCombatRules Combat => combat;
+        internal VisitorRules Visitors { get; }
 
         [Serializable] private sealed class Policy
         {
@@ -29,6 +30,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public string[] SharedFocusKinds;
             public AchievementRow[] Achievements;
             public AbilityRow[] Abilities;
+            public VisitorRules.Policy Visitors;
         }
 
         [Serializable] private sealed class ClassRow
@@ -59,7 +61,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var limits = new SpatialSerializedInputLimits(MaximumBytes, 256, 128, 4096, 8);
             var issues = new SpatialIssueCollector(8);
             if (!ContractJson.TryParse(exactPolicy, limits, issues, out var node, true) ||
-                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "ReturnFeeNumerator", "ReturnFeeDenominator", "Classes", "SharedFocusKinds", "Achievements", "Abilities" }, issues))
+                !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "ReturnFeeNumerator", "ReturnFeeDenominator", "Classes", "SharedFocusKinds", "Achievements", "Abilities", "Visitors" }, issues))
                 throw new ArgumentException(Invalid);
             if (!ContractJson.Int(node.Fields[0].Value, out _) || !ContractJson.Int(node.Fields[1].Value, out _) ||
                 node.Fields[2].Value.Kind != ContractJsonKind.Array || node.Fields[2].Value.Items.Any(item => !ContractJson.Int(item, out _)) ||
@@ -76,10 +78,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 node.Fields[12].Value.Kind != ContractJsonKind.Array || node.Fields[12].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Use", "LastingRounds", "WaitingRounds", "PowerPercent", "ProtectionPercent", "HealthPercent", "ManaPercent" }, issues) ||
                     row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
-                    row.Fields.Skip(3).Any(field => !ContractJson.Int(field.Value, out _))))
+                    row.Fields.Skip(3).Any(field => !ContractJson.Int(field.Value, out _))) ||
+                !ContractJson.ValidateShape(node.Fields[13].Value, VisitorRules.Fields, issues) ||
+                node.Fields[13].Value.Fields.Any(field => field.Key == "RuleSourceId" ? !ContractJson.String(field.Value, out _) :
+                    field.Key == "CertaintyPerMille" || field.Key == "SpreadPerBand" ? field.Value.Kind != ContractJsonKind.Array ||
+                        field.Value.Items.Any(item => !ContractJson.Int(item, out _)) : !ContractJson.Int(field.Value, out _)))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 5 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 6 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
@@ -88,6 +94,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ValidFraction(policy.ReturnFeeNumerator, policy.ReturnFeeDenominator) || policy.ReturnFeeNumerator == 0)
                 throw new ArgumentException(Invalid);
             this.combat = combat;
+            Visitors = new VisitorRules(policy.Visitors, MaximumLevel);
             // A class belongs to a kind that can be bought, and says whom it attacks first. Each adventurer class stands there once.
             var adventurers = combat.AdventurerIds.OrderBy(id => id, StringComparer.Ordinal).ToArray();
             if (policy.Classes.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Classes.Length)
@@ -121,6 +128,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool IsClass(string profile) => profile != null && classes.ContainsKey(profile);
 
         internal string KindOf(string profile) => classes.TryGetValue(profile, out var row) ? row.Kind : profile;
+
+        internal bool IsAdvanced(string profile) => IsClass(profile) && Through(profile) != null;
 
         /// <summary>The class that a monster takes on the way to this one, or null.</summary>
         internal string Through(string profile) => classes[profile].Through.Length == 0 ? null : classes[profile].Through;

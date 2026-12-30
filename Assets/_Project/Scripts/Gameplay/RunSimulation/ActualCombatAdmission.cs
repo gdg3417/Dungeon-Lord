@@ -47,7 +47,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     member.ClassId, member.BehaviorProfileId, levels?[i] ?? member.Level, elite?[i] ?? member.IsElite)));
         }
 
-        internal RunParty CreateParty(PhaseFiveBConfig config, string runId, ActualLevelCombatRules rules)
+        internal RunParty CreateParty(PhaseFiveBConfig config, string runId, ActualLevelCombatRules rules, EliteBonus bonus = null)
         {
             if (!PhaseFiveBConfigValidation.IsValid(config) || RuleSourceId != config.PartyRuleSourceId ||
                 Members.Count < config.MinPartySize || Members.Count > config.MaxPartySize)
@@ -64,7 +64,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (admitted.Id != CombatC0Kernel.MemberId(runId, i) || profile == null || behaviors[i] == null)
                     throw new InvalidDataException("run.checkpoint.invalid_inputs");
                 members[i] = new RunPartyMember(i, profile, behaviors[i], admitted.Level, admitted.Elite,
-                    rules.Resolve(admitted.ClassId, admitted.Level, requireEnabled: true));
+                    rules.Resolve(admitted.ClassId, admitted.Level, requireEnabled: true, elite: admitted.Elite ? bonus : null));
             }
             return new RunParty(runId, RuleSourceId, Seed, members, behaviors, intelligence);
         }

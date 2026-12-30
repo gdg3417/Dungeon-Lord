@@ -74,6 +74,7 @@ MonoBehaviour:
   ArrowMark: {fileID: 21300000, guid: 3b7b99bab0a3c3b4da6d83390510ae08, type: 3}
   TargetMark: {fileID: 21300000, guid: 8105303f19c2cf4409c753a899d6e6d3, type: 3}
   HelpMark: {fileID: 21300000, guid: aa1cb81c4ea44ff08b3feb64b13e2d15, type: 3}
+  EliteMark: {fileID: 21300000, guid: 7aea4ab4775e49f3a13fc330a4eee8ab, type: 3}
   Outline: {fileID: 4800000, guid: f3acb71bb7a401942b62d53f4d9db13f, type: 3}
   Plain: {fileID: 2100000, guid: 9dfc825aed78fcd4ba02077103263b40, type: 2}
   Contents:

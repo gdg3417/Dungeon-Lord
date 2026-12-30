@@ -9,6 +9,7 @@
     "research.project.zombie_bulwark", "research.project.zombie_ravager" ],
   "RefillMana": 1000,
   "FigureScales": [ 1.0, 1.1, 1.2 ],
+  "KnownReports": 50,
   "SpeedCheck": {
     "SaveFileName": "preview_speed_check.json",
     "ReportFileName": "preview_speed_check.report.json",

@@ -30,7 +30,16 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("\"FormatVersion\":5", "\"FormatVersion\":4")]
+        [TestCase("\"FormatVersion\":6", "\"FormatVersion\":5")]
+        // Visitors: beyond the levels of the game, chances that are not a whole, a certainty that falls, and spans that do not reach every level.
+        [TestCase("\"MaximumLevel\":20,\"RarityPercent\"", "\"MaximumLevel\":21,\"RarityPercent\"")]
+        [TestCase("\"DeepestWeight\":30", "\"DeepestWeight\":31")]
+        [TestCase("\"RewardWeight\":40", "\"RewardWeight\":39")]
+        [TestCase("[750,875,1000]", "[750,700,1000]")]
+        [TestCase("\"SpreadPerBand\":[2,3,4,4]", "\"SpreadPerBand\":[2,3,4]")]
+        [TestCase("\"EliteFamousPerMille\":100", "\"EliteFamousPerMille\":9")]
+        [TestCase("\"ReachReports\":10", "\"ReachReports\":0")]
+        [TestCase("\"ExpectedPercent\":60", "\"ExpectedPercent\":\"60\"")]
         // A class for nothing, and a return fee of nothing or more than the class.
         [TestCase("\"Mana\":12", "\"Mana\":0")]
         [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":0")]

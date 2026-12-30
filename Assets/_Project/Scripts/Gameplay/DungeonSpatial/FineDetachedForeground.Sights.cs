@@ -28,8 +28,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // The class of an adventurer or the option of a monster.
             internal readonly string Kind;
             internal readonly int Level, MaximumHealth;
+            internal readonly bool Elite;
 
-            internal Figure(string kind, int level, int maximumHealth) { Kind = kind; Level = level; MaximumHealth = maximumHealth; }
+            internal Figure(string kind, int level, int maximumHealth, bool elite = false)
+            { Kind = kind; Level = level; MaximumHealth = maximumHealth; Elite = elite; }
         }
 
         internal bool RecordsSights { get; set; } = true;
@@ -50,13 +52,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (defeated) party.Fallen = party.Fallen.Append(target).ToArray();
         }
 
-        private static Dictionary<string, Figure> Figures(Expedition party, ActualLevelCombatRules rules)
+        private static Dictionary<string, Figure> Figures(Expedition party, MonsterProgressionRules progression)
         {
             string run = RunSimulationService.RunId(party.Sequence) + "/";
+            var rules = progression.Combat;
             var figures = new Dictionary<string, Figure>(StringComparer.Ordinal);
             foreach (var member in party.Roster.Members)
                 figures.Add(member.Id, new Figure(member.ClassId, member.Level,
-                    rules.Resolve(member.ClassId, member.Level, requireEnabled: false).MaxHealth));
+                    rules.Resolve(member.ClassId, member.Level, requireEnabled: false,
+                        elite: member.Elite ? progression.Visitors.Elite : null).MaxHealth, member.Elite));
             foreach (var defender in party.Floor.Defenders)
                 if (party.Admitted.Find(defender.Assignment) is { } monster)
                     figures[run + defender.Assignment] = new Figure(monster.ProfileOf(defender.Option), monster.Level,

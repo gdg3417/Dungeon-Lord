@@ -152,7 +152,7 @@ The version number goes from 4 to 5. Everything else stays.
 - **Not in the copy that a party keeps:** the reports. A party does not need them after it has been chosen.
 - **Nothing extra** for levels, the two classes, the payments and the shield. Step 2 already has a place for all of them.
 - **An older dungeon** is recognised, kept, and a new one is offered. That exists since step 2.
-- **Size.** At most 154 things, about 150 bytes each, so about 23,000 bytes more in the record of the dungeon. That record is at 48 percent of its limit now and would pass the half that my rule allows. If the reports also stand in the save document, its limits for bytes and values pass the half too: the check estimates 50.7 and 50.8 percent. **These limits rise together.** The whole save is at 90 percent of its limit, with about 690,000 bytes free. All this is calculated by hand. The test that counts with the real writers decides, and I report the result before the preview.
+- **Size.** At most 154 things, about 150 bytes each, so about 23,000 bytes more in the record of the dungeon. That record would pass the half that my rule allows, so **its limit rises** from 327,680 to 360,448 bytes. **As built, the reports stand only in this record, not in the save document.** The document therefore does not grow, and its limits stay as they are. The whole save is at about 90 percent of its limit. The test `FineRootLimitDerivationTests` counts all this with the real writers.
 
 ## 5. Kept simple on purpose
 

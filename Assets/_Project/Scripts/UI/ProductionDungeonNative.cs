@@ -107,6 +107,7 @@ namespace DungeonBuilder.M0
             KeepBuildingDraft();
             UpdateNativeFloors();
             UpdateMonsterBlocker();
+            UpdateToldDungeon();
             if (presentedSlowSave != SavesSlowly) { presentedSlowSave = SavesSlowly; Present(); }
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
             var away = root.NativePicture?.Away;
@@ -231,6 +232,12 @@ namespace DungeonBuilder.M0
                 if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
             };
             tools.Add(refill);
+            var known = new Button { name = "previewReports", text = Text("ui.native.preview.reports") };
+            known.clicked += () =>
+            {
+                if (CanActNative && !NeedsFirstRoom) Begin(root.ChangePreviewReports(), "ui.native.preview.reports_changed", known.name, known.name);
+            };
+            tools.Add(known);
             var size = new Button { name = "previewFigureSize" };
             void ShowSize() => size.text = Format("ui.native.preview.figure_size", Mathf.RoundToInt(world.FigureScale * 100));
             size.clicked += () =>
