@@ -158,6 +158,8 @@
 .placement-context, .placement-actions, .placement-options, .session-actions, #inspectionActions { flex-shrink: 0; }
 .placement-actions > Button { flex-grow: 1; }
 #constructionOptions .row { flex-wrap: nowrap; flex-shrink: 0; }
+/* Both steps go to the next line together. Alone, the second one would lie on the list below. */
+#monsterRecruitmentSteps { flex-wrap: nowrap; flex-shrink: 0; }
 #constructionSummary { -unity-font-style: bold; color: rgb(236,221,187); }
 .affordability { color: rgb(251,179,128); }
 #status { flex-shrink: 0; color: rgb(191,214,219); padding: 4px; }

@@ -71,7 +71,7 @@ namespace DungeonBuilder.M0.Tests
                 // A button may be higher than its list. Its middle and its sides have to be there.
                 if (bounds.xMin < safe.xMin - 1 || bounds.xMax > safe.xMax + 1 || !safe.Contains(bounds.center)) problems.Add("outside " + name);
                 var picked = button.panel.Pick(bounds.center);
-                if (picked != button && !button.Contains(picked)) problems.Add("covered by " + picked?.name + " " + name);
+                if (picked != button && !button.Contains(picked)) problems.Add("covered by " + (picked == null ? "nothing, it is cut off" : picked.GetType().Name + " " + picked.name + " " + picked.worldBound) + " " + name);
             }
             foreach (var label in Part().Query<Label>().ToList().Where(item => Displayed(item) && !string.IsNullOrEmpty(item.text)))
             {
