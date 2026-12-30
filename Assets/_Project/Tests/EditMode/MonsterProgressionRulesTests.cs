@@ -81,9 +81,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("\"PowerPercent\":25", "\"PowerPercent\":0")]
         [TestCase("\"ManaPercent\":25", "\"ManaPercent\":-1")]
         [TestCase("\"Counts\":\"damaging_hits\"", "\"Counts\":\"wishes\"")]
-        // A class that needs a room of its own, no number where a room stands, and a boss that looks more dangerous than there are levels.
-        [TestCase("\"OnlyRoom\":\"\"", "\"OnlyRoom\":\"spatial.room.large_chamber\"")]
-        [TestCase("\"OnlyRoom\":\"\"", "\"OnlyRoom\":1")]
+        // A class that is a boss, a number where yes or no stands, and a boss that looks more dangerous than there are levels.
+        [TestCase("\"Boss\":false", "\"Boss\":true")]
+        [TestCase("\"Boss\":false", "\"Boss\":0")]
         [TestCase("\"BossLevels\":4", "\"BossLevels\":21")]
         // An order that needs nobody, one of a monster without a group, one that makes weaker, fear that makes stronger, and fear of everything.
         [TestCase("\"LeastTargets\":1", "\"LeastTargets\":0")]
@@ -233,21 +233,20 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.Tactics("combat.profile.monster.goblin_shaman").FocusGroup, Is.EqualTo(MvpDungeonPlacementIds.GoblinOptionId));
         }
 
-        // Only the two bosses need a Large Chamber. They look 4 levels more dangerous, every other stronger form and class 2 (X6).
+        // There are two bosses. They look 4 levels more dangerous, every other stronger form and class 2 (X6).
         [Test]
-        public void OnlyTheTwoBossesNeedALargeChamber()
+        public void TheTwoBossesLookTheMostDangerous()
         {
             var rules = MonsterProgressionRules.Load();
-            const string monster = "combat.profile.monster.", chamber = "spatial.room.large_chamber";
-            CollectionAssert.AreEquivalent(new[] { monster + "hobgoblin_warlord", monster + "wight_lord" }, rules.Combat.EnabledMonsterIds.Where(id => rules.OnlyRoom(id) != null));
+            const string monster = "combat.profile.monster.";
+            CollectionAssert.AreEquivalent(new[] { monster + "hobgoblin_warlord", monster + "wight_lord" }, rules.Combat.EnabledMonsterIds.Where(rules.IsBoss));
             foreach (string id in rules.Combat.EnabledMonsterIds)
             {
-                bool boss = rules.OnlyRoom(id) != null;
-                if (boss) Assert.That(rules.OnlyRoom(id), Is.EqualTo(chamber));
+                bool boss = rules.IsBoss(id);
                 Assert.That(rules.DangerLevels(id), Is.EqualTo(boss ? 4 : rules.IsClass(id) && rules.IsAdvanced(id) ? 2 : 0), id);
                 Assert.That(rules.Tactics(id).SharesFights, Is.EqualTo(id.Contains("hobgoblin")), id);
             }
-            Assert.That(rules.OnlyRoom(null), Is.Null);
+            Assert.That(rules.IsBoss(null), Is.False);
             var order = rules.Tactics(monster + "hobgoblin_warlord").Ability; var dread = rules.Tactics(monster + "wight_lord").Ability;
             Assert.That((order.Id, order.Use, order.PowerPercent, order.LastingRounds, order.WaitingRounds, order.LeastTargets, order.ManaPercent),
                 Is.EqualTo(("ability.rallying_order", AbilityUse.HelpGroup, 25, 2, 3, 1, 25)));

@@ -233,7 +233,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (value?.Records == null || value.Records.Length > maximumRecords || value.Records.Length != owned.Count ||
                     value.Records.Any(r => r == null) || !value.Records.Select(r => r.AssignmentId).SequenceEqual(owned.Keys.OrderBy(id => id, StringComparer.Ordinal))) return false;
                 if (rules == null || value.HasInvestment && rules.Progression == null ||
-                    value.HasProfiles && !(rules.Progression.ValidAchievements(value.Achievements) && BossesFit(value, spatial, rules.Progression))) return false;
+                    value.HasProfiles && !rules.Progression.ValidAchievements(value.Achievements)) return false;
                 return value.Records.All(r => owned.TryGetValue(r.AssignmentId, out var option) &&
                     (value.HasInvestment ? r.Investment?.Valid(r.Level) == true : r.Investment == null && r.Level == rules.InitialLevel) &&
                     ProfilesValid(value, r, option, rules) &&
@@ -251,23 +251,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!value.HasProfiles) return paid.Count == 0 && record.ActiveProfile == null && record.LatestVisit == null;
             return rules.Progression.ValidPayments(kind, paid, record.ActiveProfile);
         }
-
-        /// <summary>Why this monster may not be a boss where it is, or null. Whoever is no boss may be everywhere.</summary>
-        internal static string BossRefusal(DetachedCanonicalSpatialSaveState spatial, string assignment, string profile, MonsterProgressionRules rules)
-        {
-            string only = rules.OnlyRoom(profile);
-            if (only == null) return null;
-            foreach (var floor in spatial.Floors)
-                if (floor.RoomContents.Assignments.SingleOrDefault(item => item.AssignmentId == assignment) is { } standing)
-                    return floor.Layout.Rooms.Any(room => room.RoomInstanceId == standing.RoomInstanceId && room.RoomDefinitionId == only)
-                        ? null : MonsterProgressionRules.BossRoom;
-            return MonsterProgressionRules.BossStorage;
-        }
-
-        // Only a boss that stands in a room needs the room that suits it. One in storage is always right: when its Large Chamber is
-        // removed, it lies there, and the save stays valid.
-        internal static bool BossesFit(MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial, MonsterProgressionRules rules) =>
-            value.Records.All(record => BossRefusal(spatial, record.AssignmentId, record.ActiveProfile, rules) != MonsterProgressionRules.BossRoom);
 
         internal static bool IdentitiesValid(MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial)
         {

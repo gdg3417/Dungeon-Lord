@@ -8,7 +8,7 @@ using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Tests.EditMode
 {
-    // The two bosses in the running dungeon (Monsterology, step 4): only a Large Chamber is a place for one, storage always is.
+    // The two bosses in the running dungeon (Monsterology, step 4). They stand in every room, like any other monster.
     public partial class H1F4RecoveryIntegrationTests
     {
         const string WarlordId = FormId + "hobgoblin_warlord", WightLordId = FormId + "wight_lord", HobgoblinId = FormId + "hobgoblin",
@@ -59,48 +59,37 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return build.Steps;
         }
 
-        // 165 and 195 mana, hired or grown into. Everywhere else it is refused with the reason, and nothing is paid.
+        // 165 and 195 mana, hired or grown into, in every room and in storage (owner, 2026-12-30).
         [TestCase("hobgoblin_warlord", "hobgoblin", 35, 110, 165)] [TestCase("wight_lord", "wight", 55, 115, 195)]
         [Timeout(600000)]
-        public void H1FineABossIsHiredGrownIntoAndMovedOnlyInALargeChamber(string name, string through, int first, int second, int total)
+        public void H1FineABossIsHiredGrownIntoAndMovedInEveryRoom(string name, string through, int first, int second, int total)
         {
             string boss = FormId + name, before = FormId + through, kind = FormKind(name);
             var bench = ChamberBench(out string chamber, out string basic);
             string floor = bench.First;
-            string RefusedHere(params FineRoomContentIntent[] changes)
-            {
-                double mana = WalletOf(bench); string reason = Refused(bench, changes);
-                Assert.That(WalletOf(bench), Is.EqualTo(mana)); if (reason != null) AssertPlayerText(reason);
-                return reason;
-            }
-
-            Assert.That(RefusedHere(BuyItems(bench, floor, Purchase(basic, MonsterCategory, boss, 9, 9))), Is.EqualTo(MonsterProgressionRules.BossRoom));
-            Assert.That(PaidBy(bench, BuyItems(bench, floor, Purchase(chamber, MonsterCategory, boss, 6, 20))), Is.EqualTo(total));
-            string hired = At(bench, floor, 6, 20);
+            Assert.That(PaidBy(bench, BuyItems(bench, floor, Purchase(basic, MonsterCategory, boss, 9, 9))), Is.EqualTo(total));
+            string hired = At(bench, floor, 9, 9);
             Assert.That((MonsterOf(bench, hired).ActiveProfile, MonsterOf(bench, hired).Health), Is.EqualTo((boss, MaximumHealth(boss, 1))));
 
-            // Grown into where it stands. Not in the free room, and not in storage.
-            Change(bench, BuyItems(bench, floor, Purchase(chamber, MonsterCategory, kind, 15, 20), Purchase(basic, MonsterCategory, kind, 9, 9), Purchase(basic, MonsterCategory, kind, 9, 3)));
-            string grown = At(bench, floor, 15, 20), outside = At(bench, floor, 9, 9), stored = At(bench, floor, 9, 3);
+            // Grown into in the basic room, in the Large Chamber and in storage.
+            Change(bench, BuyItems(bench, floor, Purchase(basic, MonsterCategory, kind, 9, 3), Purchase(chamber, MonsterCategory, kind, 15, 20), Purchase(chamber, MonsterCategory, kind, 6, 20)));
+            string small = At(bench, floor, 9, 3), large = At(bench, floor, 15, 20), stored = At(bench, floor, 6, 20);
             Change(bench, Store(bench, floor, stored));
             Spend(bench, 1000);
-            Assert.That(PaidBy(bench, TakeClass(bench, floor, grown, kind, 1, null, boss)), Is.EqualTo(first + second), "It pays for the step it skips.");
-            foreach (string id in new[] { hired, grown })
+            foreach (string id in new[] { small, large, stored })
+                Assert.That(PaidBy(bench, TakeClass(bench, floor, id, kind, 1, null, boss)), Is.EqualTo(first + second), "It pays for the step it skips.");
+            foreach (string id in new[] { hired, small, large, stored })
                 Assert.That(MonsterOf(bench, id).Investment.Profiles.Select(paid => (paid.Id, paid.Mana)), Is.EquivalentTo(new[] { (before, (double)first), (boss, (double)second) }));
-            Assert.That(RefusedHere(TakeClass(bench, floor, outside, kind, 1, null, boss)), Is.EqualTo(MonsterProgressionRules.BossRoom));
-            Assert.That(RefusedHere(TakeClass(bench, floor, stored, kind, 1, null, boss)), Is.EqualTo(MonsterProgressionRules.BossStorage));
-            Assert.That(PaidBy(bench, TakeClass(bench, floor, outside, kind, 1, null, before)), Is.EqualTo(first), "The form before it may be everywhere.");
 
-            // Moved inside its room, not into the other one. In storage it is always right, and it comes out only into a Large Chamber.
-            Change(bench, Shift(bench, floor, hired, 6, 26));
-            var over = Store(bench, floor, hired); over.Redeployments = Back(bench, floor, hired, basic, 9, 9).Redeployments;
-            Change(bench, Store(bench, floor, outside));
-            Assert.That(RefusedHere(over), Is.EqualTo(MonsterProgressionRules.BossRoom));
+            // Moved inside its room, and through storage into the other one and back.
+            Change(bench, Shift(bench, floor, hired, 9, 12));
             Change(bench, Store(bench, floor, hired));
             Assert.That((InStorage(bench, hired), MonsterOf(bench, hired).ActiveProfile), Is.EqualTo((true, boss)));
-            Assert.That(RefusedHere(Back(bench, floor, hired, basic, 9, 9)), Is.EqualTo(MonsterProgressionRules.BossRoom));
             Change(bench, Back(bench, floor, hired, chamber, 6, 20));
             Assert.That(At(bench, floor, 6, 20), Is.EqualTo(hired));
+            Change(bench, Store(bench, floor, hired));
+            Change(bench, Back(bench, floor, hired, basic, 9, 9));
+            Assert.That(At(bench, floor, 9, 9), Is.EqualTo(hired));
 
             var terms = bench.Inputs.Monsters.Progression;
             double refund = terms.RetirementRefund(MonsterOf(bench, hired).Investment);
@@ -108,10 +97,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(PaidBy(bench, GiveUp(bench, floor, hired, kind, 1)), Is.EqualTo(-refund).Within(1e-6));
         }
 
-        // Point 1 of the owner: the room of a boss is removed, the dungeon is saved and opened, and the boss goes into another Large Chamber.
+        // Point 1 of the owner: the room of a boss is removed, the dungeon is saved and opened, and the bosses go into other rooms.
         // With a party inside its own copy of the rooms counts, as it found them, so the fight goes on as in a dungeon where nothing was built.
         [TestCase(false)] [TestCase(true)] [Timeout(900000)]
-        public void H1FineABossWhoseLargeChamberIsRemovedGoesToStorageAndIntoAnotherOne(bool partyInside)
+        public void H1FineABossWhoseRoomIsRemovedGoesToStorageAndIntoAnotherRoom(bool partyInside)
         {
             var bench = ChamberBench(out string chamber, out string basic);
             string floor = bench.First;
@@ -132,12 +121,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(FloorNow(bench).Layout.Rooms.Select(room => room.RoomInstanceId), Is.EqualTo(new[] { basic }));
             foreach (var (id, boss) in new[] { (warlord, WarlordId), (wight, WightLordId) })
                 Assert.That((InStorage(bench, id), MonsterOf(bench, id).ActiveProfile), Is.EqualTo((true, boss)));
-            Assert.That(Refused(bench, Back(bench, floor, warlord, basic, 9, 9)), Is.EqualTo(MonsterProgressionRules.BossRoom));
+            Change(bench, Back(bench, floor, warlord, basic, 9, 9));
             Spend(bench, 1000);
             Build(bench, AnotherChamber(bench, basic, out string next));
             Assert.That(next, Is.Not.EqualTo(chamber));
-            Change(bench, Back(bench, floor, warlord, next, 6, 20), Back(bench, floor, wight, next, 15, 20));
-            Assert.That((At(bench, floor, 6, 20), At(bench, floor, 15, 20)), Is.EqualTo((warlord, wight)));
+            Change(bench, Back(bench, floor, wight, next, 15, 20));
+            Assert.That((At(bench, floor, 9, 9), At(bench, floor, 15, 20)), Is.EqualTo((warlord, wight)));
 
             if (partyInside)
             {

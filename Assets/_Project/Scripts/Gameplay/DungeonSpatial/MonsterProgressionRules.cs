@@ -11,8 +11,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Invalid = "combat.monsterology.invalid_state";
         internal const string LevelCap = "combat.monsterology.level_cap";
         internal const string RevivalRounding = "combat.monsterology.revival_rounding";
-        internal const string BossRoom = "combat.monsterology.boss_room";
-        internal const string BossStorage = "combat.monsterology.boss_storage";
         private readonly Policy policy;
         private const int MaximumBytes = 16384;
         private readonly ActualLevelCombatRules combat;
@@ -41,8 +39,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // A stronger form of the kind, with classes of its own. Otherwise a class.
             public bool Form;
             public int Mana;
-            // A boss stands only in rooms of this kind. Empty: every room suits it.
-            public string OnlyRoom;
+            // A boss is a form that looks more dangerous than the others. It stands wherever another monster can.
+            public bool Boss;
             public string[] TargetClassOrder;
         }
 
@@ -75,10 +73,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _) ||
                 !ContractJson.Int(node.Fields[7].Value, out _) || !ContractJson.Int(node.Fields[8].Value, out _) ||
                 node.Fields[9].Value.Kind != ContractJsonKind.Array || node.Fields[9].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Form", "Mana", "OnlyRoom", "TargetClassOrder" }, issues) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Form", "Mana", "Boss", "TargetClassOrder" }, issues) ||
                     row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
                     row.Fields[3].Value.Kind != ContractJsonKind.Boolean || !ContractJson.Int(row.Fields[4].Value, out _) ||
-                    !ContractJson.String(row.Fields[5].Value, out _) || !Texts(row.Fields[6].Value)) || !Texts(node.Fields[10].Value) ||
+                    row.Fields[5].Value.Kind != ContractJsonKind.Boolean || !Texts(row.Fields[6].Value)) || !Texts(node.Fields[10].Value) ||
                 node.Fields[11].Value.Kind != ContractJsonKind.Array || node.Fields[11].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Profiles", "Counts", "Opens", "Needed" }, issues) || !Texts(row.Fields[1].Value) ||
                     new[] { 0, 2, 3 }.Any(index => !ContractJson.String(row.Fields[index].Value, out _)) || !ContractJson.Int(row.Fields[4].Value, out _)) ||
@@ -108,7 +106,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(Invalid);
             classes = policy.Classes.ToDictionary(row => row.Id, StringComparer.Ordinal);
             if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) || row.Mana <= 0 ||
-                    row.Through.Length != 0 && !MayFollow(row) || row.OnlyRoom.Length != 0 && !row.Form ||
+                    row.Through.Length != 0 && !MayFollow(row) || row.Boss && !row.Form ||
                     !row.TargetClassOrder.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(adventurers)) ||
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
@@ -166,11 +164,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>A form, a class of a form or a class that follows another one.</summary>
         internal bool IsAdvanced(string profile) => IsClass(profile) && (Through(profile) != null || IsForm(profile));
 
-        /// <summary>The only kind of room in which this can stand, or null. Only a boss has one.</summary>
-        internal string OnlyRoom(string profile) => IsClass(profile) && classes[profile].OnlyRoom.Length != 0 ? classes[profile].OnlyRoom : null;
+        internal bool IsBoss(string profile) => IsClass(profile) && classes[profile].Boss;
 
         /// <summary>How many levels more dangerous this looks to a visitor who tells about it.</summary>
-        internal int DangerLevels(string profile) => OnlyRoom(profile) != null ? Visitors.Values.BossLevels :
+        internal int DangerLevels(string profile) => IsBoss(profile) ? Visitors.Values.BossLevels :
             IsAdvanced(profile) ? Visitors.Values.AdvancedClassLevels : 0;
 
         /// <summary>The class that a monster takes on the way to this one, or null.</summary>

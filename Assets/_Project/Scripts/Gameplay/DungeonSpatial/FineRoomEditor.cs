@@ -60,11 +60,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool TryPrice(string category, string option, out double mana)
         { mana = 0; return context.FineContentPricing?.TryPrice(category, option, out mana) == true; }
 
-        /// <summary>Why this cannot stand in this room of the draft, or null. Only a boss is that particular.</summary>
-        internal string RoomRefusal(string floor, string room, string profile) =>
-            profile == null || !(context.MonsterRecovery.Progression.OnlyRoom(profile) is string only) || Spatial.Floors.SingleOrDefault(item => item.FloorInstanceId == floor)
-                ?.Layout.Rooms.Any(item => item.RoomInstanceId == room && item.RoomDefinitionId == only) == true ? null : MonsterProgressionRules.BossRoom;
-
         /// <summary>The research that is still missing for this item, or null.</summary>
         internal ResearchProjectCatalog.Project MissingResearch(string option) =>
             context.RecoveryInputs.ResearchProjects.Missing(Kind(option), live.Latest.Runtime.completedResearch) ??
