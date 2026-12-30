@@ -152,8 +152,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         const string OldDungeons = "Assets/_Project/Tests/EditMode/native-save-format-";
 
-        // Real dungeons of the game before the classes (3), one with a party inside and one without its first room, and one of the game before
-        // the reports (4).
+        // Real dungeons of the game before the classes (3), one with a party inside and one without its first room, one of the game before
+        // the reports (4), and one of the game before the bosses (5).
         static Dictionary<string, byte[]> OldDungeon(string name, int format)
         {
             using var zip = ZipFile.OpenRead(OldDungeons + format + ".zip");
@@ -164,7 +164,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 });
         }
 
-        [TestCase("played", 3)] [TestCase("without-a-room", 3)] [TestCase("played", 4)] [Timeout(600000)]
+        [TestCase("played", 3)] [TestCase("without-a-room", 3)] [TestCase("played", 4)] [TestCase("played", 5)] [Timeout(600000)]
         public void H1FineADungeonOfTheFormatBeforeIsKeptAndANewOneStarts(string name, int format)
         {
             var bench = OccupiedRootBench.Build(single: true);

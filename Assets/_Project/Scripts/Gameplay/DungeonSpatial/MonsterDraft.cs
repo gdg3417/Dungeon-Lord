@@ -215,6 +215,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         individual.Level != intent.ExpectedLevel || individual.ActiveProfile != intent.ExpectedProfile)
                         return TransactionalDungeonDraft.StaleReason;
                     if (canDebitCapturedCondition(intent.AssignmentId)) return MonsterCapturedObligations.Blocked;
+                    // Who becomes a boss stands in the right room already. In storage nobody becomes one.
+                    if (MonsterContinuity.BossRefusal(final, intent.AssignmentId, intent.NewProfile, terms) is string refused) return refused;
                     string reason = terms.TryChangeClass(individual, option, intent.NewProfile, rules, out var changed, out double charge);
                     if (reason != null) return reason;
                     progressionCost += charge;
@@ -234,6 +236,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 return MonsterProgressionRules.Invalid;
             proposed = new MonsterContinuityState(finalOwned.Keys.OrderBy(id => id, StringComparer.Ordinal)
                 .Select(id => byId[id]).ToArray(), true, prior.HasRevivalRestoration, prior.Achievements);
+            // A boss that was hired, moved or taken out of storage.
+            if (prior.HasProfiles && !MonsterContinuity.BossesFit(proposed, final, terms)) return MonsterProgressionRules.BossRoom;
             return MonsterContinuity.Valid(proposed, final, rules, int.MaxValue) ? null : MonsterProgressionRules.Invalid;
         }
     }

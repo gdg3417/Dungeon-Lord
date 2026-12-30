@@ -856,7 +856,7 @@
       "SourceRow": 20,
       "Id": "combat.profile.monster.hobgoblin_warlord",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         19,
         12,
@@ -1060,7 +1060,7 @@
       "SourceRow": 32,
       "Id": "combat.profile.monster.wight_lord",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         16,
         11,

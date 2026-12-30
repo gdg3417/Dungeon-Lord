@@ -120,7 +120,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(Try(FormId + "hobgoblin", FirstLevelLimit + 1), Is.EqualTo(FineNativeRoomContent.LevelResearchNeededReason));
             Assert.That(Try(FormId + "bugbear"), Is.EqualTo(FineNativeRoomContent.ResearchNeededReason));
             Assert.That(Try(FormId + "ghoul"), Is.EqualTo(FineNativeRoomContent.ResearchNeededReason), "The Zombie itself is not known.");
-            foreach (string wrong in new[] { GoblinArcher, FormId + "hobgoblin_tactician", FormId + "hobgoblin_warlord", FormId + "nobody" })
+            foreach (string wrong in new[] { GoblinArcher, FormId + "hobgoblin_tactician", WarlordId, FormId + "nobody" })
                 Assert.That(Try(wrong), Is.Not.Null, wrong);
 
             Assert.That(bench.Acquisition.TryPrice(MonsterCategory, Goblin, out double price), Is.True);

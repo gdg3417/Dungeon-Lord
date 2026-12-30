@@ -60,7 +60,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
     /// numbers in text have the form of SaveNumber.</summary>
     internal static class FineRecordKind
     {
-        internal const ushort Version = 5;
+        internal const ushort Version = 6;
         internal const string Manifest = "fine.root.occupied.v4";
         internal const string Template = "fine.record.template";
         internal const string Primary = "fine.record.primary";

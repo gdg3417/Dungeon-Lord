@@ -777,6 +777,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 if (!condition.HasProfiles || condition.Achievements.Count != 0 || condition.Records.Any(record => record.LatestVisit != null))
                     throw new InvalidDataException(RootInvalid);
                 var before = ReadRuntime(party.AdmissionRuntime);
+                // For a party inside the rooms count as it found them, whatever the player has built since.
+                if (!MonsterContinuity.Valid(condition, before.validatedCanonicalSpatialState, inputs.Monsters, limits.MaximumCollectionRecords))
+                    throw new InvalidDataException(RootInvalid);
                 party.Snapshot = Capture(before, condition);
                 party.Admitted = condition;
                 string key = PlanKey(before, party.AdmissionPlacements);

@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That((rules.ProgressionMana(1, 5), rules.ProgressionMana(1, 20)), Is.EqualTo((14d, 209d)));
             Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 5, out var stats), Is.True);
             Assert.That(stats.MaxHealth, Is.EqualTo(11));
-            Assert.That(rules.TryGetStats("combat.profile.monster.hobgoblin_warlord", 1, out _), Is.False);
+            Assert.That(rules.TryGetStats("combat.profile.monster.nobody", 1, out _), Is.False);
             Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 21, out _), Is.False);
             var recruited = rules.Recruit("monster-1", MvpDungeonPlacementIds.GoblinOptionId, 1, 10d);
             Assert.That(recruited.Investment.Valid(recruited.Level), Is.True);
@@ -30,7 +30,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("\"FormatVersion\":7", "\"FormatVersion\":6")]
+        [TestCase("\"FormatVersion\":8", "\"FormatVersion\":7")]
         // Visitors: beyond the levels of the game, chances that are not a whole, a certainty that falls, and spans that do not reach every level.
         [TestCase("\"MaximumLevel\":20,\"RarityPercent\"", "\"MaximumLevel\":21,\"RarityPercent\"")]
         [TestCase("\"DeepestWeight\":30", "\"DeepestWeight\":31")]
@@ -47,9 +47,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("\"MaximumLevel\":20", "\"MaximumLevel\":21")]
         [TestCase("[2,3,4,5,", "[2,3,4,-5,")]
         [TestCase("\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5", "\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1")]
-        // A class twice, one that may not fight yet, a kind that cannot be bought, and a kind listed as its own class.
+        // A class twice, one that nobody knows, a kind that cannot be bought, and a kind listed as its own class.
         [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.goblin_rogue\"")]
-        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.hobgoblin_warlord\"")]
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.nobody\"")]
         [TestCase("\"Kind\":\"combat.profile.monster.zombie\"", "\"Kind\":\"combat.profile.monster.goblin_rogue\"")]
         [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"placement.option.monster.goblin\"")]
         // Somebody twice in the order, nobody at all, and a wrong or double kind that shares its targets.
@@ -60,7 +60,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // An achievement or an ability twice, one that needs nothing, one of nobody, and one that never works.
         [TestCase("achievement.skeleton_warrior.damage_survived", "achievement.goblin_archer.damaging_hits")]
         [TestCase("\"Needed\":30", "\"Needed\":0")]
-        [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.hobgoblin_warlord\"")]
+        [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.nobody\"")]
         [TestCase("\"LastingRounds\":3", "\"LastingRounds\":0")]
         [TestCase("\"WaitingRounds\":0", "\"WaitingRounds\":-2")]
         // Numbers that an ability of this kind does not have, or lacks.
@@ -70,7 +70,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("\"ProtectionPercent\":40", "\"ProtectionPercent\":0")]
         [TestCase("\"HealthPercent\":50", "\"HealthPercent\":101")]
         // An advanced class behind nothing known, behind itself, and behind one of another monster.
-        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.hobgoblin_warlord\"")]
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.nobody\"")]
         [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.crossbowman\"")]
         [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.skeleton_archer\"")]
         // A form behind an ordinary class, one that is neither true nor false, and a class whose form became a class behind another one.
@@ -81,6 +81,21 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("\"PowerPercent\":25", "\"PowerPercent\":0")]
         [TestCase("\"ManaPercent\":25", "\"ManaPercent\":-1")]
         [TestCase("\"Counts\":\"damaging_hits\"", "\"Counts\":\"wishes\"")]
+        // A class that needs a room of its own, no number where a room stands, and a boss that looks more dangerous than there are levels.
+        [TestCase("\"OnlyRoom\":\"\"", "\"OnlyRoom\":\"spatial.room.large_chamber\"")]
+        [TestCase("\"OnlyRoom\":\"\"", "\"OnlyRoom\":1")]
+        [TestCase("\"BossLevels\":4", "\"BossLevels\":21")]
+        // An order that needs nobody, one of a monster without a group, one that makes weaker, fear that makes stronger, and fear of everything.
+        [TestCase("\"LeastTargets\":1", "\"LeastTargets\":0")]
+        [TestCase("\"LeastTargets\":0", "\"LeastTargets\":1")]
+        [TestCase("\"Use\":\"visitors\"", "\"Use\":\"group\"")]
+        [TestCase("\"Use\":\"group\"", "\"Use\":\"visitors\"")]
+        [TestCase("\"PowerPercent\":-25", "\"PowerPercent\":25")]
+        [TestCase("\"PowerPercent\":-25", "\"PowerPercent\":-100")]
+        // Deeds of nobody, of somebody without a group, and of the same one twice.
+        [TestCase("\"Profiles\":[\"combat.profile.monster.goblin_archer\"]", "\"Profiles\":[]")]
+        [TestCase("\"Profiles\":[\"combat.profile.monster.hobgoblin\",", "\"Profiles\":[\"combat.profile.monster.wight\",")]
+        [TestCase("\"Profiles\":[\"combat.profile.monster.hobgoblin\",", "\"Profiles\":[\"combat.profile.monster.hobgoblin_tactician\",")]
         [TestCase("\"Counts\":\"damaging_hits\",\"Opens\":\"combat.profile.monster.crossbowman\"", "\"Counts\":\"damaging_hits\",\"Opens\":\"\"")]
         public void RejectsMalformedPolicyValues(string from, string to)
         {
@@ -108,6 +123,17 @@ namespace DungeonBuilder.M0.Tests.EditMode
             dungeon = rules.Count(dungeon, warrior, MonsterProgressionRules.DamageSurvived, 6);
             Assert.That(dungeon.Achievements.Select(item => (item.Id, item.Count)), Is.EqualTo(new[] {
                 ("achievement.goblin_archer.damaging_hits", 30), ("achievement.skeleton_warrior.damage_survived", 80) }));
+            Assert.That(rules.ValidAchievements(dungeon.Achievements), Is.True);
+            // The deeds for a boss are added up over all who can do them (D184, D185), and nobody else adds to them.
+            const string monster = "combat.profile.monster.";
+            foreach (string other in new[] { "goblin_archer", "bugbear", "wight" }) Assert.That(rules.Count(rules.Count(dungeon, monster + other, MonsterProgressionRules.SharedFights, 1),
+                monster + other, MonsterProgressionRules.DamagePrevented, 1), Is.SameAs(dungeon), other);
+            foreach (string one in new[] { "hobgoblin", "hobgoblin_tactician", "hobgoblin_warlord", "hobgoblin" }) dungeon = rules.Count(dungeon, monster + one, MonsterProgressionRules.SharedFights, 1);
+            foreach (string one in new[] { "wight_sentinel", "wight_reaper", "wight_lord" }) dungeon = rules.Count(dungeon, monster + one, MonsterProgressionRules.DamagePrevented, 30);
+            Assert.That(dungeon.Achievements.Where(item => !item.Id.Contains("damaging") && !item.Id.Contains("survived")).Select(item => (item.Id, item.Count)), Is.EqualTo(new[] {
+                ("achievement.hobgoblin.shared_fights", 4), ("achievement.wight.damage_prevented", 50) }));
+            for (int fight = 0; fight < 20; fight++) dungeon = rules.Count(dungeon, monster + "hobgoblin", MonsterProgressionRules.SharedFights, 1);
+            Assert.That(dungeon.Achievements.Single(item => item.Id == "achievement.hobgoblin.shared_fights").Count, Is.EqualTo(15));
             Assert.That(rules.ValidAchievements(dungeon.Achievements), Is.True);
         }
 
@@ -191,20 +217,42 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var rules = MonsterProgressionRules.Load();
             var kinds = new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId };
             CollectionAssert.AreEquivalent(kinds, rules.Combat.EnabledMonsterIds.Where(rules.IsKind));
-            CollectionAssert.AreEqual(new[] { 9, 6, 3 }, kinds.Select(kind => rules.ClassesOf(kind).Count()));
+            CollectionAssert.AreEqual(new[] { 10, 7, 3 }, kinds.Select(kind => rules.ClassesOf(kind).Count()));
             foreach (string profile in kinds.SelectMany(rules.ClassesOf))
             {
                 Assert.That(rules.IsKind(profile), Is.False, profile);
                 Assert.That(rules.TryGetStats(profile, 1, out _), Is.True, profile);
                 Assert.Throws<ArgumentException>(() => rules.Recruit("monster-1", profile, 1, 10d), profile);
             }
-            CollectionAssert.AreEquivalent(new[] { "hobgoblin", "bugbear", "wight", "ghoul" }.Select(name => "combat.profile.monster." + name), kinds.SelectMany(rules.ClassesOf).Where(rules.IsForm));
+            CollectionAssert.AreEquivalent(new[] { "hobgoblin", "bugbear", "hobgoblin_warlord", "wight", "wight_lord", "ghoul" }.Select(name => "combat.profile.monster." + name), kinds.SelectMany(rules.ClassesOf).Where(rules.IsForm));
             foreach (string wrong in new[] { "combat.profile.monster.goblin_archer", "combat.profile.monster.hobgoblin_tactician", "combat.profile.monster.wight", kinds[0], "" })
                 Assert.Throws<ArgumentException>(() => rules.Recruit("monster-1", kinds[0], 1, 10d, wrong), wrong);
             Assert.That(rules.Tactics("combat.profile.monster.hobgoblin").FocusGroup, Is.EqualTo(MvpDungeonPlacementIds.GoblinOptionId));
             Assert.That(rules.Tactics("adventurer.class.mage"), Is.Null);
             Assert.That(rules.Tactics(MvpDungeonPlacementIds.SkeletonOptionId).FocusGroup, Is.Null);
             Assert.That(rules.Tactics("combat.profile.monster.goblin_shaman").FocusGroup, Is.EqualTo(MvpDungeonPlacementIds.GoblinOptionId));
+        }
+
+        // Only the two bosses need a Large Chamber. They look 4 levels more dangerous, every other stronger form and class 2 (X6).
+        [Test]
+        public void OnlyTheTwoBossesNeedALargeChamber()
+        {
+            var rules = MonsterProgressionRules.Load();
+            const string monster = "combat.profile.monster.", chamber = "spatial.room.large_chamber";
+            CollectionAssert.AreEquivalent(new[] { monster + "hobgoblin_warlord", monster + "wight_lord" }, rules.Combat.EnabledMonsterIds.Where(id => rules.OnlyRoom(id) != null));
+            foreach (string id in rules.Combat.EnabledMonsterIds)
+            {
+                bool boss = rules.OnlyRoom(id) != null;
+                if (boss) Assert.That(rules.OnlyRoom(id), Is.EqualTo(chamber));
+                Assert.That(rules.DangerLevels(id), Is.EqualTo(boss ? 4 : rules.IsClass(id) && rules.IsAdvanced(id) ? 2 : 0), id);
+                Assert.That(rules.Tactics(id).SharesFights, Is.EqualTo(id.Contains("hobgoblin")), id);
+            }
+            Assert.That(rules.OnlyRoom(null), Is.Null);
+            var order = rules.Tactics(monster + "hobgoblin_warlord").Ability; var dread = rules.Tactics(monster + "wight_lord").Ability;
+            Assert.That((order.Id, order.Use, order.PowerPercent, order.LastingRounds, order.WaitingRounds, order.LeastTargets, order.ManaPercent),
+                Is.EqualTo(("ability.rallying_order", AbilityUse.HelpGroup, 25, 2, 3, 1, 25)));
+            Assert.That((dread.Id, dread.Use, dread.PowerPercent, dread.LastingRounds, dread.WaitingRounds, dread.LeastTargets, dread.ManaPercent),
+                Is.EqualTo(("ability.dread_presence", AbilityUse.WeakenVisitors, -25, 2, 3, 2, 35)));
         }
 
         [Test]

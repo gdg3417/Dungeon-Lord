@@ -18,7 +18,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     {
         internal const string Invalid = "combat.actual_level.authoring_invalid";
         internal const string WorkbookSha256 = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
-        internal const string ResourceSha256 = "fa0a5b288a5b2347b5d21b5b0fda54638cf6dadafa1fa2050064d54d39592729";
+        internal const string ResourceSha256 = "69a04eeadab3d7a8f60ff321bf6ad76c0871087d49bf372e4e939121f68b940e";
 
         private const string WorkbookRelativePath = "docs/planning/decisions/evidence/2026-12-02-adventurer-combat-workshop/Dungeon_Lord_Adventurer_Combat_Balance_v0.1.xlsx";
         private const string ResourceRelativePath = "Assets/_Project/Resources/actual_level_combat.json";
@@ -63,7 +63,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(17, "Hobgoblin Tactician", "combat.profile.monster.hobgoblin_tactician", true, true, "Adjacent"),
             new ProfileMapping(18, "Bugbear", "combat.profile.monster.bugbear", true, true, "Adjacent"),
             new ProfileMapping(19, "Bugbear Crusher", "combat.profile.monster.bugbear_crusher", true, true, "Adjacent"),
-            new ProfileMapping(20, "Hobgoblin Warlord", "combat.profile.monster.hobgoblin_warlord", true, false, "Adjacent"),
+            new ProfileMapping(20, "Hobgoblin Warlord", "combat.profile.monster.hobgoblin_warlord", true, true, "Adjacent"),
             new ProfileMapping(21, "Skeleton", "placement.option.monster.skeleton", true, true, "Adjacent"),
             new ProfileMapping(22, "Skeleton Warrior", "combat.profile.monster.skeleton_warrior", true, true, "Adjacent"),
             new ProfileMapping(23, "Skeleton Archer", "combat.profile.monster.skeleton_archer", true, true, "LineOfSight"),
@@ -75,7 +75,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(29, "Wight Sentinel", "combat.profile.monster.wight_sentinel", true, true, "Adjacent"),
             new ProfileMapping(30, "Wight Reaper", "combat.profile.monster.wight_reaper", true, true, "Adjacent"),
             new ProfileMapping(31, "Ghoul", "combat.profile.monster.ghoul", true, true, "Adjacent"),
-            new ProfileMapping(32, "Wight Lord", "combat.profile.monster.wight_lord", true, false, "LineOfSight")
+            new ProfileMapping(32, "Wight Lord", "combat.profile.monster.wight_lord", true, true, "LineOfSight")
         };
 
         private sealed class Workbook

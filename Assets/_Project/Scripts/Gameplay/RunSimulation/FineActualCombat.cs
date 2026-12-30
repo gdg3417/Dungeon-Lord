@@ -9,8 +9,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 {
     internal enum FineCombatStatus { Active, DefendersDefeated, PartyWiped, ProtectedRetreat, WorkExhausted }
 
-    /// <summary>Help for a friend and a raised shield take the place of an attack. A strong attack is the attack itself.</summary>
-    internal enum AbilityUse { HelpFriend, ShieldSelf, StrongAttack }
+    /// <summary>Only a strong attack is an attack itself. Everything else takes the place of one: help for one friend, a raised shield,
+    /// help for all friends of the group, and fear for all visitors. The last two reach the whole room at once.</summary>
+    internal enum AbilityUse { HelpFriend, ShieldSelf, StrongAttack, HelpGroup, WeakenVisitors }
 
     /// <summary>What a monster can do besides its ordinary attack. Rounds count after the one in which it is used.</summary>
     internal sealed class MonsterAbility
@@ -19,16 +20,20 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal readonly string Id;
         internal readonly AbilityUse Use;
         internal readonly int LastingRounds, WaitingRounds;
-        // How much stronger the attacks are, and what one use counts for the mana of the dungeon when it is not an attack.
+        // How much stronger the attacks are, or weaker with a number below 0, and what one use counts for the mana of the dungeon
+        // when it is not an attack.
         internal readonly int PowerPercent, ManaPercent;
         // How much weaker the hits on its owner are, and at which part of its health or less it is used.
         internal readonly int ProtectionPercent, HealthPercent;
+        // For the whole room: for how many of those it reaches the next hit has to change, or it is not used.
+        internal readonly int LeastTargets;
+        internal bool IsForRoom => Use == AbilityUse.HelpGroup || Use == AbilityUse.WeakenVisitors;
         internal bool IsOnce => WaitingRounds == OnceInAFight;
         internal MonsterAbility(string id, int lastingRounds, int waitingRounds, int powerPercent, int manaPercent,
-            AbilityUse use = AbilityUse.HelpFriend, int protectionPercent = 0, int healthPercent = 0)
+            AbilityUse use = AbilityUse.HelpFriend, int protectionPercent = 0, int healthPercent = 0, int leastTargets = 0)
         {
             Id = id; Use = use; LastingRounds = lastingRounds; WaitingRounds = waitingRounds; PowerPercent = powerPercent; ManaPercent = manaPercent;
-            ProtectionPercent = protectionPercent; HealthPercent = healthPercent;
+            ProtectionPercent = protectionPercent; HealthPercent = healthPercent; LeastTargets = leastTargets;
         }
     }
 
@@ -38,9 +43,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal readonly string[] TargetClassOrder; // None: the common order of all monsters.
         internal readonly string FocusGroup; // Monsters of one group prefer whom another of them attacked in this round. None: no group.
         internal readonly MonsterAbility Ability; // None: it only attacks.
-        internal MonsterTactics(string[] targetClassOrder, string focusGroup, MonsterAbility ability = null)
+        internal readonly bool SharesFights; // A fight counts when it and another one of its group attack the same visitor.
+        internal MonsterTactics(string[] targetClassOrder, string focusGroup, MonsterAbility ability = null, bool sharesFights = false)
         {
-            TargetClassOrder = targetClassOrder; FocusGroup = focusGroup; Ability = ability;
+            TargetClassOrder = targetClassOrder; FocusGroup = focusGroup; Ability = ability; SharesFights = sharesFights;
         }
     }
 
@@ -72,19 +78,34 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal readonly int Before, After;
             internal readonly TypedAttack Action;
             internal readonly MonsterAbility Ability;
-            // Who made this attack stronger, and by how much health.
-            internal readonly string Helper;
-            internal readonly int Extra;
+            // Who made this attack stronger, and by how much health each of them.
+            internal readonly (string Source, int Extra)[] Helps;
+            internal string Helper => Helps.Length == 0 ? null : Helps[0].Source;
+            internal int Extra => Helps.Length == 0 ? 0 : Helps[0].Extra;
+            // Whose fear made this attack weaker, and the health that this has saved.
+            internal readonly (string Source, int Saved) Fear;
             // The health that only the strong attack has taken.
             internal readonly int AbilityExtra;
+            // With this attack the fight became one that counts as shared. The one of the two for whom it counts.
+            internal readonly string Shares;
 
             internal Hit(long at, string source, string target, (FineCell Source, FineCell Target) pair,
-                int before, int after, TypedAttack action, MonsterAbility ability = null, string helper = null, int extra = 0, int abilityExtra = 0)
+                int before, int after, TypedAttack action, MonsterAbility ability = null, (string, int)[] helps = null, int abilityExtra = 0,
+                (string, int) fear = default, string shares = null)
             {
-                AbilityExtra = abilityExtra; Ability = ability; Helper = helper; Extra = extra;
+                AbilityExtra = abilityExtra; Ability = ability; Helps = helps ?? Array.Empty<(string, int)>(); Fear = fear; Shares = shares;
                 At = at; Source = source; Target = target; From = pair.Source; To = pair.Target;
                 Before = before; After = after; Action = action;
             }
+        }
+
+        // An attack with everything that counts for it, before it takes any health.
+        private struct Blow
+        {
+            internal TypedAttack Action;
+            internal (string Source, int Extra)[] Helps;
+            internal (string Source, int Saved) Fear;
+            internal int AbilityExtra;
         }
 
         private sealed class Participant
@@ -113,6 +134,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private Dictionary<(string Friend, string Ability), (string Source, int LastRound)> effects =
             new Dictionary<(string, string), (string, int)>();
         private Dictionary<string, int> waiting = new Dictionary<string, int>(StringComparer.Ordinal);
+        // For the shared fights (D184): who of a group attacked each visitor first. One name is enough, because a fight counts as
+        // soon as one of two is somebody who shares it. A fight counts once, and then nobody needs the names any more.
+        private Dictionary<string, string> firstAttackers = new Dictionary<string, string>(StringComparer.Ordinal);
+        private bool counted;
         private int rounds, ineffective;
         private int? opportunityIndex;
         private bool roundProgress;
@@ -197,6 +222,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             candidate.focused = new HashSet<(string, string)>(focused);
             candidate.effects = new Dictionary<(string, string), (string, int)>(effects);
             candidate.waiting = new Dictionary<string, int>(waiting, StringComparer.Ordinal);
+            candidate.firstAttackers = new Dictionary<string, string>(firstAttackers, StringComparer.Ordinal);
             return candidate;
         }
 
@@ -223,6 +249,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
             writer.Write(waiting.Count);
             foreach (var wait in waiting.OrderBy(pair => pair.Key, StringComparer.Ordinal)) { writer.Write(wait.Key); writer.Write(wait.Value); }
+            writer.Write(firstAttackers.Count);
+            foreach (var first in firstAttackers.OrderBy(pair => pair.Key, StringComparer.Ordinal)) { writer.Write(first.Key); writer.Write(first.Value); }
+            writer.Write(counted);
         });
 
         internal byte[] CaptureConfirmedRoot()
@@ -276,7 +305,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         }
 
         // Only what the rules can leave behind between two rounds: it still counts, not longer than its data allows, and nobody
-        // concerned is defeated. Only the giver of help may have fallen.
+        // concerned is defeated. Only the giver of help or fear and the first attacker may have fallen.
         private void ReadLasting(BinaryReader reader, string invalid)
         {
             bool fighting = Status == FineCombatStatus.Active && rounds > 0;
@@ -303,16 +332,31 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             // What works only once in a fight has been used by whoever gave it.
             if (effects.Values.Any(effect => AbilityOf(participants[effect.Source]).IsOnce && motion.Health(effect.Source) > 0 &&
                 !waiting.ContainsKey(effect.Source))) throw new InvalidDataException(invalid);
+            count = reader.ReadInt32();
+            if (count < 0 || count > 0 && !fighting) throw new InvalidDataException(invalid);
+            for (int index = 0; index < count; index++)
+            {
+                string visitor = reader.ReadString(), monster = reader.ReadString();
+                if (!participants.TryGetValue(visitor, out var met) || met.Defender || motion.Health(visitor) == 0 ||
+                    !participants.TryGetValue(monster, out var first) || first.Binding.Tactics?.FocusGroup == null || !observed.Contains(monster) ||
+                    !firstAttackers.TryAdd(visitor, monster)) throw new InvalidDataException(invalid);
+            }
+            counted = reader.ReadBoolean();
+            if (counted && (!fighting || firstAttackers.Count > 0 || !participants.Values.Any(SharesFights))) throw new InvalidDataException(invalid);
         }
+
+        private static bool SharesFights(Participant fighter) => fighter.Binding.Tactics?.SharesFights == true;
 
         private static MonsterAbility AbilityOf(Participant fighter) => fighter.Binding.Tactics?.Ability;
 
-        private static bool CanHelp(Participant source, Participant friend) =>
-            AbilityOf(source)?.Use == AbilityUse.HelpFriend && source != friend && source.Defender == friend.Defender;
+        private static bool CanHelp(Participant source, Participant friend) => source != friend && source.Defender == friend.Defender &&
+            (AbilityOf(source)?.Use == AbilityUse.HelpFriend || AbilityOf(source)?.Use == AbilityUse.HelpGroup &&
+                source.Binding.Tactics.FocusGroup != null && source.Binding.Tactics.FocusGroup == friend.Binding.Tactics?.FocusGroup);
 
         // Whether the ability of the one can last on the other.
         private static bool CanLast(Participant source, Participant on) =>
-            CanHelp(source, on) || AbilityOf(source)?.Use == AbilityUse.ShieldSelf && source == on;
+            CanHelp(source, on) || AbilityOf(source)?.Use == AbilityUse.ShieldSelf && source == on ||
+            AbilityOf(source)?.Use == AbilityUse.WeakenVisitors && source.Defender != on.Defender;
 
         private bool IsReady(Participant fighter, int round) => AbilityOf(fighter) != null &&
             (!waiting.TryGetValue(fighter.Binding.Id, out int first) || first != MonsterAbility.OnceInAFight && first <= round);
@@ -323,7 +367,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             effects.TryGetValue((friend, ability), out var effect) && effect.LastRound >= rounds;
 
         // The monsters that have help or a raised shield now, for the view. Between two rounds that is everybody for whom it still counts.
-        internal string[] Helped() => effects.Keys.Select(key => key.Friend).Distinct(StringComparer.Ordinal).ToArray();
+        internal string[] Helped() => effects.Keys.Select(key => key.Friend).Where(id => participants[id].Defender).Distinct(StringComparer.Ordinal).ToArray();
+
+        // The visitors who are weaker now, for the view.
+        internal string[] Afraid() => effects.Keys.Select(key => key.Friend).Where(id => !participants[id].Defender).Distinct(StringComparer.Ordinal).ToArray();
 
         // The monsters that this party has met here, whatever has become of them.
         internal string[] Met() => observed.OrderBy(id => id, StringComparer.Ordinal).ToArray();
@@ -343,13 +390,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             waiting[source] = ability.IsOnce ? MonsterAbility.OnceInAFight : checked(rounds + 1 + ability.WaitingRounds);
 
         // At the end of a round, so that no save holds what is over. Help stays when only its giver has fallen (DL-GAME-042).
-        // Monsters fall only in a round. If help can be on an adventurer one day, a trap that defeats them must end it too.
-        private void EndWhatIsOver()
+        // Monsters fall only in a round. A visitor can also fall in a trap between two rounds, and then the visit calls this at once.
+        internal void EndWhatIsOver()
         {
+            if (opportunityIndex.HasValue) throw new InvalidOperationException("fine.combat.incomplete_round");
             foreach (var over in effects.Where(pair => Status != FineCombatStatus.Active || pair.Value.LastRound < rounds ||
                 motion.Health(pair.Key.Friend) == 0).Select(pair => pair.Key).ToArray()) effects.Remove(over);
             foreach (string over in waiting.Where(pair => Status != FineCombatStatus.Active || pair.Value != MonsterAbility.OnceInAFight && pair.Value <= rounds ||
                 motion.Health(pair.Key) == 0).Select(pair => pair.Key).ToArray()) waiting.Remove(over);
+            foreach (string over in firstAttackers.Keys.Where(id => Status != FineCombatStatus.Active || motion.Health(id) == 0).ToArray())
+                firstAttackers.Remove(over);
+            counted &= Status == FineCombatStatus.Active;
         }
 
         // Validated by the encounter's legitimate observation producer. Physical
@@ -420,11 +471,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var bodies = Bodies();
             if (RaisesShield(source, bodies, rounds))
             {
-                string self = source.Binding.Id;
-                Help(self, self);
-                var at = bodies[self].Mask.At(bodies[self].Anchor).First();
-                int unchanged = motion.Health(self);
-                return new Hit(motion.Now, self, self, (at, at), unchanged, unchanged, null, AbilityOf(source));
+                Help(source.Binding.Id, source.Binding.Id);
+                return OnItself();
+            }
+            if (RoomToReach(source, bodies, rounds, knownTarget) is Participant[] reached)
+            {
+                var ability = AbilityOf(source);
+                foreach (var one in reached) effects[(one.Binding.Id, ability.Id)] = (source.Binding.Id, checked(rounds + ability.LastingRounds));
+                Wait(source.Binding.Id, ability);
+                return OnItself();
             }
             if (FriendToHelp(source, bodies, out var between) is Participant friend)
             {
@@ -436,15 +491,43 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (target == null) return null;
             string id = target.Binding.Id;
             int before = motion.Health(id);
-            var action = Strike(source, target, bodies, rounds, out string helper, out int extra, out int abilityExtra);
-            var strong = abilityExtra > 0 ? AbilityOf(source) : null;
+            var blow = Strike(source, target, bodies, rounds);
+            var strong = blow.AbilityExtra > 0 ? AbilityOf(source) : null;
             if (strong != null) Wait(source.Binding.Id, strong);
-            if (source.Binding.Tactics?.FocusGroup is string group) focused.Add((group, id));
-            motion.ApplyDamage(id, action.Damage);
+            string shares = null;
+            if (source.Binding.Tactics?.FocusGroup is string group)
+            {
+                focused.Add((group, id));
+                shares = Shared(source, id);
+            }
+            motion.ApplyDamage(id, blow.Action.Damage);
             int after = motion.Health(id);
             roundProgress |= target.Defender && after < before;
             roundTerminal = TerminalStatus();
-            return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action, strong, helper, extra, abilityExtra);
+            return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, blow.Action, strong, blow.Helps, blow.AbilityExtra, blow.Fear, shares);
+
+            // An ability without one target is told as something that the monster does with itself.
+            Hit OnItself()
+            {
+                string self = source.Binding.Id;
+                var at = bodies[self].Mask.At(bodies[self].Anchor).First();
+                int unchanged = motion.Health(self);
+                return new Hit(motion.Now, self, self, (at, at), unchanged, unchanged, null, AbilityOf(source));
+            }
+        }
+
+        // Two of a group have attacked the same visitor, and one of them shares fights. Damage is not needed (D201). Null: nothing new.
+        private string Shared(Participant source, string visitor)
+        {
+            string id = source.Binding.Id;
+            if (counted) return null;
+            if (!firstAttackers.TryGetValue(visitor, out string first)) { firstAttackers.Add(visitor, id); return null; }
+            if (first == id || participants[first].Binding.Tactics.FocusGroup != source.Binding.Tactics.FocusGroup) return null;
+            string shares = SharesFights(source) ? id : SharesFights(participants[first]) ? first : null;
+            if (shares == null) return null;
+            counted = true;
+            firstAttackers.Clear();
+            return shares;
         }
 
         // Whom a fighter attacks from where everybody stands now. What its group has attacked counts only in the open round.
@@ -464,11 +547,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return null;
         }
 
-        // An attack with all help and shields that count in a round. `extra` is the health that only the help has taken, and
-        // `abilityExtra` what only the strong attack of the fighter has taken. It is used as soon as it takes more, so it is never
-        // wasted on somebody who would fall anyway. All increases are added up first (DL-GAME-039).
-        private TypedAttack Strike(Participant source, Participant target, Dictionary<string, FineMotion.ActorDefinition> bodies,
-            int round, out string helper, out int extra, out int abilityExtra, int morePercent = 0, int moreProtection = 0)
+        // An attack with all help, fear and shields that count in a round. A strong attack is used as soon as it takes more, so it is
+        // never wasted on somebody who would fall anyway. All changes of the power are added up first (DL-GAME-039).
+        private Blow Strike(Participant source, Participant target, Dictionary<string, FineMotion.ActorDefinition> bodies,
+            int round, int morePercent = 0, int moreProtection = 0)
         {
             var victim = bodies[target.Binding.Id];
             bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
@@ -477,27 +559,39 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 protection = checked(protection + AbilityOf(participants[effect.Value.Source]).ProtectionPercent);
             TypedAttack With(int percent) => rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats,
                 motion.Health(target.Binding.Id), penalized ? corpsePercent : 100, percent, protection);
-            helper = null;
-            int help = morePercent;
+            // Help for one friend comes before help for a group.
+            var helps = new List<(string Source, int Power)>();
+            var fear = (Source: (string)null, Power: 0);
             foreach (var effect in effects.Where(pair => pair.Key.Friend == source.Binding.Id && pair.Value.LastRound >= round)
-                .OrderBy(pair => pair.Key.Ability, StringComparer.Ordinal))
+                .OrderBy(pair => AbilityOf(participants[pair.Value.Source]).IsForRoom).ThenBy(pair => pair.Key.Ability, StringComparer.Ordinal))
             {
                 int power = AbilityOf(participants[effect.Value.Source]).PowerPercent;
-                if (power == 0) continue;
-                help = checked(help + power);
-                helper ??= effect.Value.Source;
+                if (power > 0) helps.Add((effect.Value.Source, power));
+                else if (power < 0) fear = (effect.Value.Source, checked(fear.Power + power));
             }
-            var action = With(help);
+            int change = checked(morePercent + fear.Power + helps.Sum(help => help.Power));
+            var blow = new Blow { Action = With(change) };
             int own = 0;
-            abilityExtra = 0;
             if (AbilityOf(source)?.Use == AbilityUse.StrongAttack && IsReady(source, round))
             {
-                var strong = With(checked(help + AbilityOf(source).PowerPercent));
-                abilityExtra = strong.Damage - action.Damage;
-                if (abilityExtra > 0) { own = AbilityOf(source).PowerPercent; action = strong; }
+                var strong = With(checked(change + AbilityOf(source).PowerPercent));
+                blow.AbilityExtra = strong.Damage - blow.Action.Damage;
+                if (blow.AbilityExtra > 0) { own = AbilityOf(source).PowerPercent; blow.Action = strong; }
             }
-            extra = help == 0 ? 0 : action.Damage - With(own).Damage;
-            return action;
+            // Each one gets what its help alone adds, and the last one the rest, so that together it is what was really added (X9).
+            blow.Helps = new (string, int)[helps.Count];
+            if (helps.Count > 0)
+            {
+                int without = With(own).Damage, left = blow.Action.Damage - without;
+                for (int index = 0; index < helps.Count; index++)
+                {
+                    int extra = index == helps.Count - 1 ? left : Math.Min(left, With(checked(own + helps[index].Power)).Damage - without);
+                    blow.Helps[index] = (helps[index].Source, extra);
+                    left -= extra;
+                }
+            }
+            if (fear.Source != null) blow.Fear = (fear.Source, With(checked(change + own - fear.Power)).Damage - blow.Action.Damage);
+            return blow;
         }
 
         // A badly hurt monster raises its shield instead of attacking, but only while a visitor can still reach it and the shield
@@ -511,8 +605,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             foreach (var enemy in order)
             {
                 if (motion.Health(enemy.Binding.Id) == 0 || !Eligible(enemy, fighter, bodies, out _)) continue;
-                int plain = Strike(enemy, fighter, bodies, round, out _, out _, out _).Damage;
-                if (Strike(enemy, fighter, bodies, round, out _, out _, out _, moreProtection: ability.ProtectionPercent).Damage < plain) return true;
+                int plain = Strike(enemy, fighter, bodies, round).Action.Damage;
+                if (Strike(enemy, fighter, bodies, round, moreProtection: ability.ProtectionPercent).Action.Damage < plain) return true;
             }
             return false;
         }
@@ -539,15 +633,47 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (AbilityOf(friend)?.Use == AbilityUse.HelpFriend && (!helpers || IsReady(friend, round) &&
                     FriendToHelp(friend, bodies, out _, helpers: false) != null)) continue;
                 if (RaisesShield(friend, bodies, round)) continue;
+                if (AbilityOf(friend)?.IsForRoom == true && (helpers ? RoomToReach(friend, bodies, round, null, helpers: false) != null : IsReady(friend, round))) continue;
                 var target = Target(friend, bodies, thisRound, null, out _);
                 if (target == null) continue;
-                int plain = Strike(friend, target, bodies, round, out _, out _, out _).Damage;
-                int helped = Strike(friend, target, bodies, round, out _, out _, out _, ability.PowerPercent).Damage;
+                int plain = Strike(friend, target, bodies, round).Action.Damage;
+                int helped = Strike(friend, target, bodies, round, ability.PowerPercent).Action.Damage;
                 if (helped <= plain || helped <= strongest || !Reaches(source, friend, bodies, out var pair)) continue;
                 best = friend; strongest = helped; between = pair;
             }
             return best;
         }
+
+        // Whom an ability for the whole room reaches, or null when it is not used. It is worth it when the next hit of enough of them
+        // takes at least 1 health more or less than without it (X2, X3). Then all of them get it, wherever in the room they stand (X4).
+        private Participant[] RoomToReach(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, int round,
+            Func<string, string, bool> knownTarget, bool helpers = true)
+        {
+            var ability = AbilityOf(source);
+            if (ability?.IsForRoom != true || !source.Defender || !observed.Contains(source.Binding.Id) || motion.Health(source.Binding.Id) == 0 ||
+                !IsReady(source, round) || !IsInRoom(source, bodies)) return null;
+            int changed = 0;
+            for (int index = 0; index < order.Length; index++)
+            {
+                var one = order[index];
+                if (!CanLast(source, one) || motion.Health(one.Binding.Id) == 0 || motion.Held(one.Binding.Id) || !IsInRoom(one, bodies) ||
+                    effects.ContainsKey((one.Binding.Id, ability.Id))) continue;
+                bool thisRound = index >= opportunityIndex.Value;
+                int next = thisRound ? rounds : checked(rounds + 1);
+                // One that will use an ability of its own instead of attacking does not hit next.
+                if (AbilityOf(one)?.Use == AbilityUse.HelpFriend && (!helpers || IsReady(one, next) && FriendToHelp(one, bodies, out _, helpers: false) != null) ||
+                    AbilityOf(one)?.IsForRoom == true && (helpers ? RoomToReach(one, bodies, next, knownTarget, helpers: false) != null : IsReady(one, next)) ||
+                    RaisesShield(one, bodies, next)) continue;
+                var target = Target(one, bodies, thisRound, knownTarget, out _);
+                if (target == null) continue;
+                int plain = Strike(one, target, bodies, next).Action.Damage, after = Strike(one, target, bodies, next, ability.PowerPercent).Action.Damage;
+                if (ability.PowerPercent > 0 ? after > plain : after < plain) changed++;
+            }
+            return changed < ability.LeastTargets ? null : order.Where(one => CanLast(source, one) && motion.Health(one.Binding.Id) > 0 && IsInRoom(one, bodies)).ToArray();
+        }
+
+        private bool IsInRoom(Participant one, Dictionary<string, FineMotion.ActorDefinition> bodies) =>
+            bodies.TryGetValue(one.Binding.Id, out var body) && floor.ContainsStationBody(room, body.Mask.At(body.Anchor));
 
         internal bool HasOpportunity => opportunityIndex.HasValue && opportunityIndex.Value < order.Length &&
             !roundTerminal.HasValue;

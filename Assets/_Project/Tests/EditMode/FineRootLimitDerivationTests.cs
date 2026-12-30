@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "corridor=spatial.corridor.straight_stone length=1-6 width=1 content=0/1/1 slotTiles=2 slots=1 tiers=2\n" +
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
-            "monsterLevel=20 classes=goblin:9,skeleton:6,zombie:3 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
+            "monsterLevel=20 classes=goblin:10,skeleton:7,zombie:3 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage and visit results excluded.
@@ -154,7 +154,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // What outlasts a round of the fight: for each monster on the floor the help of a friend, its own shield, and one waiting time or mark.
             string longest = MonsterProfiles().OrderByDescending(id => id.Length).First();
             int lasting = 2 * (2 * monsterName + 1 + longest.Length + 4) + monsterName + 4, fighterRun = RunSimulationService.RunId(int.MaxValue).Length + 1;
-            long largest = map + (long)items * met + (long)ActiveOnOneFloor * (lasting + 3 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
+            // Both of them name the monster and its giver, and the waiting time names it once more: five names with the run in front. In a room with a
+            // boss nobody has more than two of them, because a shield is only for Skeletons and the order of the Warlord only for Goblinoids.
+            // For each visitor: the fear of a Wight Lord, and the monster that attacked first. The mark that the fight has counted is one more byte.
+            int feared = name + 1 + longest.Length + monsterName + fighterRun + 4, firstAttacker = name + monsterName + fighterRun;
+            int visitors = members * (feared + firstAttacker) + 4 + 1;
+            TestContext.WriteLine($"FIGHT feared={members * feared} first={members * firstAttacker + 5} together={visitors} names={2 * fighterRun * ActiveOnOneFloor}");
+            long largest = map + (long)items * met + visitors + (long)ActiveOnOneFloor * (lasting + 5 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
                 2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
             // The level of each member and whether it is elite, and that again for everybody in the fight.

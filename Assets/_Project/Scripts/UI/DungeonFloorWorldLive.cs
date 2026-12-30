@@ -249,7 +249,8 @@ namespace DungeonBuilder.M0
                 {
                     if (!fineBodies.TryGetValue(actor.Body.Id, out var view) || !figures.TryGetValue(view, out var figure) ||
                         !fineView.Figures.TryGetValue(actor.Body.Id, out var known)) continue;
-                    if (fineView.Helped.Contains(actor.Body.Id) && policy.Visuals != null) PlaceRing(figure, ref helped);
+                    if (policy.Visuals != null && fineView.Helped.Contains(actor.Body.Id)) PlaceRing(figure, ref helped, policy.LiveHelpColor);
+                    else if (policy.Visuals != null && fineView.Afraid.Contains(actor.Body.Id)) PlaceRing(figure, ref helped, policy.LiveMonsterAttackColor);
                     float health = Mathf.Clamp01((float)actor.Body.Health / known.MaximumHealth);
                     bool bar = health < 1 || !figure.Marker && near;
                     if (bar)
@@ -294,12 +295,12 @@ namespace DungeonBuilder.M0
         }
 
         // On the ground around a monster, as long as it hits harder or its shield is up.
-        private void PlaceRing(Figure figure, ref int used)
+        private void PlaceRing(Figure figure, ref int used, Color color)
         {
             if (used == helpPool.Count) helpPool.Add(Entity("LiveHelped", 6));
             var ring = helpPool[used++];
             ring.gameObject.SetActive(true);
-            ring.sprite = policy.Visuals.HelpMark; ring.color = policy.LiveHelpColor;
+            ring.sprite = policy.Visuals.HelpMark; ring.color = color;
             ring.transform.localPosition = figure.Middle;
             ring.transform.localScale = Vector3.one * (Mathf.Max(figure.Width, figure.Height) + policy.LiveHelpRingPixels * textScale / pixelsPerUnit);
         }

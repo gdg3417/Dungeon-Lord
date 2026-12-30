@@ -408,6 +408,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     runtime.structureRuntime.ManaReserve, HeldBack(runtime));
         }
 
+        /// <summary>Why this monster cannot become a boss where it is, or null.</summary>
+        internal string BossRefusal(SaveData runtime, string assignment, string profile) =>
+            MonsterContinuity.BossRefusal(runtime.validatedCanonicalSpatialState, assignment, profile, context.MonsterRecovery.Progression);
+
         /// <summary>The research that this class still needs, or null.</summary>
         internal ResearchProjectCatalog.Project MissingResearch(SaveData runtime, string profile) =>
             context.RecoveryInputs.ResearchProjects.Missing(profile, runtime.completedResearch);

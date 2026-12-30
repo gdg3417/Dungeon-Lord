@@ -748,6 +748,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal IReadOnlyList<FineMotion.ActorDefinition> Fallen { get; }
             // The monsters that hit harder now, because another one helps them.
             internal IReadOnlyCollection<string> Helped { get; }
+            internal IReadOnlyCollection<string> Afraid { get; }
             private readonly byte[] admission;
             private readonly Visit plan;
 
@@ -785,6 +786,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Figures = FineDetachedForeground.Figures(party, rules);
                 Fallen = party.Fallen;
                 Helped = party.Combat?.Helped() ?? Array.Empty<string>();
+                Afraid = party.Combat?.Afraid() ?? Array.Empty<string>();
             }
 
             internal static FloorObservation FromConfirmed(FineDetachedForeground owner, string floor)
@@ -2271,6 +2273,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     var decision = state.Apparatus.Authorize(deployed.Owner, state.Runtime.validatedCanonicalSpatialState, Corridors(state));
                     var caught = party.Motion.InspectCommitted().SingleOrDefault(body => body.Id == contact.Actor);
                     var outcome = party.Motion.ResolveTrapContact(contact, decision);
+                    // Fear and the first attacker of somebody who falls here go at this moment, not only after the next round.
+                    party.Combat?.EndWhatIsOver();
                     if (outcome.Reason != FineTrapResolution.RecipientDefeated)
                         party.NoteTrap(deployed, outcome.Reason == FineTrapResolution.AlreadyActivated ? TrapAuthorization.AlreadyActivated : decision,
                             outcome.AppliedDamage, outcome.AppliedDamage > 0 && outcome.HealthAfter == 0);
@@ -2991,10 +2995,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     Remember(state, expedition, defender.Assignment, attacks: 1, dealt: hit.Before - hit.After,
                         helps: hit.Ability == null ? 0 : 1, extraDamage: hit.AbilityExtra);
-                    if (hit.Helper != null) Remember(state, expedition, defenders[hit.Helper].Assignment, extraDamage: hit.Extra);
+                    foreach (var (helper, extra) in hit.Helps) Remember(state, expedition, defenders[helper].Assignment, extraDamage: extra);
                     // Also when the player has given it up: the visitor really has less health (D182).
                     if (hit.After < hit.Before)
                         state.Continuity = inputs.Progression.Count(state.Continuity, expedition.ProfileOf(defender), MonsterProgressionRules.DamagingHits, 1);
+                    // Two attacks on the same visitor are enough, damage is not needed (D201). It counts for a monster that is sold, too (X8).
+                    if (hit.Shares != null)
+                        state.Continuity = inputs.Progression.Count(state.Continuity, expedition.ProfileOf(defenders[hit.Shares]), MonsterProgressionRules.SharedFights, 1);
                 }
                 if (!monsterStrike && hit.After == 0)
                     expedition.Report(hit.Source, hit.Target, new DefenderObservation(
@@ -3021,6 +3028,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 {
                     int lost = before - record.Health;
                     Remember(state, expedition, defender.Assignment, received: lost, prevented: hit.Action.Prevented);
+                    if (hit.Fear.Source != null) Remember(state, expedition, defenders[hit.Fear.Source].Assignment, prevented: hit.Fear.Saved);
+                    // Only what the resilience of the monster itself has saved (D185).
+                    state.Continuity = inputs.Progression.Count(state.Continuity, expedition.ProfileOf(defender), MonsterProgressionRules.DamagePrevented, hit.Action.Endured);
                     // Only what it survived, and only what it really lost (D183).
                     if (record.Health > 0)
                         state.Continuity = inputs.Progression.Count(state.Continuity, expedition.ProfileOf(defender), MonsterProgressionRules.DamageSurvived, lost);

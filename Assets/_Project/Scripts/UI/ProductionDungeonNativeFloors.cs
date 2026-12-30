@@ -220,10 +220,11 @@ namespace DungeonBuilder.M0
                 var missing = root.Native.MissingResearch(root.Save, profile);
                 button.text = Format(MonsterProgressionRules.IsPaid(monster, profile) ? "ui.dungeon.monster.return_class" : "ui.dungeon.monster.take_class",
                     ContentName(profile), Mana(price.Price));
-                info.text = ClassText(profile, monster.Level) + PartsText(monster, profile) + (missing != null
+                string room = root.Native.BossRefusal(root.Save, monster.AssignmentId, profile);
+                info.text = ClassText(profile, monster.Level) + PartsText(monster, profile) + (missing == null && room != null ? "\n" + Text(room) : missing != null
                     ? "\n" + Format("ui.dungeon.fine.needs_research", Text(missing.NameKey), Mana(missing.Timing.ManaCost))
                     : blocker != null || price.IsAffordable ? string.Empty : "\n" + ShortageText(price));
-                button.SetEnabled(missing == null && blocker == null && price.IsAffordable && CanActNative && fineRoomEditor == null);
+                button.SetEnabled(missing == null && room == null && blocker == null && price.IsAffordable && CanActNative && fineRoomEditor == null);
             }
         }
 
@@ -246,7 +247,7 @@ namespace DungeonBuilder.M0
             var (id, option, floor, _) = MonsterSelection();
             var monster = id == null ? null : root.Save.monsterContinuity?.Records.SingleOrDefault(record => record.AssignmentId == id);
             if (!CanBuildNative || monster == null || !(root.Native.AffordClass(root.Save, id, profile) is FineRoomEditor.Affordability mana)) return;
-            feedback = NativeAdvancementBlocker(id);
+            feedback = NativeAdvancementBlocker(id) ?? root.Native.BossRefusal(root.Save, id, profile);
             if (feedback != null) { Present(); return; }
             bool form = MonsterProgression.FormOf(profile) != MonsterProgression.FormOf(monster.ActiveProfile);
             ShowModal(form ? "ui.dungeon.monster.form_review" : "ui.dungeon.monster.class_review", () =>

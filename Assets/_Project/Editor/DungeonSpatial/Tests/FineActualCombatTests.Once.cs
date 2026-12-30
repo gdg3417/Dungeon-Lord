@@ -160,6 +160,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     foreach (var (friend, id, source, last) in effects) { writer.Write(friend); writer.Write(id); writer.Write(source); writer.Write(last); }
                     writer.Write(marks.Length);
                     foreach (var (id, first) in marks) { writer.Write(id); writer.Write(first); }
+                    writer.Write(0); writer.Write(false);
                 })).ToArray(), ref copy, bodies, actors, Harmless);
             }
         }

@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
     "Version": 5,
-    "SourceSha256": "a9275117d669c26c9975854cf800e76b4bda09fa9603d51055e0cba344e1db1d",
+    "SourceSha256": "69f1d281fc16a642045cc881e44917260c31b36e87e30c0f34c275ddee1dfee6",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -197,6 +197,18 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.hobgoblin_warlord",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
             "Id": "combat.profile.monster.skeleton_archer",
             "Kind": "Actor",
             "ProfileId": "",
@@ -222,6 +234,18 @@
         },
         {
             "Id": "combat.profile.monster.wight",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight_lord",
             "Kind": "Actor",
             "ProfileId": "",
             "Values": [
@@ -386,6 +410,16 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.wight_lord",
+            "Kind": "Manifested",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
             "Id": "adventurer.class.rogue",
             "Kind": "Melee",
             "ProfileId": "ordinary",
@@ -477,6 +511,16 @@
         },
         {
             "Id": "combat.profile.monster.hobgoblin_tactician",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.hobgoblin_warlord",
             "Kind": "Melee",
             "ProfileId": "ordinary",
             "Values": [

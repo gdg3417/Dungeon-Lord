@@ -524,6 +524,7 @@ namespace DungeonBuilder.M0
                         choices.Add(new Label(Format("ui.dungeon.fine.needs_research", Text(missing.NameKey), Mana(missing.Timing.ManaCost))));
                         continue;
                     }
+                    if (OfferNoBoss(choices, optionId, ContentName(optionId))) continue;
                     string replaced = fineReplacing ? fineAssignment : null;
                     OfferFine(choices, () => {
                         fineOption = optionId; if (!fineReplacing) fineAssignment = null;
@@ -552,7 +553,7 @@ namespace DungeonBuilder.M0
                 foreach (var item in renderState.LifecycleAndOwnership.ReturnedContents.Where(item => item.CategoryId == category))
                 {
                     string id = item.AssignmentId;
-                    OfferFine(choices, () => SelectExistingFineContent(id, replace: false),
+                    if (!OfferNoBoss(choices, fineRoomEditor.Class(id), FineName(item.OptionId, id))) OfferFine(choices, () => SelectExistingFineContent(id, replace: false),
                         Format("ui.dungeon.fine.redeploy_item", FineName(item.OptionId, id)),
                         () => fineRoomEditor.Afford(selectedFloor, category, item.OptionId, 0, id));
                     OfferUpgrade(choices, id, item.OptionId, FineName(item.OptionId, id));
@@ -579,6 +580,18 @@ namespace DungeonBuilder.M0
             int level = fineRoomEditor.Level(id);
             string name = ContentName(fineRoomEditor.Class(id) ?? option);
             return level <= recoveryPresentationRules.InitialLevel ? name : Format("ui.dungeon.fine.with_level", name, level);
+        }
+
+        // A boss that the chosen room does not suit is shown with the reason, but it cannot be chosen.
+        private bool OfferNoBoss(VisualElement choices, string profile, string name)
+        {
+            string reason = fineRoomEditor.RoomRefusal(selectedFloor, fineRoom, profile);
+            if (reason == null) return false;
+            var button = new Button { name = "bossRefused", text = name };
+            button.SetEnabled(false);
+            choices.Add(button);
+            choices.Add(new Label(Text(reason)));
+            return true;
         }
 
         private void OfferUpgrade(VisualElement choices, string id, string option, string name)

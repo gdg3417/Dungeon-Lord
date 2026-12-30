@@ -11,6 +11,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Invalid = "combat.monsterology.invalid_state";
         internal const string LevelCap = "combat.monsterology.level_cap";
         internal const string RevivalRounding = "combat.monsterology.revival_rounding";
+        internal const string BossRoom = "combat.monsterology.boss_room";
+        internal const string BossStorage = "combat.monsterology.boss_storage";
         private readonly Policy policy;
         private const int MaximumBytes = 16384;
         private readonly ActualLevelCombatRules combat;
@@ -39,15 +41,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // A stronger form of the kind, with classes of its own. Otherwise a class.
             public bool Form;
             public int Mana;
+            // A boss stands only in rooms of this kind. Empty: every room suits it.
+            public string OnlyRoom;
             public string[] TargetClassOrder;
         }
 
-        [Serializable] private sealed class AchievementRow { public string Id, Profile, Counts, Opens; public int Needed; }
+        [Serializable] private sealed class AchievementRow { public string Id, Counts, Opens; public string[] Profiles; public int Needed; }
 
         [Serializable] private sealed class AbilityRow
         {
             public string Id, Profile, Use;
-            public int LastingRounds, WaitingRounds, PowerPercent, ProtectionPercent, HealthPercent, ManaPercent;
+            public int LastingRounds, WaitingRounds, PowerPercent, ProtectionPercent, HealthPercent, LeastTargets, ManaPercent;
         }
 
         internal static MonsterProgressionRules Load()
@@ -71,14 +75,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _) ||
                 !ContractJson.Int(node.Fields[7].Value, out _) || !ContractJson.Int(node.Fields[8].Value, out _) ||
                 node.Fields[9].Value.Kind != ContractJsonKind.Array || node.Fields[9].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Form", "Mana", "TargetClassOrder" }, issues) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Form", "Mana", "OnlyRoom", "TargetClassOrder" }, issues) ||
                     row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
-                    row.Fields[3].Value.Kind != ContractJsonKind.Boolean || !ContractJson.Int(row.Fields[4].Value, out _) || !Texts(row.Fields[5].Value)) || !Texts(node.Fields[10].Value) ||
+                    row.Fields[3].Value.Kind != ContractJsonKind.Boolean || !ContractJson.Int(row.Fields[4].Value, out _) ||
+                    !ContractJson.String(row.Fields[5].Value, out _) || !Texts(row.Fields[6].Value)) || !Texts(node.Fields[10].Value) ||
                 node.Fields[11].Value.Kind != ContractJsonKind.Array || node.Fields[11].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Counts", "Opens", "Needed" }, issues) ||
-                    row.Fields.Take(4).Any(field => !ContractJson.String(field.Value, out _)) || !ContractJson.Int(row.Fields[4].Value, out _)) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Profiles", "Counts", "Opens", "Needed" }, issues) || !Texts(row.Fields[1].Value) ||
+                    new[] { 0, 2, 3 }.Any(index => !ContractJson.String(row.Fields[index].Value, out _)) || !ContractJson.Int(row.Fields[4].Value, out _)) ||
                 node.Fields[12].Value.Kind != ContractJsonKind.Array || node.Fields[12].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Use", "LastingRounds", "WaitingRounds", "PowerPercent", "ProtectionPercent", "HealthPercent", "ManaPercent" }, issues) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Use", "LastingRounds", "WaitingRounds", "PowerPercent", "ProtectionPercent", "HealthPercent", "LeastTargets", "ManaPercent" }, issues) ||
                     row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
                     row.Fields.Skip(3).Any(field => !ContractJson.Int(field.Value, out _))) ||
                 !ContractJson.ValidateShape(node.Fields[13].Value, VisitorRules.Fields, issues) ||
@@ -87,7 +92,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         field.Value.Items.Any(item => !ContractJson.Int(item, out _)) : !ContractJson.Int(field.Value, out _)))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 7 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 8 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
@@ -103,18 +108,20 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(Invalid);
             classes = policy.Classes.ToDictionary(row => row.Id, StringComparer.Ordinal);
             if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) || row.Mana <= 0 ||
-                    row.Through.Length != 0 && !MayFollow(row) ||
+                    row.Through.Length != 0 && !MayFollow(row) || row.OnlyRoom.Length != 0 && !row.Form ||
                     !row.TargetClassOrder.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(adventurers)) ||
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
                 throw new ArgumentException(Invalid);
             if (policy.Achievements.Any(row => string.IsNullOrWhiteSpace(row.Id) || row.Needed <= 0 ||
-                    !combat.IsEnabledMonster(row.Profile) || row.Counts != DamagingHits && row.Counts != DamageSurvived ||
-                    !classes.ContainsKey(row.Opens)) ||
+                    row.Profiles.Length == 0 || !row.Profiles.All(combat.IsEnabledMonster) || !classes.ContainsKey(row.Opens) ||
+                    !new[] { DamagingHits, DamageSurvived, SharedFights, DamagePrevented }.Contains(row.Counts) ||
+                    row.Counts == SharedFights && row.Profiles.Any(profile => !policy.SharedFocusKinds.Contains(KindOf(profile)))) ||
                 policy.Achievements.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Achievements.Length ||
-                policy.Achievements.Select(row => (row.Profile, row.Counts)).Distinct().Count() != policy.Achievements.Length ||
+                policy.Achievements.SelectMany(row => row.Profiles.Select(profile => (profile, row.Counts))).Distinct().Count() !=
+                    policy.Achievements.Sum(row => row.Profiles.Length) ||
                 policy.Abilities.Any(row => string.IsNullOrWhiteSpace(row.Id) || !combat.IsEnabledMonster(row.Profile) ||
-                    !ValidAbility(row)) ||
+                    !ValidAbility(row) || UseOf(row) == AbilityUse.HelpGroup && !policy.SharedFocusKinds.Contains(KindOf(row.Profile))) ||
                 policy.Abilities.Select(row => row.Id).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length ||
                 policy.Abilities.Select(row => row.Profile).Distinct(StringComparer.Ordinal).Count() != policy.Abilities.Length)
                 throw new ArgumentException(Invalid);
@@ -159,6 +166,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>A form, a class of a form or a class that follows another one.</summary>
         internal bool IsAdvanced(string profile) => IsClass(profile) && (Through(profile) != null || IsForm(profile));
 
+        /// <summary>The only kind of room in which this can stand, or null. Only a boss has one.</summary>
+        internal string OnlyRoom(string profile) => IsClass(profile) && classes[profile].OnlyRoom.Length != 0 ? classes[profile].OnlyRoom : null;
+
+        /// <summary>How many levels more dangerous this looks to a visitor who tells about it.</summary>
+        internal int DangerLevels(string profile) => OnlyRoom(profile) != null ? Visitors.Values.BossLevels :
+            IsAdvanced(profile) ? Visitors.Values.AdvancedClassLevels : 0;
+
         /// <summary>The class that a monster takes on the way to this one, or null.</summary>
         internal string Through(string profile) => classes[profile].Through.Length == 0 ? null : classes[profile].Through;
 
@@ -200,19 +214,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return IsKind(kind) ? new MonsterTactics(row?.TargetClassOrder,
                 policy.SharedFocusKinds.Contains(kind, StringComparer.Ordinal) ? kind : null,
                 ability == null ? null : new MonsterAbility(ability.Id, ability.LastingRounds, ability.WaitingRounds,
-                    ability.PowerPercent, ability.ManaPercent, UseOf(ability).Value, ability.ProtectionPercent, ability.HealthPercent)) : null;
+                    ability.PowerPercent, ability.ManaPercent, UseOf(ability).Value, ability.ProtectionPercent, ability.HealthPercent, ability.LeastTargets),
+                policy.Achievements.Any(item => item.Counts == SharedFights && item.Profiles.Contains(profile, StringComparer.Ordinal))) : null;
         }
 
         private static AbilityUse? UseOf(AbilityRow row) => row.Use switch
-        { "friend" => AbilityUse.HelpFriend, "shield" => AbilityUse.ShieldSelf, "attack" => AbilityUse.StrongAttack, _ => (AbilityUse?)null };
+        { "friend" => AbilityUse.HelpFriend, "shield" => AbilityUse.ShieldSelf, "attack" => AbilityUse.StrongAttack,
+          "group" => AbilityUse.HelpGroup, "visitors" => AbilityUse.WeakenVisitors, _ => (AbilityUse?)null };
 
         // Each use has only the numbers that it needs. The mana of a strong attack follows from its power, so it has no number here.
         private static bool ValidAbility(AbilityRow row)
         {
             bool Within(int value, int least, int most) => value >= least && value <= most;
             if (!Within(row.WaitingRounds, MonsterAbility.OnceInAFight, 1000)) return false;
-            switch (UseOf(row))
+            var use = UseOf(row);
+            if (use != AbilityUse.HelpGroup && use != AbilityUse.WeakenVisitors && row.LeastTargets != 0) return false;
+            switch (use)
             {
+                case AbilityUse.HelpGroup: return Within(row.LastingRounds, 1, 1000) && Within(row.PowerPercent, 1, 1000) &&
+                    row.ProtectionPercent == 0 && row.HealthPercent == 0 && Within(row.LeastTargets, 1, 100) && Within(row.ManaPercent, 0, 1000);
+                case AbilityUse.WeakenVisitors: return Within(row.LastingRounds, 1, 1000) && Within(row.PowerPercent, -99, -1) &&
+                    row.ProtectionPercent == 0 && row.HealthPercent == 0 && Within(row.LeastTargets, 1, 100) && Within(row.ManaPercent, 0, 1000);
                 case AbilityUse.HelpFriend: return Within(row.LastingRounds, 1, 1000) && Within(row.PowerPercent, 1, 1000) &&
                     row.ProtectionPercent == 0 && row.HealthPercent == 0 && Within(row.ManaPercent, 0, 1000);
                 case AbilityUse.ShieldSelf: return Within(row.LastingRounds, 1, 1000) && row.PowerPercent == 0 &&
@@ -223,8 +245,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
         }
 
-        // What a class has to do before a research opens: its own hits that took health, or health that it lost and survived.
-        internal const string DamagingHits = "damaging_hits", DamageSurvived = "damage_survived";
+        // What monsters have to do before a research opens: their own hits that took health, health that they lost and survived, fights
+        // that they shared with another one of their group, or health that their resilience saved.
+        internal const string DamagingHits = "damaging_hits", DamageSurvived = "damage_survived", SharedFights = "shared_fights",
+            DamagePrevented = "damage_prevented";
 
         internal System.Collections.Generic.IEnumerable<(string Id, string Opens, int Needed)> Achievements =>
             policy.Achievements.Select(row => (row.Id, row.Opens, row.Needed));
@@ -232,7 +256,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // The dungeon after something that may count. Counting stops at the needed number.
         internal MonsterContinuityState Count(MonsterContinuityState dungeon, string profile, string counts, int amount)
         {
-            var row = policy.Achievements.SingleOrDefault(item => item.Profile == profile && item.Counts == counts);
+            var row = policy.Achievements.SingleOrDefault(item => item.Counts == counts && item.Profiles.Contains(profile, StringComparer.Ordinal));
             if (row == null || amount <= 0 || !dungeon.HasProfiles) return dungeon;
             int before = dungeon.Achievements.SingleOrDefault(item => item.Id == row.Id).Count;
             return before == row.Needed ? dungeon : dungeon.With(dungeon.Achievements.Where(item => item.Id != row.Id)

@@ -156,7 +156,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var anyOf = row.Fields[5].Value.Items.Select(item => ContractJson.String(item, out string other) ? other : null).ToArray();
                 if (anyOf.Any(other => other == null || !byId.ContainsKey(other)) || anyOf.Distinct(StringComparer.Ordinal).Count() != anyOf.Length ||
                     anyOfCount < 0 || anyOfCount > anyOf.Length || anyOfCount == 0 != (anyOf.Length == 0) ||
-                    anyOf.Length != 0 && (prerequisite.Length != 0 || tier > 0 || levelLimit > 0 || healing > 0 || repair > 0)) throw new ArgumentException(Invalid);
+                    anyOf.Length != 0 && (tier > 0 || levelLimit > 0 || healing > 0 || repair > 0)) throw new ArgumentException(Invalid);
 
                 bool requiresRun = row.Fields[3].Value.Text == "true";
                 if (requiresRun && prerequisite.Length != 0 || tier > 0 &&

@@ -112,15 +112,45 @@ namespace DungeonBuilder.M0.Tests.EditMode
             }
         }
 
+        // A boss costs both of its parts, hired or grown into from anywhere on its way, and what is paid already counts.
+        [TestCase(Goblin, "hobgoblin_warlord", "hobgoblin", "hobgoblin_tactician", 35, 110, 165)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_lord", "wight", "wight_reaper", 55, 115, 195)]
+        public void ABossCostsBothPartsWhateverTheWay(string kind, string name, string before, string beside, int first, int second, int total)
+        {
+            string boss = Id(name); before = Id(before); beside = Id(beside);
+            var prices = UnityEngine.JsonUtility.FromJson<DungeonBuilder.M0.Economy.ContentAcquisitionEconomyConfiguration>(File.ReadAllText("Assets/_Project/Resources/content_acquisition_economy.json"));
+            double basic = prices.Prices.Single(item => item.OptionId == kind).Mana;
+            Assert.That(basic + first + second, Is.EqualTo(total));
+            Assert.That((Rules.IsForm(boss), Rules.Through(boss), Rules.IsAdvanced(boss)), Is.EqualTo((true, before, true)));
+            var parts = new[] { (before, (double)first), (boss, (double)second) };
+            for (int level = 1; level <= Rules.MaximumLevel; level++)
+            {
+                var plain = Rules.Recruit("m.0", kind, level, basic); var hired = Rules.Recruit("m.0", kind, level, basic, boss);
+                var direct = Take(plain, kind, boss, out double both);
+                var steps = Take(Take(plain, kind, before, out double one), kind, boss, out double two);
+                Assert.That((both, one, two), Is.EqualTo(((double)(first + second), (double)first, (double)second)));
+                foreach (var monster in new[] { hired, direct, steps })
+                {
+                    Assert.That((monster.ActiveProfile, monster.Level, monster.Health), Is.EqualTo((boss, level, Maximum(boss, level))));
+                    Assert.That(monster.Investment.Profiles.Select(paid => (paid.Id, paid.Mana)), Is.EquivalentTo(parts));
+                    Assert.That(Rules.RetirementRefund(monster.Investment), Is.EqualTo(Rules.RetirementRefund(plain.Investment) + (double)(.8m * (first + second))).Within(1e-9));
+                }
+            }
+            var after = Take(Take(Rules.Recruit("m.0", kind, 1, basic), kind, beside, out _), kind, boss, out double last);
+            Assert.That(last, Is.EqualTo(second), "From a class of the form only the boss is missing.");
+            Assert.That(after.Investment.Profiles.Count, Is.EqualTo(3));
+            Assert.That(Rules.ValidPayments(kind, new[] { new ProfilePayment(boss, second) }, boss), Is.False, "Without the form before it.");
+        }
+
         // What each of them can become, in the order of the panel. A form leads forward only.
-        [TestCase(Goblin, null, "goblin_archer goblin_spearman goblin_rogue goblin_shaman crossbowman hobgoblin bugbear hobgoblin_tactician bugbear_crusher")]
-        [TestCase(Goblin, "crossbowman", "goblin_archer goblin_spearman goblin_rogue goblin_shaman hobgoblin bugbear hobgoblin_tactician bugbear_crusher")]
-        [TestCase(Goblin, "hobgoblin", "hobgoblin_tactician")] [TestCase(Goblin, "hobgoblin_tactician", "")]
+        [TestCase(Goblin, null, "goblin_archer goblin_spearman goblin_rogue goblin_shaman crossbowman hobgoblin bugbear hobgoblin_tactician bugbear_crusher hobgoblin_warlord")]
+        [TestCase(Goblin, "crossbowman", "goblin_archer goblin_spearman goblin_rogue goblin_shaman hobgoblin bugbear hobgoblin_tactician bugbear_crusher hobgoblin_warlord")]
+        [TestCase(Goblin, "hobgoblin", "hobgoblin_tactician hobgoblin_warlord")] [TestCase(Goblin, "hobgoblin_tactician", "hobgoblin_warlord")] [TestCase(Goblin, "hobgoblin_warlord", "")]
         [TestCase(Goblin, "bugbear", "bugbear_crusher")] [TestCase(Goblin, "bugbear_crusher", "")]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, null, "skeleton_warrior skeleton_archer boneguard wight wight_sentinel wight_reaper")]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "boneguard", "skeleton_warrior skeleton_archer wight wight_sentinel wight_reaper")]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight", "wight_sentinel wight_reaper")]
-        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_sentinel", "wight_reaper")] [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_reaper", "wight_sentinel")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, null, "skeleton_warrior skeleton_archer boneguard wight wight_sentinel wight_reaper wight_lord")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "boneguard", "skeleton_warrior skeleton_archer wight wight_sentinel wight_reaper wight_lord")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight", "wight_sentinel wight_reaper wight_lord")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_sentinel", "wight_reaper wight_lord")] [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_reaper", "wight_sentinel wight_lord")] [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_lord", "")]
         [TestCase(MvpDungeonPlacementIds.ZombieOptionId, null, "zombie_ravager zombie_bulwark ghoul")] [TestCase(MvpDungeonPlacementIds.ZombieOptionId, "ghoul", "")]
         public void AFormLeadsForwardOnly(string kind, string now, string next)
         {
@@ -190,8 +220,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(Rules.TryChangeClass(monster, kind, profile, Recovery, out var changed, out double charge), Is.Not.Null, profile);
                 Assert.That(changed, Is.Null); Assert.That(charge, Is.Zero);
             }
-            // Of another kind, back to the plain form, nothing, one that comes later, and the one it has.
-            foreach (string profile in new[] { "combat.profile.monster.skeleton_archer", Goblin, null, "", "combat.profile.monster.hobgoblin_warlord" }) Refused(plain, Goblin, profile);
+            // Of another kind, back to the plain form, nothing, one that nobody knows, and the one it has.
+            foreach (string profile in new[] { "combat.profile.monster.skeleton_archer", Goblin, null, "", "combat.profile.monster.nobody" }) Refused(plain, Goblin, profile);
             Refused(Take(plain, Goblin, Archer, out _), Goblin, Archer);
             Refused(null, Goblin, Archer);
         }
