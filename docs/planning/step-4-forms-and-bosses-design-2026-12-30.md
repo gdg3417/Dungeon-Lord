@@ -142,7 +142,9 @@ It was 90.5 percent. **No limit has to rise.** The numbers after include a corre
 
 Each preview has plenty of mana and the refill button. Before each one the test dungeon is prepared and the desktop shortcut is set.
 
-**F3 (Review 7), first in part 1.** A test runs a complete dungeon through a fight with a Shaman and a Boneguard. It saves and reopens the dungeon in every round. A twin never stops. Both must be equal after every round and at the end. In part 2 the same test runs again with a Warlord and a Wight Lord.
+**F3 (Review 7), first in part 1.** A test runs a complete dungeon through a fight with a Shaman and a Boneguard. It saves and reopens the dungeon in every round. A twin never stops. Both must be equal after every round and at the end. In part 2 the same test runs again with a Warlord and a Wight Lord. **Built and passed:** 5 rounds, the help of the Shaman was among what was saved in 3 of them, the raised shield in 1.
+
+**Two details of part 1.** Forms and their classes look 2 levels more dangerous already in part 1 (X6), because it is the same rule as for the classes of step 3. Only the 4 levels of the bosses wait for part 2. And a form that is hired in the draft shows its own picture at once, not only after saving.
 
 **F4 (Review 7), with preview 4a.** The speed check runs once, when the PC is free. It is a check of speed, not of balance.
 
