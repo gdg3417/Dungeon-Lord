@@ -84,7 +84,7 @@ Three honest remarks:
 
 - **One strong monster changes everything.** A single monster of level 20 keeps everybody below level 11 away after the first report, and everybody below level 16 once it is certain. That is what the approved formula does. The player can use it on purpose.
 - **Fame matters less than danger.** With one open floor, W5 moves these numbers by only 1 or 2 percent. It will matter more when several floors offer different things.
-- **Whether a level 10 dungeon wins against such visitors is not known yet.** I will measure it with preview 3b and report it. Nothing is tuned without the owner.
+- **Whether a level 10 dungeon wins against such visitors** was not known when this was written. The measured visits stand below. Nothing is tuned without the owner.
 
 ### Measured whole visits, 2026-12-30
 
