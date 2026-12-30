@@ -11,7 +11,7 @@ Base: `main` at `3dcde6a4dae017d24ba2a397177a0cf6c97a5e8c`, after PR #292.
 | 1 | New still pictures for monsters, traps, loot and adventurers, fights that can be followed, the Zombie | No change | A |
 | 2 | Goblin Archer, Spearman, Rogue and Shaman, Skeleton Warrior and Archer, Zombie Ravager and Bulwark, first helper ability, achievements | **Changes.** [Design](step-2-monster-classes-design-2026-12-28.md) | B |
 | 3 | Levels up to 20, stronger and elite visitors through reports, Crossbowman with Precision Shot, Boneguard with Shield Brace, recovery research | One small change, for the reports, and for level and elite status of visitors. [Design](step-3-levels-and-visitors-design-2026-12-29.md) | B |
-| 4 | Hobgoblin, Tactician, Bugbear, Crusher, Wight, Sentinel, Reaper, Ghoul, and the two optional bosses with Rallying Order and Dread Presence | No further change planned | C |
+| 4 | Hobgoblin, Tactician, Bugbear, Crusher, Wight, Sentinel, Reaper, Ghoul, and the two optional bosses with Rallying Order and Dread Presence | One small change, only for a running fight. **Corrected on 2026-12-30:** this said "No further change planned". [Design](step-4-forms-and-bosses-design-2026-12-30.md), not yet decided | C |
 
 Every step changes the rules of play, so each one needs a new dungeon. The game refuses a save of other rules, keeps the old files and offers a new dungeon (K6).
 
