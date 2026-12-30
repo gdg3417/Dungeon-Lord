@@ -183,6 +183,37 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(achievements["achievement.hobgoblin.shared_fights"], Is.InRange(1, 2), "Once in a fight, and one party has few of them.");
         }
 
+        // D185: what the resilience of a badly hurt Reaper has saved is counted once, also when the dungeon is opened again every second.
+        [Test, Timeout(900000)]
+        public void H1FineTheDamageThatAWightClassPreventsIsCountedOnce()
+        {
+            const string reaper = FormId + "wight_reaper", deed = "achievement.wight.damage_prevented";
+            var bench = OccupiedRootBench.Build(single: true, learned: BossResearch);
+            Spend(bench, 1000);
+            string room = FirstRoom(bench), floor = bench.First;
+            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Skeleton, 9, 12), Purchase(room, LootCategory, Cache, 16, 16)));
+            string id = At(bench, floor, 9, 12);
+            Change(bench, TakeClass(bench, floor, id, Skeleton, 1, null, reaper));
+            int hurt = (int)(MaximumHealth(reaper, 1) * .4), prevented = 0;
+            var twin = bench.Twin();
+            for (int visit = 0; visit < 12 && prevented == 0; visit++)
+            {
+                foreach (var one in new[] { bench, twin })
+                {
+                    ChangeMonsters(one, monsters => { var record = monsters.Records.Single(item => item.AssignmentId == id); record.Health = hurt; record.RevivalRequired = false; return monsters; });
+                    Assert.That(one.Admit(), Is.True);
+                }
+                int run = RunOf(OnlyParty(bench));
+                for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(300)); bench.Observe(); twin.Observe(); }
+                bench.AssertSameExecution(twin);
+                prevented += MonsterOf(bench, id).LatestVisit.Prevented;
+                Assert.That(bench.Coordinator().NativeContinuity.Achievements.Where(item => item.Id == deed).Sum(item => item.Count), Is.EqualTo(prevented), "visit " + visit);
+                Empty(bench); Empty(twin);
+            }
+            TestContext.WriteLine("PREVENTED " + prevented);
+            Assert.That(prevented, Is.Positive);
+        }
+
         // Research of a boss: the form, one of its classes, and the deed. One less is not enough.
         [TestCase("hobgoblin_warlord", "achievement.hobgoblin.shared_fights", 15, "hobgoblin", "hobgoblin_tactician")]
         [TestCase("wight_lord", "achievement.wight.damage_prevented", 50, "wight", "wight_sentinel")]
