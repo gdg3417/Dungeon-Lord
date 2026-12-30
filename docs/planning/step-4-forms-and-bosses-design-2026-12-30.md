@@ -23,11 +23,11 @@
 Both bosses are forms and not classes (workbook M: form price 145 and 170, class price 0).
 
 - **Evolving.** A monster keeps its place, its level and its share of health. The way goes only forward: a Hobgoblin never becomes a Bugbear or a Goblin again. Old classes stay paid and rest.
-- **Hiring directly in a form.** Once a form is researched, a new monster can be hired in it, at every open level and at the same total price. It starts without a class. This holds for the bosses too: 165 mana for a Warlord and 195 for a Wight Lord, only into a Large Chamber.
+- **Hiring directly in a form.** Once a form is researched, a new monster can be hired in it, at every open level and at the same total price. It starts without a class. This holds for the bosses too: 165 mana for a Warlord and 195 for a Wight Lord, into every room.
 - **Skipping a step.** A monster that skips a step pays all missing parts, as with the Crossbowman. A Goblin that becomes a Warlord pays 35 and 110.
 - **Warlord: Rallying Order.** Instead of attacking, it makes all other Goblinoids in its room 25 percent stronger for the rest of the round and two more. It can do so again after three full rounds.
 - **Wight Lord: Dread Presence.** Instead of attacking, it makes the visitors in its room 25 percent weaker for the rest of the round and two more. It can do so again after three full rounds.
-- **Bosses are optional.** Nothing in the game needs one. They stand only in a Large Chamber. Hiring one, moving it, taking it out of storage and evolving into it are refused anywhere else, and the button says why. A monster in storage cannot evolve into a boss. A boss may lie in storage, for example because its Large Chamber was removed.
+- **Bosses are optional.** Nothing in the game needs one. They may stand in every room, and follow the same placement rules as all other monsters. (Changed by the owner on 2026-12-30, after the test of preview 4b. Until then they stood only in a Large Chamber.)
 - **Two new counts** on the research screen: shared fights for the Warlord, and damage prevented for the Wight Lord.
 
 ## 2. Values with an approved source
@@ -79,14 +79,14 @@ All ten researches together: 885 mana, 270 minutes.
 | A shared fight: a Hobgoblin and another Goblinoid attack the same visitor. Damage is not needed. At most one for each fight | D184, D201 |
 | Prevented damage: health really saved by badly hurt Sentinels and Reapers, counted together | D185 |
 | Several bosses are allowed | D198 |
-| Bosses only in a Large Chamber | M, column "room suitability" |
+| Bosses in every room | Owner, 2026-12-30, in line with D34 and D176. It replaces the proposal "Large Chamber only" in M, column "room suitability" |
 | Forward only, no change to a sibling form, old classes stay paid | M1.02 |
 | Hiring directly in a form at the same total price, without a class | M5.01, DL-GAME-029 |
 | Selling gives back 80 % of form, class and level, and 100 % of the base | DL-GAME-007 and 008 |
 | Going back to a paid class costs a quarter, rounded up: Sentinel and Reaper 7. A form has no way back | M1.03, W10 |
 | Bodies 2 by 2 feet, 6 feet tall, room space as today, pictures in full size | The plan, V8 |
 
-M calls some of these a proposal: the Large Chamber, the Warlord not helping itself, and at least two targets for Dread Presence. They were approved together with M as starting values that must stay tunable, so they go into data files.
+M calls some of these a proposal: the Warlord not helping itself, and at least two targets for Dread Presence. They were approved together with M as starting values that must stay tunable, so they go into data files.
 
 ## 3. Values that no approved text covers
 
@@ -118,9 +118,9 @@ Approved by the owner on 2026-12-30 as starting values. X7 and X9 are the owner'
 
 All three end with the fight, so a second fight in the same room starts without the mark. If a visitor falls, also through a trap, their fear and their first attacker go at the same moment.
 
-**The game refuses a save** with a name that does not exist, a fallen visitor, a wrong order, a double entry, names although the fight is counted, entries without a fight, two sibling forms on one monster, a form without the one before it, or a boss that stands in a room which is not a Large Chamber.
+**The game refuses a save** with a name that does not exist, a fallen visitor, a wrong order, a double entry, names although the fight is counted, entries without a fight, two sibling forms on one monster, or a form without the one before it.
 
-**A boss in storage is always valid.** Removing a Large Chamber puts its boss into storage, and that save must stay readable. Only a boss that stands in a room must stand in a Large Chamber. For a party inside, its own copy of the rooms counts, as it found them.
+**The place of a boss is never a reason to refuse a save.** Removing a room puts its boss into storage, like every other monster. For a party inside, its own copy of the rooms counts, as it found them.
 
 **Size of the fullest possible save.** First calculated by hand from the lengths of the entries. The test of part 2 now calculates it from the game data and comes to the same numbers.
 
@@ -137,7 +137,7 @@ It was 90.5 percent. **No limit has to rise.** The numbers after include a corre
 | Part | What is built | What the owner can try |
 | --- | --- | --- |
 | 1 | F3 first. Then Hobgoblin, Tactician, Bugbear, Crusher, Wight, Sentinel, Reaper and Ghoul: evolving, hiring in a form, "any two of" in research, eight pictures. No change of the save format | **Preview 4a:** all eight, with all their research finished |
-| 2 | The new save format, Warlord and Wight Lord with their abilities, the Large Chamber, both counts, how dangerous the ten look, two pictures | **Preview 4b:** both bosses, in a dungeon with a Large Chamber. Their research is finished too, so nobody has to reach 15 and 50 first |
+| 2 | The new save format, Warlord and Wight Lord with their abilities, both counts, how dangerous the ten look, two pictures | **Preview 4b:** both bosses, in a dungeon with a Large Chamber. Their research is finished too, so nobody has to reach 15 and 50 first |
 | 3 | Everything together with the normal research times, long test runs, the packet for Review 8 | The complete step, if something changed after 4b |
 
 Each preview has plenty of mana and the refill button. Before each one the test dungeon is prepared and the desktop shortcut is set.
@@ -153,7 +153,7 @@ Each preview has plenty of mana and the refill button. Before each one the test 
 - Each of the ten: price, research, refund, evolving, hiring in a form, and every refusal with its reason.
 - Research: one, two equal and two different classes for "any two of". Any one class for the bosses.
 - Rallying Order and Dread Presence: when they are used and when not, their end, their waiting time, no adding up of the same ability, Shaman and Warlord together, a boss that falls.
-- Bosses and rooms: remove a Large Chamber with a boss, save, reopen, and place the boss in another Large Chamber. The same while a party is inside. Hiring, moving, taking out of storage and evolving are refused anywhere else.
+- Bosses and rooms: hire a boss, move it and evolve into it in a Basic Room, in a Large Chamber and in storage. Remove the room of a boss, save, reopen, and place the boss in another room. The same while a party is inside.
 - A second fight in the same room, started by a hidden monster, can count again.
 - Both counts: exactly once, also after saving and reopening in the middle of the fight.
 - Fear and a trap that fells the same visitor in the same round.
@@ -162,7 +162,7 @@ Each preview has plenty of mana and the refill button. Before each one the test 
 
 ## 7. Dead ends
 
-**None found on paper.** Both counts can be reached with monsters that can be bought before the boss. A dungeon without a Large Chamber only has no boss. The most expensive monster, a Wight Lord of level 20, costs 404 mana, and the store holds 1,000. The long test runs of part 3 look for dead ends again.
+**None found on paper.** Both counts can be reached with monsters that can be bought before the boss. The most expensive monster, a Wight Lord of level 20, costs 404 mana, and the store holds 1,000. The long test runs of part 3 look for dead ends again.
 
 ## 8. What the owner decided on 2026-12-30
 
@@ -170,6 +170,7 @@ Each preview has plenty of mana and the refill button. Before each one the test 
 2. **The independent check of section 4 is done.** Part 2 may be built with this text.
 3. **In preview 4b the research of both bosses is finished** (section 5).
 4. The owner says when the PC is free for the speed check (F4).
+5. **Bosses may stand in every room.** Decided after the test of preview 4b. It replaces the rule that only a Large Chamber suits them.
 
 ## 9. Texts that differ, and which one counts
 
@@ -183,7 +184,7 @@ Each preview has plenty of mana and the refill button. Before each one the test 
 
 | Point | Where |
 | --- | --- |
-| 1. A boss in storage is valid, and a boss that stands needs a Large Chamber | 1, 4, 6 |
+| 1. A boss in storage is valid. The rule that a standing boss needs a Large Chamber was dropped later the same day | 1, 4, 6, 8 |
 | 2. One fight is one running fight | 3 (X7), 4, 6 |
 | 3. Bosses are forms, can be hired directly, and a skipped step is paid | 1 |
 | 4. Shaman and Warlord share the extra damage | 3 (X9) |

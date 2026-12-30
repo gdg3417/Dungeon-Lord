@@ -270,6 +270,14 @@ The owner answered the open points of the [design](../step-4-forms-and-bosses-de
 6. **In preview 4b the research of both bosses is finished.**
 7. **The design may be built.** It needs no second check.
 
+### 2026-12-30 Bosses may stand in every room
+
+Decided by the owner after the test of preview 4b. It replaces "only into a Large Chamber" in point 4 and all of point 5 above.
+
+1. **Hobgoblin Warlord and Wight Lord may stand in every room.** They follow the same placement rules as all other monsters: hiring, moving, storage and evolving.
+2. This is what D34 and D176 say. "Large Chamber only" was a proposal in the balance workbook.
+3. The save format does not change.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
