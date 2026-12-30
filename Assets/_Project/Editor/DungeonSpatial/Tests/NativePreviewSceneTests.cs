@@ -1493,7 +1493,7 @@ namespace DungeonBuilder.M0.Tests
             TapPlace(3, 15);
             yield return null;
             Assert.That(Heading(), Is.EqualTo(Message("ui.dungeon.monster.no_class")));
-            Assert.That(Ui.Q("monsterClasses").Query<Button>().ToList().Count, Is.EqualTo(9));
+            Assert.That(Ui.Q("monsterClasses").Query<Button>().ToList().Count, Is.EqualTo(10));
             Assert.That(Class(archer).text, Is.EqualTo(Message("ui.dungeon.monster.take_class", Name(archer), Mana(12))));
             Assert.That(Info(shaman), Does.StartWith(Message(shaman + ".role")).And.Not.Contain("ui."));
             double before = Root.Save.structureRuntime.ManaReserve;
@@ -1716,20 +1716,21 @@ namespace DungeonBuilder.M0.Tests
             yield return null;
             var classes = Ui.Q("monsterClasses").Query<Button>().ToList();
             Assert.That(classes.Select(item => (string)item.userData), Is.EqualTo(new[] { "combat.profile.monster.skeleton_warrior", "combat.profile.monster.skeleton_archer", "combat.profile.monster.boneguard",
-                "combat.profile.monster.wight", "combat.profile.monster.wight_sentinel", "combat.profile.monster.wight_reaper" }));
-            var prices = new[] { 25, 25, 65, 80, 55, 55 };
+                "combat.profile.monster.wight", "combat.profile.monster.wight_sentinel", "combat.profile.monster.wight_reaper", "combat.profile.monster.wight_lord" }));
+            var prices = new[] { 25, 25, 65, 80, 55, 55, 190 };
             foreach (var item in classes)
             {
                 int price = prices[classes.IndexOf(item)];
                 Assert.That(item.enabledSelf, Is.False);
                 Assert.That(((Label)item.parent[item.parent.IndexOf(item) + 1]).text, Does.EndWith(Message("ui.dungeon.fine.needs_research", Name((string)item.userData), Mana(price))));
             }
-            // More levels need research as well, and the two advanced classes what the monsters have to do first.
+            // More levels need research as well, and the advanced classes and bosses what the monsters have to do first.
             Assert.That(Ui.Q("monsterLevelSteps").childCount, Is.Zero);
             Click("openResearch");
             var list = Ui.Q("researchCatalog");
             Assert.That(list.Query<Label>("achievementCount").ToList().Select(item => item.text), Is.EqualTo(new[] {
-                Message("achievement.goblin_archer.damaging_hits.progress", 0, 30), Message("achievement.skeleton_warrior.damage_survived.progress", 0, 80) }));
+                Message("achievement.goblin_archer.damaging_hits.progress", 0, 30), Message("achievement.skeleton_warrior.damage_survived.progress", 0, 80),
+                Message("achievement.hobgoblin.shared_fights.progress", 0, 15), Message("achievement.wight.damage_prevented.progress", 0, 50) }));
             var level = list.Query<Button>().ToList().Single(item => item.text.StartsWith(Message("ui.research.monster_level_i.name") + " \u00B7", StringComparison.Ordinal));
             Click(level);
             Assert.That(Ui.Q<Label>("researchCost").text, Does.Contain(Message("ui.research.start_cost", 35)));
@@ -1778,8 +1779,8 @@ namespace DungeonBuilder.M0.Tests
             yield return Vacant();
             foreach (var (x, y, heading, offered) in second ? new[] { (12, 12, Message("ui.dungeon.monster.has_last_form", Name(ghoul)), new string[0]),
                     (3, 3, Message("ui.dungeon.monster.has_form", Name(bugbear)), new[] { "combat.profile.monster.bugbear_crusher" }) } :
-                new[] { (12, 12, Message("ui.dungeon.monster.has_form", Name(hobgoblin)), new[] { "combat.profile.monster.hobgoblin_tactician" }),
-                    (3, 3, Message("ui.dungeon.monster.has_class", Name(sentinel)), new[] { "combat.profile.monster.wight_reaper" }) })
+                new[] { (12, 12, Message("ui.dungeon.monster.has_form", Name(hobgoblin)), new[] { "combat.profile.monster.hobgoblin_tactician", "combat.profile.monster.hobgoblin_warlord" }),
+                    (3, 3, Message("ui.dungeon.monster.has_class", Name(sentinel)), new[] { "combat.profile.monster.wight_reaper", "combat.profile.monster.wight_lord" }) })
             {
                 TapPlace(x, y);
                 yield return null;

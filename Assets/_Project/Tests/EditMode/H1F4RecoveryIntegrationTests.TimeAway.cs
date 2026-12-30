@@ -181,12 +181,19 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // Mixed with pauses that end before they are noticed. Those may count as play.
             const int Changes = 60;
             int waited = 0;
+            var beats = typeof(FineLiveDungeon).GetField("dungeonBeats", TimedAny); // One more for every look at what is wanted.
             for (int i = 0; i < Changes; i++)
             {
                 bool wait = i % 3 != 0;
                 if (wait) Assert.That(live.Pause(), Is.True, live.Diagnostic);
                 else typeof(FineLiveDungeon).GetMethod("Flush", TimedAny).Invoke(live, new object[] { 0, false }); // Back before the save is done.
-                if (wait) { waited++; Until(live, () => live.Status == FineLiveDungeon.State.Paused, "the pause"); }
+                // The save of the pause before can end this one too, before the dungeon has seen it. In play the player is gone much longer than that takes.
+                if (wait)
+                {
+                    waited++;
+                    int seen = (int)beats.GetValue(live);
+                    Until(live, () => live.Status == FineLiveDungeon.State.Paused && (int)beats.GetValue(live) >= seen + 2, "the pause");
+                }
                 Interlocked.Add(ref clock.WallSeconds, 7);
                 live.Resume();
                 if (i % 2 == 0) Until(live, () => live.Status == FineLiveDungeon.State.Running, "play");

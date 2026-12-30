@@ -147,8 +147,9 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             var used = (TrapApparatusState)typeof(TrapApparatusState).GetConstructors(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 .Single().Invoke(new object[] { new[] { new TrapApparatusState.Record("used", false, null) } });
             world.PresentScale(100, 1, 0, used);
+            // Two rows, because one row of all pictures is wider than the largest texture.
             int column = 0;
-            FineCell[] Next() => Cells(3, 3, 10 + 10 * column++, 10);
+            FineCell[] Next() => Cells(3, 3, 10 + 10 * (column / 2), 10 + 10 * (column++ % 2));
             foreach (var item in art.Contents.Concat(new[] { art.Contents[0], art.Contents[4] }))
             {
                 var cells = Next();
@@ -163,7 +164,7 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             var camera = cameraObject.GetComponent<Camera>();
             camera.orthographic = true; camera.clearFlags = CameraClearFlags.SolidColor; camera.backgroundColor = new Color(.2f, .22f, .25f);
             camera.transform.position = new Vector3(0, 0, -10);
-            using (var check = new DungeonPictureCheck(world, policy, camera, new Rect(1, 1, 2 * column + 2, 3)))
+            using (var check = new DungeonPictureCheck(world, policy, camera, new Rect(1, 1, column + 3, 5)))
             {
                 foreach (bool far in new[] { true, false, true, false, true })
                 {
