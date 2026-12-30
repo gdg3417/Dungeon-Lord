@@ -64,6 +64,68 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(bench.Coordinator().NativeContinuity.Records.Single().ActiveProfile, Is.EqualTo(GoblinArcher));
         }
 
+        static IEnumerable<FineActualCombat> FightsOf(OccupiedRootBench bench) => LiveParties(bench.Dungeon.Core)
+            .Select(party => PartyField<FineActualCombat>(party, "Combat")).Where(fight => fight != null);
+
+        // Which abilities last on somebody now, as the fight itself has them.
+        static IEnumerable<string> LastingIn(FineActualCombat fight)
+        {
+            var effects = (Dictionary<(string Friend, string Ability), (string Source, int LastRound)>)typeof(FineActualCombat).GetField("effects", TimedAny).GetValue(fight);
+            return effects.Keys.Select(key => key.Ability);
+        }
+
+        // Plays one visit. The dungeon is saved whole and opened again after every single round of its fights, and must then be the
+        // same as a twin that never stops. Returns after how many rounds each ability was among what was saved.
+        static Dictionary<string, int> PlayAVisitReopenedAfterEveryRound(OccupiedRootBench bench, out int rounds)
+        {
+            bench.Save();
+            var twin = bench.Twin();
+            Assert.That(bench.Admit(), Is.True); Assert.That(twin.Admit(), Is.True);
+            int run = RunOf(OnlyParty(bench));
+            var saved = new Dictionary<string, int>(StringComparer.Ordinal);
+            rounds = 0;
+            int before = 0;
+            bench.Saves = false;
+            for (int tenth = 0; Inside(bench, run); tenth++)
+            {
+                Assert.That(tenth, Is.LessThan(3000));
+                Play(bench, 100); Play(twin, 100);
+                int now = FightsOf(twin).Select(fight => fight.CompletedRounds).DefaultIfEmpty(0).Sum();
+                Assert.That(FightsOf(bench).Select(fight => fight.CompletedRounds).DefaultIfEmpty(0).Sum(), Is.EqualTo(now));
+                if (now == before) continue;
+                Assert.That(now, Is.EqualTo(before + 1).Or.EqualTo(0), "No round is left out.");
+                before = now;
+                if (now == 0) continue;
+                rounds++;
+                bench.Save();
+                bench.AssertSameExecution(twin);
+                foreach (string ability in FightsOf(bench).SelectMany(LastingIn).Distinct()) saved[ability] = saved.TryGetValue(ability, out int count) ? count + 1 : 1;
+            }
+            bench.Save();
+            bench.AssertSameExecution(twin);
+            return saved;
+        }
+
+        // F3 of Review 7: the help of a Shaman and the raised shield of a Boneguard, in one fight of a complete dungeon.
+        [Test, Timeout(900000)]
+        public void H1FineAFightWithAShamanAndABoneguardIsTheSameWhenItIsReopenedAfterEveryRound()
+        {
+            const string shaman = "combat.profile.monster.goblin_shaman", boneguard = "combat.profile.monster.boneguard";
+            var bench = OccupiedRootBench.Build(single: true, learned: new[] { "research.project.goblin_shaman", "research.project.skeleton_warrior", "research.project.boneguard" });
+            Spend(bench, 900);
+            string room = FirstRoom(bench), floor = bench.First;
+            Change(bench, BuyItems(bench, floor, Purchase(room, MonsterCategory, Goblin, 9, 12), Purchase(room, MonsterCategory, Skeleton, 12, 9), Purchase(room, LootCategory, Cache, 16, 16)));
+            string goblin = At(bench, floor, 9, 12), bones = At(bench, floor, 12, 9);
+            Change(bench, Raise(bench, floor, bones, Skeleton, 1, 4));
+            Change(bench, TakeClass(bench, floor, goblin, Goblin, 1, null, shaman));
+            Change(bench, TakeClass(bench, floor, bones, Skeleton, 4, null, boneguard));
+            Spend(bench, 900);
+            var saved = PlayAVisitReopenedAfterEveryRound(bench, out int rounds);
+            TestContext.WriteLine("EVERY ROUND rounds=" + rounds + " " + string.Join(" ", saved.OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Key + "=" + item.Value)));
+            foreach (string id in new[] { goblin, bones }) TestContext.WriteLine(string.Join(",", MonsterOf(bench, id).LatestVisit.Numbers));
+            Assert.That(saved.Keys, Is.EquivalentTo(new[] { "ability.shaman_support", "ability.shield_brace" }));
+        }
+
         // A visit that has not begun, more than an achievement needs, and a class of another kind: the dungeon is not saved, and the
         // save before stays.
         [Test, Timeout(600000)]
