@@ -184,13 +184,15 @@ namespace DungeonBuilder.M0
         private string WalletText(FineRoomEditor.Affordability mana) => mana.IsAffordable
             ? Format("ui.dungeon.monster.purchase_wallet", mana.Total - mana.Price, mana.Held + mana.Added) : ShortageText(mana);
 
-        // One button for each class of its kind. They stay the same objects, so that a finger never loses its button.
+        // One button for each form and class that the monster can still become. They stay the same objects, so that a finger never loses its button.
         private readonly List<(string Profile, Button Choose, Label Info)> monsterClasses = new List<(string, Button, Label)>();
 
         private void PresentMonsterClasses(VisualElement ui, string option, MonsterContinuityRecord monster)
         {
             var list = ui.Q("monsterClasses");
-            var offered = MonsterProgression.ClassesOf(option).ToArray();
+            // What it is now stays in the list without being shown.
+            var offered = MonsterProgression.ClassesOf(option).Where(profile => profile == monster.ActiveProfile ||
+                MonsterProgression.CanBecome(option, monster.ActiveProfile, profile)).ToArray();
             if (!monsterClasses.Select(item => item.Profile).SequenceEqual(offered))
             {
                 list.Clear(); monsterClasses.Clear();
@@ -208,7 +210,8 @@ namespace DungeonBuilder.M0
             // The reason stands above already, unless the monster has no further level.
             bool told = blocker == null || monster.Level < MonsterLevelLimit;
             ui.Q<Label>("monsterClassHeading").text = (monster.ActiveProfile == null ? Text("ui.dungeon.monster.no_class") :
-                Format("ui.dungeon.monster.has_class", ContentName(monster.ActiveProfile))) + (told ? string.Empty : "\n" + Text(blocker));
+                Format("ui.dungeon.monster.has_" + (offered.Length > 1 ? string.Empty : "last_") +
+                    (MonsterProgression.IsForm(monster.ActiveProfile) ? "form" : "class"), ContentName(monster.ActiveProfile))) + (told ? string.Empty : "\n" + Text(blocker));
             foreach (var (profile, button, info) in monsterClasses)
             {
                 var mana = root.Native.AffordClass(root.Save, monster.AssignmentId, profile);
@@ -224,7 +227,7 @@ namespace DungeonBuilder.M0
             }
         }
 
-        // An advanced class that is taken directly pays for the class before it as well.
+        // Whoever skips a step pays for it as well.
         private string PartsText(MonsterContinuityRecord monster, string profile)
         {
             var parts = MonsterProgressionRules.IsPaid(monster, profile) ? System.Array.Empty<ProfilePayment>() : MonsterProgression.UnpaidParts(monster, profile);
@@ -245,17 +248,18 @@ namespace DungeonBuilder.M0
             if (!CanBuildNative || monster == null || !(root.Native.AffordClass(root.Save, id, profile) is FineRoomEditor.Affordability mana)) return;
             feedback = NativeAdvancementBlocker(id);
             if (feedback != null) { Present(); return; }
-            ShowModal("ui.dungeon.monster.class_review", () =>
+            bool form = MonsterProgression.FormOf(profile) != MonsterProgression.FormOf(monster.ActiveProfile);
+            ShowModal(form ? "ui.dungeon.monster.form_review" : "ui.dungeon.monster.class_review", () =>
             {
                 if (!CanActNative || NativeAdvancementBlocker(id) != null) { feedback = NativeAdvancementBlocker(id); Present(); return; }
                 byte[] journal = root.Native.Action(new FineRoomRosterIntent { FloorInstanceId = floor, Classes = new[] {
                     new FineClassChange { AssignmentId = id, OptionId = option, Level = monster.Level, FromProfile = monster.ActiveProfile, Profile = profile } } });
                 Begin(Live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, journal, permission: NativePurchase()),
-                    "ui.dungeon.monster.class_changed", "advanceMonster", "advanceMonster");
-            }, "ui.dungeon.monster.confirm_class");
+                    form ? "ui.dungeon.monster.form_changed" : "ui.dungeon.monster.class_changed", "advanceMonster", "advanceMonster");
+            }, form ? "ui.dungeon.monster.confirm_form" : "ui.dungeon.monster.confirm_class");
             document.rootVisualElement.Q<Label>("modalText").text += "\n" +
                 Format("ui.dungeon.monster.class_change", ContentName(monster.ProfileOf(option)), ContentName(profile), Mana(mana.Price)) + "\n" +
-                ClassText(profile, monster.Level) + PartsText(monster, profile) + "\n" + Text("ui.dungeon.monster.class_keeps") + "\n" + WalletText(mana);
+                ClassText(profile, monster.Level) + PartsText(monster, profile) + "\n" + Text(form ? "ui.dungeon.monster.form_keeps" : "ui.dungeon.monster.class_keeps") + "\n" + WalletText(mana);
         }
 
         // What adventurers say, below the information about the floor.

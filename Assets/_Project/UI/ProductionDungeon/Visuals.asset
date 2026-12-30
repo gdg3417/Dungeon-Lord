@@ -169,6 +169,62 @@ MonoBehaviour:
     Size: 1
     FootX: 0.521
     Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.hobgoblin
+    Sprite: {fileID: 21300000, guid: b01a8b1f83ec5f24393fd3eb2e0d50d5, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.525
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.bugbear
+    Sprite: {fileID: 21300000, guid: b08e8fa78eccea94b8feafdba3310579, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.56
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.hobgoblin_tactician
+    Sprite: {fileID: 21300000, guid: 93396d673ccef6643b3405ef9ca8c71a, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.518
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.bugbear_crusher
+    Sprite: {fileID: 21300000, guid: 07577ac354dcc2a40813513cf3277fe5, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.58
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.wight
+    Sprite: {fileID: 21300000, guid: 3cecad7118dae3545851bd0de2e37a1b, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.575
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.wight_sentinel
+    Sprite: {fileID: 21300000, guid: 4c5a27cf62e9c134c8fc786e7c80f533, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.535
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.wight_reaper
+    Sprite: {fileID: 21300000, guid: c5d81ee5f0f730c4d9b19b27bebe0c0f, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.525
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.ghoul
+    Sprite: {fileID: 21300000, guid: d4846922993da1d4e8214fa3379e2121, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.5
+    Padding: 24
   - CategoryId: placement.category.trap
     OptionId: placement.option.trap.spike
     Sprite: {fileID: 21300000, guid: 3b64f86754ceb2044a55741559456dcb, type: 3}

@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "corridor=spatial.corridor.straight_stone length=1-6 width=1 content=0/1/1 slotTiles=2 slots=1 tiers=2\n" +
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
-            "monsterLevel=20 classes=goblin:5,skeleton:3,zombie:2 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
+            "monsterLevel=20 classes=goblin:9,skeleton:6,zombie:3 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage and visit results excluded.
@@ -106,7 +106,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int Text(Action<ContractJsonWriter> write) { var writer = new ContractJsonWriter(serial); write(writer); return writer.Finish().Length; }
             const string monsters = MvpDungeonPlacementIds.MonsterCategoryId, traps = MvpDungeonPlacementIds.TrapCategoryId, loot = MvpDungeonPlacementIds.LootNodeCategoryId;
             Assert.That(progression.MaximumLevel, Is.LessThanOrEqualTo(FinalLevel), Changed);
-            Assert.That(progression.Combat.EnabledMonsterIds.Where(progression.IsKind).Max(kind => progression.ClassesOf(kind).Count()), Is.LessThanOrEqualTo(FinalProfiles), Changed);
+            // One monster can pay for the classes without a form, and then for one way through the forms with their classes.
+            int Payable(string kind)
+            {
+                var all = progression.ClassesOf(kind).ToArray();
+                return all.Count(id => progression.FormOf(id) == null) + all.Where(progression.IsForm).Select(form => all.Count(id =>
+                    progression.FormOf(id) is string own && progression.Way(form).Contains(own))).DefaultIfEmpty(0).Max();
+            }
+            Assert.That(progression.Combat.EnabledMonsterIds.Where(progression.IsKind).Max(Payable), Is.LessThanOrEqualTo(FinalProfiles), Changed);
             MonsterContinuityState Monsters(int count) => new MonsterContinuityState(Enumerable.Range(0, count).Select(i =>
                 LargestMonster(room + ".content.monster." + i.ToString("0000", System.Globalization.CultureInfo.InvariantCulture))).ToArray(), true, true, LargestAchievements());
             int One(Func<int, MonsterContinuityState> of) => Text(w => MonsterContinuity.Write(w, of(2))) - Text(w => MonsterContinuity.Write(w, of(1)));

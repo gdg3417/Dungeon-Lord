@@ -18,7 +18,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
     {
         internal const string Invalid = "combat.actual_level.authoring_invalid";
         internal const string WorkbookSha256 = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
-        internal const string ResourceSha256 = "cdde9936ebdbe2e4dc837fa292fab5fd76112f82aec539e35bb90285a980d7a0";
+        internal const string ResourceSha256 = "fa0a5b288a5b2347b5d21b5b0fda54638cf6dadafa1fa2050064d54d39592729";
 
         private const string WorkbookRelativePath = "docs/planning/decisions/evidence/2026-12-02-adventurer-combat-workshop/Dungeon_Lord_Adventurer_Combat_Balance_v0.1.xlsx";
         private const string ResourceRelativePath = "Assets/_Project/Resources/actual_level_combat.json";
@@ -59,10 +59,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(13, "Goblin Rogue", "combat.profile.monster.goblin_rogue", true, true, "Adjacent"),
             new ProfileMapping(14, "Goblin Shaman", "combat.profile.monster.goblin_shaman", true, true, "LineOfSight"),
             new ProfileMapping(15, "Crossbowman", "combat.profile.monster.crossbowman", true, true, "LineOfSight"),
-            new ProfileMapping(16, "Hobgoblin", "combat.profile.monster.hobgoblin", true, false, "Adjacent"),
-            new ProfileMapping(17, "Hobgoblin Tactician", "combat.profile.monster.hobgoblin_tactician", true, false, "Adjacent"),
-            new ProfileMapping(18, "Bugbear", "combat.profile.monster.bugbear", true, false, "Adjacent"),
-            new ProfileMapping(19, "Bugbear Crusher", "combat.profile.monster.bugbear_crusher", true, false, "Adjacent"),
+            new ProfileMapping(16, "Hobgoblin", "combat.profile.monster.hobgoblin", true, true, "Adjacent"),
+            new ProfileMapping(17, "Hobgoblin Tactician", "combat.profile.monster.hobgoblin_tactician", true, true, "Adjacent"),
+            new ProfileMapping(18, "Bugbear", "combat.profile.monster.bugbear", true, true, "Adjacent"),
+            new ProfileMapping(19, "Bugbear Crusher", "combat.profile.monster.bugbear_crusher", true, true, "Adjacent"),
             new ProfileMapping(20, "Hobgoblin Warlord", "combat.profile.monster.hobgoblin_warlord", true, false, "Adjacent"),
             new ProfileMapping(21, "Skeleton", "placement.option.monster.skeleton", true, true, "Adjacent"),
             new ProfileMapping(22, "Skeleton Warrior", "combat.profile.monster.skeleton_warrior", true, true, "Adjacent"),
@@ -71,10 +71,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             new ProfileMapping(25, "Zombie", "combat.profile.monster.zombie", true, true, "Adjacent"),
             new ProfileMapping(26, "Zombie Ravager", "combat.profile.monster.zombie_ravager", true, true, "Adjacent"),
             new ProfileMapping(27, "Zombie Bulwark", "combat.profile.monster.zombie_bulwark", true, true, "Adjacent"),
-            new ProfileMapping(28, "Wight", "combat.profile.monster.wight", true, false, "Adjacent"),
-            new ProfileMapping(29, "Wight Sentinel", "combat.profile.monster.wight_sentinel", true, false, "Adjacent"),
-            new ProfileMapping(30, "Wight Reaper", "combat.profile.monster.wight_reaper", true, false, "Adjacent"),
-            new ProfileMapping(31, "Ghoul", "combat.profile.monster.ghoul", true, false, "Adjacent"),
+            new ProfileMapping(28, "Wight", "combat.profile.monster.wight", true, true, "Adjacent"),
+            new ProfileMapping(29, "Wight Sentinel", "combat.profile.monster.wight_sentinel", true, true, "Adjacent"),
+            new ProfileMapping(30, "Wight Reaper", "combat.profile.monster.wight_reaper", true, true, "Adjacent"),
+            new ProfileMapping(31, "Ghoul", "combat.profile.monster.ghoul", true, true, "Adjacent"),
             new ProfileMapping(32, "Wight Lord", "combat.profile.monster.wight_lord", true, false, "LineOfSight")
         };
 

@@ -14,8 +14,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public string FloorId, RoomId, AssignmentId, ExpectedOptionId, NewOptionId, AcquiredId;
         public int ExpectedLevel, TargetLevel;
         public TileCoordinate Position;
-        // Only for a change of class, which the draft of the current game does not know. So these are never written into one.
-        // No class yet: null.
+        // Only for a change of class and for hiring in a form, which the draft of the current game does not know. So these are
+        // never written into one. No class yet: null.
         internal string ExpectedProfile, NewProfile;
 
         internal bool Acquires => Operation == MonsterDraftOperation.Recruit || Operation == MonsterDraftOperation.Replace;
@@ -26,7 +26,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 : CanonicalSpatialSaveContracts.IsPersistentId(AssignmentId) &&
                   !string.IsNullOrEmpty(ExpectedOptionId) && ExpectedLevel > 0) &&
             (Acquires
-                ? !string.IsNullOrEmpty(NewOptionId) && CanonicalSpatialSaveContracts.IsPersistentId(AcquiredId) && TargetLevel > 0
+                ? !string.IsNullOrEmpty(NewOptionId) && CanonicalSpatialSaveContracts.IsPersistentId(AcquiredId) && TargetLevel > 0 &&
+                  (Operation == MonsterDraftOperation.Recruit || string.IsNullOrEmpty(NewProfile))
                 : string.IsNullOrEmpty(NewOptionId) && string.IsNullOrEmpty(AcquiredId) && Position.Equals(default(TileCoordinate)) &&
                   string.IsNullOrEmpty(NewProfile) == (Operation != MonsterDraftOperation.ChangeClass) &&
                   (Operation == MonsterDraftOperation.Advance ? TargetLevel > ExpectedLevel : TargetLevel == 0)) &&
@@ -178,9 +179,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 int level = intent?.TargetLevel ?? rules.InitialLevel;
                 if (intent != null && intent.NewOptionId != entry.Value ||
                     !acquisition.TryPrice(CanonicalSpatialSaveContracts.MonsterCategoryId, entry.Value, out double price) ||
-                    !terms.TryGetStats(entry.Value, level, out _))
+                    !terms.TryGetStats(entry.Value, level, out _) ||
+                    intent?.NewProfile != null && !(terms.IsForm(intent.NewProfile) && terms.KindOf(intent.NewProfile) == entry.Value))
                     return MonsterProgressionRules.Invalid;
-                byId.Add(entry.Key, terms.Recruit(entry.Key, entry.Value, level, price));
+                byId.Add(entry.Key, terms.Recruit(entry.Key, entry.Value, level, price, intent?.NewProfile));
+                if (intent?.NewProfile != null) progressionCost += terms.UnpaidParts(null, intent.NewProfile).Sum(part => part.Mana);
                 if (level > rules.InitialLevel) progressionCost += terms.ProgressionMana(rules.InitialLevel, level);
             }
             var retired = new HashSet<string>(StringComparer.Ordinal);

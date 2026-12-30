@@ -12,7 +12,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string LevelCap = "combat.monsterology.level_cap";
         internal const string RevivalRounding = "combat.monsterology.revival_rounding";
         private readonly Policy policy;
-        private const int MaximumBytes = 8192;
+        private const int MaximumBytes = 16384;
         private readonly ActualLevelCombatRules combat;
         private readonly System.Collections.Generic.Dictionary<string, ClassRow> classes;
         internal int MaximumLevel => policy.MaximumLevel;
@@ -36,6 +36,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         [Serializable] private sealed class ClassRow
         {
             public string Id, Kind, Through;
+            // A stronger form of the kind, with classes of its own. Otherwise a class.
+            public bool Form;
             public int Mana;
             public string[] TargetClassOrder;
         }
@@ -58,7 +60,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         {
             if (exactPolicy == null || combat == null || exactPolicy.Length == 0 || exactPolicy.Length > MaximumBytes)
                 throw new ArgumentException(Invalid);
-            var limits = new SpatialSerializedInputLimits(MaximumBytes, 256, 128, 4096, 8);
+            var limits = new SpatialSerializedInputLimits(MaximumBytes, 512, 256, 8192, 8);
             var issues = new SpatialIssueCollector(8);
             if (!ContractJson.TryParse(exactPolicy, limits, issues, out var node, true) ||
                 !ContractJson.ValidateShape(node, new[] { "FormatVersion", "MaximumLevel", "ProgressionMana", "AcquisitionRefundNumerator", "AcquisitionRefundDenominator", "RetirementRefundNumerator", "RetirementRefundDenominator", "ReturnFeeNumerator", "ReturnFeeDenominator", "Classes", "SharedFocusKinds", "Achievements", "Abilities", "Visitors" }, issues))
@@ -69,9 +71,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !ContractJson.Int(node.Fields[5].Value, out _) || !ContractJson.Int(node.Fields[6].Value, out _) ||
                 !ContractJson.Int(node.Fields[7].Value, out _) || !ContractJson.Int(node.Fields[8].Value, out _) ||
                 node.Fields[9].Value.Kind != ContractJsonKind.Array || node.Fields[9].Value.Items.Any(row =>
-                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Mana", "TargetClassOrder" }, issues) ||
+                    !ContractJson.ValidateShape(row, new[] { "Id", "Kind", "Through", "Form", "Mana", "TargetClassOrder" }, issues) ||
                     row.Fields.Take(3).Any(field => !ContractJson.String(field.Value, out _)) ||
-                    !ContractJson.Int(row.Fields[3].Value, out _) || !Texts(row.Fields[4].Value)) || !Texts(node.Fields[10].Value) ||
+                    row.Fields[3].Value.Kind != ContractJsonKind.Boolean || !ContractJson.Int(row.Fields[4].Value, out _) || !Texts(row.Fields[5].Value)) || !Texts(node.Fields[10].Value) ||
                 node.Fields[11].Value.Kind != ContractJsonKind.Array || node.Fields[11].Value.Items.Any(row =>
                     !ContractJson.ValidateShape(row, new[] { "Id", "Profile", "Counts", "Opens", "Needed" }, issues) ||
                     row.Fields.Take(4).Any(field => !ContractJson.String(field.Value, out _)) || !ContractJson.Int(row.Fields[4].Value, out _)) ||
@@ -85,7 +87,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         field.Value.Items.Any(item => !ContractJson.Int(item, out _)) : !ContractJson.Int(field.Value, out _)))
                 throw new ArgumentException(Invalid);
             policy = JsonUtility.FromJson<Policy>(new UTF8Encoding(false, true).GetString(exactPolicy));
-            if (policy == null || policy.FormatVersion != 6 || policy.MaximumLevel < 1 ||
+            if (policy == null || policy.FormatVersion != 7 || policy.MaximumLevel < 1 ||
                 policy.MaximumLevel > ActualLevelCombatRules.MaximumSupportedLevel ||
                 policy.ProgressionMana == null || policy.ProgressionMana.Length != policy.MaximumLevel - 1 ||
                 policy.ProgressionMana.Any(mana => mana <= 0) ||
@@ -101,8 +103,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(Invalid);
             classes = policy.Classes.ToDictionary(row => row.Id, StringComparer.Ordinal);
             if (policy.Classes.Any(row => !combat.IsEnabledMonster(row.Id) || !IsKind(row.Kind) || row.Mana <= 0 ||
-                    // An advanced class follows an ordinary class of the same kind.
-                    row.Through.Length != 0 && !(classes.TryGetValue(row.Through, out var lower) && lower.Kind == row.Kind && lower.Through.Length == 0) ||
+                    row.Through.Length != 0 && !MayFollow(row) ||
                     !row.TargetClassOrder.OrderBy(id => id, StringComparer.Ordinal).SequenceEqual(adventurers)) ||
                 policy.SharedFocusKinds.Any(kind => !IsKind(kind)) ||
                 policy.SharedFocusKinds.Distinct(StringComparer.Ordinal).Count() != policy.SharedFocusKinds.Length)
@@ -119,7 +120,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(Invalid);
         }
 
-        // A kind can be bought and placed. A class is what a monster of a kind can become, and is never bought on its own.
+        // A form follows another form. A class follows its form, or an ordinary class of the kind without a form.
+        private bool MayFollow(ClassRow row) => classes.TryGetValue(row.Through, out var lower) && lower.Kind == row.Kind &&
+            (lower.Form ? !row.Form || lower.Through.Length == 0 : !row.Form && lower.Through.Length == 0);
+
+        // A kind can be bought and placed. A form or a class is what a monster of a kind can become. Only a form can be hired directly.
         internal bool IsKind(string option) => combat.IsEnabledMonster(option) && !classes.ContainsKey(option);
 
         internal System.Collections.Generic.IEnumerable<string> ClassesOf(string kind) =>
@@ -129,7 +134,30 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         internal string KindOf(string profile) => classes.TryGetValue(profile, out var row) ? row.Kind : profile;
 
-        internal bool IsAdvanced(string profile) => IsClass(profile) && Through(profile) != null;
+        internal bool IsForm(string profile) => IsClass(profile) && classes[profile].Form;
+
+        /// <summary>The form that this is or that this class belongs to. Null for a kind and its own classes.</summary>
+        internal string FormOf(string profile) => IsClass(profile) ? Way(profile).LastOrDefault(IsForm) : null;
+
+        /// <summary>Everything that a monster becomes on the way to this, and this at the end.</summary>
+        internal string[] Way(string profile)
+        {
+            var way = new System.Collections.Generic.List<string>();
+            for (string part = profile; part != null; part = Through(part)) way.Insert(0, part);
+            return way.ToArray();
+        }
+
+        /// <summary>Whether a monster that is this now can become that. A class can change to every class of the same form. A form
+        /// only leads forward: never back, and never to a form or a class beside its own way.</summary>
+        internal bool CanBecome(string kind, string now, string next)
+        {
+            if (!IsClass(next) || classes[next].Kind != kind || next == now) return false;
+            string form = FormOf(now);
+            return FormOf(next) == form ? !IsForm(next) : form == null || Way(next).Contains(form);
+        }
+
+        /// <summary>A form, a class of a form or a class that follows another one.</summary>
+        internal bool IsAdvanced(string profile) => IsClass(profile) && (Through(profile) != null || IsForm(profile));
 
         /// <summary>The class that a monster takes on the way to this one, or null.</summary>
         internal string Through(string profile) => classes[profile].Through.Length == 0 ? null : classes[profile].Through;
@@ -137,17 +165,24 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// <summary>The price of a class alone, without the one before it.</summary>
         internal double ClassMana(string profile) => classes[profile].Mana;
 
-        /// <summary>What a monster still has to pay to become this, in the order of the way there. Empty when all of it is paid.</summary>
-        internal ProfilePayment[] UnpaidParts(MonsterContinuityRecord monster, string profile) => new[] { Through(profile), profile }
-            .Where(part => part != null && !IsPaid(monster, part)).Select(part => new ProfilePayment(part, ClassMana(part))).ToArray();
+        /// <summary>What a monster still has to pay to become this, in the order of the way there. Empty when all of it is paid. Without a
+        /// monster: all parts.</summary>
+        internal ProfilePayment[] UnpaidParts(MonsterContinuityRecord monster, string profile) => Way(profile)
+            .Where(part => !IsPaid(monster, part)).Select(part => new ProfilePayment(part, ClassMana(part))).ToArray();
 
         /// <summary>The price for this monster, or the fee for a class that was paid before.</summary>
         internal double ChangeMana(MonsterContinuityRecord monster, string profile) =>
             IsPaid(monster, profile) ? ReturnMana(profile) : UnpaidParts(monster, profile).Sum(part => part.Mana);
 
-        // The class before an advanced one is always paid with it.
-        internal bool ValidPayments(string kind, System.Collections.Generic.IReadOnlyList<ProfilePayment> paid) => paid.All(payment =>
-            classes.TryGetValue(payment.Id, out var row) && row.Kind == kind && (row.Through.Length == 0 || paid.Any(other => other.Id == row.Through)));
+        // What comes before is always paid with it, all forms lie on one way, and a monster never leaves the last one.
+        internal bool ValidPayments(string kind, System.Collections.Generic.IReadOnlyList<ProfilePayment> paid, string active)
+        {
+            if (paid.Any(payment => !classes.TryGetValue(payment.Id, out var row) || row.Kind != kind ||
+                    row.Through.Length != 0 && paid.All(other => other.Id != row.Through)) ||
+                active != null && paid.All(payment => payment.Id != active)) return false;
+            string form = FormOf(active);
+            return paid.Where(payment => IsForm(payment.Id)).All(payment => form != null && Way(form).Contains(payment.Id));
+        }
 
         // A class that was paid before rests. Taking it up again costs a part of its price, rounded up.
         internal double ReturnMana(string profile) => (int)decimal.Ceiling(
@@ -234,12 +269,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return MarginalPayments(from, to).Sum();
         }
 
-        internal MonsterContinuityRecord Recruit(string id, string option, int level, double actualBasePayment)
+        // A new monster, of a kind or directly in one of its forms. In a form it has paid every part of the way there.
+        internal MonsterContinuityRecord Recruit(string id, string option, int level, double actualBasePayment, string form = null)
         {
-            if (string.IsNullOrWhiteSpace(id) || !IsKind(option) || !TryGetStats(option, level, out var stats) ||
+            if (string.IsNullOrWhiteSpace(id) || !IsKind(option) || form != null && !(IsForm(form) && KindOf(form) == option) ||
+                !TryGetStats(form ?? option, level, out var stats) ||
                 !MonsterInvestment.TryAmount(actualBasePayment, out _)) throw new ArgumentException(Invalid);
+            var parts = form == null ? Array.Empty<ProfilePayment>() : UnpaidParts(null, form).OrderBy(payment => payment.Id, StringComparer.Ordinal).ToArray();
             return new MonsterContinuityRecord(id, level, stats.MaxHealth, false,
-                new MonsterInvestment(actualBasePayment, 1, MarginalPayments(1, level)));
+                new MonsterInvestment(actualBasePayment, 1, MarginalPayments(1, level), parts), activeProfile: form);
         }
 
         internal string TryAdvance(MonsterContinuityRecord current, string option, int level, MonsterRecoveryRules recovery,
@@ -267,13 +305,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return null;
         }
 
-        // The monster keeps its place, its level and its share of health. There is no way back to the plain form.
+        // The monster keeps its place, its level and its share of health. There is no way back to the plain kind or to a form before.
         internal string TryChangeClass(MonsterContinuityRecord current, string kind, string profile, MonsterRecoveryRules recovery,
             out MonsterContinuityRecord changed, out double charge)
         {
             changed = null; charge = 0d;
-            if (current == null || recovery == null || !IsClass(profile) || classes[profile].Kind != kind ||
-                current.ActiveProfile == profile || !TryGetStats(profile, current.Level, out var stats) ||
+            if (current == null || recovery == null || !CanBecome(kind, current.ActiveProfile, profile) ||
+                !TryGetStats(profile, current.Level, out var stats) ||
                 !TryGetStats(current.ProfileOf(kind), current.Level, out var oldStats) ||
                 current.Health < 0 || current.Health > oldStats.MaxHealth || current.Health == 0 && !current.RevivalRequired ||
                 current.RevivalRequired && current.Health >= recovery.ReadinessForMaximum(oldStats.MaxHealth) ||

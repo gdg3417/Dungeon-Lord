@@ -13,7 +13,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
         internal const int MaximumSupportedLevel = 20;
-        private const string AuthoredRulesSha256 = "cdde9936ebdbe2e4dc837fa292fab5fd76112f82aec539e35bb90285a980d7a0";
+        private const string AuthoredRulesSha256 = "fa0a5b288a5b2347b5d21b5b0fda54638cf6dadafa1fa2050064d54d39592729";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
         private static readonly string[] Subtypes = { "Slashing", "Piercing", "Bludgeoning", "Arcane", "Fire", "Ice",

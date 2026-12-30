@@ -341,7 +341,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private const string Monster = "combat.profile.monster.";
         private static readonly MonsterProgressionRules Progression = MonsterProgressionRules.Load();
 
-        // Reach is written twice, as tiles in the combat rules and as quarter feet for the body. Goblins shoot from three feet.
+        // Reach is written twice, as tiles in the combat rules and as quarter feet for the body. Goblins shoot from three feet. Their forms are taller.
         [Test]
         public void EveryMonsterReachesAsFarAsItsRulesSay()
         {
@@ -352,7 +352,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 Assert.That(bound.Attack.ReachQuarterFeet, Is.EqualTo(stats.Adjacent ? 6 : stats.Range * 20), id);
                 Assert.That(bound.Attack.Delivery, Is.EqualTo(stats.Action == "Melee" ? FineDeliveryKind.Melee :
                     stats.Action == "Ranged" ? FineDeliveryKind.Projectile : FineDeliveryKind.Manifested), id);
-                bool goblin = bound.Tactics.FocusGroup != null;
+                bool goblin = bound.Tactics.FocusGroup != null && Progression.FormOf(id) == null;
                 Assert.That((bound.Height, bound.Attack.SourceHeightQuarterFeet), Is.EqualTo(goblin ? (14, 12) : (24, 18)), id);
             }
         }

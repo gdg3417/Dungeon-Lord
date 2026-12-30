@@ -62,7 +62,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string Replay = "fine.replay";
         internal const string Scheduler = "fine.scheduler.exact.v1";
         internal const string Executable = "fine.foreground.starter.v7";
-        internal const string ApprovedManifestSha256 = "d2f3fc8450b5eb907e4e349b42ce22e40d76d306004574e7f570120799f4e38c";
+        internal const string ApprovedManifestSha256 = "dea50767e207e0d1986daa0f2e5f7aea5806a00079dd6bb7d7acccdc996f6768";
 #if UNITY_EDITOR
         /// <summary>Lets a test play with monsters of other sizes. The game itself only accepts the approved sizes.</summary>
         internal static string TestManifestSha256;

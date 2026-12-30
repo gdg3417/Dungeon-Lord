@@ -270,7 +270,8 @@ namespace DungeonBuilder.M0
         }
         // A monster looks like its class.
         private string Look(RoomContentAssignment item) =>
-            monsterHealthById.TryGetValue(item.AssignmentId, out var record) ? record.ProfileOf(item.OptionId) : item.OptionId;
+            monsterHealthById.TryGetValue(item.AssignmentId, out var record) ? record.ProfileOf(item.OptionId) :
+            draftedMonsters?.Records.FirstOrDefault(drafted => drafted.AssignmentId == item.AssignmentId)?.ProfileOf(item.OptionId) ?? item.OptionId;
 
         internal void PresentFineContents(IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints)
         {
@@ -535,13 +536,17 @@ namespace DungeonBuilder.M0
             return null;
         }
 
-        internal void PresentLiveMonsterHealth(MonsterContinuityState state, MonsterRecoveryRules rules)
+        // What a monster is that exists only in the draft. All others show what they are in the running dungeon.
+        private MonsterContinuityState draftedMonsters;
+
+        internal void PresentLiveMonsterHealth(MonsterContinuityState state, MonsterRecoveryRules rules, MonsterContinuityState drafted = null)
         {
-            if (ReferenceEquals(state, displayedMonsterHealth) && displayedHealthGeometry == ReconstructionCount) return;
+            bool same = ReferenceEquals(state, displayedMonsterHealth) && ReferenceEquals(drafted, draftedMonsters);
+            if (same && displayedHealthGeometry == ReconstructionCount) return;
             displayedHealthGeometry = ReconstructionCount;
-            if (!ReferenceEquals(state, displayedMonsterHealth))
+            if (!same)
             {
-                displayedMonsterHealth = state;
+                displayedMonsterHealth = state; draftedMonsters = drafted;
                 monsterHealthById.Clear();
                 if (state != null)
                     foreach (var record in state.Records) monsterHealthById.Add(record.AssignmentId, record);

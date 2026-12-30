@@ -40,7 +40,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That((goblinFive.MaxHealth, goblinFive.Attack), Is.EqualTo((11, 33)));
             Assert.That(rules.ResolveAttack(goblinOne, "adventurer.class.warrior", warrior, 10).Damage, Is.EqualTo(1));
             Assert.That(rules.ResolveAttack(goblinFive, "adventurer.class.warrior", warrior, 10).Damage, Is.EqualTo(2));
-            Assert.Throws<ArgumentException>(() => rules.Resolve("combat.profile.monster.bugbear", 1, requireEnabled: true));
+            Assert.Throws<ArgumentException>(() => rules.Resolve("combat.profile.monster.wight_lord", 1, requireEnabled: true));
             Assert.Throws<ArgumentException>(() => rules.Resolve(MvpDungeonPlacementIds.GoblinOptionId, 21));
         }
 

@@ -62,6 +62,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         /// <summary>The research that is still missing for this item, or null.</summary>
         internal ResearchProjectCatalog.Project MissingResearch(string option) =>
+            context.RecoveryInputs.ResearchProjects.Missing(Kind(option), live.Latest.Runtime.completedResearch) ??
             context.RecoveryInputs.ResearchProjects.Missing(option, live.Latest.Runtime.completedResearch);
 
         /// <summary>Whether mana allows a change on top of the draft, in the numbers that a player sees.</summary>
@@ -77,10 +78,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool IsAffordable => Total >= Price && (Price <= 0 && Added <= 0 || Total - Price >= Held + Added);
         }
 
-        /// <summary>A new monster at a level: its price and the price of the levels.</summary>
+        // A form is hired as its kind.
+        private string Kind(string option) => context.MonsterRecovery.Progression.IsForm(option) ? context.MonsterRecovery.Progression.KindOf(option) : option;
+
+        /// <summary>A new monster at a level, of a kind or in a form: its price, the price of the form and the price of the levels.</summary>
         internal bool TryPrice(string category, string option, int level, out double mana)
         {
-            if (!TryPrice(category, option, out mana)) return false;
+            if (!TryPrice(category, Kind(option), out mana)) return false;
+            if (Kind(option) != option) mana += context.MonsterRecovery.Progression.UnpaidParts(null, option).Sum(part => part.Mana);
             if (level > 1) mana += context.MonsterRecovery.Progression.ProgressionMana(1, level);
             return true;
         }
@@ -156,6 +161,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             (draftedQuote == null ? 0 : draftedQuote.CurrentMana - draftedQuote.ResultingMana);
         /// <summary>The mana that the dungeon holds back for healing with the changes in the draft.</summary>
         internal long HeldBack => MonsterContinuity.RequiredReserve(Spatial, context.MonsterRecovery, Monsters);
+        /// <summary>The monsters with the changes in the draft, or null without any change.</summary>
+        internal MonsterContinuityState DraftedMonsters => drafted?.Continuity;
         private MonsterContinuityState Monsters => drafted?.Continuity ?? live.Latest.Runtime.monsterContinuity;
         private MonsterContinuityRecord Continuity(string assignment) => assignment == null ? null :
             Monsters?.Records.SingleOrDefault(record => record.AssignmentId == assignment);

@@ -509,10 +509,11 @@ namespace DungeonBuilder.M0
                 if (fineOption != null || fineAssignment != null)
                     choices.Add(new Button(() => { fineQuarterTurns = (fineQuarterTurns + 1) % 4; fineRoomEditor.Forget(); Present(); })
                         { text = Text("ui.dungeon.fine.rotate") });
-                foreach (var option in draftContext.Configuration.MvpPlacementEffects.Where(item => item.CategoryId == category)
-                    .OrderBy(item => item.OptionId, StringComparer.Ordinal))
+                // Below each kind of monster stand its forms.
+                foreach (string optionId in draftContext.Configuration.MvpPlacementEffects.Where(item => item.CategoryId == category)
+                    .Select(item => item.OptionId).OrderBy(id => id, StringComparer.Ordinal)
+                    .SelectMany(id => MonsterProgression.ClassesOf(id).Where(MonsterProgression.IsForm).Prepend(id)))
                 {
-                    string optionId = option.OptionId;
                     int level = category == MvpDungeonPlacementIds.MonsterCategoryId ? monsterRecruitmentLevel : 0;
                     if (!fineRoomEditor.TryPrice(category, optionId, level, out double mana)) continue;
                     if (fineRoomEditor.MissingResearch(optionId) is ResearchProjectCatalog.Project missing)

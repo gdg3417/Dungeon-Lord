@@ -614,7 +614,7 @@ namespace DungeonBuilder.M0
                     validation.Capacity.RemainingFloorSpaceCapacity);
             }
             world.SetEdit(IsEditing || fineRoomEditor != null);
-            world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules);
+            world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules, fineRoomEditor?.DraftedMonsters);
             PresentConstruction();
             PresentComposition();
             PresentFloorManagement();

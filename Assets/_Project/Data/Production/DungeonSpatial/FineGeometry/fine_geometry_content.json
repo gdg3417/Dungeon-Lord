@@ -1,7 +1,7 @@
 {
     "Schema": "dungeon_spatial_fine_geometry",
     "Version": 5,
-    "SourceSha256": "0ab283225c9f0993de749ac4931291c646f9aee06f86b1a3012d6ffe87e589e2",
+    "SourceSha256": "a9275117d669c26c9975854cf800e76b4bda09fa9603d51055e0cba344e1db1d",
     "Status": "feasibility_fixture",
     "Rows": [
         {
@@ -77,6 +77,30 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.bugbear",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.bugbear_crusher",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
             "Id": "combat.profile.monster.crossbowman",
             "Kind": "Actor",
             "ProfileId": "",
@@ -86,6 +110,18 @@
                 5,
                 14,
                 12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.ghoul",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
             ]
         },
         {
@@ -137,6 +173,30 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.hobgoblin",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.hobgoblin_tactician",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
             "Id": "combat.profile.monster.skeleton_archer",
             "Kind": "Actor",
             "ProfileId": "",
@@ -150,6 +210,42 @@
         },
         {
             "Id": "combat.profile.monster.skeleton_warrior",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight_reaper",
+            "Kind": "Actor",
+            "ProfileId": "",
+            "Values": [
+                2,
+                2,
+                5,
+                24,
+                18
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight_sentinel",
             "Kind": "Actor",
             "ProfileId": "",
             "Values": [
@@ -320,6 +416,36 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.bugbear",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.bugbear_crusher",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.ghoul",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
             "Id": "combat.profile.monster.goblin_rogue",
             "Kind": "Melee",
             "ProfileId": "ordinary",
@@ -340,7 +466,57 @@
             ]
         },
         {
+            "Id": "combat.profile.monster.hobgoblin",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.hobgoblin_tactician",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
             "Id": "combat.profile.monster.skeleton_warrior",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight_reaper",
+            "Kind": "Melee",
+            "ProfileId": "ordinary",
+            "Values": [
+                6,
+                18,
+                12
+            ]
+        },
+        {
+            "Id": "combat.profile.monster.wight_sentinel",
             "Kind": "Melee",
             "ProfileId": "ordinary",
             "Values": [

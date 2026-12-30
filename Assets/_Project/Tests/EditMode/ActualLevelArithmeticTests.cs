@@ -121,7 +121,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void InvalidAndDisabledSourcesAreRejectedByPinnedRules()
         {
             Assert.Throws<ArgumentException>(() => rules.Resolve("not.a.pinned.profile", 1));
-            Assert.Throws<ArgumentException>(() => rules.Resolve("combat.profile.monster.bugbear", 1, true));
+            Assert.Throws<ArgumentException>(() => rules.Resolve("combat.profile.monster.wight_lord", 1, true));
             Assert.Throws<ArgumentException>(() => rules.Resolve(Warrior, 0));
             byte[] altered = rules.Source;
             altered[0] ^= 1;

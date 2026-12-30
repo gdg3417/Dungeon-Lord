@@ -209,7 +209,7 @@ namespace DungeonBuilder.M0.Tests
             string name = Name(option);
             string category = categoryButton == "monstersCategory" ? MvpDungeonPlacementIds.MonsterCategoryId :
                 categoryButton == "trapsCategory" ? MvpDungeonPlacementIds.TrapCategoryId : MvpDungeonPlacementIds.LootNodeCategoryId;
-            Assert.That(Editor.TryPrice(category, option, out double price), Is.True);
+            Assert.That(Editor.TryPrice(category, option, 1, out double price), Is.True);
             // The player sees the price before buying.
             name = string.Format(Root.Content.GetString(choiceKey ?? "ui.dungeon.fine.buy_item", "missing"), name,
                 PlayerManaPresentationFormatter.FormatDiscreteAmount(price, System.Globalization.CultureInfo.CurrentCulture));
@@ -1493,7 +1493,7 @@ namespace DungeonBuilder.M0.Tests
             TapPlace(3, 15);
             yield return null;
             Assert.That(Heading(), Is.EqualTo(Message("ui.dungeon.monster.no_class")));
-            Assert.That(Ui.Q("monsterClasses").Query<Button>().ToList().Count, Is.EqualTo(5));
+            Assert.That(Ui.Q("monsterClasses").Query<Button>().ToList().Count, Is.EqualTo(9));
             Assert.That(Class(archer).text, Is.EqualTo(Message("ui.dungeon.monster.take_class", Name(archer), Mana(12))));
             Assert.That(Info(shaman), Does.StartWith(Message(shaman + ".role")).And.Not.Contain("ui."));
             double before = Root.Save.structureRuntime.ManaReserve;
@@ -1715,10 +1715,12 @@ namespace DungeonBuilder.M0.Tests
             TapPlace(3, 15);
             yield return null;
             var classes = Ui.Q("monsterClasses").Query<Button>().ToList();
-            Assert.That(classes.Select(item => (string)item.userData), Is.EqualTo(new[] { "combat.profile.monster.skeleton_warrior", "combat.profile.monster.skeleton_archer", "combat.profile.monster.boneguard" }));
+            Assert.That(classes.Select(item => (string)item.userData), Is.EqualTo(new[] { "combat.profile.monster.skeleton_warrior", "combat.profile.monster.skeleton_archer", "combat.profile.monster.boneguard",
+                "combat.profile.monster.wight", "combat.profile.monster.wight_sentinel", "combat.profile.monster.wight_reaper" }));
+            var prices = new[] { 25, 25, 65, 80, 55, 55 };
             foreach (var item in classes)
             {
-                int price = (string)item.userData == "combat.profile.monster.boneguard" ? 65 : 25;
+                int price = prices[classes.IndexOf(item)];
                 Assert.That(item.enabledSelf, Is.False);
                 Assert.That(((Label)item.parent[item.parent.IndexOf(item) + 1]).text, Does.EndWith(Message("ui.dungeon.fine.needs_research", Name((string)item.userData), Mana(price))));
             }
@@ -1733,7 +1735,63 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Ui.Q<Label>("researchCost").text, Does.Contain(Message("ui.research.start_cost", 35)));
             Click(list.Query<Button>().ToList().Single(item => item.text.StartsWith(Name("combat.profile.monster.crossbowman") + " \u00B7", StringComparison.Ordinal)));
             Assert.That(Ui.Q<Label>("researchPrerequisite").text, Does.EndWith(Message("achievement.goblin_archer.damaging_hits.progress", 0, 30)));
+            // What a form needs first, by name, and how much of it is done.
+            foreach (var (form, key, count, first) in new[] { ("hobgoblin", "ui.research.needs_any", 2, "goblin_archer goblin_spearman goblin_rogue goblin_shaman"), ("wight", "ui.research.needs_all", 2, "skeleton_warrior skeleton_archer") })
+            {
+                Click(list.Query<Button>().ToList().Single(item => item.text.StartsWith(Name("combat.profile.monster." + form) + " \u00B7", StringComparison.Ordinal)));
+                Assert.That(Ui.Q<Label>("researchPrerequisite").text, Does.EndWith(Message(key, count, string.Join(", ", first.Split(' ').Select(id => Name("combat.profile.monster." + id))), 0)));
+            }
             Assert.That(Shown() + Ui.Q<Label>("researchDescription")?.text, Does.Not.Contain("missing"));
+        }
+
+        // A Hobgoblin hired directly and a Skeleton that becomes a Wight Sentinel in one step, or a Ghoul and a Goblin that becomes a Bugbear.
+        [UnityTest, Timeout(840000)]
+        public IEnumerator FormsAreHiredAndGrownIntoWithTheirOwnPictures([Values(false, true)] bool second)
+        {
+            const string hobgoblin = "combat.profile.monster.hobgoblin", bugbear = "combat.profile.monster.bugbear", wight = "combat.profile.monster.wight",
+                sentinel = "combat.profile.monster.wight_sentinel", ghoul = "combat.profile.monster.ghoul";
+            string hired = second ? ghoul : hobgoblin, grown = second ? bugbear : sentinel;
+            startingMana = 900;
+            yield return Boot(1);
+            yield return BuildFirstRoom();
+            yield return Edit();
+            yield return Place("monstersCategory", hired, 12, 12);
+            Assert.That(controller.World.Figures.Select(figure => figure.Option), Does.Contain(hired), "Its own picture in the draft.");
+            yield return Place("monstersCategory", second ? MvpDungeonPlacementIds.GoblinOptionId : MvpDungeonPlacementIds.SkeletonOptionId, 3, 3);
+            yield return Place("lootCategory", MvpDungeonPlacementIds.HiddenCacheOptionId, 15, 15);
+            yield return Place("trapsCategory", MvpDungeonPlacementIds.SpikeTrapOptionId, 9, 9);
+            yield return SaveDraft();
+            Assert.That(Root.Save.monsterContinuity.Records.Select(item => item.ActiveProfile), Is.EquivalentTo(new[] { hired, null }));
+            string Heading() => Ui.Q<Label>("monsterClassHeading").text;
+            string[] Offered() => Ui.Q("monsterClasses").Query<Button>().ToList().Where(item => item.parent.style.display != DisplayStyle.None).Select(item => (string)item.userData).ToArray();
+
+            yield return Vacant();
+            TapPlace(3, 3);
+            yield return null;
+            Click(Ui.Q("monsterClasses").Query<Button>().ToList().Single(item => (string)item.userData == grown));
+            string review = Ui.Q<Label>("modalText").text;
+            Assert.That(review, Does.StartWith(Message("ui.dungeon.monster.form_review")).And.Contain(Message("ui.dungeon.monster.form_keeps")).And.Not.Contain("ui.").And.Not.Contain("missing"));
+            if (!second) Assert.That(review, Does.Contain(Message("ui.dungeon.monster.class_parts", Name(wight), Mana(55), Name(sentinel), Mana(25))));
+            Click("confirm");
+            yield return Settled("the form " + grown);
+            Assert.That(Shown(), Is.EqualTo(Message("ui.dungeon.monster.form_changed")));
+            yield return Vacant();
+            foreach (var (x, y, heading, offered) in second ? new[] { (12, 12, Message("ui.dungeon.monster.has_last_form", Name(ghoul)), new string[0]),
+                    (3, 3, Message("ui.dungeon.monster.has_form", Name(bugbear)), new[] { "combat.profile.monster.bugbear_crusher" }) } :
+                new[] { (12, 12, Message("ui.dungeon.monster.has_form", Name(hobgoblin)), new[] { "combat.profile.monster.hobgoblin_tactician" }),
+                    (3, 3, Message("ui.dungeon.monster.has_class", Name(sentinel)), new[] { "combat.profile.monster.wight_reaper" }) })
+            {
+                TapPlace(x, y);
+                yield return null;
+                Assert.That(Heading(), Does.StartWith(heading)); Assert.That(Offered(), Is.EqualTo(offered));
+            }
+            var pictures = controller.World.Figures.Where(figure => figure.ClassId == null && figure.Category == MvpDungeonPlacementIds.MonsterCategoryId).Select(figure => figure.Option);
+            Assert.That(pictures, Is.EquivalentTo(new[] { hired, grown }));
+            EverySymbolAndPictureIsItsOwn();
+            EveryPictureFits();
+
+            yield return Boot(1);
+            Assert.That(Root.Save.monsterContinuity.Records.Select(item => item.ActiveProfile), Is.EquivalentTo(new[] { hired, grown }));
         }
 
         // On the real map, where Unity draws many pictures in one go: every symbol and picture on the screen is the right one,
