@@ -146,8 +146,10 @@ namespace DungeonBuilder.M0
                     key = GlitteringHoardOptionKey;
                     return true;
                 default:
-                    key = string.Empty;
-                    return false;
+                    // The classes of the monsters are only named in the data.
+                    bool profile = optionId?.StartsWith("combat.profile.monster.", System.StringComparison.Ordinal) == true;
+                    key = profile ? optionId + ".display_name" : string.Empty;
+                    return profile;
             }
         }
 

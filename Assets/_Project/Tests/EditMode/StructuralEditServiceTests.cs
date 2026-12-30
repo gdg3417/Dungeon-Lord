@@ -34,6 +34,53 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(a.Value, b.Value);
         }
 
+        // Review 5 of PR 292, D1b: the last check of a floor names what the content does not know or does not allow there.
+        [TestCase("floor")]
+        [TestCase("floor on another level")]
+        [TestCase("room")]
+        [TestCase("room not allowed")]
+        [TestCase("hallway")]
+        [TestCase("hallway not allowed")]
+        [TestCase("entrance")]
+        [TestCase("entrance of the wrong kind")]
+        public void TheLastCheckRefusesWhatTheContentDoesNotKnowOrAllow(string what)
+        {
+            PreviewFixture fixture = CreateR1();
+            StructuralEditPreview built = StructuralEditService.Preview(fixture.State, new StructuralConstructionRequest
+            { RoomDefinitionId = "spatial.room.basic", Anchor = new TileCoordinate(8, 2),
+              Orientation = CardinalOrientation.Zero, TerminalConnectionPointId = "north" },
+                fixture.Production, fixture.Compatibility, fixture.Configuration, fixture.Limits);
+            Assert.That(built.IsValid, Is.True, string.Join(",", built.ReasonCodes));
+            DetachedCanonicalSpatialSaveState state = built.DetachedCandidate;
+            SpatialContentCatalog catalog = fixture.Production.Catalog;
+            DetachedCanonicalProductionSemanticIssue[] Issues() => DetachedCanonicalProductionSemanticValidation.Validate(
+                state, Snapshot(fixture, catalog), fixture.Configuration, fixture.Limits.Spatial).Issues;
+            Assert.That(Issues(), Is.Empty);
+
+            SavedSpatialFloor floor = state.Floors[0];
+            FloorSpatialConfiguration allowed = catalog.Floors.Single(value => value.FloorDefinitionId == floor.FloorDefinitionId);
+            FloorRouteEdge hallway = floor.Layout.Edges.Single(value => value.ConnectionKind == FloorRouteConnectionKind.PhysicalCorridor);
+            SavedFixedSpatialStructure entrance = floor.FixedStructures.Single(value => value.Kind == FixedSpatialStructureKind.Entrance);
+            var expected = DetachedCanonicalProductionSemanticIssue.FixedStructure;
+            if (what.StartsWith("floor")) expected = DetachedCanonicalProductionSemanticIssue.FloorConfiguration;
+            if (what.StartsWith("room")) expected = DetachedCanonicalProductionSemanticIssue.RoomDefinition;
+            if (what.StartsWith("hallway")) expected = DetachedCanonicalProductionSemanticIssue.CorridorDefinition;
+            switch (what)
+            {
+                case "floor": floor.FloorDefinitionId = "spatial.floor.unknown"; break;
+                case "floor on another level": floor.FloorIndex++; break;
+                case "room": floor.Layout.Rooms[0].RoomDefinitionId = "spatial.room.unknown"; break;
+                case "room not allowed":
+                    allowed.AllowedRoomDefinitionIds = allowed.AllowedRoomDefinitionIds.Where(id => id != "spatial.room.basic").ToArray(); break;
+                case "hallway": hallway.CorridorDefinitionId = "spatial.corridor.unknown"; break;
+                case "hallway not allowed":
+                    allowed.AllowedCorridorDefinitionIds = allowed.AllowedCorridorDefinitionIds.Where(id => id != hallway.CorridorDefinitionId).ToArray(); break;
+                case "entrance": entrance.FixedStructureDefinitionId = "spatial.fixed.unknown"; break;
+                default: entrance.FixedStructureDefinitionId = allowed.CompletionStructureDefinitionId; break;
+            }
+            Assert.That(Issues(), Does.Contain(expected));
+        }
+
         [Test]
         public void StraightStoneCorridor_AboveMaximumHasLengthReason()
         {

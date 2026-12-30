@@ -15,12 +15,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
         public void AuthoredPolicyUsesStarterCapPricesAndRefund()
         {
             var rules = MonsterProgressionRules.Load();
-            Assert.That(rules.MaximumLevel, Is.EqualTo(5));
-            Assert.That(rules.ProgressionMana(1, 5), Is.EqualTo(14d));
+            Assert.That(rules.MaximumLevel, Is.EqualTo(20));
+            Assert.That((rules.ProgressionMana(1, 5), rules.ProgressionMana(1, 20)), Is.EqualTo((14d, 209d)));
             Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 5, out var stats), Is.True);
             Assert.That(stats.MaxHealth, Is.EqualTo(11));
-            Assert.That(rules.TryGetStats("combat.profile.monster.boneguard", 1, out _), Is.False);
-            Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 6, out _), Is.False);
+            Assert.That(rules.TryGetStats("combat.profile.monster.bugbear", 1, out _), Is.False);
+            Assert.That(rules.TryGetStats(MvpDungeonPlacementIds.GoblinOptionId, 21, out _), Is.False);
             var recruited = rules.Recruit("monster-1", MvpDungeonPlacementIds.GoblinOptionId, 1, 10d);
             Assert.That(recruited.Investment.Valid(recruited.Level), Is.True);
             Assert.That(rules.RetirementRefund(recruited.Investment), Is.EqualTo(10d));
@@ -30,13 +30,172 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rules.RetirementRefund(historicalUpgrade), Is.EqualTo(1.6d));
         }
 
-        [TestCase("{\"FormatVersion\":1,\"MaximumLevel\":6,\"ProgressionMana\":[2,3,4,5],\"AcquisitionRefundNumerator\":1,\"AcquisitionRefundDenominator\":1,\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5}")]
-        [TestCase("{\"FormatVersion\":1,\"MaximumLevel\":5,\"ProgressionMana\":[2,3,4,-6],\"AcquisitionRefundNumerator\":1,\"AcquisitionRefundDenominator\":1,\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5}")]
-        [TestCase("{\"FormatVersion\":1,\"MaximumLevel\":5,\"ProgressionMana\":[2,3,4,5],\"AcquisitionRefundNumerator\":1,\"AcquisitionRefundDenominator\":1,\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1}")]
-        public void RejectsMalformedPolicyValues(string json)
+        [TestCase("\"FormatVersion\":6", "\"FormatVersion\":5")]
+        // Visitors: beyond the levels of the game, chances that are not a whole, a certainty that falls, and spans that do not reach every level.
+        [TestCase("\"MaximumLevel\":20,\"RarityPercent\"", "\"MaximumLevel\":21,\"RarityPercent\"")]
+        [TestCase("\"DeepestWeight\":30", "\"DeepestWeight\":31")]
+        [TestCase("\"RewardWeight\":40", "\"RewardWeight\":39")]
+        [TestCase("[750,875,1000]", "[750,700,1000]")]
+        [TestCase("\"SpreadPerBand\":[2,3,4,4]", "\"SpreadPerBand\":[2,3,4]")]
+        [TestCase("\"EliteFamousPerMille\":100", "\"EliteFamousPerMille\":9")]
+        [TestCase("\"ReachReports\":10", "\"ReachReports\":0")]
+        [TestCase("\"ExpectedPercent\":60", "\"ExpectedPercent\":\"60\"")]
+        // A class for nothing, and a return fee of nothing or more than the class.
+        [TestCase("\"Mana\":12", "\"Mana\":0")]
+        [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":0")]
+        [TestCase("\"ReturnFeeNumerator\":1", "\"ReturnFeeNumerator\":5")]
+        [TestCase("\"MaximumLevel\":20", "\"MaximumLevel\":21")]
+        [TestCase("[2,3,4,5,", "[2,3,4,-5,")]
+        [TestCase("\"RetirementRefundNumerator\":4,\"RetirementRefundDenominator\":5", "\"RetirementRefundNumerator\":2,\"RetirementRefundDenominator\":1")]
+        // A class twice, one that may not fight yet, a kind that cannot be bought, and a kind listed as its own class.
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.goblin_rogue\"")]
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"combat.profile.monster.bugbear\"")]
+        [TestCase("\"Kind\":\"combat.profile.monster.zombie\"", "\"Kind\":\"combat.profile.monster.goblin_rogue\"")]
+        [TestCase("\"Id\":\"combat.profile.monster.goblin_archer\"", "\"Id\":\"placement.option.monster.goblin\"")]
+        // Somebody twice in the order, nobody at all, and a wrong or double kind that shares its targets.
+        [TestCase("[\"adventurer.class.mage\",\"adventurer.class.ranger\"", "[\"adventurer.class.mage\",\"adventurer.class.mage\"")]
+        [TestCase("[\"adventurer.class.mage\",\"adventurer.class.ranger\",\"adventurer.class.cleric\",\"adventurer.class.rogue\",\"adventurer.class.warrior\"]", "[]")]
+        [TestCase("\"SharedFocusKinds\":[\"placement.option.monster.goblin\"]", "\"SharedFocusKinds\":[\"combat.profile.monster.goblin_rogue\"]")]
+        [TestCase("\"SharedFocusKinds\":[", "\"SharedFocusKinds\":[\"placement.option.monster.goblin\",")]
+        // An achievement or an ability twice, one that needs nothing, one of nobody, and one that never works.
+        [TestCase("achievement.skeleton_warrior.damage_survived", "achievement.goblin_archer.damaging_hits")]
+        [TestCase("\"Needed\":30", "\"Needed\":0")]
+        [TestCase("\"Profile\":\"combat.profile.monster.goblin_shaman\"", "\"Profile\":\"combat.profile.monster.bugbear\"")]
+        [TestCase("\"LastingRounds\":3", "\"LastingRounds\":0")]
+        [TestCase("\"WaitingRounds\":0", "\"WaitingRounds\":-2")]
+        // Numbers that an ability of this kind does not have, or lacks.
+        [TestCase("\"Use\":\"friend\"", "\"Use\":\"attack\"")]
+        [TestCase("\"Use\":\"friend\"", "\"Use\":\"shield\"")]
+        [TestCase("\"Use\":\"attack\"", "\"Use\":\"wish\"")]
+        [TestCase("\"ProtectionPercent\":40", "\"ProtectionPercent\":0")]
+        [TestCase("\"HealthPercent\":50", "\"HealthPercent\":101")]
+        // An advanced class behind nothing known, behind itself, and behind one of another monster.
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.bugbear\"")]
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.crossbowman\"")]
+        [TestCase("\"Through\":\"combat.profile.monster.goblin_archer\"", "\"Through\":\"combat.profile.monster.skeleton_archer\"")]
+        [TestCase("\"PowerPercent\":25", "\"PowerPercent\":0")]
+        [TestCase("\"ManaPercent\":25", "\"ManaPercent\":-1")]
+        [TestCase("\"Counts\":\"damaging_hits\"", "\"Counts\":\"wishes\"")]
+        [TestCase("\"Counts\":\"damaging_hits\",\"Opens\":\"combat.profile.monster.crossbowman\"", "\"Counts\":\"damaging_hits\",\"Opens\":\"\"")]
+        public void RejectsMalformedPolicyValues(string from, string to)
         {
-            Assert.Throws<ArgumentException>(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(json),
-                DungeonBuilder.M0.Gameplay.RunSimulation.ActualLevelCombatRules.Load()));
+            string authored = UnityEngine.Resources.Load<UnityEngine.TextAsset>("monster_progression").text;
+            int at = authored.IndexOf(from, StringComparison.Ordinal);
+            Assert.That(at, Is.GreaterThanOrEqualTo(0), from);
+            string changed = authored.Substring(0, at) + to + authored.Substring(at + from.Length);
+            var combat = ActualLevelCombatRules.Load();
+            Assert.DoesNotThrow(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(authored), combat));
+            Assert.Throws<ArgumentException>(() => new MonsterProgressionRules(Encoding.UTF8.GetBytes(changed), combat));
+        }
+
+        // Its own deeds count for a class, up to what is needed, and nothing else changes.
+        [Test]
+        public void AchievementsCountOnlyTheirOwnDeedsAndStopWhenTheyAreFull()
+        {
+            var rules = MonsterProgressionRules.Load();
+            const string archer = "combat.profile.monster.goblin_archer", warrior = "combat.profile.monster.skeleton_warrior";
+            var dungeon = MonsterContinuityState.Empty(true, true, true);
+            Assert.That(rules.Count(dungeon, archer, MonsterProgressionRules.DamageSurvived, 5), Is.SameAs(dungeon));
+            Assert.That(rules.Count(dungeon, MvpDungeonPlacementIds.GoblinOptionId, MonsterProgressionRules.DamagingHits, 1), Is.SameAs(dungeon));
+            Assert.That(rules.Count(dungeon, archer, MonsterProgressionRules.DamagingHits, 0), Is.SameAs(dungeon));
+            dungeon = rules.Count(dungeon, warrior, MonsterProgressionRules.DamageSurvived, 79);
+            for (int hit = 0; hit < 31; hit++) dungeon = rules.Count(dungeon, archer, MonsterProgressionRules.DamagingHits, 1);
+            dungeon = rules.Count(dungeon, warrior, MonsterProgressionRules.DamageSurvived, 6);
+            Assert.That(dungeon.Achievements.Select(item => (item.Id, item.Count)), Is.EqualTo(new[] {
+                ("achievement.goblin_archer.damaging_hits", 30), ("achievement.skeleton_warrior.damage_survived", 80) }));
+            Assert.That(rules.ValidAchievements(dungeon.Achievements), Is.True);
+        }
+
+        [Test]
+        public void TheLatestVisitAddsUpAndANewOneReplacesIt()
+        {
+            string Numbers(MonsterVisit visit) => string.Join(",", visit.Numbers);
+            var visit = MonsterVisit.Add(null, 4, false, 0, 0, 0, 0, 0, 0);
+            Assert.That(visit.NoAttack, Is.EqualTo(NoAttackReason.NobodyInReach));
+            visit = MonsterVisit.Add(visit, 4, false, 0, 0, 3, 1, 0, 0);
+            Assert.That(Numbers(MonsterVisit.Add(visit, 4, true, 0, 0, 5, 0, 0, 0)), Is.EqualTo("4,0,0,8,1,0,0," + (int)NoAttackReason.DefeatedFirst));
+            visit = MonsterVisit.Add(MonsterVisit.Add(visit, 4, false, 1, 2, 0, 0, 0, 0), 4, false, 0, 0, 0, 0, 1, 0);
+            Assert.That(Numbers(MonsterVisit.Add(visit, 4, true, 0, 0, 0, 0, 0, 2)), Is.EqualTo("4,1,2,3,1,1,2,0"));
+            Assert.That(Numbers(MonsterVisit.Add(visit, 5, false, 1, 0, 0, 0, 0, 0)), Is.EqualTo("5,1,0,0,0,0,0,0"));
+        }
+
+        // Help is counted in the attack before any defense. Prevented is only what the resilience of a hurt Zombie saves.
+        [Test]
+        public void HelpAndResilienceChangeADamageAsWritten()
+        {
+            var combat = MonsterProgressionRules.Load().Combat;
+            const string warrior = "adventurer.class.warrior";
+            foreach (string id in combat.EnabledMonsterIds)
+                for (int level = 1; level <= 5; level++)
+                {
+                    var stats = combat.Resolve(id, level);
+                    var plain = combat.ResolveSpatialAttack(stats, warrior, combat.Resolve(warrior, 1), 1000, 100);
+                    var helped = combat.ResolveSpatialAttack(stats, warrior, combat.Resolve(warrior, 1), 1000, 100, 25);
+                    Assert.That((plain.Power, plain.Prevented), Is.EqualTo((stats.Attack, 0)));
+                    Assert.That(helped.Power, Is.EqualTo((int)Math.Round(stats.Attack * 1.25m, MidpointRounding.AwayFromZero)));
+                    Assert.That(helped.Damage, Is.InRange(plain.Damage, plain.Damage + 3), id);
+                }
+            Assert.That(combat.AbilitySpill(2, 25), Is.EqualTo(2 * .25m * .35m));
+
+            const string zombie = "combat.profile.monster.zombie";
+            var hurt = combat.Resolve(zombie, 5);
+            int prevented = 0;
+            foreach (string id in combat.AdventurerIds)
+            {
+                var whole = combat.ResolveSpatialAttack(combat.Resolve(id, 5), zombie, hurt, hurt.MaxHealth, 100);
+                int left = whole.Damage + 1;
+                Assert.That(whole.Prevented, Is.Zero, "Not hurt yet.");
+                var wounded = combat.ResolveSpatialAttack(combat.Resolve(id, 5), zombie, hurt, left, 100);
+                Assert.That(wounded.Damage + wounded.Prevented, Is.EqualTo(whole.Damage), id);
+                Assert.That(combat.ResolveSpatialAttack(combat.Resolve(id, 5), zombie, hurt, 1, 100).Prevented, Is.Zero, "It had only one health left.");
+                prevented += wounded.Prevented;
+            }
+            Assert.That(prevented, Is.Positive);
+        }
+
+        // A shield protects together with everything else, and never from more than 80 percent. All increases are added up.
+        [Test]
+        public void AShieldAndAStrongShotChangeADamageAsWritten()
+        {
+            var combat = MonsterProgressionRules.Load().Combat;
+            const string guard = "combat.profile.monster.boneguard", warrior = "adventurer.class.warrior", crossbow = "combat.profile.monster.crossbowman";
+            var target = combat.Resolve(guard, 5);
+            int prevented = 0;
+            foreach (string id in combat.AdventurerIds)
+            for (int level = 1; level <= 20; level++)
+            {
+                TypedAttack At(int protection) => combat.ResolveSpatialAttack(combat.Resolve(id, level), guard, target, 1000, 100, 0, protection);
+                var plain = At(0); var shielded = At(40); var most = At(100);
+                Assert.That(plain.Prevented, Is.Zero);
+                Assert.That(shielded.Damage + shielded.Prevented, Is.EqualTo(plain.Damage), id + level);
+                Assert.That(shielded.AppliedReduction, Is.EqualTo(Math.Min(.8m, plain.AppliedReduction + .4m)), id + level);
+                Assert.That(most.AppliedReduction, Is.EqualTo(Math.Min(.8m, plain.AppliedReduction + 1m)), id + level);
+                prevented += shielded.Prevented;
+            }
+            Assert.That(prevented, Is.Positive);
+            var shooter = combat.Resolve(crossbow, 10);
+            Assert.That(combat.ResolveSpatialAttack(shooter, warrior, combat.Resolve(warrior, 1), 1000, 100, 25 + 75).Power, Is.EqualTo(2 * shooter.Attack));
+            var shot = combat.ResolveSpatialAttack(shooter, warrior, combat.Resolve(warrior, 1), 1000, 100, 75);
+            Assert.That(combat.Spill(shot, true, skill: true), Is.EqualTo(shot.Power / 10m * .18m * .35m));
+        }
+
+        // A class fights, but it is never bought or recruited on its own.
+        [Test]
+        public void ClassesBelongToAKindAndCannotBeRecruited()
+        {
+            var rules = MonsterProgressionRules.Load();
+            var kinds = new[] { MvpDungeonPlacementIds.GoblinOptionId, MvpDungeonPlacementIds.SkeletonOptionId, MvpDungeonPlacementIds.ZombieOptionId };
+            CollectionAssert.AreEquivalent(kinds, rules.Combat.EnabledMonsterIds.Where(rules.IsKind));
+            CollectionAssert.AreEqual(new[] { 5, 3, 2 }, kinds.Select(kind => rules.ClassesOf(kind).Count()));
+            foreach (string profile in kinds.SelectMany(rules.ClassesOf))
+            {
+                Assert.That(rules.IsKind(profile), Is.False, profile);
+                Assert.That(rules.TryGetStats(profile, 1, out _), Is.True, profile);
+                Assert.Throws<ArgumentException>(() => rules.Recruit("monster-1", profile, 1, 10d), profile);
+            }
+            Assert.That(rules.Tactics("adventurer.class.mage"), Is.Null);
+            Assert.That(rules.Tactics(MvpDungeonPlacementIds.SkeletonOptionId).FocusGroup, Is.Null);
+            Assert.That(rules.Tactics("combat.profile.monster.goblin_shaman").FocusGroup, Is.EqualTo(MvpDungeonPlacementIds.GoblinOptionId));
         }
 
         [Test]

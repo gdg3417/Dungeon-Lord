@@ -204,7 +204,7 @@ namespace DungeonBuilder.M0
                     (selected == null || a.AssignmentId == selected.AssignmentId)))
                 {
                     var monster = continuity.Inspect().SingleOrDefault(m => m.AssignmentId == assignment.AssignmentId);
-                    if (monster != null) ui.Q<Label>("inspectionInfo").text += "\n" + ContentName(assignment.OptionId) + " " +
+                    if (monster != null) ui.Q<Label>("inspectionInfo").text += "\n" + ContentName(monster.ProfileOf(assignment.OptionId)) + " " +
                         ProductionDungeonPresenter.MonsterState(monster, assignment.OptionId, recoveryPresentationRules, Text, Culture);
                 }
         }

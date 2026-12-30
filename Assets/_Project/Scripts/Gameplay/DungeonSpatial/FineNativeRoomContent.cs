@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         // commit and restore all refuse with this one localized reason.
         internal const string BlockedReason = "fine.placement.blocked", LootUnreachableReason = "fine.placement.loot_unreachable";
         internal const string WayClosedReason = "fine.placement.way_closed", RoomClosedReason = "fine.placement.room_closed",
-            ResearchNeededReason = "fine.placement.research_needed";
+            ResearchNeededReason = "fine.placement.research_needed", LevelResearchNeededReason = "fine.placement.level_research_needed";
         internal const string OutsideBoundsReason = "fine.placement.outside_bounds";
         internal const string Owner = "fineRoomPlacements";
         internal static string RemovalIdentity(StructuralContentRemovalPolicySnapshot policy) =>
@@ -146,7 +146,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var floor = candidate.Floors.Single(value => value.FloorInstanceId == intent.FloorInstanceId);
                 if (!pricing.TryPrice(purchase.CategoryId, purchase.OptionId, out double paid) ||
                     purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId &&
-                    !inputs.Progression.Combat.IsEnabledMonster(purchase.OptionId))
+                    !inputs.Progression.IsKind(purchase.OptionId))
                     throw new InvalidDataException(Invalid);
                 if (inputs.ResearchProjects.Missing(purchase.OptionId, runtime.completedResearch) != null)
                     throw new InvalidDataException(ResearchNeededReason);
@@ -169,16 +169,36 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 placements.Add(assignmentId, new Placement(assignmentId, intent.FloorInstanceId, purchase.Location, paid));
                 if (roster?.PurchaseLevels.Length > 0 && roster.PurchaseLevels[index] > 0)
+                {
+                    RequireLevel(roster.PurchaseLevels[index]);
                     monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Recruit, FloorId = intent.FloorInstanceId,
                         RoomId = purchase.Location.RoomInstanceId, NewOptionId = purchase.OptionId, AcquiredId = assignmentId,
                         TargetLevel = roster.PurchaseLevels[index], Position = DisplayTile(purchase.Location) });
+                }
+            }
+            // Beyond the highest level of all, the rules of the levels refuse it themselves.
+            void RequireLevel(int level)
+            {
+                if (level > inputs.ResearchProjects.MonsterLevelLimit(runtime.completedResearch) && level <= inputs.Progression.MaximumLevel)
+                    throw new InvalidDataException(LevelResearchNeededReason);
             }
             foreach (var advance in roster?.Advances ?? Array.Empty<FineMonsterAdvance>())
             {
+                RequireLevel(advance.TargetLevel);
                 if (!placements.TryGetValue(advance.AssignmentId, out var prior) || !prior.InCustody && prior.FloorInstanceId != intent.FloorInstanceId)
                     throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
                 monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Advance, AssignmentId = advance.AssignmentId,
                     ExpectedOptionId = advance.OptionId, ExpectedLevel = advance.Level, TargetLevel = advance.TargetLevel });
+            }
+            foreach (var change in roster?.Classes ?? Array.Empty<FineClassChange>())
+            {
+                if (!placements.TryGetValue(change.AssignmentId, out var prior) || !prior.InCustody && prior.FloorInstanceId != intent.FloorInstanceId)
+                    throw new InvalidDataException(TransactionalDungeonDraft.StaleReason);
+                if (inputs.ResearchProjects.Missing(change.Profile, runtime.completedResearch) != null)
+                    throw new InvalidDataException(ResearchNeededReason);
+                monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.ChangeClass, AssignmentId = change.AssignmentId,
+                    ExpectedOptionId = change.OptionId, ExpectedLevel = change.Level, NewProfile = change.Profile,
+                    ExpectedProfile = string.IsNullOrEmpty(change.FromProfile) ? null : change.FromProfile });
             }
             workingCorridor = PhaseFiveSaveContracts.Canonicalize(workingCorridor);
             if (!PhaseFiveSaveContracts.Validate(workingCorridor, knowledge, candidate, context.Production, inputs.Configuration,

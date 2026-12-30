@@ -261,13 +261,17 @@ namespace DungeonBuilder.M0
                 view.transform.localPosition = new Vector3(tile.X + 0.5f, tile.Y + 0.5f);
                 bool trap = assignment.CategoryId == CanonicalSpatialSaveContracts.TrapCategoryId;
                 bool loot = assignment.CategoryId == CanonicalSpatialSaveContracts.LootNodeCategoryId;
-                view.sprite=art != null ? art.Resolve(assignment.CategoryId,assignment.OptionId) : sprite;
+                view.sprite=art != null ? art.Resolve(assignment.CategoryId,Look(assignment)) : sprite;
                 view.transform.localScale = new Vector3(policy.EntitySize, policy.EntitySize * (art == null && loot ? 0.55f : 1), 1);
                 view.transform.localRotation = Quaternion.Euler(0, 0, art == null && trap ? 45 : 0);
                 view.color = art != null ? Color.white : trap ? policy.TrapColor : loot ? policy.LootColor : policy.MonsterColor;
             }
             SetEdit(edit);
         }
+        // A monster looks like its class.
+        private string Look(RoomContentAssignment item) =>
+            monsterHealthById.TryGetValue(item.AssignmentId, out var record) ? record.ProfileOf(item.OptionId) : item.OptionId;
+
         internal void PresentFineContents(IReadOnlyDictionary<string, IReadOnlyList<FineCell>> footprints)
         {
             fineContentFootprints = footprints;
@@ -275,7 +279,7 @@ namespace DungeonBuilder.M0
             if (footprints == null) return;
             for (int i = 0; i < identities.Count; i++)
                 if (footprints.TryGetValue(identities[i].AssignmentId, out var cells))
-                    ShowItem(pool[i], identities[i].AssignmentId, identities[i].CategoryId, identities[i].OptionId, cells);
+                    ShowItem(pool[i], identities[i].AssignmentId, identities[i].CategoryId, Look(identities[i]), cells);
             PlaceMonsterHealth();
         }
 
@@ -293,7 +297,7 @@ namespace DungeonBuilder.M0
                 bool walks = walkers != null && walkers.TryGetValue(id, out cells);
                 if (!walks && (fineWalkers == null || !fineWalkers.ContainsKey(id))) continue;
                 if (!fineContentFootprints.TryGetValue(id, out var post)) continue;
-                ShowItem(pool[i], id, identities[i].CategoryId, identities[i].OptionId, walks ? cells : post);
+                ShowItem(pool[i], id, identities[i].CategoryId, Look(identities[i]), walks ? cells : post);
             }
             fineWalkers = walkers;
             PlaceMonsterHealth();
@@ -317,7 +321,7 @@ namespace DungeonBuilder.M0
         internal void SelectFineContentFootprint(string assignment)
         {
             if (fineContentFootprints != null && fineContentFootprints.TryGetValue(assignment, out var cells))
-                PresentFinePlacementPreview(FloorInstanceId, cells, policy.SelectionColor);
+                PresentFinePlacementPreview(FloorInstanceId, cells, policy.SelectionColor, beneath: true); // What is selected can still be seen.
         }
 
         private static Vector3 FineContentCenter(IReadOnlyList<FineCell> cells) =>
@@ -541,6 +545,9 @@ namespace DungeonBuilder.M0
                 monsterHealthById.Clear();
                 if (state != null)
                     foreach (var record in state.Records) monsterHealthById.Add(record.AssignmentId, record);
+                for (int i = 0; i < identities.Count; i++)
+                    if (figures.TryGetValue(pool[i], out var figure) && figure.Assignment == identities[i].AssignmentId && figure.Option != Look(identities[i]))
+                    { figure.Option = Look(identities[i]); Draw(figure); }
             }
             healthRules = rules;
             PlaceMonsterHealth();
@@ -798,14 +805,15 @@ namespace DungeonBuilder.M0
 
         private readonly List<SpriteRenderer> finePlacementPreview = new List<SpriteRenderer>();
 
-        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint, Color? color = null)
+        internal void PresentFinePlacementPreview(string floorId, IReadOnlyList<FineCell> footprint, Color? color = null,
+            bool beneath = false)
         {
             foreach (var cell in finePlacementPreview) cell.gameObject.SetActive(false);
             if (floorId != FloorInstanceId || footprint == null) return;
             float size = 1f / FineProjection.Scale;
             for (int i = 0; i < footprint.Count; i++)
             {
-                var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", 7);
+                var view = ReplayView(finePlacementPreview, i, "FinePlacementPreview", beneath ? 1 : 7);
                 var cell = footprint[i];
                 view.sprite = sprite;
                 view.color = color ?? policy.ValidColor;

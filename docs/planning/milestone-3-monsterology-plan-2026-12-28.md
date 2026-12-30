@@ -9,8 +9,8 @@ Base: `main` at `3dcde6a4dae017d24ba2a397177a0cf6c97a5e8c`, after PR #292.
 | Step | What the player gets | Save format | Pull request |
 | --- | --- | --- | --- |
 | 1 | New still pictures for monsters, traps, loot and adventurers, fights that can be followed, the Zombie | No change | A |
-| 2 | Goblin Archer, Spearman, Rogue and Shaman, Skeleton Warrior and Archer, Zombie Ravager and Bulwark, first helper ability, achievements | **The only change of this milestone** | B |
-| 3 | Levels up to 20, stronger and elite visitors through reports, Crossbowman with Precision Shot, Boneguard with Shield Brace, recovery research | No further change planned | B |
+| 2 | Goblin Archer, Spearman, Rogue and Shaman, Skeleton Warrior and Archer, Zombie Ravager and Bulwark, first helper ability, achievements | **Changes.** [Design](step-2-monster-classes-design-2026-12-28.md) | B |
+| 3 | Levels up to 20, stronger and elite visitors through reports, Crossbowman with Precision Shot, Boneguard with Shield Brace, recovery research | One small change, for the reports, and for level and elite status of visitors. [Design](step-3-levels-and-visitors-design-2026-12-29.md) | B |
 | 4 | Hobgoblin, Tactician, Bugbear, Crusher, Wight, Sentinel, Reaper, Ghoul, and the two optional bosses with Rallying Order and Dread Presence | No further change planned | C |
 
 Every step changes the rules of play, so each one needs a new dungeon. The game refuses a save of other rules, keeps the old files and offers a new dungeon (K6).
@@ -26,14 +26,14 @@ Every step changes the rules of play, so each one needs a new dungeon. The game 
 | Hiring directly at a level, at the same total price | Exists for levels 1 to 5. The Zombie gets it in step 1. Levels above 5 follow with their research in step 3 |
 | Hiring directly in an advanced form, at the same total price | Step 4, together with the forms. A hired monster starts in its baseline class (DL-GAME-029) |
 | The latest fight result of one monster (M5.04) | Step 2: damage dealt, received and prevented, abilities used, and why it did not attack. If nothing is recorded, the screen says so |
-| The next research with its real requirements (M5.05) | Step 1 for the Zombie. Step 2 for classes with "any two of" and achievement counters. Steps 3 and 4 add their branches to the same list |
-| Elite visitors | Step 3, together with visitor levels. The factor 2.5 for the mana of an elite death is approved. How often an elite comes is not approved anywhere and is a proposal of the step 3 check |
+| The next research with its real requirements (M5.05) | Step 1 for the Zombie. Step 2 for classes with achievement counters. Step 4 for "any two of", which the Hobgoblin needs first. Steps 3 and 4 add their branches to the same list |
+| Elite visitors | Step 3, together with visitor levels. The factor 2.5 for the mana of an elite death is approved. How often an elite comes is open. Only the old Spec 04 names 1 percent. The [design of step 3](step-3-levels-and-visitors-design-2026-12-29.md) proposes it |
 
 ## Mana
 
 No step changes a price or an income. Balance waits, because not all parts that create or use mana exist yet, and there are no live players. A normal dungeon that runs out of mana is known. It blocks no step and no merge.
 
-- At the end of step 4 mana is measured once with the dungeons of step 11, and the numbers are recorded for the later balance check. Nothing is tuned.
+- **Changed by the owner on 2026-12-30:** balance is its own milestone, after everything is built. So mana is not measured again at the end of step 4. Only a dead end, in which a player cannot continue at all, is reported. The numbers of step 11 and the [20 visits of step 3](step-3-levels-and-visitors-design-2026-12-29.md#measured-whole-visits-2026-12-30) are the starting point.
 - A preview starts with enough mana and has a simple way to refill it. This exists only in preview builds and never in a release build.
 
 ## Research times
@@ -65,6 +65,8 @@ Both families stay open and free until Core exists. One data setting says which 
 
 ## What the format change of step 2 must hold
 
+**Changed by the owner on 2026-12-28.** Step 2 stores only what steps 2, 3 and 4 clearly need. Another format change later costs no player anything during development. The [design of step 2](step-2-monster-classes-design-2026-12-28.md) goes through this list. It leaves out the reports, the missing parties and the reputation of step 3, because their exact content is not decided yet. The list stays here as the overview of what is needed at some point.
+
 `FloorKnowledgeRecord` holds one reward score, one danger score, one confidence and the last confirmed run. All of it hangs on one fingerprint of the whole floor, so any building change makes it worthless. A party without a survivor leaves nothing. That is not enough for step 3. The format check before step 2 must cover this list completely:
 
 | Needed by | What must be stored |
@@ -77,7 +79,7 @@ Both families stay open and free until Core exists. One data setting says which 
 | Step 3 | Reports: which part was seen (strongest monster, traps, loot, how deep), in which state that part was, how sure the report is, by whom and when. Each fact hangs on the part it describes and not on the whole floor |
 | Step 3 | Parties that never returned: that they were known to have left, their strength, and from which moment they count as missing |
 | Step 3 | Reputation of the dungeon as a whole, so that building does not erase it |
-| Step 3 | Level and elite status of each visitor. Both already exist in the saved party, their limits must be checked |
+| Step 3 | Level and elite status of each visitor. **Corrected on 2026-12-29:** they are not saved today. The game calculates the members again from the number of the visit, so step 3 must save both together with the reports |
 | Later sizes | Bodies that are not 2 by 2 feet: position, and the direction of a body that is not square |
 
 The size limits of the save are calculated again for the worst case. A save of the format before must be recognised and offer a new dungeon. Today a new format version would only offer "Try again".
@@ -97,7 +99,7 @@ Test-only monsters of 1 by 2, 3 by 3 and 5 by 5 feet show whether placing, turni
 
 ## Pictures
 
-- **Source:** the owner's checkpoint `Dungeon_Lord_Visual_Workstream_Master_Checkpoint_2026-12-28_v1.0.zip`, SHA-256 `c2aa13531feedfda7b639209224b19060107565a35ff3db29e02072cec8d334b`. Only the cut-out pictures in use come into the repository. All 23 monsters, 3 traps and 3 loot nodes are approved by the owner.
+- **Source:** the owner's checkpoint `Dungeon_Lord_Visual_Workstream_Master_Checkpoint_2026-12-28_v1.0.zip`, SHA-256 `c2aa13531feedfda7b639209224b19060107565a35ff3db29e02072cec8d334b`. The newer checkpoint v1.1 (named below with the adventurers) holds the same pictures of monsters, traps and loot, compared file by file on 2026-12-28. From step 2 on it is the source for all new pictures. Only the cut-out pictures in use come into the repository. All 23 monsters, 3 traps and 3 loot nodes are approved by the owner.
 - **Art only.** Pictures change no rules, sizes, stats or IDs. Missing art shows a replacement picture and never blocks a step.
 - **Proportions.** The same rule draws a monster at rest and during a visit: true proportions and feet on the ground. The body used by the rules does not change. A Bugbear can look bigger than a Goblin through its relative size.
 - **A picture fits into its space** (owner, after the second trial). Every picture fits completely inside the space that the rules give its item, in width and in height. This holds for monsters, adventurers, traps and loot, and for every later body size. `Size` in `pictures.json` is how large a picture is drawn compared with the largest that fits, never above 1. People, Skeletons and Zombies have 1, the Goblin 0.76. A Goblin class of step 2 uses the value of the Goblin, and the Bugbear a larger one. Previews have a button that tries 100, 110 and 120 percent; a release build has none.
@@ -134,8 +136,18 @@ Review 6 of PR #293 asked for no code change. The owner put these points later (
 | --- | --- |
 | E2: a test in which the save fails exactly while early research prepares the dungeon | Step 2 |
 | E3: a test that measures the empty border of every picture in its pixels | Step 2, before the new monster pictures come |
-| E4: run the speed check once with the new drawing | With the next preview, when the PC is free |
+| E4: run the speed check once with the new drawing | Done with preview 2a. Again as F4, see below |
 | E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | The next clean-up |
+
+## The open points of Review 7
+
+The [review](native-root-format/PR_294_Review_7_Classes_Levels_Visitors_2026-12-30.md) approved PR #294 at `40b6c7a4`, once F2 was explained. No code change was needed. F2 is explained in the [packet](native-root-format/Review-7-Packet-2026-12-30.md): the hand-made dungeon of a measurement was wrong, not the game. These points stay open:
+
+| Point | Where |
+| --- | --- |
+| F1: `ThingsNow` holds only open floors. A party that returns from a floor that was closed in the meantime erases the reports of that floor. Things that still stand on a closed floor must stay known. With a test | Architecture, when it opens the second floor, together with the saved depth of a party |
+| F3: one test that saves and reopens a complete dungeon in every round of a fight with a Shaman and a Boneguard, compared with a twin that never stops | Step 4 |
+| F4: run the speed check once, because it was last measured before levels, visitors and reports | With the next preview, when the PC is free |
 
 ## Approved texts that differ, and which one counts
 

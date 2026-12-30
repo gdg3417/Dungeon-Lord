@@ -16,7 +16,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         /// <summary>The same limits for native saves. Only the size of the document's content differs; the current game keeps its own.</summary>
         internal SaveSpatialMigrationLimitsProfile ForNative(FineStoreLimits native) => native == null ? null :
-            new SaveSpatialMigrationLimitsProfile(Raw, Canonical.WithContent(native.DocumentNodes, native.DocumentRecords), Whole);
+            new SaveSpatialMigrationLimitsProfile(Raw, Canonical.WithContent(native.DocumentBytes, native.DocumentNodes, native.DocumentRecords), Whole);
     }
 
     public readonly struct SaveSpatialMigrationLimitsLoadResult

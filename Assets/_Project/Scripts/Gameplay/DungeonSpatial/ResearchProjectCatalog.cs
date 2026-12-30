@@ -21,6 +21,18 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Math.Min((physicalLength - 1) / TilesPerPotentialSlot + 1, MaximumSlots);
     }
 
+    /// <summary>What research changes for the healing of monsters and the repair of traps. The default changes nothing.</summary>
+    internal readonly struct RestorationTerms
+    {
+        /// <summary>Monsters that survived a visit heal to full health too, with mana that is not held back.</summary>
+        internal readonly bool HealsFully;
+        internal readonly int HealingDiscountPercent, TrapDiscountPercent;
+        internal RestorationTerms(bool healsFully, int healing, int traps)
+        { HealsFully = healsFully; HealingDiscountPercent = healing; TrapDiscountPercent = traps; }
+        /// <summary>The exact price, without rounding to whole mana.</summary>
+        internal static double Cost(long mana, int discountPercent) => discountPercent == 0 ? mana : mana * (100L - discountPercent) / 100d;
+    }
+
     internal sealed class ResearchProjectCatalog
     {
         internal const string Invalid = "research.catalog.invalid";
@@ -28,16 +40,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string BlueprintSlotId = "research.slot.blueprint";
 
         private static readonly string[] CatalogFields =
-            { "formatVersion", "tilesPerPotentialTrapSlot", "initialTrapSlots", "openFamilies", "projects" };
+            { "formatVersion", "tilesPerPotentialTrapSlot", "initialTrapSlots", "initialMonsterLevel", "openFamilies", "projects" };
         private static readonly string[] ProjectFields =
             { "projectId", "slotId", "timingRuleReference", "requiresCompletedRun", "prerequisiteProjectId",
-                "corridorTrapCapacityTier", "requiredFamily", "unlocksOptionId", "nameKey", "descriptionKey" };
+                "corridorTrapCapacityTier", "monsterLevelLimit", "monsterLevelStep", "requiredFamily", "unlocksOptionId", "nameKey", "descriptionKey",
+                "healsFully", "healingDiscountPercent", "trapRepairDiscountPercent" };
 
         private readonly Dictionary<string, Project> byId = new Dictionary<string, Project>(StringComparer.Ordinal);
         private readonly List<Project> capacityTiers = new List<Project>();
+        private readonly List<Project> levelTiers = new List<Project>();
+        private readonly List<Project> healingTiers = new List<Project>(), trapTiers = new List<Project>();
         private readonly Dictionary<string, string> unlocking = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly int tilesPerPotentialSlot;
-        private readonly int initialSlots;
+        private readonly int initialSlots, initialLevel;
         internal IReadOnlyList<Project> Projects { get; }
         internal int UnitsPerSecond { get; }
 
@@ -49,50 +64,68 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal bool RequiresCompletedRun { get; }
             internal string PrerequisiteProjectId { get; }
             internal int CorridorTrapCapacityTier { get; }
+            /// <summary>The level that monsters can reach once the project is claimed, or zero.</summary>
+            internal int MonsterLevelLimit { get; }
+            /// <summary>How many levels can be bought at once from then on, or zero.</summary>
+            internal int MonsterLevelStep { get; }
+            /// <summary>What the monsters have to do before the project can start, or null.</summary>
+            internal (string Id, int Needed)? Goal { get; }
             /// <summary>The monster family that the project needs, or empty.</summary>
             internal string RequiredFamily { get; }
             internal bool FamilyOpen { get; }
-            /// <summary>What can be bought once the project is claimed, or empty.</summary>
+            /// <summary>The item that can be bought, or the class that a monster can take, once the project is claimed. Or empty.</summary>
             internal string UnlocksOptionId { get; }
+            internal bool HealsFully { get; }
+            /// <summary>How much cheaper healing and trap repair are in all once the project is claimed, or zero.</summary>
+            internal int HealingDiscountPercent { get; }
+            internal int TrapDiscountPercent { get; }
             internal string NameKey { get; }
             internal string DescriptionKey { get; }
 
             internal Project(ResearchTimingRule timing, bool requiresCompletedRun, string prerequisite,
-                int capacityTier, string family, bool familyOpen, string unlocks, string nameKey, string descriptionKey)
+                int capacityTier, int levelLimit, int levelStep, (string, int)? goal, string family, bool familyOpen, string unlocks, string nameKey, string descriptionKey,
+                bool healsFully, int healingDiscount, int trapDiscount)
             {
                 Timing = timing;
                 RequiresCompletedRun = requiresCompletedRun;
                 PrerequisiteProjectId = prerequisite;
                 CorridorTrapCapacityTier = capacityTier;
+                MonsterLevelLimit = levelLimit; MonsterLevelStep = levelStep; Goal = goal;
                 RequiredFamily = family; FamilyOpen = familyOpen; UnlocksOptionId = unlocks;
+                HealsFully = healsFully; HealingDiscountPercent = healingDiscount; TrapDiscountPercent = trapDiscount;
                 NameKey = nameKey;
                 DescriptionKey = descriptionKey;
             }
 
-            internal bool MeetsPrerequisites(SaveData save) => save != null && FamilyOpen &&
+            internal int GoalCount(SaveData save) =>
+                save?.monsterContinuity?.Achievements?.SingleOrDefault(item => item.Id == Goal?.Id).Count ?? 0;
+
+            internal bool MeetsPrerequisites(SaveData save) => save != null && FamilyOpen && (Goal == null || GoalCount(save) >= Goal.Value.Needed) &&
                 (!RequiresCompletedRun || RunHistoryState.HasCompletedAdventurerRun(save.runHistory)) &&
                 (PrerequisiteProjectId.Length == 0 || Claimed(save.completedResearch, PrerequisiteProjectId));
         }
 
-        internal ResearchProjectCatalog(byte[] source, ResearchTimingRules timing, SpatialSerializedInputLimits limits)
+        internal ResearchProjectCatalog(byte[] source, ResearchTimingRules timing, SpatialSerializedInputLimits limits,
+            MonsterProgressionRules progression = null)
         {
             UnitsPerSecond = timing.UnitsPerSecond;
             var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
             if (!ContractJson.TryParse(source, limits, issues, out var root, allowWhitespace: true) ||
                 !ContractJson.ValidateShape(root, CatalogFields, issues) ||
-                !RecoveryEpisode.TryInteger(root.Fields[0].Value, out long format) || format != 1 ||
+                !RecoveryEpisode.TryInteger(root.Fields[0].Value, out long format) || format != 2 ||
                 !TryPositiveInt(root.Fields[1].Value, out tilesPerPotentialSlot) ||
                 !TryPositiveInt(root.Fields[2].Value, out initialSlots) ||
-                root.Fields[3].Value.Kind != ContractJsonKind.Array || root.Fields[4].Value.Kind != ContractJsonKind.Array)
+                !TryPositiveInt(root.Fields[3].Value, out initialLevel) ||
+                root.Fields[4].Value.Kind != ContractJsonKind.Array || root.Fields[5].Value.Kind != ContractJsonKind.Array)
                 throw new ArgumentException(Invalid);
             // Both families are open until the Core milestone brings the choice between them.
             var families = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var item in root.Fields[3].Value.Items)
+            foreach (var item in root.Fields[4].Value.Items)
                 if (!ContractJson.String(item, out string open) || string.IsNullOrWhiteSpace(open) || !families.Add(open))
                     throw new ArgumentException(Invalid);
 
             var projects = new List<Project>();
-            foreach (var row in root.Fields[4].Value.Items)
+            foreach (var row in root.Fields[5].Value.Items)
             {
                 if (!ContractJson.ValidateShape(row, ProjectFields, issues) ||
                     !Nonempty(row, 0, out string id) || byId.ContainsKey(id) ||
@@ -103,10 +136,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !ContractJson.String(row.Fields[4].Value, out string prerequisite) ||
                     prerequisite.Length != 0 && !byId.ContainsKey(prerequisite) ||
                     !RecoveryEpisode.TryInteger(row.Fields[5].Value, out long tier) || tier > int.MaxValue - initialSlots ||
-                    !ContractJson.String(row.Fields[6].Value, out string family) ||
-                    !ContractJson.String(row.Fields[7].Value, out string unlocks) ||
-                    unlocks.Length != 0 && (!MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(unlocks) || !unlocking.TryAdd(unlocks, id)) ||
-                    !Nonempty(row, 8, out string name) || !Nonempty(row, 9, out string description))
+                    !ContractJson.Int(row.Fields[6].Value, out int levelLimit) || !ContractJson.Int(row.Fields[7].Value, out int levelStep) ||
+                    levelLimit < 0 || levelStep < 0 || levelStep > 0 && levelLimit == 0 ||
+                    !ContractJson.String(row.Fields[8].Value, out string family) ||
+                    !ContractJson.String(row.Fields[9].Value, out string unlocks) ||
+                    unlocks.Length != 0 && !unlocking.TryAdd(unlocks, id) ||
+                    !Nonempty(row, 10, out string name) || !Nonempty(row, 11, out string description) ||
+                    row.Fields[12].Value.Kind != ContractJsonKind.Boolean ||
+                    !ContractJson.Int(row.Fields[13].Value, out int healing) || !ContractJson.Int(row.Fields[14].Value, out int repair) ||
+                    healing < 0 || healing >= 100 || repair < 0 || repair >= 100)
                     throw new ArgumentException(Invalid);
 
                 bool requiresRun = row.Fields[3].Value.Text == "true";
@@ -115,13 +153,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     prerequisite.Length == 0 || capacityTiers.Count != 0 &&
                     prerequisite != capacityTiers[capacityTiers.Count - 1].Id))
                     throw new ArgumentException(Invalid);
+                // Each limit is higher than the one before it and needs its research.
+                if (levelLimit > 0 && (prerequisite.Length == 0 || levelLimit <= (levelTiers.Count == 0 ? initialLevel : levelTiers[levelTiers.Count - 1].MonsterLevelLimit) ||
+                    levelTiers.Count != 0 && prerequisite != levelTiers[levelTiers.Count - 1].Id)) throw new ArgumentException(Invalid);
+                // A higher rank replaces the one before it and needs its research.
+                bool Follows(List<Project> tiers, int discount, Func<Project, int> of) => discount == 0 || prerequisite.Length != 0 &&
+                    (tiers.Count == 0 || discount > of(tiers[tiers.Count - 1]) && prerequisite == tiers[tiers.Count - 1].Id);
+                if (!Follows(healingTiers, healing, item => item.HealingDiscountPercent) || !Follows(trapTiers, repair, item => item.TrapDiscountPercent))
+                    throw new ArgumentException(Invalid);
+                // The achievements say which class they open.
+                var goal = unlocks.Length == 0 || progression == null ? null : progression.Achievements.Where(item => item.Opens == unlocks)
+                    .Select(item => ((string, int)?)(item.Id, item.Needed)).SingleOrDefault();
 
-                var project = new Project(rule, requiresRun, prerequisite, (int)tier,
-                    family, family.Length == 0 || families.Contains(family), unlocks, name, description);
+                var project = new Project(rule, requiresRun, prerequisite, (int)tier, levelLimit, levelStep, goal,
+                    family, family.Length == 0 || families.Contains(family), unlocks, name, description,
+                    row.Fields[12].Value.Text == "true", healing, repair);
                 byId.Add(id, project);
                 projects.Add(project);
                 if (tier > 0)
                     capacityTiers.Add(project);
+                if (levelLimit > 0) levelTiers.Add(project);
+                if (healing > 0) healingTiers.Add(project);
+                if (repair > 0) trapTiers.Add(project);
             }
             Projects = projects.AsReadOnly();
         }
@@ -132,9 +185,27 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return id != null && byId.TryGetValue(id, out project);
         }
 
-        /// <summary>The project that must be claimed before this can be bought. Null when nothing is missing.</summary>
+        /// <summary>The project that must be claimed before this item or class can be bought. Null when nothing is missing.</summary>
         internal Project Missing(string optionId, CompletedResearchState completed) =>
             optionId != null && unlocking.TryGetValue(optionId, out string project) && !Claimed(completed, project) ? byId[project] : null;
+
+        private IEnumerable<Project> ClaimedLevelTiers(CompletedResearchState completed) => levelTiers.TakeWhile(tier => Claimed(completed, tier.Id));
+
+        /// <summary>The highest level that monsters can reach and be hired at now.</summary>
+        internal int MonsterLevelLimit(CompletedResearchState completed) =>
+            ClaimedLevelTiers(completed).Select(tier => tier.MonsterLevelLimit).DefaultIfEmpty(initialLevel).Last();
+        internal int FinalMonsterLevel => levelTiers.Select(tier => tier.MonsterLevelLimit).DefaultIfEmpty(initialLevel).Last();
+        /// <summary>How many levels can be bought at once, besides one.</summary>
+        internal int[] MonsterLevelSteps(CompletedResearchState completed) =>
+            ClaimedLevelTiers(completed).Select(tier => tier.MonsterLevelStep).Where(step => step > 0).ToArray();
+        /// <summary>The research that raises the limit next, or null.</summary>
+        internal Project NextMonsterLevelProject(CompletedResearchState completed) => levelTiers.Skip(ClaimedLevelTiers(completed).Count()).FirstOrDefault();
+
+        /// <summary>What the claimed research changes for healing and trap repair now.</summary>
+        internal RestorationTerms Restoration(CompletedResearchState completed) => new RestorationTerms(
+            Projects.Any(project => project.HealsFully && Claimed(completed, project.Id)),
+            healingTiers.TakeWhile(tier => Claimed(completed, tier.Id)).Select(tier => tier.HealingDiscountPercent).LastOrDefault(),
+            trapTiers.TakeWhile(tier => Claimed(completed, tier.Id)).Select(tier => tier.TrapDiscountPercent).LastOrDefault());
 
         internal int CorridorTrapCapacity(int physicalLength, CompletedResearchState completed) =>
             TrapPermission(completed).Capacity(physicalLength);

@@ -336,6 +336,58 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var saved = OccupiedRootBench.RuntimeOf(Proof(Reopen(bench)).Run().Core);
             Assert.That(saved.completedResearch.ProjectIds.Count(id => id == ZombieProject), Is.EqualTo(1));
         }
+
+        // Review 6 of PR 293, E2: research in a dungeon that no visitor has seen yet also prepares the dungeon for visitors. When
+        // that save fails, the preparation, the mana and the research are all as before; otherwise all three are new.
+        [Test, Timeout(600000)]
+        public void H1FineEarlyResearchPreparesTheDungeonAndPaysOnlyTogether()
+        {
+            var bench = OccupiedRootBench.Build(single: true);
+            var clock = new LiveClock(1);
+            (bool Prepared, bool Started, double Mana) Facts(FineDetachedForeground core)
+            {
+                var runtime = OccupiedRootBench.RuntimeOf(core);
+                return (core.HasNativeLayout, runtime.researchProgress?.ProjectId == ZombieProject, runtime.structureRuntime.ManaReserve);
+            }
+            var before = Facts(Proof(Reopen(bench)).Run().Core);
+            Assert.That((before.Prepared, before.Started), Is.EqualTo((false, false)), "No visitor has seen this dungeon.");
+            foreach (string ending in new[] { "locked", "gone before", "gone after" })
+            {
+                bool dead = false, isNew = ending == "gone after";
+                var live = GoLive(bench, Reopen(bench), TimedSettings(interval: 60, unsaved: 120), clock);
+                Until(live, () => live.Latest != null, "the first picture");
+                FineLiveDungeon.PlayerAction action = null;
+                var handler = ResearchHandler(bench, ZombieProject, () => live.Latest.Runtime,
+                    stage => action = live.Request(FineNativeBootstrap.PlayerActionKind.Research, research: stage));
+                bench.Files.Timed = (kind, path, starting) =>
+                {
+                    if (dead && starting) throw new IOException("Test: the drive is gone.");
+                    if (kind != "atomic replacement" || path != bench.Path || starting == isNew) return;
+                    dead = ending != "locked";
+                    throw new IOException("Test: " + ending);
+                };
+                handler.StartPaid();
+                Until(live, () => action.State != FineLiveDungeon.ActionState.Waiting, "the answer");
+                Assert.That(action.State, Is.EqualTo(dead ? FineLiveDungeon.ActionState.Unknown : FineLiveDungeon.ActionState.NotSaved), ending + ": " + action.Reason);
+                bench.Files.Timed = null;
+                if (dead)
+                {
+                    live.Retry();
+                    Until(live, () => live.Status == FineLiveDungeon.State.Running, "the dungeon to go on");
+                }
+                Assert.That(action.State, Is.EqualTo(isNew ? FineLiveDungeon.ActionState.Done : FineLiveDungeon.ActionState.NotSaved), ending);
+                Assert.That(live.Close(), Is.True, live.Diagnostic);
+
+                // The dungeon in memory and the one that is opened from the disk.
+                var running = (FineNativeBootstrap.RunningDungeon)typeof(FineLiveDungeon).GetField("running", TimedAny).GetValue(live);
+                foreach (var core in new[] { running.Core, Proof(Reopen(bench)).Run().Core })
+                {
+                    var after = Facts(core);
+                    Assert.That((after.Prepared, after.Started), Is.EqualTo((isNew, isNew)), ending);
+                    Assert.That(after.Mana, Is.EqualTo(before.Mana - (isNew ? 45 : 0)).Within(5), ending);
+                }
+            }
+        }
     }
 }
 #endif

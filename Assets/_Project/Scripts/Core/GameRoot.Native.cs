@@ -287,6 +287,11 @@ namespace DungeonBuilder.M0
             });
         }
 
+        /// <summary>For a play test: everybody knows the dungeon as it is now, or nobody does.</summary>
+        internal FineLiveDungeon.PlayerAction ChangePreviewReports() => Native.Live.Request(FineNativeBootstrap.PlayerActionKind.PreviewReports,
+            System.Text.Encoding.ASCII.GetBytes((NativePicture?.Told?.Returned > 0 ? 0 : NativePreviewSettings.Load(nativePreviewJson).KnownReports)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
         /// <summary>Closes the dungeon and plays on from its save, or from a copy of another one, in memory only:
         /// see <see cref="NativePlay.PlayAhead"/>.</summary>
         internal double NativeCloseMs { get; private set; }

@@ -415,6 +415,34 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
             world.PresentScale(pixels, 1, 9.1f, null, pixels / 20);
             Assert.That(Shown("LiveBlocked").GetComponent<SpriteRenderer>().sprite, Is.SameAs(art.BlockedMark)); Assert.That(Shown("LiveDamage"), Is.Null);
         }
+
+        // Help is no attack: its own color, a ring instead of the frame, the name of the ability, and neither a number nor a shield.
+        // The same objects show a blow afterwards.
+        [Test]
+        public void HelpIsShownWithItsNameAndARing()
+        {
+            var one = new FineMotion.ActorDefinition("one", new FineCell(10, 10), new FineMask(Cells(2, 2, 0, 0)), 5);
+            var two = new FineMotion.ActorDefinition("two", new FineCell(16, 14), new FineMask(Cells(2, 2, 0, 0)), 5);
+            GameObject Shown(string name) => owner.GetComponentsInChildren<Transform>().Select(item => item.gameObject).FirstOrDefault(item => item.name == name);
+            SpriteRenderer giver = View(), friend = View();
+            world.PresentScale(100, 1, 1, null, 5);
+            world.ShowActor(giver, MvpDungeonPlacementIds.GoblinOptionId, false, one, false); world.ShowActor(friend, MvpDungeonPlacementIds.SkeletonOptionId, false, two, false);
+            world.Show(new FineDetachedForeground.Sight { Number = 1, Source = one, Target = two, Ability = "ability.shaman_support" }, 0, key => "<" + key + ">");
+            world.PresentScale(100, 1, 1.4f, null, 5);
+            var name = Shown("LiveAbility");
+            Assert.That(name.GetComponent<TextMesh>().text, Is.EqualTo("<ability.shaman_support.name>"));
+            Assert.That(name.transform.localPosition.y, Is.GreaterThan(Of(giver).Top)); Assert.That(name.transform.localPosition.x, Is.EqualTo(Of(giver).Middle.x).Within(.01f));
+            Assert.That(Shown("LiveTarget").GetComponent<SpriteRenderer>().sprite, Is.SameAs(art.HelpMark));
+            Assert.That(Shown("LiveAttack").GetComponent<SpriteRenderer>().color, Is.EqualTo(policy.LiveHelpColor));
+            Assert.That(Shown("LiveDamage"), Is.Null); Assert.That(Shown("LiveBlocked"), Is.Null);
+            world.PresentScale(100, 1, 9, null, 5);
+            foreach (string gone in new[] { "LiveAbility", "LiveAbilityShadow", "LiveTarget", "LiveAttack" }) Assert.That(Shown(gone), Is.Null, gone);
+
+            world.Show(new FineDetachedForeground.Sight { Number = 2, Source = one, Target = two, Damage = 3 }, 0);
+            world.PresentScale(100, 1, 9.3f, null, 5);
+            Assert.That(Shown("LiveAbility"), Is.Null); Assert.That(Shown("LiveDamage").GetComponent<TextMesh>().text, Is.EqualTo("3"));
+            Assert.That(Shown("LiveTarget").GetComponent<SpriteRenderer>().sprite, Is.SameAs(art.TargetMark));
+        }
     }
 }
 #endif

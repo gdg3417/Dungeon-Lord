@@ -204,6 +204,60 @@ The owner tried the preview of step 1 twice before the review. The first trial s
 5. **The size button of a preview** offers 100, 110 and 120 percent and starts at 100. A release build has none. The owner confirmed on 2026-12-28 that the sizes at 100 percent are right.
 6. **Open until it is needed:** the first body that is not square needs a decision of the owner: how its picture looks when the monster is placed turned by 90 degrees.
 
+### 2026-12-28 Scope of the save format in step 2
+
+The owner decided this with the request for the design of step 2. It replaces the older text that the format change of step 2 must cover steps 3 and 4 completely.
+
+1. **Store only what steps 2, 3 and 4 clearly need.** What cannot be named exactly yet is left out and not built on a guess.
+2. **Another format change later is allowed during development.** The owner's saves do not matter now, and there are no live players. No safeguards that protect nobody.
+3. **An older dungeon is recognised, kept, and a new one is offered.**
+
+### 2026-12-28 Decisions on the design of step 2
+
+The owner answered the open points of the [design](../step-2-monster-classes-design-2026-12-28.md). Its independent check was finished on 2026-12-29, see below.
+
+1. **The values V1 to V8 are approved as starting values.** They say whom each class attacks first, how Goblins focus, how far and when the Shaman helps, from which height Goblins shoot, and how large the pictures are. They stay in data files. The owner may change them after the trial.
+2. **No way back to the plain form for now.**
+3. **A class change is refused while a party inside may still meet the monster.** The panel says why. The wait is measured in a busy dungeon, near the entrance and near the end. If it is long, a simple solution is proposed before the preview. Nothing of it is built without the owner's yes.
+4. **Preview 2a lets the owner compare all classes without waiting for research.** The approved research times of the normal game do not change.
+
+### 2026-12-29 Decisions after the independent check of the design of step 2
+
+1. **The design may be built.** The ten points of the check are in the [design](../step-2-monster-classes-design-2026-12-28.md). It needs no second check.
+2. **"Change when free" is not built for now. A class or level change that is not possible is only refused, with its reason.** The proposal stays in the design for the time when the second floor opens (Architecture). It would stop new parties while a change waits. The decision of 2026-12-16 "Do not suspend admissions" was made for the save history. It does not settle this case, but it must be named when the proposal comes back.
+
+### 2026-12-29 How the Shaman helps
+
+The owner tried preview 2b of step 2 and found that everything works and makes sense. The owner then decided how the Shaman mixes help and attacks:
+
+1. **First help, then attack.** The Shaman helps its friends one after the other. When all of them have help, it attacks.
+2. **No help twice.** A friend whose help still counts gets none again, and the same help does not add up.
+3. **When help has worn off,** the Shaman helps again before it goes on attacking.
+4. **Help lasts several rounds, and this can be tuned.** The starting value is three rounds after the one in which it is given, with no waiting time. It replaces the one round and one round of waiting of workbook M. It is the smallest value with which a Shaman in a full room of four monsters can help everybody and still attack.
+
+Unchanged: 25 percent, one friend for each use, 15 feet, and only when the help adds something to the friend's next hit (V6).
+
+### 2026-12-29 Decisions on the design of step 3
+
+The owner answered the open points of the [design](../step-3-levels-and-visitors-design-2026-12-29.md), and its independent check is finished.
+
+1. **W1 to W10 are approved as starting values:** how reports turn into danger, reward and certainty, how far word travels, missing parties, how often elites come and how strong they are. They stay in data files, and the owner may change them after a trial.
+2. **Shield Brace lasts three more rounds** (W9), instead of one in workbook M. This is a new decision. The one about lasting help above is only about the Shaman.
+3. **The return fee of Crossbowman and Boneguard** is a quarter of their own part, 6 and 7 mana (W10).
+4. **Three differences from Workshop 5 are accepted for now:** reports do not grow old, there is no expected return time without later visitors, and a survivor also tells what only dead members saw and lets things be forgotten that nobody checked.
+5. **The design may be built.** The eight points of the check are in it. It needs no second check.
+
+### 2026-12-30 The trial of preview 3b, and balance as its own milestone
+
+The owner tried preview 3b, which holds steps 2 and 3 together. The game works as intended, and the owner understands and can see what happens. Nothing was named as unclear. Then the owner decided:
+
+1. **All values stay as they are.**
+2. **Balance is its own milestone, after everything is built.** Until then nothing is tuned and nothing more is measured for balance, and the owner is not asked balance questions in the coming steps.
+3. **Only a dead end is reported:** a state in which a player cannot continue at all.
+4. **The table of 20 visits is kept as a starting point for that milestone.** It stands in the [design of step 3](../step-3-levels-and-visitors-design-2026-12-29.md#measured-whole-visits-2026-12-30).
+
+This replaces the measurement of mana at the end of step 4 (point 1 of the [decisions of 2026-12-28](#2026-12-28-milestone-3-monsterology-and-combat-progression)), and the interim assessments of balance after Monsterology, Architecture and Core in the execution plan. The measurements that exist stay as they are.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

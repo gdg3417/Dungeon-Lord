@@ -39,7 +39,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Restore(state, spatial, corridor, occupied, reserve, before, out wallet, out _);
 
         internal TrapApparatusState Restore(TrapApparatusState state, DetachedCanonicalSpatialSaveState spatial,
-            CorridorContentAuthority corridor, ISet<string> occupied, long reserve, double before, out double wallet, out bool pending)
+            CorridorContentAuthority corridor, ISet<string> occupied, long reserve, double before, out double wallet, out bool pending, int discountPercent = 0)
         {
             wallet = before;
             pending = false;
@@ -52,14 +52,14 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .OrderBy(trap => vacant[trap.FloorId]).ThenBy(trap => trap.AssignmentId, StringComparer.Ordinal))
             {
                 if (!rules.TryGetValue(trap.OptionId, out var rule)) throw new ArgumentException(Invalid);
-                long cost = rule.Cost;
-                if (wallet - reserve < cost)
+                double cost = RestorationTerms.Cost(rule.Cost, discountPercent);
+                if (wallet - reserve < cost || wallet - cost < reserve)
                 {
                     pending = true;
                     continue;
                 }
                 double next = wallet - cost;
-                if (next < reserve || wallet - next != cost) throw new InvalidOperationException(Invalid);
+                if (next < reserve || discountPercent == 0 && wallet - next != cost) throw new InvalidOperationException(Invalid);
                 wallet = next;
                 state = state.SetReady(trap.AssignmentId, true);
             }

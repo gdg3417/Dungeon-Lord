@@ -183,7 +183,7 @@ namespace DungeonBuilder.M0
                 world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules);
             }
             world?.PresentFineForeground(fineView);
-            if (fine) world?.PresentSights(root.Native?.Live.Latest.Sights, hide);
+            if (fine) world?.PresentSights(root.Native?.Live.Latest.Sights, hide, Text);
             world?.PresentFineWalkers(fine && !hide && fineView == null ? root.Native?.Live.Latest.Walking : null);
             PresentForegroundPartyLabel();
         }

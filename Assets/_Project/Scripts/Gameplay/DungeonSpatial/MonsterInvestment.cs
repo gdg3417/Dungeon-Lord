@@ -5,6 +5,14 @@ using System.Linq;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
+    /// <summary>What was paid to give a monster one class.</summary>
+    internal readonly struct ProfilePayment
+    {
+        internal readonly string Id;
+        internal readonly double Mana;
+        internal ProfilePayment(string id, double mana) { Id = id; Mana = mana; }
+    }
+
     // Immutable record of mana actually paid. Historical records intentionally carry
     // no reliable amount; they are never eligible for a fabricated refund.
     internal sealed class MonsterInvestment
@@ -12,9 +20,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal double? BaseMana { get; }
         internal int ProvenFromLevel { get; }
         internal IReadOnlyList<double> MarginalMana { get; }
+        // Every class that was ever paid, by name, the one in use included.
+        internal IReadOnlyList<ProfilePayment> Profiles { get; }
 
-        internal MonsterInvestment(double? baseMana, int provenFromLevel, IEnumerable<double> marginalMana)
+        internal MonsterInvestment(double? baseMana, int provenFromLevel, IEnumerable<double> marginalMana,
+            IEnumerable<ProfilePayment> profiles = null)
         {
+            Profiles = Array.AsReadOnly(profiles?.ToArray() ?? Array.Empty<ProfilePayment>());
             BaseMana = baseMana;
             ProvenFromLevel = provenFromLevel;
             MarginalMana = marginalMana == null ? null : Array.AsReadOnly(marginalMana.ToArray());
@@ -25,8 +37,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal bool Valid(int level) => TryPaidAmounts(level, out _, out _);
 
         internal bool PaymentsWithin(double maximum) => (!BaseMana.HasValue || BaseMana.Value <= maximum) &&
-            MarginalMana.All(payment => payment <= maximum);
+            MarginalMana.All(payment => payment <= maximum) && Profiles.All(profile => profile.Mana <= maximum);
 
+        // `progression` is everything after the purchase: levels and classes.
         internal bool TryPaidAmounts(int level, out decimal acquisition, out decimal progression)
         {
             acquisition = 0; progression = 0;
@@ -41,6 +54,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 foreach (double payment in MarginalMana)
                 {
                     if (!TryAmount(payment, out decimal amount) || amount == 0) return false;
+                    progression += amount;
+                }
+                for (int i = 0; i < Profiles.Count; i++)
+                {
+                    if (string.IsNullOrWhiteSpace(Profiles[i].Id) || i > 0 && string.CompareOrdinal(Profiles[i - 1].Id, Profiles[i].Id) >= 0 ||
+                        !TryAmount(Profiles[i].Mana, out decimal amount) || amount == 0) return false;
                     progression += amount;
                 }
                 return acquisition + progression >= 0;

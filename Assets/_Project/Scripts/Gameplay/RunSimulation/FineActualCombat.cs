@@ -9,6 +9,41 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
 {
     internal enum FineCombatStatus { Active, DefendersDefeated, PartyWiped, ProtectedRetreat, WorkExhausted }
 
+    /// <summary>Help for a friend and a raised shield take the place of an attack. A strong attack is the attack itself.</summary>
+    internal enum AbilityUse { HelpFriend, ShieldSelf, StrongAttack }
+
+    /// <summary>What a monster can do besides its ordinary attack. Rounds count after the one in which it is used.</summary>
+    internal sealed class MonsterAbility
+    {
+        internal const int OnceInAFight = -1; // In the place of the waiting rounds, and as the mark that it was used.
+        internal readonly string Id;
+        internal readonly AbilityUse Use;
+        internal readonly int LastingRounds, WaitingRounds;
+        // How much stronger the attacks are, and what one use counts for the mana of the dungeon when it is not an attack.
+        internal readonly int PowerPercent, ManaPercent;
+        // How much weaker the hits on its owner are, and at which part of its health or less it is used.
+        internal readonly int ProtectionPercent, HealthPercent;
+        internal bool IsOnce => WaitingRounds == OnceInAFight;
+        internal MonsterAbility(string id, int lastingRounds, int waitingRounds, int powerPercent, int manaPercent,
+            AbilityUse use = AbilityUse.HelpFriend, int protectionPercent = 0, int healthPercent = 0)
+        {
+            Id = id; Use = use; LastingRounds = lastingRounds; WaitingRounds = waitingRounds; PowerPercent = powerPercent; ManaPercent = manaPercent;
+            ProtectionPercent = protectionPercent; HealthPercent = healthPercent;
+        }
+    }
+
+    /// <summary>How one monster acts: whom it attacks first, and what else it can do.</summary>
+    internal sealed class MonsterTactics
+    {
+        internal readonly string[] TargetClassOrder; // None: the common order of all monsters.
+        internal readonly string FocusGroup; // Monsters of one group prefer whom another of them attacked in this round. None: no group.
+        internal readonly MonsterAbility Ability; // None: it only attacks.
+        internal MonsterTactics(string[] targetClassOrder, string focusGroup, MonsterAbility ability = null)
+        {
+            TargetClassOrder = targetClassOrder; FocusGroup = focusGroup; Ability = ability;
+        }
+    }
+
     /// <summary>Actual-level encounter at fine motion decision cuts. The floor executor advances the only clock.</summary>
     internal sealed class FineActualCombat
     {
@@ -18,13 +53,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal readonly int Level, Height;
             internal readonly long Order;
             internal readonly FineAttackProfile Attack;
+            internal readonly MonsterTactics Tactics; // Follows from the profile, so a save does not hold it.
+            internal readonly EliteBonus Elite; // A save holds only whether there is one.
 
-            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack)
+            internal Binding(string id, string profile, int level, int height, long order, FineAttackProfile attack, MonsterTactics tactics = null,
+                EliteBonus elite = null)
             {
-                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack;
+                Id = id; Profile = profile; Level = level; Height = height; Order = order; Attack = attack; Tactics = tactics; Elite = elite;
             }
         }
 
+        // An attack, or an ability that takes its place: then there is no action, and nobody loses health. A strong attack has both.
         internal readonly struct Hit
         {
             internal readonly long At;
@@ -32,10 +71,17 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             internal readonly FineCell From, To;
             internal readonly int Before, After;
             internal readonly TypedAttack Action;
+            internal readonly MonsterAbility Ability;
+            // Who made this attack stronger, and by how much health.
+            internal readonly string Helper;
+            internal readonly int Extra;
+            // The health that only the strong attack has taken.
+            internal readonly int AbilityExtra;
 
             internal Hit(long at, string source, string target, (FineCell Source, FineCell Target) pair,
-                int before, int after, TypedAttack action)
+                int before, int after, TypedAttack action, MonsterAbility ability = null, string helper = null, int extra = 0, int abilityExtra = 0)
             {
+                AbilityExtra = abilityExtra; Ability = ability; Helper = helper; Extra = extra;
                 At = at; Source = source; Target = target; From = pair.Source; To = pair.Target;
                 Before = before; After = after; Action = action;
             }
@@ -59,6 +105,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private readonly Dictionary<string, Participant> participants;
         private readonly Dictionary<FineCell, int> obstacles;
         private HashSet<string> observed = new HashSet<string>(StringComparer.Ordinal);
+        // Whom each group attacked in the open round. A save never holds an open round.
+        private HashSet<(string Group, string Target)> focused = new HashSet<(string, string)>();
+        // What outlasts a round: which help or shield a fighter has, from whom and through which round, and from which round on an
+        // ability may be used again, or that it never may in this fight. Rounds count from 0, as `rounds` does. Between two rounds
+        // only what still counts is here.
+        private Dictionary<(string Friend, string Ability), (string Source, int LastRound)> effects =
+            new Dictionary<(string, string), (string, int)>();
+        private Dictionary<string, int> waiting = new Dictionary<string, int>(StringComparer.Ordinal);
         private int rounds, ineffective;
         private int? opportunityIndex;
         private bool roundProgress;
@@ -111,14 +165,15 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (string.IsNullOrEmpty(spec.Id) || !roster.TryGetValue(spec.Id, out var actor) ||
                     spec.Order < 0 || spec.Height <= 0 || spec.Attack.ReachQuarterFeet <= 0 ||
                     spec.Attack.SourceHeightQuarterFeet > spec.Height ||
-                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer)
+                    rules.IsEnabledMonster(spec.Profile) == actor.Adventurer || actor.Adventurer && spec.Tactics != null || !actor.Adventurer && spec.Elite != null)
                     throw new ArgumentException("fine.combat.invalid_binding");
-                var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true);
-                var profile = (actor.Adventurer ? config.Classes : config.Monsters).Single(item => item.Id == spec.Profile);
+                var stats = rules.Resolve(spec.Profile, spec.Level, requireEnabled: true, elite: spec.Elite);
+                // The common order stands at every kind of the older rules and is the same for all.
+                var targets = actor.Adventurer ? null : spec.Tactics?.TargetClassOrder ?? config.Monsters[0].TargetClassOrder;
                 if (motion.Health(spec.Id) > stats.MaxHealth)
                     throw new ArgumentException("fine.combat.invalid_health");
                 participants.Add(spec.Id, new Participant {
-                    Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = profile.TargetClassOrder
+                    Binding = spec, Stats = stats, Defender = !actor.Adventurer, TargetClasses = targets
                 });
             }
             if ((!allowBystanders && participants.Count != roster.Count) || participants.Count > config.MaximumParticipants)
@@ -139,6 +194,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             candidate.motion = replacement;
             candidate.retreat = null;
             candidate.observed = new HashSet<string>(observed, StringComparer.Ordinal);
+            candidate.focused = new HashSet<(string, string)>(focused);
+            candidate.effects = new Dictionary<(string, string), (string, int)>(effects);
+            candidate.waiting = new Dictionary<string, int>(waiting, StringComparer.Ordinal);
             return candidate;
         }
 
@@ -157,6 +215,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             writer.Write(NextRoundAt ?? -1);
             writer.Write(observed.Count);
             foreach (string id in observed.OrderBy(value => value, StringComparer.Ordinal)) writer.Write(id);
+            writer.Write(effects.Count);
+            foreach (var effect in effects.OrderBy(pair => pair.Key.Friend, StringComparer.Ordinal).ThenBy(pair => pair.Key.Ability, StringComparer.Ordinal))
+            {
+                writer.Write(effect.Key.Friend); writer.Write(effect.Key.Ability);
+                writer.Write(effect.Value.Source); writer.Write(effect.Value.LastRound);
+            }
+            writer.Write(waiting.Count);
+            foreach (var wait in waiting.OrderBy(pair => pair.Key, StringComparer.Ordinal)) { writer.Write(wait.Key); writer.Write(wait.Value); }
         });
 
         internal byte[] CaptureConfirmedRoot()
@@ -203,9 +269,87 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (!result.participants.TryGetValue(id, out var participant) || !participant.Defender || !result.observed.Add(id))
                     throw new InvalidDataException(invalid);
             }
+            result.ReadLasting(reader, invalid);
             if (reader.BaseStream.Position != reader.BaseStream.Length || !bytes.AsSpan().SequenceEqual(result.CaptureConfirmedRoot()))
                 throw new InvalidDataException(invalid);
             return result;
+        }
+
+        // Only what the rules can leave behind between two rounds: it still counts, not longer than its data allows, and nobody
+        // concerned is defeated. Only the giver of help may have fallen.
+        private void ReadLasting(BinaryReader reader, string invalid)
+        {
+            bool fighting = Status == FineCombatStatus.Active && rounds > 0;
+            int count = reader.ReadInt32();
+            if (count < 0 || count > 0 && !fighting) throw new InvalidDataException(invalid);
+            for (int index = 0; index < count; index++)
+            {
+                string friend = reader.ReadString(), id = reader.ReadString(), source = reader.ReadString();
+                int last = reader.ReadInt32();
+                if (!participants.TryGetValue(friend, out var to) || !participants.TryGetValue(source, out var from) || !CanLast(from, to) ||
+                    AbilityOf(from).Id != id || motion.Health(friend) == 0 || last < rounds || last > rounds - 1 + AbilityOf(from).LastingRounds ||
+                    !effects.TryAdd((friend, id), (source, last))) throw new InvalidDataException(invalid);
+            }
+            count = reader.ReadInt32();
+            if (count < 0 || count > 0 && !fighting) throw new InvalidDataException(invalid);
+            for (int index = 0; index < count; index++)
+            {
+                string id = reader.ReadString();
+                int first = reader.ReadInt32();
+                if (!participants.TryGetValue(id, out var fighter) || !(AbilityOf(fighter) is MonsterAbility ability) || motion.Health(id) == 0 ||
+                    (ability.IsOnce ? first != MonsterAbility.OnceInAFight : first <= rounds || first > rounds + ability.WaitingRounds) ||
+                    !waiting.TryAdd(id, first)) throw new InvalidDataException(invalid);
+            }
+            // What works only once in a fight has been used by whoever gave it.
+            if (effects.Values.Any(effect => AbilityOf(participants[effect.Source]).IsOnce && motion.Health(effect.Source) > 0 &&
+                !waiting.ContainsKey(effect.Source))) throw new InvalidDataException(invalid);
+        }
+
+        private static MonsterAbility AbilityOf(Participant fighter) => fighter.Binding.Tactics?.Ability;
+
+        private static bool CanHelp(Participant source, Participant friend) =>
+            AbilityOf(source)?.Use == AbilityUse.HelpFriend && source != friend && source.Defender == friend.Defender;
+
+        // Whether the ability of the one can last on the other.
+        private static bool CanLast(Participant source, Participant on) =>
+            CanHelp(source, on) || AbilityOf(source)?.Use == AbilityUse.ShieldSelf && source == on;
+
+        private bool IsReady(Participant fighter, int round) => AbilityOf(fighter) != null &&
+            (!waiting.TryGetValue(fighter.Binding.Id, out int first) || first != MonsterAbility.OnceInAFight && first <= round);
+
+        internal bool MayHelp(string id) => participants.TryGetValue(id, out var fighter) && IsReady(fighter, rounds) && motion.Health(id) > 0;
+
+        internal bool IsHelped(string friend, string ability) =>
+            effects.TryGetValue((friend, ability), out var effect) && effect.LastRound >= rounds;
+
+        // The monsters that have help or a raised shield now, for the view. Between two rounds that is everybody for whom it still counts.
+        internal string[] Helped() => effects.Keys.Select(key => key.Friend).Distinct(StringComparer.Ordinal).ToArray();
+
+        // The monsters that this party has met here, whatever has become of them.
+        internal string[] Met() => observed.OrderBy(id => id, StringComparer.Ordinal).ToArray();
+
+        // Help and a shield begin at once and last beyond the open round. The same help from another friend only moves its end.
+        internal void Help(string source, string friend)
+        {
+            if (!opportunityIndex.HasValue || !MayHelp(source) || !participants.TryGetValue(friend, out var to) ||
+                !CanLast(participants[source], to) || motion.Health(friend) == 0)
+                throw new InvalidOperationException("fine.combat.invalid_help");
+            var ability = AbilityOf(participants[source]);
+            effects[(friend, ability.Id)] = (source, checked(rounds + ability.LastingRounds));
+            Wait(source, ability);
+        }
+
+        private void Wait(string source, MonsterAbility ability) =>
+            waiting[source] = ability.IsOnce ? MonsterAbility.OnceInAFight : checked(rounds + 1 + ability.WaitingRounds);
+
+        // At the end of a round, so that no save holds what is over. Help stays when only its giver has fallen (DL-GAME-042).
+        // Monsters fall only in a round. If help can be on an adventurer one day, a trap that defeats them must end it too.
+        private void EndWhatIsOver()
+        {
+            foreach (var over in effects.Where(pair => Status != FineCombatStatus.Active || pair.Value.LastRound < rounds ||
+                motion.Health(pair.Key.Friend) == 0).Select(pair => pair.Key).ToArray()) effects.Remove(over);
+            foreach (string over in waiting.Where(pair => Status != FineCombatStatus.Active || pair.Value != MonsterAbility.OnceInAFight && pair.Value <= rounds ||
+                motion.Health(pair.Key) == 0).Select(pair => pair.Key).ToArray()) waiting.Remove(over);
         }
 
         // Validated by the encounter's legitimate observation producer. Physical
@@ -259,6 +403,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 throw new InvalidOperationException("fine.combat.invalid_round_cut");
             if (motion.Now < due) motion.ReachDecisionTime(due);
             opportunityIndex = 0;
+            focused.Clear();
             roundProgress = false;
             roundTerminal = TerminalStatus();
         }
@@ -273,25 +418,135 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             opportunityIndex++;
             if (motion.Held(source.Binding.Id)) return null;
             var bodies = Bodies();
+            if (RaisesShield(source, bodies, rounds))
+            {
+                string self = source.Binding.Id;
+                Help(self, self);
+                var at = bodies[self].Mask.At(bodies[self].Anchor).First();
+                int unchanged = motion.Health(self);
+                return new Hit(motion.Now, self, self, (at, at), unchanged, unchanged, null, AbilityOf(source));
+            }
+            if (FriendToHelp(source, bodies, out var between) is Participant friend)
+            {
+                Help(source.Binding.Id, friend.Binding.Id);
+                int health = motion.Health(friend.Binding.Id);
+                return new Hit(motion.Now, source.Binding.Id, friend.Binding.Id, between, health, health, null, AbilityOf(source));
+            }
+            var target = Target(source, bodies, thisRound: true, knownTarget, out var pair);
+            if (target == null) return null;
+            string id = target.Binding.Id;
+            int before = motion.Health(id);
+            var action = Strike(source, target, bodies, rounds, out string helper, out int extra, out int abilityExtra);
+            var strong = abilityExtra > 0 ? AbilityOf(source) : null;
+            if (strong != null) Wait(source.Binding.Id, strong);
+            if (source.Binding.Tactics?.FocusGroup is string group) focused.Add((group, id));
+            motion.ApplyDamage(id, action.Damage);
+            int after = motion.Health(id);
+            roundProgress |= target.Defender && after < before;
+            roundTerminal = TerminalStatus();
+            return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action, strong, helper, extra, abilityExtra);
+        }
+
+        // Whom a fighter attacks from where everybody stands now. What its group has attacked counts only in the open round.
+        private Participant Target(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, bool thisRound,
+            Func<string, string, bool> knownTarget, out (FineCell, FineCell) pair)
+        {
+            string group = thisRound ? source.Binding.Tactics?.FocusGroup : null;
             foreach (var target in order.Where(item => item.Defender != source.Defender)
                 .OrderBy(item => source.Defender ? ClassRank(source.TargetClasses, item.Binding.Profile) : 0)
+                .ThenBy(item => group != null && focused.Contains((group, item.Binding.Id)) ? 0 : 1)
                 .ThenBy(item => item.Binding.Order).ThenBy(item => item.Binding.Id, StringComparer.Ordinal))
             {
                 if (!source.Defender && knownTarget != null && !knownTarget(source.Binding.Id, target.Binding.Id)) continue;
-                if (!Eligible(source, target, bodies, out var pair)) continue;
-                string id = target.Binding.Id;
-                int before = motion.Health(id);
-                var victim = bodies[id];
-                bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
-                var action = rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats, before,
-                    penalized ? corpsePercent : 100);
-                motion.ApplyDamage(id, action.Damage);
-                int after = motion.Health(id);
-                roundProgress |= target.Defender && after < before;
-                roundTerminal = TerminalStatus();
-                return new Hit(motion.Now, source.Binding.Id, id, pair, before, after, action);
+                if (Eligible(source, target, bodies, out pair)) return target;
             }
+            pair = default;
             return null;
+        }
+
+        // An attack with all help and shields that count in a round. `extra` is the health that only the help has taken, and
+        // `abilityExtra` what only the strong attack of the fighter has taken. It is used as soon as it takes more, so it is never
+        // wasted on somebody who would fall anyway. All increases are added up first (DL-GAME-039).
+        private TypedAttack Strike(Participant source, Participant target, Dictionary<string, FineMotion.ActorDefinition> bodies,
+            int round, out string helper, out int extra, out int abilityExtra, int morePercent = 0, int moreProtection = 0)
+        {
+            var victim = bodies[target.Binding.Id];
+            bool penalized = source.Stats.Category == "Physical" && victim.Mask.At(victim.Anchor).Any(motion.HasCorpse);
+            int protection = moreProtection;
+            foreach (var effect in effects.Where(pair => pair.Key.Friend == target.Binding.Id && pair.Value.LastRound >= round))
+                protection = checked(protection + AbilityOf(participants[effect.Value.Source]).ProtectionPercent);
+            TypedAttack With(int percent) => rules.ResolveSpatialAttack(source.Stats, target.Binding.Profile, target.Stats,
+                motion.Health(target.Binding.Id), penalized ? corpsePercent : 100, percent, protection);
+            helper = null;
+            int help = morePercent;
+            foreach (var effect in effects.Where(pair => pair.Key.Friend == source.Binding.Id && pair.Value.LastRound >= round)
+                .OrderBy(pair => pair.Key.Ability, StringComparer.Ordinal))
+            {
+                int power = AbilityOf(participants[effect.Value.Source]).PowerPercent;
+                if (power == 0) continue;
+                help = checked(help + power);
+                helper ??= effect.Value.Source;
+            }
+            var action = With(help);
+            int own = 0;
+            abilityExtra = 0;
+            if (AbilityOf(source)?.Use == AbilityUse.StrongAttack && IsReady(source, round))
+            {
+                var strong = With(checked(help + AbilityOf(source).PowerPercent));
+                abilityExtra = strong.Damage - action.Damage;
+                if (abilityExtra > 0) { own = AbilityOf(source).PowerPercent; action = strong; }
+            }
+            extra = help == 0 ? 0 : action.Damage - With(own).Damage;
+            return action;
+        }
+
+        // A badly hurt monster raises its shield instead of attacking, but only while a visitor can still reach it and the shield
+        // would save it at least 1 health from one of them.
+        private bool RaisesShield(Participant fighter, Dictionary<string, FineMotion.ActorDefinition> bodies, int round)
+        {
+            var ability = AbilityOf(fighter);
+            string id = fighter.Binding.Id;
+            if (ability?.Use != AbilityUse.ShieldSelf || !IsReady(fighter, round) || effects.ContainsKey((id, ability.Id)) ||
+                motion.Health(id) == 0 || motion.Health(id) * 100L > (long)ability.HealthPercent * fighter.Stats.MaxHealth) return false;
+            foreach (var enemy in order)
+            {
+                if (motion.Health(enemy.Binding.Id) == 0 || !Eligible(enemy, fighter, bodies, out _)) continue;
+                int plain = Strike(enemy, fighter, bodies, round, out _, out _, out _).Damage;
+                if (Strike(enemy, fighter, bodies, round, out _, out _, out _, moreProtection: ability.ProtectionPercent).Damage < plain) return true;
+            }
+            return false;
+        }
+
+        // First every friend gets help once, the one with the strongest next attack first. A friend whose help still counts gets none
+        // again, and nobody gets help that adds nothing (V6 of the design). With no friend left, the monster attacks (owner, 2026-12-29).
+        private Participant FriendToHelp(Participant source, Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) between,
+            bool helpers = true)
+        {
+            between = default;
+            var ability = AbilityOf(source);
+            if (ability?.Use != AbilityUse.HelpFriend || !source.Defender || !observed.Contains(source.Binding.Id) || !MayHelp(source.Binding.Id)) return null;
+            Participant best = null;
+            int strongest = 0;
+            for (int index = 0; index < order.Length; index++)
+            {
+                var friend = order[index];
+                if (!CanHelp(source, friend) || motion.Health(friend.Binding.Id) == 0 || motion.Held(friend.Binding.Id)) continue;
+                // Who has had its turn attacks next in the following round.
+                bool thisRound = index >= opportunityIndex.Value;
+                int round = thisRound ? rounds : checked(rounds + 1);
+                if (effects.ContainsKey((friend.Binding.Id, ability.Id))) continue;
+                // One that will help somebody or raise its shield does not attack next.
+                if (AbilityOf(friend)?.Use == AbilityUse.HelpFriend && (!helpers || IsReady(friend, round) &&
+                    FriendToHelp(friend, bodies, out _, helpers: false) != null)) continue;
+                if (RaisesShield(friend, bodies, round)) continue;
+                var target = Target(friend, bodies, thisRound, null, out _);
+                if (target == null) continue;
+                int plain = Strike(friend, target, bodies, round, out _, out _, out _).Damage;
+                int helped = Strike(friend, target, bodies, round, out _, out _, out _, ability.PowerPercent).Damage;
+                if (helped <= plain || helped <= strongest || !Reaches(source, friend, bodies, out var pair)) continue;
+                best = friend; strongest = helped; between = pair;
+            }
+            return best;
         }
 
         internal bool HasOpportunity => opportunityIndex.HasValue && opportunityIndex.Value < order.Length &&
@@ -316,6 +571,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             if (Status == FineCombatStatus.ProtectedRetreat) retreat?.Begin();
             NextRoundAt = nextDue;
             opportunityIndex = null;
+            EndWhatIsOver();
         }
 
         private Hit[] ResolveDueRound(Func<string, string, bool> knownTarget = null)
@@ -347,8 +603,16 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) pair)
         {
             pair = default;
-            if (source.Defender == target.Defender || !observed.Contains((source.Defender ? source : target).Binding.Id) ||
-                !bodies.TryGetValue(source.Binding.Id, out var from) || !bodies.TryGetValue(target.Binding.Id, out var to) ||
+            return source.Defender != target.Defender && observed.Contains((source.Defender ? source : target).Binding.Id) &&
+                Reaches(source, target, bodies, out pair);
+        }
+
+        // Whether an attack or an ability gets from one to the other: both in the room, near enough, and nothing in between.
+        private bool Reaches(Participant source, Participant target,
+            Dictionary<string, FineMotion.ActorDefinition> bodies, out (FineCell, FineCell) pair)
+        {
+            pair = default;
+            if (!bodies.TryGetValue(source.Binding.Id, out var from) || !bodies.TryGetValue(target.Binding.Id, out var to) ||
                 !floor.ContainsStationBody(room, from.Mask.At(from.Anchor)) ||
                 !floor.ContainsStationBody(room, to.Mask.At(to.Anchor)) ||
                 source.Binding.Attack.TargetHeightQuarterFeet > target.Binding.Height)

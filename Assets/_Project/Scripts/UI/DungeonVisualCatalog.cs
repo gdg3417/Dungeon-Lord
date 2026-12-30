@@ -55,7 +55,7 @@ namespace DungeonBuilder.M0
         public Sprite DoorwayThreshold, CorridorThreshold;
         public Sprite MonsterFallback, TrapFallback, LootFallback, ClassFallback;
         public Sprite MonsterMarker, TrapMarker, UsedTrapMarker, LootMarker;
-        public Sprite DefeatedMark, BlockedMark, UsedMark, ArrowMark, TargetMark;
+        public Sprite DefeatedMark, BlockedMark, UsedMark, ArrowMark, TargetMark, HelpMark, EliteMark;
         public Shader Outline;
         // For every picture without an outline.
         public Material Plain;
@@ -81,7 +81,7 @@ namespace DungeonBuilder.M0
             Entrance != null && Terminal != null && Selection != null && Invalid != null && Grid != null && Anchor != null && DoorwayThreshold != null && CorridorThreshold != null &&
             MonsterFallback != null && TrapFallback != null && LootFallback != null && ClassFallback != null &&
             MonsterMarker != null && TrapMarker != null && UsedTrapMarker != null && LootMarker != null &&
-            DefeatedMark != null && BlockedMark != null && UsedMark != null && ArrowMark != null && TargetMark != null && Plain != null &&
+            DefeatedMark != null && BlockedMark != null && UsedMark != null && ArrowMark != null && TargetMark != null && HelpMark != null && EliteMark != null && Plain != null &&
             Contents.All(v => Fits(v.Size)) && Classes.All(v => v.Looks?.All(look => Fits(look.Size)) != false);
         private static bool Fits(float size) => size > 0 && size <= 1;
     }

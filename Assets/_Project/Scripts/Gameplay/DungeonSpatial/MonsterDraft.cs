@@ -5,7 +5,7 @@ using DungeonBuilder.M0.Economy;
 
 namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 {
-    public enum MonsterDraftOperation { Recruit = 1, Advance = 2, Retire = 3, Replace = 4 }
+    public enum MonsterDraftOperation { Recruit = 1, Advance = 2, Retire = 3, Replace = 4, ChangeClass = 5 }
 
     [Serializable]
     public sealed class MonsterDraftIntent
@@ -14,6 +14,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public string FloorId, RoomId, AssignmentId, ExpectedOptionId, NewOptionId, AcquiredId;
         public int ExpectedLevel, TargetLevel;
         public TileCoordinate Position;
+        // Only for a change of class, which the draft of the current game does not know. So these are never written into one.
+        // No class yet: null.
+        internal string ExpectedProfile, NewProfile;
 
         internal bool Acquires => Operation == MonsterDraftOperation.Recruit || Operation == MonsterDraftOperation.Replace;
         internal bool Retires => Operation == MonsterDraftOperation.Retire || Operation == MonsterDraftOperation.Replace;
@@ -25,6 +28,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             (Acquires
                 ? !string.IsNullOrEmpty(NewOptionId) && CanonicalSpatialSaveContracts.IsPersistentId(AcquiredId) && TargetLevel > 0
                 : string.IsNullOrEmpty(NewOptionId) && string.IsNullOrEmpty(AcquiredId) && Position.Equals(default(TileCoordinate)) &&
+                  string.IsNullOrEmpty(NewProfile) == (Operation != MonsterDraftOperation.ChangeClass) &&
                   (Operation == MonsterDraftOperation.Advance ? TargetLevel > ExpectedLevel : TargetLevel == 0)) &&
             (Acquires ? !string.IsNullOrEmpty(FloorId) && !string.IsNullOrEmpty(RoomId) :
                 string.IsNullOrEmpty(FloorId) == string.IsNullOrEmpty(RoomId));
@@ -200,6 +204,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     progressionCost += charge;
                     byId[intent.AssignmentId] = advanced;
                 }
+                else if (intent.Operation == MonsterDraftOperation.ChangeClass)
+                {
+                    // Bought directly and never with a draft, so the monster is always one that the player owns already.
+                    if (!priorOwned.ContainsKey(intent.AssignmentId) || !finalOwned.TryGetValue(intent.AssignmentId, out string option) ||
+                        !byId.TryGetValue(intent.AssignmentId, out var individual) || intent.ExpectedOptionId != option ||
+                        individual.Level != intent.ExpectedLevel || individual.ActiveProfile != intent.ExpectedProfile)
+                        return TransactionalDungeonDraft.StaleReason;
+                    if (canDebitCapturedCondition(intent.AssignmentId)) return MonsterCapturedObligations.Blocked;
+                    string reason = terms.TryChangeClass(individual, option, intent.NewProfile, rules, out var changed, out double charge);
+                    if (reason != null) return reason;
+                    progressionCost += charge;
+                    byId[intent.AssignmentId] = changed;
+                }
                 else if (intent.Retires && priorOwned.TryGetValue(intent.AssignmentId, out string retiredOption))
                 {
                     if (intent.ExpectedOptionId != retiredOption || finalOwned.ContainsKey(intent.AssignmentId) ||
@@ -213,7 +230,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !StructuralEconomySnapshot.Nonnegative(retirementRefund) || !StructuralEconomySnapshot.Nonnegative(progressionCost))
                 return MonsterProgressionRules.Invalid;
             proposed = new MonsterContinuityState(finalOwned.Keys.OrderBy(id => id, StringComparer.Ordinal)
-                .Select(id => byId[id]).ToArray(), true, prior.HasRevivalRestoration);
+                .Select(id => byId[id]).ToArray(), true, prior.HasRevivalRestoration, prior.Achievements);
             return MonsterContinuity.Valid(proposed, final, rules, int.MaxValue) ? null : MonsterProgressionRules.Invalid;
         }
     }

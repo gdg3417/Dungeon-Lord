@@ -47,7 +47,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     member.ClassId, member.BehaviorProfileId, levels?[i] ?? member.Level, elite?[i] ?? member.IsElite)));
         }
 
-        internal RunParty CreateParty(PhaseFiveBConfig config, string runId, ActualLevelCombatRules rules)
+        internal RunParty CreateParty(PhaseFiveBConfig config, string runId, ActualLevelCombatRules rules, EliteBonus bonus = null)
         {
             if (!PhaseFiveBConfigValidation.IsValid(config) || RuleSourceId != config.PartyRuleSourceId ||
                 Members.Count < config.MinPartySize || Members.Count > config.MaxPartySize)
@@ -64,7 +64,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 if (admitted.Id != CombatC0Kernel.MemberId(runId, i) || profile == null || behaviors[i] == null)
                     throw new InvalidDataException("run.checkpoint.invalid_inputs");
                 members[i] = new RunPartyMember(i, profile, behaviors[i], admitted.Level, admitted.Elite,
-                    rules.Resolve(admitted.ClassId, admitted.Level, requireEnabled: true));
+                    rules.Resolve(admitted.ClassId, admitted.Level, requireEnabled: true, elite: admitted.Elite ? bonus : null));
             }
             return new RunParty(runId, RuleSourceId, Seed, members, behaviors, intelligence);
         }
@@ -109,11 +109,11 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 {
                     var monster = starts[i];
                     RunCheckpointCodec.Text(w, monster.AssignmentId);
-                    RunCheckpointCodec.Text(w, options[i]);
+                    RunCheckpointCodec.Text(w, monster.ProfileOf(options[i]));
                     w.Write(monster.Level);
                     w.Write(monster.Health);
                     w.Write(monster.RevivalRequired);
-                    WriteStats(w, Rules.Resolve(options[i], monster.Level, requireEnabled: true));
+                    WriteStats(w, Rules.Resolve(monster.ProfileOf(options[i]), monster.Level, requireEnabled: true));
                 }
 
                 RunCheckpointCodec.Text(w, Roster.RuleSourceId);
@@ -153,7 +153,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     i > 0 && string.CompareOrdinal(starts[i - 1].AssignmentId, monster.AssignmentId) >= 0)
                     throw new InvalidDataException("run.checkpoint.invalid_inputs");
                 byId.Add(monster.AssignmentId, options[i]);
-                var stats = Rules.Resolve(options[i], monster.Level, requireEnabled: true);
+                var stats = Rules.Resolve(monster.ProfileOf(options[i]), monster.Level, requireEnabled: true);
                 long ready = checked(((long)stats.MaxHealth * snapshot.MonsterReadinessNumerator +
                     snapshot.MonsterReadinessDenominator - 1) / snapshot.MonsterReadinessDenominator);
                 if (monster.Health < 0 || monster.Health > stats.MaxHealth ||

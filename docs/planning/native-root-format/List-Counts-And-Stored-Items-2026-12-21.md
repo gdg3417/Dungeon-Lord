@@ -117,7 +117,7 @@ The smallest dungeon that can hold content uses 11 records, so at most 154 items
 | `MaximumDocumentNodes` (native only, new) | 10,256, shared with the current game | 49,152 |
 | `MaximumDocumentRecords` (native only, new) | 5,392, shared with the current game | 24,576 |
 
-The current game keeps its own values. The 1,376,846-byte limit of the document stays. The save format and the size of normal saves do not change. **Five floors need a new derivation, and need each thing written only once in a result.**
+The current game keeps its own values. The 1,376,846-byte limit of the document stays. The save format and the size of normal saves do not change. (The monster classes raised six limits on 2026-12-29; the present numbers are in the [step 2 design](../step-2-monster-classes-design-2026-12-28.md), section 3.3.) **Five floors need a new derivation, and need each thing written only once in a result.**
 
 **`expedition` was added on 2026-12-22** after the code review, and its limit rose from 136 to 320 KiB. The numbers in this paragraph and the next are those of that day. The [review fixes](Code-Review-Fixes-2026-12-22.md#3-f15-the-expedition-record-outgrew-its-limit) give the parts. The same test checks that a whole save with two such parties fits the 4 MiB closure limit (87%).
 

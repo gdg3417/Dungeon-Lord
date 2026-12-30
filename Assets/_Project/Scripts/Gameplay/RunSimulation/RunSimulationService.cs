@@ -836,7 +836,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var attraction = !encounter ? null : ApplyCompositionToAttractionSummary(AdventurerAttractionResolver.Resolve(_config, extraction, seed), composition);
             var forecast = !encounter ? null : AdventurerInterestForecastResolver.Resolve(_config, attraction, seed);
             var heat = encounter ? ApplyCompositionToHeatDeltaSummary(ApplyPostureToHeatDeltaSummary(
-                    RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed), posture), composition)
+                    RunHeatDeltaResolver.Resolve(_config, survival, extraction, seed,
+                        party.Members.Count(member => member.IsElite && !member.IsActive)), posture), composition)
                 : new RunHeatDeltaSummary { RuleResolved = true, DeterministicErrorCode = (int)RunHeatDeltaSummaryErrorCode.None, DeterministicSeed = seed };
             if (encounter) ApplyCasualtyPressureToHeatDeltaSummary(heat, survival);
             // The tags describe the dungeon after the visit, like the Heat that the player then sees.

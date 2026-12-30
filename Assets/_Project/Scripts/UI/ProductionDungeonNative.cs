@@ -106,6 +106,8 @@ namespace DungeonBuilder.M0
             if (EditsFineContents && !ReferenceEquals(presentedFineRuntime, root.Save)) PresentFineMana();
             KeepBuildingDraft();
             UpdateNativeFloors();
+            UpdateMonsterBlocker();
+            UpdateToldDungeon();
             if (presentedSlowSave != SavesSlowly) { presentedSlowSave = SavesSlowly; Present(); }
             if (presentedNativeStatus != Live.Status) { presentedNativeStatus = Live.Status; Present(); }
             var away = root.NativePicture?.Away;
@@ -223,13 +225,21 @@ namespace DungeonBuilder.M0
             // The normal game in the Editor has no preview settings and no such buttons.
             if (root.PreviewFigureScales is not float[] sizes) return;
             var tools = new VisualElement { name = "previewTools", pickingMode = PickingMode.Ignore };
-            tools.style.position = Position.Absolute; tools.style.right = 4; tools.style.top = 4; tools.style.alignItems = Align.FlexEnd;
+            tools.style.position = Position.Absolute; tools.style.right = 4; tools.style.top = 4;
+            // Beside each other where there is room, and never over the buttons at the left edge.
+            tools.style.flexDirection = FlexDirection.Row; tools.style.flexWrap = Wrap.Wrap; tools.style.justifyContent = Justify.FlexEnd; tools.style.maxWidth = Length.Percent(75);
             var refill = new Button { name = "refillPreviewMana", text = Text("ui.native.preview.refill_mana") };
             refill.clicked += () =>
             {
                 if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
             };
             tools.Add(refill);
+            var known = new Button { name = "previewReports", text = Text("ui.native.preview.reports") };
+            known.clicked += () =>
+            {
+                if (CanActNative && !NeedsFirstRoom) Begin(root.ChangePreviewReports(), "ui.native.preview.reports_changed", known.name, known.name);
+            };
+            tools.Add(known);
             var size = new Button { name = "previewFigureSize" };
             void ShowSize() => size.text = Format("ui.native.preview.figure_size", Mathf.RoundToInt(world.FigureScale * 100));
             size.clicked += () =>
@@ -566,7 +576,8 @@ namespace DungeonBuilder.M0
         private string FineName(string option, string id)
         {
             int level = fineRoomEditor.Level(id);
-            return level <= recoveryPresentationRules.InitialLevel ? ContentName(option) : Format("ui.dungeon.fine.with_level", ContentName(option), level);
+            string name = ContentName(fineRoomEditor.Class(id) ?? option);
+            return level <= recoveryPresentationRules.InitialLevel ? name : Format("ui.dungeon.fine.with_level", name, level);
         }
 
         private void OfferUpgrade(VisualElement choices, string id, string option, string name)
@@ -574,10 +585,15 @@ namespace DungeonBuilder.M0
             int level = fineRoomEditor.Level(id);
             if (level == 0) return;
             if (level >= fineRoomEditor.MaximumLevel) { choices.Add(new Label(Format("ui.dungeon.fine.top_level", name))); return; }
-            OfferFine(choices, () => PreviewFineRoomIntent(new FineRoomRosterIntent { Advances = new[] { new FineMonsterAdvance {
-                AssignmentId = id, OptionId = option, Level = level, TargetLevel = level + 1 } } }),
-                Format("ui.dungeon.fine.upgrade_item", name, level + 1, Mana(MonsterProgression.ProgressionMana(level, level + 1))),
-                () => fineRoomEditor.AffordUpgrade(id));
+            foreach (int step in fineRoomEditor.LevelSteps)
+            {
+                int target = level + step;
+                if (target > fineRoomEditor.MaximumLevel) continue;
+                OfferFine(choices, () => PreviewFineRoomIntent(new FineRoomRosterIntent { Advances = new[] { new FineMonsterAdvance {
+                    AssignmentId = id, OptionId = option, Level = level, TargetLevel = target } } }),
+                    Format("ui.dungeon.fine.upgrade_item", name, target, Mana(MonsterProgression.ProgressionMana(level, target))),
+                    () => fineRoomEditor.AffordUpgrade(id, step));
+            }
         }
 
         // The mana that comes back is shown before the player confirms it.

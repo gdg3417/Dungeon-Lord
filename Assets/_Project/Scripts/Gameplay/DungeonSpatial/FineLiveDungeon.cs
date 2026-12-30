@@ -41,6 +41,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal string NoVisitors;
             // Every bit of mana is kept for healing, so nothing can be bought.
             internal bool NoFreeMana;
+            // Monsters that a party can still meet. Until then they keep their level and their class.
+            internal HashSet<string> StillMet;
+            // What adventurers say, and who is expected because of it. A new one is a new object.
+            internal FineDetachedForeground.ToldDungeon Told;
         }
 
         internal sealed class AwayReport
@@ -913,12 +917,15 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Walking = running.Core.ObserveMonstersOnTheirWay(), Sights = running.Core.RecentSights,
                 FinishedRuns = running.Core.NativeTerminalCount, Runtime = before?.Runtime, Layout = before?.Layout,
                 Placements = before?.Placements, Investment = before?.Investment, Footprints = before?.Footprints, Away = away,
-                NoVisitors = before?.NoVisitors, NoFreeMana = before?.NoFreeMana == true
+                NoVisitors = before?.NoVisitors, NoFreeMana = before?.NoFreeMana == true, StillMet = before?.StillMet,
+                Told = before?.Told
             };
             if (panels || layoutChanged)
             {
                 next.NoVisitors = running.Core.WhyNobodyComes();
                 next.NoFreeMana = running.Core.KeepsAllManaForHealing();
+                next.StillMet = running.Core.ObserveMonstersStillMet();
+                next.Told = running.Core.ObserveToldDungeon();
             }
             if (panels)
             {

@@ -10,7 +10,7 @@ using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Editor.DungeonSpatial
 {
-    public sealed class FineActualCombatTests
+    public sealed partial class FineActualCombatTests
     {
         private const string Rogue = "adventurer.class.rogue";
         private const string Ranger = "adventurer.class.ranger";
@@ -338,6 +338,273 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             Assert.That(traces[0], Is.EqualTo(traces[1]));
         }
 
+        private const string Monster = "combat.profile.monster.";
+        private static readonly MonsterProgressionRules Progression = MonsterProgressionRules.Load();
+
+        // Reach is written twice, as tiles in the combat rules and as quarter feet for the body. Goblins shoot from three feet.
+        [Test]
+        public void EveryMonsterReachesAsFarAsItsRulesSay()
+        {
+            foreach (string id in Progression.Combat.EnabledMonsterIds)
+            {
+                var stats = Progression.Combat.Resolve(id, 1);
+                var bound = Bind("one", id, 1);
+                Assert.That(bound.Attack.ReachQuarterFeet, Is.EqualTo(stats.Adjacent ? 6 : stats.Range * 20), id);
+                Assert.That(bound.Attack.Delivery, Is.EqualTo(stats.Action == "Melee" ? FineDeliveryKind.Melee :
+                    stats.Action == "Ranged" ? FineDeliveryKind.Projectile : FineDeliveryKind.Manifested), id);
+                bool goblin = bound.Tactics.FocusGroup != null;
+                Assert.That((bound.Height, bound.Attack.SourceHeightQuarterFeet), Is.EqualTo(goblin ? (14, 12) : (24, 18)), id);
+            }
+        }
+
+        // Whom a monster attacks when it can reach all five: the first of its order, then the next one when that one is gone.
+        [TestCase("goblin_rogue", "mage cleric ranger rogue warrior")]
+        [TestCase("goblin_archer", "mage ranger cleric rogue warrior")]
+        [TestCase("skeleton_archer", "mage ranger cleric rogue warrior")]
+        [TestCase("goblin_spearman", "warrior rogue ranger cleric mage")]
+        [TestCase("goblin_shaman", "warrior rogue ranger cleric mage")]
+        [TestCase("skeleton_warrior", "warrior rogue ranger cleric mage")]
+        [TestCase("zombie_ravager", "warrior rogue ranger cleric mage")]
+        [TestCase("zombie_bulwark", "warrior rogue ranger cleric mage")]
+        [TestCase("crossbowman", "mage ranger cleric rogue warrior")]
+        [TestCase("boneguard", "warrior rogue ranger cleric mage")]
+        public void EveryClassChoosesItsOwnTargets(string name, string order)
+        {
+            var left = order.Split(' ');
+            while (left.Length > 0)
+            {
+                var visitors = left.OrderBy(id => id, StringComparer.Ordinal).Select((id, i) => (Id: id, Profile: "adventurer.class." + id, X: 10, Y: i)).ToArray();
+                // Everyone stands in reach of this test's longer arm, and nobody can strike back.
+                var encounter = Small(visitors.Append(("monster", Monster + name, 2, 2)).ToArray(), actor =>
+                    new FineActualCombat.Binding(actor.Id, actor.Profile, 1, actor.Height, 0, actor.Id == "monster" ?
+                        new FineAttackProfile(FineDeliveryKind.Projectile, 80, 12, 12) : new FineAttackProfile(FineDeliveryKind.Melee, 6, 12, 12), actor.Tactics));
+                Assert.That(Round(encounter).Single().Target, Is.EqualTo(left[0]));
+                left = left.Skip(1).ToArray();
+            }
+        }
+
+        // The Goblin Rogue strikes "b", the only one beside it. Another Goblin helps with "b", others take the first one as always.
+        // A better class still comes first.
+        [TestCase("goblin_archer", "warrior", "b")]
+        [TestCase("skeleton_archer", "warrior", "a")]
+        [TestCase("goblin_archer", "mage", "a")]
+        public void GoblinsShareATargetOfTheSameClassWithinARound(string archer, string first, string expected)
+        {
+            var encounter = Small(new[] { ("a", "adventurer.class." + first, 10, 0), ("b", "adventurer.class.warrior", 10, 3),
+                ("rogue", Monster + "goblin_rogue", 9, 3), ("shooter", Monster + archer, 2, 1) }, weak: "rogue");
+            var hits = Round(encounter);
+            Assert.That(hits.Single(hit => hit.Source == "rogue").Target, Is.EqualTo("b"));
+            Assert.That(hits.Single(hit => hit.Source == "shooter").Target, Is.EqualTo(expected));
+            // "b" has defeated the weak Rogue. The next round starts without a shared target.
+            Assert.That(hits.Single(hit => hit.Target == "rogue").After, Is.Zero);
+            Assert.That(Round(encounter).Single(hit => hit.Source == "shooter").Target, Is.EqualTo("a"));
+        }
+
+        [TestCase("goblin_archer")]
+        [TestCase("skeleton_archer")]
+        public void ArchersShootPastFriendsAndNotThroughWalls(string archer)
+        {
+            var actors = new[] { ("a", "adventurer.class.warrior", 12, 1), ("friend", Monster + "zombie_bulwark", 6, 1), ("shooter", Monster + archer, 2, 1) };
+            Assert.That(Round(Small(actors)).Single().Target, Is.EqualTo("a"));
+            Assert.That(Small(actors, wall: 8).Begin(), Is.False);
+        }
+
+        // ---- What outlasts a round ----
+
+        private const string Shaman = Monster + "goblin_shaman", Bulwark = Monster + "zombie_bulwark", Support = "ability.shaman_support";
+        private static readonly (string, string, int, int)[] Helpers = {
+            ("a", "adventurer.class.warrior", 10, 2), ("shaman", Shaman, 10, 3), ("wall", Bulwark, 9, 2) },
+            Apart = { Helpers[0], ("shaman", Shaman, 13, 2), Helpers[2] };
+
+        // Help with its own numbers, so that these tests say what the rules do, whatever the data says.
+        private static Func<FineActualCombat.Binding, FineActualCombat.Binding> Helping(int lasting, int waiting) => actor =>
+            actor.Tactics?.Ability is not MonsterAbility ability ? actor : new FineActualCombat.Binding(actor.Id, actor.Profile, 1, actor.Height, 0, actor.Attack,
+                new MonsterTactics(actor.Tactics.TargetClassOrder, actor.Tactics.FocusGroup, new MonsterAbility(ability.Id, lasting, waiting, 25, ability.ManaPercent)));
+        private static readonly Func<FineActualCombat.Binding, FineActualCombat.Binding> Waits = Helping(1, 1);
+
+        // One round in which the Shaman may help first. Then the fight is saved and opened again, and goes on from there.
+        private static void Round(ref FineActualCombat encounter, ref FineMotion motion, bool help, string friend = "wall")
+        {
+            if (encounter.NextRoundAt == null) Assert.That(encounter.Begin(), Is.True);
+            var bodies = Bodies(motion);
+            encounter.OpenDueRound(encounter.NextRoundAt.Value);
+            if (help)
+            {
+                encounter.Help("shaman", friend);
+                Assert.That(encounter.IsHelped(friend, Support), Is.True, "At once.");
+                Assert.That(encounter.MayHelp("shaman"), Is.False);
+            }
+            while (encounter.HasOpportunity) encounter.ApplyNextOpportunity(encounter.CompletedRounds, encounter.NextOpportunityIndex.Value);
+            encounter.CloseDueRound();
+            byte[] saved = encounter.CaptureConfirmedRoot();
+            encounter = Reopen(saved, ref motion, bodies, change: Waits);
+            CollectionAssert.AreEqual(saved, encounter.CaptureConfirmedRoot());
+        }
+
+        // Everybody, also who has fallen: a real save knows them from the party and the dungeon.
+        private static Dictionary<string, FineMotion.ActorDefinition> Bodies(FineMotion motion, (string, string, int, int)[] actors = null) =>
+            motion.InspectDefinitions().Concat((actors ?? Helpers).Select(actor => new FineMotion.ActorDefinition(actor.Item1, new FineCell(actor.Item3, actor.Item4),
+                new FineMask(new[] { new FineCell(0, 0) }), 5, 1, adventurer: actor.Item2.StartsWith("adventurer."), station: actor.Item2.StartsWith("adventurer.") ? null : "room")))
+            .GroupBy(body => body.Id).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+
+        private static FineActualCombat Reopen(byte[] saved, ref FineMotion motion, Dictionary<string, FineMotion.ActorDefinition> bodies,
+            (string, string, int, int)[] actors = null, Func<FineActualCombat.Binding, FineActualCombat.Binding> change = null)
+        {
+            var limits = new SpatialSerializedInputLimits(4096, 512, 32, 1024, 4);
+            motion = FineMotion.RestoreRoot(motion.CanonicalProjection(), limits, Floor(false), bodies, Timing[0], Timing[1], Timing[4], null, 1000000, .5);
+            return FineActualCombat.RestoreRoot(saved, limits, Floor(false), motion, new FineWithdrawal(Floor(false), motion, Policy()), Progression.Combat,
+                PhaseSixA4Tests.Eligible().Configuration.CombatC0.Capture(), "room", (actors ?? Helpers).Select(actor => Bind(actor.Item1, actor.Item2, 1)).Select(change ?? (binding => binding)).ToArray(),
+                checked(Timing[2] * Timing[6]), Timing[5], null, bodies);
+        }
+
+        // Help in round 0 counts through round 1. The Shaman may help again in round 2. If it does not, because help would add
+        // nothing, an old waiting time must not make the save unreadable.
+        [Test]
+        public void HelpAndItsWaitingTimeLeaveTheSaveWhenTheyAreOver()
+        {
+            // The Shaman stands out of the warrior's reach, so that nobody falls in four rounds.
+            var encounter = Small(Apart, out var motion, Waits);
+            Assert.That(encounter.MayHelp("shaman"), Is.True); Assert.That(encounter.MayHelp("wall"), Is.False); Assert.That(encounter.MayHelp("a"), Is.False);
+            Round(ref encounter, ref motion, help: true);
+            Assert.That(encounter.IsHelped("wall", Support), Is.True); Assert.That(encounter.MayHelp("shaman"), Is.False, "It waits one round.");
+            Assert.That(Lasting(encounter), Is.EqualTo("wall<shaman:1 shaman:2"));
+            Round(ref encounter, ref motion, help: false);
+            Assert.That(encounter.IsHelped("wall", Support), Is.False); Assert.That(encounter.MayHelp("shaman"), Is.True);
+            Assert.That(Lasting(encounter), Is.Empty);
+            Round(ref encounter, ref motion, help: false); Assert.That(Lasting(encounter), Is.Empty);
+            Assert.That(encounter.MayHelp("shaman"), Is.True);
+            Round(ref encounter, ref motion, help: true);
+            Assert.That(Lasting(encounter), Is.EqualTo("wall<shaman:4 shaman:5"));
+        }
+
+        [Test]
+        public void HelpStaysWhenOnlyItsGiverFalls()
+        {
+            var encounter = Small(Helpers, out var motion, Waits, weak: "shaman");
+            Round(ref encounter, ref motion, help: true);
+            Assert.That(motion.Health("shaman"), Is.Zero);
+            Assert.That(Lasting(encounter), Is.EqualTo("wall<shaman:1"));
+            Round(ref encounter, ref motion, help: false);
+            Assert.That(Lasting(encounter), Is.Empty);
+        }
+
+        [Test]
+        public void HelpEndsWithTheHelpedFriendAndWithTheFight()
+        {
+            var encounter = Small(Apart, out var motion, Waits, weak: "wall");
+            Round(ref encounter, ref motion, help: true);
+            Assert.That(motion.Health("wall"), Is.Zero);
+            Assert.That(Lasting(encounter), Is.EqualTo("shaman:2"));
+
+            encounter = Small(Helpers, out motion, Waits, weak: "a");
+            Round(ref encounter, ref motion, help: true);
+            Assert.That(encounter.Status, Is.EqualTo(FineCombatStatus.PartyWiped));
+            Assert.That(Lasting(encounter), Is.Empty);
+        }
+
+        [Test]
+        public void ADamagedOrImpossibleHelpIsRefused()
+        {
+            var encounter = Small(Helpers, out var motion, Waits, weak: "shaman");
+            Round(ref encounter, ref motion, help: true);
+            Refuses(new[] { ("wall", Support, "shaman", 1) }, new[] { ("shaman", 2) }, "a defeated fighter does not wait");
+            // The warrior strikes the Shaman first, so the wall falls only when it stands alone in reach.
+            encounter = Small(Apart, out motion, Waits, weak: "wall");
+            Round(ref encounter, ref motion, help: true);
+            Refuses(new[] { ("wall", Support, "shaman", 1) }, new[] { ("shaman", 2) }, "a defeated friend has no help");
+
+            encounter = Small(Helpers, out motion, Waits);
+            Assert.That(encounter.Begin(), Is.True);
+            Refuses(new[] { ("wall", Support, "shaman", 0) }, null, "nobody acted yet");
+            Refuses(null, new[] { ("shaman", 1) }, "nobody acted yet");
+            Round(ref encounter, ref motion, help: true);
+            var good = (Effects: new[] { ("wall", Support, "shaman", 1) }, Waiting: new[] { ("shaman", 2) });
+            Assert.DoesNotThrow(() => Try(good.Effects, good.Waiting));
+            CollectionAssert.AreEqual(encounter.CaptureConfirmedRoot(), Bytes(good.Effects, good.Waiting), "The test writes what the game writes.");
+            foreach (var (what, effect) in new[] {
+                ("an unknown friend", ("nobody", Support, "shaman", 1)), ("an unknown help", ("wall", "ability.none", "shaman", 1)),
+                ("an unknown giver", ("wall", Support, "nobody", 1)), ("a giver who cannot help", ("shaman", Support, "wall", 1)),
+                ("help for itself", ("shaman", Support, "shaman", 1)), ("help for the other side", ("a", Support, "shaman", 1)),
+                ("over", ("wall", Support, "shaman", 0)), ("too long", ("wall", Support, "shaman", 2)) })
+                Refuses(new[] { effect }, good.Waiting, what);
+            Refuses(good.Effects.Concat(good.Effects).ToArray(), good.Waiting, "twice");
+            foreach (var (what, wait) in new[] { ("an unknown fighter", ("nobody", 2)), ("one without an ability", ("wall", 2)), ("an adventurer", ("a", 2)),
+                ("no longer in the future", ("shaman", 1)), ("too late", ("shaman", 3)), ("the mark for once in a fight", ("shaman", -1)) })
+                Refuses(good.Effects, new[] { wait }, what);
+            Refuses(good.Effects, good.Waiting.Concat(good.Waiting).ToArray(), "twice");
+
+            void Refuses((string, string, string, int)[] effects, (string, int)[] waiting, string what) =>
+                Assert.Throws<InvalidDataException>(() => Try(effects, waiting), what);
+            void Try((string, string, string, int)[] effects, (string, int)[] waiting)
+            {
+                var copy = motion;
+                Reopen(Bytes(effects, waiting), ref copy, Bodies(motion), change: Waits);
+            }
+            byte[] Bytes((string, string, string, int)[] effects, (string, int)[] waiting)
+            {
+                byte[] saved = encounter.CaptureConfirmedRoot();
+                return saved.Take(saved.Length - Tail(encounter).Length).Concat(RunCheckpointCodec.Bytes(writer =>
+                {
+                    writer.Write(effects?.Length ?? 0);
+                    foreach (var (friend, id, source, last) in effects ?? Array.Empty<(string, string, string, int)>())
+                    { writer.Write(friend); writer.Write(id); writer.Write(source); writer.Write(last); }
+                    writer.Write(waiting?.Length ?? 0);
+                    foreach (var (id, first) in waiting ?? Array.Empty<(string, int)>()) { writer.Write(id); writer.Write(first); }
+                })).ToArray();
+            }
+        }
+
+        // The part of a saved fight behind what was observed.
+        private static byte[] Tail(FineActualCombat encounter)
+        {
+            byte[] saved = encounter.CaptureConfirmedRoot();
+            using var reader = new BinaryReader(new MemoryStream(saved));
+            reader.ReadString(); reader.ReadInt32(); reader.ReadInt32(); reader.ReadInt32(); reader.ReadInt64();
+            for (int left = reader.ReadInt32(); left > 0; left--) reader.ReadString();
+            return saved.Skip((int)reader.BaseStream.Position).ToArray();
+        }
+
+        private static string Lasting(FineActualCombat encounter)
+        {
+            using var reader = new BinaryReader(new MemoryStream(Tail(encounter)));
+            var found = new List<string>();
+            for (int left = reader.ReadInt32(); left > 0; left--)
+            {
+                string friend = reader.ReadString();
+                Assert.That(reader.ReadString(), Is.EqualTo(Support).Or.EqualTo(Brace));
+                found.Add(friend + "<" + reader.ReadString() + ":" + reader.ReadInt32());
+            }
+            for (int left = reader.ReadInt32(); left > 0; left--) found.Add(reader.ReadString() + ":" + reader.ReadInt32());
+            return string.Join(" ", found);
+        }
+
+        private static FineActualCombat.Hit[] Round(FineActualCombat encounter)
+        {
+            if (encounter.NextRoundAt == null) Assert.That(encounter.Begin(), Is.True);
+            return encounter.ActAt(encounter.NextRoundAt.Value);
+        }
+
+        // Bodies of one foot, so that many stand in reach without hiding each other. All values are those of the game.
+        private static FineActualCombat Small((string Id, string Profile, int X, int Y)[] actors, Func<FineActualCombat.Binding, FineActualCombat.Binding> change = null,
+            string weak = null, int? wall = null) => Small(actors, out _, change, weak, wall);
+
+        private static FineActualCombat Small((string Id, string Profile, int X, int Y)[] actors, out FineMotion motion,
+            Func<FineActualCombat.Binding, FineActualCombat.Binding> change = null, string weak = null, int? wall = null)
+        {
+            var rules = Progression.Combat;
+            var floor = Floor(false);
+            var mask = new FineMask(new[] { new FineCell(0, 0) });
+            motion = Motion(floor, actors.Select(actor => new FineMotion.ActorDefinition(actor.Id, new FineCell(actor.X, actor.Y), mask, 5,
+                actor.Id == weak ? 1 : rules.Resolve(actor.Profile, 1).MaxHealth, adventurer: !rules.IsEnabledMonster(actor.Profile),
+                station: rules.IsEnabledMonster(actor.Profile) ? "room" : null)).ToArray());
+            var obstacles = wall.HasValue ? Enumerable.Range(0, 5).ToDictionary(y => new FineCell(wall.Value, y), _ => 24) : null;
+            var encounter = new RunSimulationService(PhaseSixA4Tests.Eligible().Configuration).OpenFineCombat(floor, motion,
+                new FineWithdrawal(floor, motion, Policy()), rules, "room",
+                actors.Select(actor => Bind(actor.Id, actor.Profile, 1)).Select(change ?? (binding => binding)).ToArray(),
+                checked(Timing[2] * Timing[6]), Timing[5], obstacles);
+            foreach (var actor in actors.Where(actor => rules.IsEnabledMonster(actor.Profile))) encounter.ObserveDefender(actor.Id);
+            return encounter;
+        }
 
         private static readonly byte[] Csv = File.ReadAllBytes(FineGeometryAuthoring.InputPath);
         private static readonly byte[] Export = File.ReadAllBytes(FineGeometryAuthoring.OutputPath);
@@ -348,7 +615,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
 
         private static FineActualCombat.Binding Bind(string actor, string profile, int level) =>
             new FineActualCombat.Binding(actor, profile, level, Rows.Single(row => row.Id == profile && row.Kind == "Actor").Values[3],
-                0, FineGeometryAuthoring.ReadVerifiedAttack(Csv, Export, profile, "ordinary"));
+                0, FineGeometryAuthoring.ReadVerifiedAttack(Csv, Export, profile, "ordinary"), Progression.Tactics(profile));
 
         private static FineFloorGeometry Floor(bool entrance)
         {

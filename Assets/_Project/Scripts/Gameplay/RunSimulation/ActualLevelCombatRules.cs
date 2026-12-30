@@ -13,14 +13,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
         internal const int MaximumSupportedLevel = 20;
-        private const string AuthoredRulesSha256 = "87177c55de2cb625252485fa0572739d565d83faff9b59cf63b3ca1191a21178";
+        private const string AuthoredRulesSha256 = "cdde9936ebdbe2e4dc837fa292fab5fd76112f82aec539e35bb90285a980d7a0";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
         private static readonly string[] Subtypes = { "Slashing", "Piercing", "Bludgeoning", "Arcane", "Fire", "Ice",
             "Water", "Earth", "Lightning", "Radiant", "Necrotic" };
-        private static readonly string[] Enabled = { "adventurer.class.cleric", "adventurer.class.mage",
-            "adventurer.class.ranger", "adventurer.class.rogue", "adventurer.class.warrior",
-            "combat.profile.monster.zombie", "placement.option.monster.goblin", "placement.option.monster.skeleton" };
+        // What an enabled profile can do.
+        private static readonly string[] Abilities = { "Basic attack", "Precision Shot", "Shaman Support", "Shield Brace" };
 
         [Serializable] private sealed class Data
         {
@@ -50,6 +49,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal byte[] Source => (byte[])source.Clone();
         internal int WithdrawalRounds => data.WithdrawalRounds;
         internal IEnumerable<string> ProfileIds => data.Profiles.Select(p => p.Id);
+        internal IEnumerable<string> AdventurerIds => data.Profiles.Where(p => !p.Monster).Select(p => p.Id);
+        // Every monster that may fight: the kinds that can be bought, and their classes (MonsterProgressionRules knows which is which).
         internal IEnumerable<string> EnabledMonsterIds => data.Profiles.Where(p => p.Monster && p.Enabled).Select(p => p.Id);
         internal bool IsEnabledMonster(string id) => id != null && profiles.TryGetValue(id, out var profile) &&
             profile.Monster && profile.Enabled;
@@ -76,7 +77,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 !data.Profiles.Select(p => p.SourceRow).OrderBy(row => row).SequenceEqual(Enumerable.Range(5, 28)) ||
                 !data.Profiles.Select(p => p.Id).SequenceEqual(data.Profiles.Select(p => p.Id).Distinct(StringComparer.Ordinal)
                     .OrderBy(id => id, StringComparer.Ordinal)) ||
-                !data.Profiles.Where(p => p.Enabled).Select(p => p.Id).SequenceEqual(Enabled) ||
+                data.Profiles.Any(p => !p.Monster && !p.Enabled) ||
                 data.ActionCoefficients?.Length != 5 || data.ActionCoefficients.Any(c => Number(c, 0, 1) == 0) ||
                 data.WithdrawalRounds <= 0 || Number(data.DeathPerLevel, 0, 100) <= 0 ||
                 Number(data.EliteFactor, 1, 10) < 1 || Number(data.MonsterFactor, 0, 1) <= 0 ||
@@ -98,7 +99,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                     (p.Category != "Physical" && p.Category != "Magical") ||
                     (p.Category == "Magical") != (Array.IndexOf(Subtypes, p.Subtype) >= 3) ||
                     (p.Positioning != "LineOfSight" && (p.Positioning != "Adjacent" || p.Range != 1)) ||
-                    string.IsNullOrWhiteSpace(p.Ability) || p.Enabled && p.Ability != "Basic attack")
+                    string.IsNullOrWhiteSpace(p.Ability) || p.Enabled && !Abilities.Contains(p.Ability))
                     throw new ArgumentException(Invalid);
                 foreach (var reduction in p.SubtypeReductions) Number(reduction, -1, 1);
                 Number(p.WoundedThreshold, 0, 1);
@@ -107,7 +108,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             }
         }
 
-        internal ActualCombatStats Resolve(string id, int level, bool requireEnabled = false)
+        internal ActualCombatStats Resolve(string id, int level, bool requireEnabled = false, EliteBonus elite = null)
         {
             if (id == null || !profiles.TryGetValue(id, out var p) || level < 1 || level > MaximumSupportedLevel || requireEnabled && !p.Enabled)
                 throw new ArgumentException(Invalid);
@@ -117,8 +118,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             decimal dex = Attribute("DEX");
             int hp = Round(Number(p.HpAnchor, 0, 500) + Attribute("CON") * (decimal)data.HpCon, 1);
             if (hp == 0) throw new ArgumentException(Invalid);
-            return new ActualCombatStats(level, hp, attributes,
-                Round(Number(p.AttackAnchor, 0, 500) + Attribute(p.AttackAttribute) * (decimal)data.AttackWeight, 10),
+            int power = Round(Number(p.AttackAnchor, 0, 500) + Attribute(p.AttackAttribute) * (decimal)data.AttackWeight, 10);
+            if (elite != null)
+            {
+                hp = Round(hp * (100 + elite.HealthPercent) / 100m, 1);
+                power = Round(power * (100 + elite.PowerPercent) / 100m, 1);
+            }
+            return new ActualCombatStats(level, hp, attributes, power,
                 Round(Number(p.InitiativeAnchor, 0, 500) + dex * (decimal)data.InitiativeDex, 10),
                 Round(dex * (decimal)data.PhysicalDex + Attribute(p.PhysicalSecondary) * (decimal)data.PhysicalWeight +
                     Number(p.PhysicalInnate, 0, 100), 10),
@@ -130,35 +136,46 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             ResolveAttack(actor, targetProfile, target, remaining, 0m);
 
         internal TypedAttack ResolveSpatialAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target,
-            int remaining, int incomingTacticalPercent)
+            int remaining, int incomingTacticalPercent, int outgoingPercent = 0, int protectionPercent = 0)
         {
-            if (remaining <= 0 || incomingTacticalPercent < 100)
+            if (remaining <= 0 || incomingTacticalPercent < 100 || outgoingPercent < 0 || protectionPercent < 0)
                 throw new ArgumentOutOfRangeException(nameof(incomingTacticalPercent));
-            return ResolveAttack(actor, targetProfile, target, remaining, (incomingTacticalPercent - 100) / 100m);
+            return ResolveAttack(actor, targetProfile, target, remaining, (incomingTacticalPercent - 100) / 100m, outgoingPercent, protectionPercent / 100m);
         }
 
         private TypedAttack ResolveAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target,
-            int remaining, decimal tacticalPenalty)
+            int remaining, decimal tacticalPenalty, int outgoingPercent = 0, decimal shield = 0m)
         {
+            // Help makes the attack itself stronger, to a tenth, before any defense (DL-GAME-039 to 041).
+            int power = outgoingPercent == 0 ? actor.Attack : Round(actor.Attack * (100 + outgoingPercent) / 100m, 1);
             int subtype = Array.IndexOf(Subtypes, actor.Subtype);
             int defense = actor.Category == "Physical" ? target.PhysicalDefense : target.MagicalDefense;
             decimal weakness = (decimal)data.WeaknessCap;
             decimal reduction = (decimal)profiles[targetProfile].SubtypeReductions[subtype];
             reduction = Math.Max(-weakness, Math.Min((decimal)data.SubtypeCap, reduction));
             // A badly hurt monster with resilience takes less damage. Its health before the attack decides.
-            if (IsWounded(targetProfile, target, remaining)) tacticalPenalty -= (decimal)profiles[targetProfile].WoundedMitigation;
+            // A raised shield protects as well.
+            decimal protection = shield + (IsWounded(targetProfile, target, remaining) ? (decimal)profiles[targetProfile].WoundedMitigation : 0m);
             // Apply the eligible terrain disadvantage once with other incoming
             // tactical modifiers, then use the existing combined cap and HP rounding.
-            decimal applied = Math.Max(-weakness, Math.Min((decimal)data.CombinedCap, reduction - tacticalPenalty));
-            int damage = Math.Min(remaining, Round(Math.Max(0, actor.Attack - defense) / 10m * (1m - applied), 1));
-            return new TypedAttack(actor.Action, actor.Subtype, actor.Category, actor.Level, actor.Attack, defense, reduction, applied, damage);
+            decimal Applied(decimal more) => Math.Max(-weakness, Math.Min((decimal)data.CombinedCap, reduction - tacticalPenalty + more));
+            int Damage(decimal more) => Math.Min(remaining, Round(Math.Max(0, power - defense) / 10m * (1m - Applied(more)), 1));
+            int damage = Damage(protection);
+            // What the protection alone has saved, in health that would really have been lost (AP5.03).
+            int prevented = protection == 0m ? 0 : Math.Max(0, Damage(0m) - damage);
+            return new TypedAttack(actor.Action, actor.Subtype, actor.Category, actor.Level, power, defense, reduction, Applied(protection), damage, prevented);
         }
 
         internal bool IsWounded(string profile, ActualCombatStats stats, int health) =>
             health <= (decimal)profiles[profile].WoundedThreshold * stats.MaxHealth;
 
-        internal decimal Spill(TypedAttack action, bool monster) => action.Power / 10m *
-            (decimal)data.ActionCoefficients[ActionIndex(action.Action)] * (monster ? (decimal)data.MonsterFactor : 1m);
+        // A strong attack counts as a physical or a magical skill.
+        internal decimal Spill(TypedAttack action, bool monster, bool skill = false) => action.Power / 10m *
+            (decimal)data.ActionCoefficients[skill ? action.Category == "Physical" ? 3 : 4 : ActionIndex(action.Action)] *
+            (monster ? (decimal)data.MonsterFactor : 1m);
+
+        // The mana that a used ability gives, when it is not an attack.
+        internal decimal AbilitySpill(int level, int manaPercent) => level * manaPercent / 100m * (decimal)data.MonsterFactor;
 
         internal decimal Death(int level, bool elite) => level * (decimal)data.DeathPerLevel *
             (elite ? (decimal)data.EliteFactor : 1m);
@@ -194,13 +211,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     internal sealed class TypedAttack
     {
         internal readonly string Action, Subtype, Category;
-        internal readonly int Level, Power, Defense, Damage;
+        internal readonly int Level, Power, Defense, Damage, Prevented;
         internal readonly decimal SubtypeReduction, AppliedReduction;
         internal TypedAttack(string action, string subtype, string category, int level, int power, int defense, decimal reduction,
-            decimal applied, int damage)
+            decimal applied, int damage, int prevented = 0)
         {
             Action = action; Subtype = subtype; Category = category; Level = level; Power = power; Defense = defense;
-            SubtypeReduction = reduction; AppliedReduction = applied; Damage = damage;
+            SubtypeReduction = reduction; AppliedReduction = applied; Damage = damage; Prevented = prevented;
         }
     }
 }

@@ -165,7 +165,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 LivingDungeonContracts.Write(writer, LivingDungeonState.Empty());
                 writer.Token(","); writer.String(MonsterContinuity.Owner); writer.Token(":");
                 MonsterContinuity.Write(writer, MonsterContinuityState.Empty(CanonicalSaveSchemaVersions.HasMonsterInvestment(schema),
-                    recoveryInputs?.Monsters.HasRevivalRestoration == true));
+                    recoveryInputs?.Monsters.HasRevivalRestoration == true, CanonicalSaveSchemaVersions.HasMonsterProfiles(schema)));
                 writer.Token(","); writer.String(TrapApparatusState.Owner); writer.Token(":");
                 TrapApparatusState.Initialize(state, PhaseFiveSaveContracts.EmptyCorridor()).Write(writer);
                 writer.Token(","); writer.String(TimeProvenance.Owner); writer.Token(":");

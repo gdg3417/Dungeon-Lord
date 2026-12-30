@@ -23,6 +23,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         public const int CurrentWritableTarget = MonsterInvestmentIntroduction;
 
         internal static bool HasMonsterInvestment(int schema) => schema == MonsterInvestmentIntroduction || schema == FineGeometryIntroduction;
+        internal static bool HasMonsterProfiles(int schema) => schema == FineGeometryIntroduction;
         internal static bool HasTrapApparatus(int schema) => schema == TrapApparatusIntroduction || HasMonsterInvestment(schema);
 
         internal static bool HasAuthoredRoutes(int schema) =>
@@ -60,8 +61,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string ForegroundReference = "fine.foreground.reference";
         internal const string Replay = "fine.replay";
         internal const string Scheduler = "fine.scheduler.exact.v1";
-        internal const string Executable = "fine.foreground.starter.v5";
-        internal const string ApprovedManifestSha256 = "fdda713841d394ff765fd2e11dbe4296b62bc3469411e09fcb76d04cc0935dd3";
+        internal const string Executable = "fine.foreground.starter.v7";
+        internal const string ApprovedManifestSha256 = "d2f3fc8450b5eb907e4e349b42ce22e40d76d306004574e7f570120799f4e38c";
 #if UNITY_EDITOR
         /// <summary>Lets a test play with monsters of other sizes. The game itself only accepts the approved sizes.</summary>
         internal static string TestManifestSha256;

@@ -620,7 +620,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 3,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineLiveDungeon.cs"] = 2,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Foreground.cs"] = 2,
-                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 7, // The message about a slow save since step 11b, and the mana refill of previews.
+                ["FineLiveDungeon|Assets/_Project/Scripts/Core/GameRoot.Native.cs"] = 8, // The message about a slow save since step 11b, and two buttons of previews.
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineRoomEditor.cs"] = 6,
                 ["FineLiveDungeon|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 7, // Two readers of the picture since step 9.
                 ["FineLiveDungeon|Assets/_Project/Scripts/UI/ProductionDungeonNative.cs"] = 13,
@@ -661,7 +661,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 ["DeleteFineFolderSet|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["ResumeFineFolderSetDeletion|Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs"] = 1,
-                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 3,
+                ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/CanonicalSaveSchemaVersions.cs"] = 4, // The fourth only tells which format holds the monster classes.
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCanonicalWriteAuthority.cs"] = 1,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/DetachedCompleteSaveContract.cs"] = 4,
                 ["FineGeometryIntroduction|Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.cs"] = 2,
@@ -763,22 +763,33 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // The same for the button that refills the mana (owner decision 2026-12-28).
             foreach (string file in Directory.GetFiles("Assets/_Project/Scripts", "*.cs", SearchOption.AllDirectories).Where(path => !path.EndsWith("NativePreviewSettings.cs")))
                 LinesOnlyIn(File.ReadAllText(file).Replace("\r\n", "\n"), testBuilds, "RefillPreviewMana", "AddPreviewTools", "RefillMana", "ui.native.preview.",
-                    "FigureScales", "TryFigureScale", "previewScale", "CheckPictures");
+                    "FigureScales", "TryFigureScale", "previewScale", "CheckPictures", "PreviewReports", "KnownReports");
             Assert.That(LinesOnlyIn(start, testBuilds, "RefillMana"), Is.GreaterThan(0));
             Assert.That(preview.RefillMana, Is.EqualTo(1000));
             Assert.That(preview.FigureScales, Is.EqualTo(new[] { 1, 1.1f, 1.2f }));
-            CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId }, preview.UnlockedResearch);
+            // The classes, the Zombie that two of them need, all levels and all recovery research are there to be compared without waiting (owner decision 2026-12-29).
+            CollectionAssert.AreEqual(new[] { FloorConstructionResearchAuthority.ResearchId, BasicBranchingResearchAuthority.ResearchId },
+                preview.UnlockedResearch.Where(id => !id.StartsWith("research.project.")));
+            var catalog = JsonUtility.FromJson<UnlockCatalog>(File.ReadAllText("Assets/_Project/Resources/research_projects.json"));
+            CollectionAssert.AreEquivalent(catalog.projects.Where(project => project.unlocksOptionId.Length > 0 || project.monsterLevelLimit > 0 ||
+                    project.healsFully || project.healingDiscountPercent > 0 || project.trapRepairDiscountPercent > 0).Select(project => project.projectId),
+                preview.UnlockedResearch.Where(id => id.StartsWith("research.project.")));
             CollectionAssert.AreEquivalent(new[] { "Assets/_Project/Editor/NativePreviewBuild.cs", "Assets/_Project/Scripts/Core/GameRoot.Native.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewSpeedCheck.cs", "Assets/_Project/Scripts/Core/NativePreviewCrashCheck.cs",
                     "Assets/_Project/Scripts/Core/NativePreviewPictureCheck.cs", "Assets/_Project/Scripts/UI/DungeonPictureCheck.cs",
                     "Assets/_Project/Scripts/UI/DungeonFloorWorldFigures.cs", "Assets/_Project/Scripts/UI/ProductionDungeonController.cs",
-                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs", "Assets/_Project/Scripts/UI/ProductionDungeonNative.cs" },
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/NativePlay.cs", "Assets/_Project/Scripts/UI/ProductionDungeonNative.cs",
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineDetachedForeground.Reports.cs",
+                    "Assets/_Project/Scripts/Gameplay/DungeonSpatial/FineNativeBootstrap.Timed.cs" },
                 new[] { "Assets/_Project/Scripts", "Assets/_Project/Editor" }
                     .SelectMany(place => Directory.GetFiles(place, "*.*", SearchOption.AllDirectories))
                     .Where(path => path.EndsWith(".cs") || path.EndsWith(".asmdef") || path.EndsWith(".rsp"))
                     .Select(path => path.Replace('\\', '/')).Where(path => !path.Contains("/Tests/"))
                     .Where(path => File.ReadAllText(path).Contains(symbol)));
         }
+
+        [System.Serializable] private sealed class UnlockCatalog { public UnlockProject[] projects; }
+        [System.Serializable] private sealed class UnlockProject { public string projectId, unlocksOptionId; public int monsterLevelLimit; public bool healsFully; public int healingDiscountPercent, trapRepairDiscountPercent; }
 
         // Counts the lines with one of these words and makes sure that each of them is only compiled under this condition.
         private static int LinesOnlyIn(string source, string condition, params string[] words)

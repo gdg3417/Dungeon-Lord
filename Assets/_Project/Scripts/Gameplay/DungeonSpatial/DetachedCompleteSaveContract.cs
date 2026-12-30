@@ -437,7 +437,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     livingDungeonProfiles, out livingDungeon, progression)) return Failure();
                 MonsterContinuityState monsters = null;
                 if (requireMonsters && !MonsterContinuity.TryRead(primary.Fields[canonicalStart + 8].Value,
-                    limits.Spatial.MaximumRecords, out monsters, CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion))) return Failure();
+                    limits.Spatial.MaximumRecords, out monsters, CanonicalSaveSchemaVersions.HasMonsterInvestment(schemaVersion),
+                    CanonicalSaveSchemaVersions.HasMonsterProfiles(schemaVersion))) return Failure();
                 if (requireMonsters && !MonsterContinuity.IdentitiesValid(monsters, parsedSpatial.Value)) return Failure();
                 TrapApparatusState traps = null;
                 if (requireTraps && (!TrapApparatusState.TryRead(primary.Fields[canonicalStart + 9].Value,

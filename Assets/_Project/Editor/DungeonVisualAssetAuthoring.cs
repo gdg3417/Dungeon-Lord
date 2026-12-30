@@ -92,7 +92,8 @@ namespace DungeonBuilder.M0.EditorTools
             catalog.MonsterMarker = Surface("marker-monster"); catalog.TrapMarker = Surface("marker-trap");
             catalog.UsedTrapMarker = Surface("marker-trap-used"); catalog.LootMarker = Surface("marker-loot");
             catalog.DefeatedMark = Surface("mark-defeated"); catalog.BlockedMark = Surface("mark-blocked"); catalog.UsedMark = Surface("mark-used");
-            catalog.ArrowMark = Surface("mark-arrow"); catalog.TargetMark = Surface("mark-target");
+            catalog.ArrowMark = Surface("mark-arrow"); catalog.TargetMark = Surface("mark-target"); catalog.HelpMark = Surface("mark-help");
+            catalog.EliteMark = Surface("mark-elite");
             catalog.Plain = AssetDatabase.LoadAssetAtPath<Material>("Packages/com.unity.render-pipelines.universal/Runtime/Materials/Sprite-Unlit-Default.mat");
             catalog.Outline = AssetDatabase.LoadAssetAtPath<Shader>(Root + "PictureOutline.shader");
             if (!catalog.IsComplete || catalog.Boundaries.Any(s=>s==null)) throw new InvalidOperationException("production.dungeon.visuals_missing");

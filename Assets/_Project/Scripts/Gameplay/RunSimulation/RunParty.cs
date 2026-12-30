@@ -99,7 +99,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return new RunParty(runId, config.PartyRuleSourceId, unchecked((int)seed), members, behaviors, intelligence);
         }
 
-        private static int Select(double[] weights, uint word)
+        internal static int Select(double[] weights, uint word)
         {
             double total = weights.Sum();
             double roll = word / 4294967296d;
@@ -115,7 +115,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return lastPositive; // Floating-point summation tail only; never a zero-weight entry.
         }
 
-        private static uint IdentityWord(string rule, string run, string purpose, int ordinal)
+        internal static uint IdentityWord(string rule, string run, string purpose, int ordinal)
         {
             string[] values = { rule, run, purpose, ordinal.ToString(CultureInfo.InvariantCulture) };
             var bytes = new List<byte>();

@@ -87,10 +87,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                         int post = grid.Index(defender.Anchor);
                         return blocked[post] ? null : grid.Find(body.Anchor, room.Key, blocked, place => place == post);
                     }
-                    var attack = AttackProfile(defender.Option);
+                    var attack = AttackProfile(expedition.ProfileOf(defender));
                     heights ??= bodies.ToDictionary(item => item.Id, item => ActorHeight(item.Adventurer
                         ? expedition.Roster.Members.Single(member => member.Id == item.Id).ClassId
-                        : visit.Defenders.Single(other => run + other.Assignment == item.Id).Option), StringComparer.Ordinal);
+                        : expedition.ProfileOf(visit.Defenders.Single(other => run + other.Assignment == item.Id))), StringComparer.Ordinal);
                     // Only somebody who is completely in the room can be struck (`FineActualCombat.Eligible`).
                     var targets = noticed.Where(actor => attack.TargetHeightQuarterFeet <= heights[actor.Id] &&
                         floor.ContainsStationBody(room.Key, actor.Mask.At(actor.Anchor))).ToArray();

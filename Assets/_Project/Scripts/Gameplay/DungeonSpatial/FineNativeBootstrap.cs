@@ -621,7 +621,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
         /// <summary>Whether this is a whole save that other rules wrote: another version of the game, or other game data. The
         /// document, its receipt and every record are complete and name each other exactly, and only the rules are not the
-        /// present ones. Those rules checked the save before they wrote it. Anything damaged is not this case. Read-only.</summary>
+        /// present ones. The records of an older format are not looked at. Those rules checked the save before they wrote it. Anything damaged is not this case. Read-only.</summary>
         internal static bool IsWholeUnderOtherRules(byte[] document, FineAcceptedInputReceipt receipt, DetachedCurrentTargetValidationContext context)
         {
             try
@@ -629,11 +629,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var limits = context.Limits.Serialized;
                 ReadEnvelope(document, limits, true, out var origin, out string id, out long sequence, out var reference);
                 if (reference.RecoveryContext == context.FineRecoveryDigest) return false;
+                bool older = false;
                 // A new save has no root yet. Only its receipt holds the time of its creation in this form.
                 var binding = new FineSavePublicationBinding(id, sequence, reference, reference.SegmentRoot?.Wall ?? receipt.Wall,
-                    rootTransition: reference.SegmentRoot == null ? null : PriorOf(origin, context));
+                    rootTransition: reference.SegmentRoot == null ? null : PriorOf(origin, context, out older));
                 if (!receipt.Matches(document, binding, limits)) return false;
-                FineRecordClosure.Compute(RootReferences(document, context), context.FineStoreRecords, context.FineRootLimits.Store);
+                // The records of an older format are neither read nor judged. The save is only put aside, with all of them.
+                if (!older) FineRecordClosure.Compute(RootReferences(document, context), context.FineStoreRecords, context.FineRootLimits.Store);
                 return true;
             }
             catch (Exception error) when (error is IOException || error is InvalidDataException || error is ArgumentException ||
@@ -642,14 +644,19 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             { return false; }
         }
 
-        // The save before, as a root of any rules names it.
-        private static FineReferenceRootTransition PriorOf(ContractJsonNode root, DetachedCurrentTargetValidationContext context)
+        // The save before, as a root of any rules names it. An older format names it at the same place.
+        private static FineReferenceRootTransition PriorOf(ContractJsonNode root, DetachedCurrentTargetValidationContext context, out bool older)
         {
+            older = false;
             if (root.Kind == ContractJsonKind.Object && root.Fields.Count > 0 && ContractJson.String(root.Fields[0].Value, out string kind) &&
                 kind == EmptyRootKind) return ReadEmptyRoot(root, out _, out _, context.Limits.Serialized);
             var store = context.FineRootLimits.Store;
-            using var reader = new FineCodecReader(FineCodecFrame.Read(ReadManifestBytes(root, context), FineRecordKind.Manifest,
-                FineRecordKind.Version, store.ManifestBytes, FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store)));
+            byte[] manifest = ReadManifestBytes(root, context);
+            int references = FineRecordKind.MaximumReferences(FineRecordKind.Manifest, store);
+            FineCodecFrame.ReadReferences(manifest, store.ManifestBytes, references, out _, out ushort version);
+            if (version == 0 || version > FineRecordKind.Version) throw new InvalidDataException(Invalid);
+            older = version < FineRecordKind.Version;
+            using var reader = new FineCodecReader(FineCodecFrame.Read(manifest, FineRecordKind.Manifest, version, store.ManifestBytes, references));
             int text = context.FineRootLimits.Codec.StringBytes;
             reader.String(text); reader.String(text); // The rules that wrote it.
             return new FineReferenceRootTransition(reader.String(text), reader.String(text));

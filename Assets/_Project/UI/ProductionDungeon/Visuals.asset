@@ -73,6 +73,8 @@ MonoBehaviour:
   UsedMark: {fileID: 21300000, guid: 1f4011e549e252d4d92895360285e45b, type: 3}
   ArrowMark: {fileID: 21300000, guid: 3b7b99bab0a3c3b4da6d83390510ae08, type: 3}
   TargetMark: {fileID: 21300000, guid: 8105303f19c2cf4409c753a899d6e6d3, type: 3}
+  HelpMark: {fileID: 21300000, guid: aa1cb81c4ea44ff08b3feb64b13e2d15, type: 3}
+  EliteMark: {fileID: 21300000, guid: 7aea4ab4775e49f3a13fc330a4eee8ab, type: 3}
   Outline: {fileID: 4800000, guid: f3acb71bb7a401942b62d53f4d9db13f, type: 3}
   Plain: {fileID: 2100000, guid: 9dfc825aed78fcd4ba02077103263b40, type: 2}
   Contents:
@@ -96,6 +98,76 @@ MonoBehaviour:
     Triggered: {fileID: 0}
     Size: 1
     FootX: 0.467
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.goblin_archer
+    Sprite: {fileID: 21300000, guid: 463ca389ce6de6b44b88ad57b3766880, type: 3}
+    Triggered: {fileID: 0}
+    Size: 0.76
+    FootX: 0.468
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.goblin_spearman
+    Sprite: {fileID: 21300000, guid: 30024da3c7bce7d429af31260271cf26, type: 3}
+    Triggered: {fileID: 0}
+    Size: 0.76
+    FootX: 0.52
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.goblin_rogue
+    Sprite: {fileID: 21300000, guid: ef380fad784dc354aac28648e19f85e7, type: 3}
+    Triggered: {fileID: 0}
+    Size: 0.76
+    FootX: 0.495
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.goblin_shaman
+    Sprite: {fileID: 21300000, guid: 61002763419f6b540a569861dab921ff, type: 3}
+    Triggered: {fileID: 0}
+    Size: 0.76
+    FootX: 0.6
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.skeleton_warrior
+    Sprite: {fileID: 21300000, guid: 906a133e0804a1d489a84fd143a54adb, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.524
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.skeleton_archer
+    Sprite: {fileID: 21300000, guid: 2830ea6e39126b84eb6c6c217c82af5b, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.509
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.zombie_ravager
+    Sprite: {fileID: 21300000, guid: fceb0b5f44ac84a44b25b0bb38bf4cea, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.34
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.zombie_bulwark
+    Sprite: {fileID: 21300000, guid: 4591935b1f727ac45bd2a342e343a9e7, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.46
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.crossbowman
+    Sprite: {fileID: 21300000, guid: 57b71cce6d5cce048abb919b0299b36d, type: 3}
+    Triggered: {fileID: 0}
+    Size: 0.76
+    FootX: 0.377
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.boneguard
+    Sprite: {fileID: 21300000, guid: a9e8f4ccfe59ad648b44834880dc8bf4, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.521
     Padding: 24
   - CategoryId: placement.category.trap
     OptionId: placement.option.trap.spike

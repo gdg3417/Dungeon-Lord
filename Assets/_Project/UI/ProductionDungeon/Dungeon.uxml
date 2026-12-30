@@ -71,6 +71,7 @@
                 <ui:VisualElement class="row floor-summary-heading"><ui:Label name="floorName" class="mode" /><ui:Button name="manageFloors" tooltip="ui.dungeon.floors.manage" /></ui:VisualElement>
                 <ui:Label name="floorInfo" />
             </ui:VisualElement>
+            <ui:Label name="toldDungeon" class="summary-card" />
             <ui:VisualElement name="floorManagement" class="floor-management">
                     <ui:Label name="floorLifecycleReason" />
                     <ui:VisualElement name="floorLayouts" />
@@ -85,6 +86,7 @@
                 <ui:Label name="contentCapacity" />
                 <ui:VisualElement name="monsterRecruitmentLevel" class="row">
                     <ui:Button name="lowerMonsterLevel" /><ui:Label name="monsterRecruitmentLabel" /><ui:Button name="raiseMonsterLevel" />
+                    <ui:VisualElement name="monsterRecruitmentSteps" class="row" />
                 </ui:VisualElement>
                 <ui:VisualElement name="contentBrowserSelector" class="row"><ui:Button name="newContent" /><ui:Button name="ownedContent" /></ui:VisualElement>
                 <ui:ScrollView mode="Horizontal" class="content-choices"><ui:VisualElement name="contentChoices" class="category-row" /></ui:ScrollView>
@@ -103,10 +105,15 @@
                 <ui:Label name="inspectionInfo" />
                 <ui:VisualElement name="monsterInspectionHost"><ui:VisualElement name="monsterInspection">
                     <ui:Label name="monsterStats" />
+                    <ui:Label name="monsterLatestVisit" />
                     <ui:Label name="monsterAdvanceInfo" />
                     <ui:VisualElement class="row">
                         <ui:Button name="advanceMonster" /><ui:Button name="replaceMonster" /><ui:Button name="retireMonster" />
                         <ui:Button name="cancelMonsterRetirement" />
+                        <ui:VisualElement name="monsterLevelSteps" class="row" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="monsterClassPanel">
+                        <ui:Label name="monsterClassHeading" /><ui:VisualElement name="monsterClasses" />
                     </ui:VisualElement>
                 </ui:VisualElement></ui:VisualElement>
                 <ui:VisualElement name="corridorTrapPanel">

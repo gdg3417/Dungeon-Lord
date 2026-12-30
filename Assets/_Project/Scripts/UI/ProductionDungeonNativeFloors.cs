@@ -6,8 +6,8 @@ using UnityEngine.UIElements;
 
 namespace DungeonBuilder.M0
 {
-    // Building outside the room editor in native play: a new floor, its first layout, opening it, and one more level for a
-    // monster. The running dungeon says whether an action is possible and what it costs, by trying it on a copy.
+    // Building outside the room editor in native play: a new floor, its first layout, opening it, and one more level or
+    // another class for a monster. The running dungeon says whether an action is possible and what it costs, by trying it on a copy.
     public sealed partial class ProductionDungeonController
     {
         private sealed class FloorOffer
@@ -138,33 +138,168 @@ namespace DungeonBuilder.M0
             RequestFloorAction(FineNativeBootstrap.PlayerActionKind.FloorActivation, null, "ui.floor.lifecycle_success");
         private void BuildFloorLayout(FloorOffer offer) => RequestFloorAction(offer.Kind, offer.Journal, "ui.dungeon.floors.layout_built");
 
-        private string NativeAdvancementBlocker => root.Native.HasDraft ? "ui.dungeon.monster.finish_edit" :
+        // Why neither a level nor a class can be bought for this monster now, whatever the mana says.
+        private string NativeAdvancementBlocker(string assignment) => root.Native.HasDraft ? "ui.dungeon.monster.finish_edit" :
+            root.NativePicture?.StillMet?.Contains(assignment) == true ? MonsterCapturedObligations.Blocked :
             root.DungeonDraftPurchaseEligibility() is var purchase && !purchase.Allowed ? purchase.MessageKey : null;
 
-        private void PresentNativeAdvancement(VisualElement ui, Button advance, string id, string option, int level)
+        private void PresentNativeAdvancement(VisualElement ui, Button advance, string option, MonsterContinuityRecord monster)
         {
-            var mana = root.Native.AffordUpgrade(root.Save, id);
+            var mana = root.Native.AffordUpgrade(root.Save, monster.AssignmentId);
             advance.style.display = mana.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
             advance.text = Text("ui.dungeon.monster.advance");
-            string information = Text(MonsterProgressionRules.LevelCap);
-            string blocker = NativeAdvancementBlocker;
-            if (mana is FineRoomEditor.Affordability price && MonsterProgression.TryGetStats(option, level + 1, out var next))
-                information = Format("ui.dungeon.monster.next_level", level + 1, price.Price) + "\n" +
-                    ProductionDungeonPresenter.MonsterStats(next, Text, Culture) + "\n" +
-                    (blocker != null ? Text(blocker) : price.IsAffordable ? Format("ui.dungeon.monster.purchase_wallet", price.Total - price.Price,
-                        price.Held + price.Added) : ShortageText(price));
+            var research = root.SaveService.ResearchProjects.NextMonsterLevelProject(root.Save.completedResearch);
+            string information = research == null ? Text(MonsterProgressionRules.LevelCap) :
+                Format("ui.dungeon.monster.level_limit", monster.Level, Text(research.NameKey), Mana(research.Timing.ManaCost));
+            string blocker = NativeAdvancementBlocker(monster.AssignmentId);
+            if (mana is FineRoomEditor.Affordability price && MonsterProgression.TryGetStats(monster.ProfileOf(option), monster.Level + 1, out var next))
+                information = Format("ui.dungeon.monster.next_level", monster.Level + 1, price.Price) + "\n" +
+                    ProductionDungeonPresenter.MonsterStats(next, Text, Culture) + "\n" + (blocker != null ? Text(blocker) : WalletText(price));
             advance.SetEnabled(mana?.IsAffordable == true && blocker == null && CanActNative && fineRoomEditor == null);
             ui.Q<Label>("monsterAdvanceInfo").text = information;
+            var steps = ui.Q("monsterLevelSteps");
+            PresentLevelSteps(steps, MonsterLevelSteps, "advanceMonsterLevels", AdvanceSelectedMonster);
+            foreach (var button in steps.Children().OfType<Button>())
+            {
+                int levels = (int)button.userData;
+                var cost = root.Native.AffordUpgrade(root.Save, monster.AssignmentId, levels);
+                button.style.display = cost.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!(cost is FineRoomEditor.Affordability all)) continue;
+                button.text = Format("ui.dungeon.monster.advance_levels", levels, Mana(all.Price));
+                button.SetEnabled(all.IsAffordable && blocker == null && CanActNative && fineRoomEditor == null);
+            }
+        }
+
+        // What the monster did in the latest visit that it met. An ability is named only when it was used.
+        private string VisitText(MonsterVisit visit)
+        {
+            if (visit == null) return Text("ui.dungeon.monster.visit_none");
+            string did = visit.NoAttack == NoAttackReason.DefeatedFirst ? Format("ui.dungeon.monster.visit_fell", visit.Visit, visit.Received, visit.Prevented) :
+                visit.NoAttack == NoAttackReason.NobodyInReach ? Format("ui.dungeon.monster.visit_no_reach", visit.Visit, visit.Received, visit.Prevented) :
+                Format("ui.dungeon.monster.visit", visit.Visit, visit.Attacks, visit.Dealt, visit.Received, visit.Prevented);
+            return visit.Helps == 0 ? did : did + " " + Format(visit.ExtraDamage == 0 ? "ui.dungeon.monster.visit_ability" :
+                "ui.dungeon.monster.visit_ability_damage", visit.Helps, visit.ExtraDamage);
+        }
+
+        private string WalletText(FineRoomEditor.Affordability mana) => mana.IsAffordable
+            ? Format("ui.dungeon.monster.purchase_wallet", mana.Total - mana.Price, mana.Held + mana.Added) : ShortageText(mana);
+
+        // One button for each class of its kind. They stay the same objects, so that a finger never loses its button.
+        private readonly List<(string Profile, Button Choose, Label Info)> monsterClasses = new List<(string, Button, Label)>();
+
+        private void PresentMonsterClasses(VisualElement ui, string option, MonsterContinuityRecord monster)
+        {
+            var list = ui.Q("monsterClasses");
+            var offered = MonsterProgression.ClassesOf(option).ToArray();
+            if (!monsterClasses.Select(item => item.Profile).SequenceEqual(offered))
+            {
+                list.Clear(); monsterClasses.Clear();
+                foreach (string profile in offered)
+                {
+                    var button = new Button(() => ReviewMonsterClass(profile)) { name = "changeClass", userData = profile };
+                    var info = new Label { name = "changeClassInfo" };
+                    var card = new VisualElement { name = "monsterClass" };
+                    card.AddToClassList("class-card"); card.Add(button); card.Add(info);
+                    list.Add(card); monsterClasses.Add((profile, button, info));
+                }
+                SizeForReadingAndTouch(list);
+            }
+            string blocker = NativeAdvancementBlocker(monster.AssignmentId);
+            // The reason stands above already, unless the monster has no further level.
+            bool told = blocker == null || monster.Level < MonsterLevelLimit;
+            ui.Q<Label>("monsterClassHeading").text = (monster.ActiveProfile == null ? Text("ui.dungeon.monster.no_class") :
+                Format("ui.dungeon.monster.has_class", ContentName(monster.ActiveProfile))) + (told ? string.Empty : "\n" + Text(blocker));
+            foreach (var (profile, button, info) in monsterClasses)
+            {
+                var mana = root.Native.AffordClass(root.Save, monster.AssignmentId, profile);
+                button.parent.style.display = mana.HasValue ? DisplayStyle.Flex : DisplayStyle.None;
+                if (!(mana is FineRoomEditor.Affordability price)) continue;
+                var missing = root.Native.MissingResearch(root.Save, profile);
+                button.text = Format(MonsterProgressionRules.IsPaid(monster, profile) ? "ui.dungeon.monster.return_class" : "ui.dungeon.monster.take_class",
+                    ContentName(profile), Mana(price.Price));
+                info.text = ClassText(profile, monster.Level) + PartsText(monster, profile) + (missing != null
+                    ? "\n" + Format("ui.dungeon.fine.needs_research", Text(missing.NameKey), Mana(missing.Timing.ManaCost))
+                    : blocker != null || price.IsAffordable ? string.Empty : "\n" + ShortageText(price));
+                button.SetEnabled(missing == null && blocker == null && price.IsAffordable && CanActNative && fineRoomEditor == null);
+            }
+        }
+
+        // An advanced class that is taken directly pays for the class before it as well.
+        private string PartsText(MonsterContinuityRecord monster, string profile)
+        {
+            var parts = MonsterProgressionRules.IsPaid(monster, profile) ? System.Array.Empty<ProfilePayment>() : MonsterProgression.UnpaidParts(monster, profile);
+            return parts.Length < 2 ? string.Empty : "\n" + Format("ui.dungeon.monster.class_parts", ContentName(parts[0].Id), Mana(parts[0].Mana),
+                ContentName(parts[1].Id), Mana(parts[1].Mana));
+        }
+
+        private string ClassText(string profile, int level)
+        {
+            MonsterProgression.TryGetStats(profile, level, out var stats);
+            return Text(profile + ".role") + "\n" + ProductionDungeonPresenter.MonsterStats(stats, Text, Culture);
+        }
+
+        private void ReviewMonsterClass(string profile)
+        {
+            var (id, option, floor, _) = MonsterSelection();
+            var monster = id == null ? null : root.Save.monsterContinuity?.Records.SingleOrDefault(record => record.AssignmentId == id);
+            if (!CanBuildNative || monster == null || !(root.Native.AffordClass(root.Save, id, profile) is FineRoomEditor.Affordability mana)) return;
+            feedback = NativeAdvancementBlocker(id);
+            if (feedback != null) { Present(); return; }
+            ShowModal("ui.dungeon.monster.class_review", () =>
+            {
+                if (!CanActNative || NativeAdvancementBlocker(id) != null) { feedback = NativeAdvancementBlocker(id); Present(); return; }
+                byte[] journal = root.Native.Action(new FineRoomRosterIntent { FloorInstanceId = floor, Classes = new[] {
+                    new FineClassChange { AssignmentId = id, OptionId = option, Level = monster.Level, FromProfile = monster.ActiveProfile, Profile = profile } } });
+                Begin(Live.Request(FineNativeBootstrap.PlayerActionKind.RoomContent, journal, permission: NativePurchase()),
+                    "ui.dungeon.monster.class_changed", "advanceMonster", "advanceMonster");
+            }, "ui.dungeon.monster.confirm_class");
+            document.rootVisualElement.Q<Label>("modalText").text += "\n" +
+                Format("ui.dungeon.monster.class_change", ContentName(monster.ProfileOf(option)), ContentName(profile), Mana(mana.Price)) + "\n" +
+                ClassText(profile, monster.Level) + PartsText(monster, profile) + "\n" + Text("ui.dungeon.monster.class_keeps") + "\n" + WalletText(mana);
+        }
+
+        // What adventurers say, below the information about the floor.
+        private FineDetachedForeground.ToldDungeon presentedTold;
+        private void UpdateToldDungeon()
+        {
+            var told = root.NativePicture?.Told;
+            var label = document.rootVisualElement.Q<Label>("toldDungeon");
+            label.style.display = told == null || NeedsFirstRoom ? DisplayStyle.None : document.rootVisualElement.Q("floorSummary").style.display;
+            if (told == presentedTold) return;
+            presentedTold = told;
+            label.text = told == null ? string.Empty : ToldText(told);
+        }
+
+        private string ToldText(FineDetachedForeground.ToldDungeon told)
+        {
+            string text = told.Returned == 0 ? Text("ui.native.told.nobody") :
+                Text("ui.native.told.title") + " " + (told.StrongestKind == null ? Text("ui.native.told.no_monster") :
+                    Format("ui.native.told.strongest", ContentName(told.StrongestKind), told.StrongestLevel, told.StrongestCertainty)) + " " +
+                Format("ui.native.told.things", told.Traps, told.Loot);
+            if (told.MissingLevel > 0) text += "\n" + Format("ui.native.told.missing", told.MissingLevel);
+            return text + "\n" + (told.ExpectedLowest == told.ExpectedHighest ? Format("ui.native.told.expected_one", told.ExpectedLowest) :
+                Format("ui.native.told.expected", told.ExpectedLowest, told.ExpectedHighest));
+        }
+
+        // A party came in or left while the panel of a monster is open.
+        private bool presentedStillMet;
+        private void UpdateMonsterBlocker()
+        {
+            string id = MonsterSelection().Id;
+            bool met = id != null && root.NativePicture?.StillMet?.Contains(id) == true;
+            if (met == presentedStillMet) return;
+            presentedStillMet = met;
+            if (id != null) PresentMonsterology(document.rootVisualElement, IsEditing && contentCategory != null && ContextRoomId != null);
         }
 
         private void ReviewNativeAdvancement(MonsterDraftIntent intent)
         {
-            if (!CanBuildNative || !(root.Native.AffordUpgrade(root.Save, intent.AssignmentId) is FineRoomEditor.Affordability mana)) return;
-            feedback = NativeAdvancementBlocker;
+            if (!CanBuildNative || !(root.Native.AffordUpgrade(root.Save, intent.AssignmentId, intent.TargetLevel - intent.ExpectedLevel) is FineRoomEditor.Affordability mana)) return;
+            feedback = NativeAdvancementBlocker(intent.AssignmentId);
             if (feedback != null) { Present(); return; }
             ShowModal("ui.dungeon.monster.purchase_review", () =>
             {
-                if (!CanActNative || NativeAdvancementBlocker != null) { feedback = NativeAdvancementBlocker; Present(); return; }
+                if (!CanActNative || NativeAdvancementBlocker(intent.AssignmentId) != null) { feedback = NativeAdvancementBlocker(intent.AssignmentId); Present(); return; }
                 byte[] journal = root.Native.Action(new FineRoomRosterIntent { FloorInstanceId = intent.FloorId, Advances = new[] {
                     new FineMonsterAdvance { AssignmentId = intent.AssignmentId, OptionId = intent.ExpectedOptionId, Level = intent.ExpectedLevel,
                         TargetLevel = intent.TargetLevel } } });
@@ -173,7 +308,7 @@ namespace DungeonBuilder.M0
             }, "ui.dungeon.monster.confirm_advancement");
             document.rootVisualElement.Q<Label>("modalText").text += "\n" +
                 Format("ui.dungeon.monster.next_level", intent.TargetLevel, mana.Price) + "\n" +
-                Format("ui.dungeon.monster.purchase_wallet", mana.Total - mana.Price, mana.Held + mana.Added);
+                WalletText(mana);
         }
     }
 }

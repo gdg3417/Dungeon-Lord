@@ -370,7 +370,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         /// <summary>Turns a closed save into one that another version of the game wrote: another name of the rules, which every
         /// part of the save names, and all fingerprints right.</summary>
-        internal static void WriteAsAnotherVersion(string path)
+        internal static void WriteAsAnotherVersion(string path, int records = FineRecordKind.Version)
         {
             const string executable = "fine.foreground.starter.v1234";
             string text = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
@@ -396,7 +396,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 if (frame.Payload.Skip(prefix).Take(present.Length - 1).SequenceEqual(present.Skip(1)))
                     payload = Rename(frame.Payload, prefix, present.Length - 1, executable);
             Assert.That(payload, Is.Not.Null, "The name of the rules comes first.");
-            Put(manifest, Convert.ToBase64String(FineCodecFrame.Write(frame.Kind, frame.KindVersion, frame.References, payload)));
+            Put(manifest, Convert.ToBase64String(FineCodecFrame.Write(frame.Kind, (ushort)records, frame.References, payload)));
             string newRoot = Sha(OldRoot());
 
             byte[] Renamed(byte[] source, params (string Old, string New)[] digests)

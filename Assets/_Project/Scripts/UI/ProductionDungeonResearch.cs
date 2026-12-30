@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEngine.UIElements;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 
@@ -90,6 +91,7 @@ namespace DungeonBuilder.M0
             if (selected?.RequiredFamily.Length > 0)
                 prerequisite = Format(selected.FamilyOpen ? "ui.research.family_met" : "ui.research.family_missing",
                     Text(selected.RequiredFamily + ".name")) + "\n" + prerequisite;
+            if (selected?.Goal is (string goal, int needed)) prerequisite += "\n" + Format(goal + ".progress", selected.GoalCount(root.Save), needed);
             ui.Q<Label>("researchPrerequisite").text = prerequisite;
             bool started = state.State == PlayerResearchState.InProgress || state.State == PlayerResearchState.ReadyToClaim ||
                 authority?.State == PlayerResearchAuthorityState.ClaimBlocked;
@@ -113,8 +115,12 @@ namespace DungeonBuilder.M0
             {
                 if (selected?.CorridorTrapCapacityTier > 0)
                     status += "\n" + Format("ui.research.capacity_claimed", catalog.MaximumCorridorTrapSlots(root.Save.completedResearch));
+                else if (selected?.MonsterLevelLimit > 0)
+                    status += "\n" + Format("ui.research.level_claimed", catalog.MonsterLevelLimit(root.Save.completedResearch));
                 else if (selected?.UnlocksOptionId.Length > 0)
-                    status += "\n" + Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId));
+                    status += "\n" + (MonsterProgression?.IsClass(selected.UnlocksOptionId) == true
+                        ? Format("ui.research.class_unlocked", ContentName(selected.UnlocksOptionId), ContentName(MonsterProgression.KindOf(selected.UnlocksOptionId)))
+                        : Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId)));
                 else
                 {
                     var unlock = root.ResolveMvpPlayerLoopSummary();
@@ -164,6 +170,9 @@ namespace DungeonBuilder.M0
                 button.AddToClassList("research-action");
                 button.SetEnabled(project.Id != selectedResearchProjectId);
                 list.Add(button);
+                // What the monsters still have to do stands in the list, too.
+                if (project.Goal is (string goal, int needed) && state.State == PlayerResearchState.Blocked && project.GoalCount(root.Save) < needed)
+                    list.Add(new Label { name = "achievementCount", userData = goal, text = Format(goal + ".progress", project.GoalCount(root.Save), needed) });
             }
             return list.childCount != 0;
         }

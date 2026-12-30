@@ -57,7 +57,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             Passive = passive.Value; Economy = economy;
             Monsters = MonsterRecoveryRules.CaptureBound(config, Identity.GetInput(3), progressionRules, retainedRevival);
-            if (actualRules != null && actualRules.EnabledMonsterIds.Any(option =>
+            if (actualRules != null && actualRules.EnabledMonsterIds.Where(progressionRules.IsKind).Any(option =>
                 !progressionRules.TryGetStats(option, Monsters.InitialLevel, out var stats) || stats.MaxHealth != Monsters.MaximumHealth(option)))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             OneFloor = LivingDungeonForegroundConfig.Parse(Identity.GetInput(6));
@@ -83,7 +83,17 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 starterResearchSelection, config.MvpFirstSessionObjective?.AnalysisResearchProjectId,
                 Bootstrap.researchPendingScaffold?.slotId);
             if (researchProjects != null)
-                ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized);
+                ResearchProjects = new ResearchProjectCatalog(researchProjects, ResearchTiming, limits.Serialized, progressionRules);
+            // A project unlocks an item or a class of the monsters, and every class needs one.
+            if (ResearchProjects != null && progressionRules != null && (ResearchProjects.Projects.Any(project =>
+                    project.UnlocksOptionId.Length != 0 && !progressionRules.IsClass(project.UnlocksOptionId) &&
+                    !MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(project.UnlocksOptionId)) ||
+                actualRules.EnabledMonsterIds.Where(progressionRules.IsClass).Any(profile => ResearchProjects.Missing(profile, null) == null) ||
+                ResearchProjects.FinalMonsterLevel > progressionRules.MaximumLevel ||
+                // Who has researched an advanced class has the class before it, too.
+                ResearchProjects.Projects.Any(project => progressionRules.IsClass(project.UnlocksOptionId) &&
+                    progressionRules.Through(project.UnlocksOptionId) is string lower && ResearchProjects.Missing(lower, null).Id != project.PrerequisiteProjectId)))
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             if (TrapRestoration != null && ResearchProjects == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             // Derived process-local mutation guards, never digest inputs or save
             // authority. Identity continues to bind the exact validated bytes.

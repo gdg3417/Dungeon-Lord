@@ -101,8 +101,61 @@ namespace DungeonBuilder.M0.EditorTools.DungeonSpatial.Tests
                 Is.EqualTo(table.Classes.SelectMany(r=>r.Looks.Select(l=>(r.ClassId,l.Picture,l.Size,l.FootX,l.Padding)))));
             Assert.That(catalog.Classes.All(c=>c.Looks.Length==2&&c.Looks.All(l=>l.Size==1)),Is.True);
             Assert.That(catalog.Contents.All(c=>c.Size>0&&c.Size<=1),Is.True,"Never larger than its space.");
-            Assert.That(catalog.Contents.Select(c=>c.OptionId),Is.EquivalentTo(Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.OrderedOptionIds.Where(o=>!o.Contains(".room."))));
+            var progression=MonsterProgressionRules.Load();
+            Assert.That(catalog.Contents.Select(c=>c.OptionId),Is.EquivalentTo(Gameplay.MvpDungeonPlacements.MvpDungeonPlacementIds.OrderedOptionIds.Where(o=>!o.Contains(".room."))
+                .Concat(progression.Combat.EnabledMonsterIds.Where(progression.IsClass))),"Everything that can be bought, and every class.");
             Assert.That(catalog.Contents.Where(c=>c.CategoryId==CanonicalSpatialSaveContracts.TrapCategoryId).All(c=>c.Triggered!=null),Is.True);
+        }
+        // The size rule trusts the empty border that pictures.json names. Here the pixels themselves are measured, on every side.
+        // Nothing that can be seen may reach into the border, or the picture would leave its space. A figure also has to reach
+        // the border somewhere, or it would be drawn smaller than the data says. Traps and loot may be a little smaller.
+        // Two pictures of one trap share their frame, so they are measured together. One pixel is less than a third of a
+        // hundredth of a figure.
+        private const byte Visible=12; // Of 255. Softer edges cannot be seen.
+        [Test]
+        public void TheEmptyBorderOfEveryPictureIsWhatTheDataSays()
+        {
+            var catalog=AssetDatabase.LoadAssetAtPath<DungeonVisualCatalog>(Path);
+            var pictures=catalog.Contents.Select(c=>(Name:c.OptionId,Figure:c.CategoryId==CanonicalSpatialSaveContracts.MonsterCategoryId,c.Padding,Sprites:c.Triggered==null?new[]{c.Sprite}:new[]{c.Sprite,c.Triggered}))
+                .Concat(catalog.Classes.SelectMany(c=>c.Looks).Select(l=>(Name:l.Sprite.name,Figure:true,l.Padding,Sprites:new[]{l.Sprite}))).ToArray();
+            Assert.That(pictures,Has.Length.GreaterThan(9));
+            var wrong=pictures.Select(p=>(p.Name,p.Figure,p.Padding,Found:Border(p.Sprites)))
+                .Where(p=>p.Found.Min()<p.Padding-1||p.Figure&&p.Found.Min()>p.Padding+1)
+                .Select(p=>p.Name+": the data says "+p.Padding+", the pixels say left, right, bottom, top "+string.Join(", ",p.Found)).ToArray();
+            Assert.That(wrong,Is.Empty,string.Join("\n",wrong));
+        }
+        // Left, right, bottom, top: the empty pixels before the first one that can be seen.
+        internal static int[] Border(params Sprite[] sprites)
+        {
+            int width=sprites[0].texture.width,height=sprites[0].texture.height;
+            int left=width,right=width,bottom=height,top=height;
+            foreach(var sprite in sprites)
+            {
+                Assert.That((sprite.texture.width,sprite.texture.height),Is.EqualTo((width,height)),sprite.name+" has the frame of its partner.");
+                Assert.That(sprite.rect,Is.EqualTo(new Rect(0,0,width,height)),sprite.name+" is drawn whole.");
+                var pixels=sprite.texture.GetPixels32();
+                for(int y=0;y<height;y++) for(int x=0;x<width;x++)
+                {
+                    if(pixels[y*width+x].a<=Visible) continue;
+                    left=Mathf.Min(left,x); right=Mathf.Min(right,width-1-x); bottom=Mathf.Min(bottom,y); top=Mathf.Min(top,height-1-y);
+                }
+            }
+            return new[]{left,right,bottom,top};
+        }
+        [Test]
+        public void ThePictureMeasurementSeesOnePixelOnEverySide()
+        {
+            var texture=new Texture2D(20,30,TextureFormat.RGBA32,false);
+            try
+            {
+                var pixels=new Color32[600];
+                pixels[7*20+4]=new Color32(9,9,9,Visible+1); pixels[0]=new Color32(9,9,9,Visible); pixels[25*20+13]=new Color32(9,9,9,255);
+                texture.SetPixels32(pixels); texture.Apply();
+                var sprite=Sprite.Create(texture,new Rect(0,0,20,30),Vector2.zero);
+                CollectionAssert.AreEqual(new[]{4,6,7,4},Border(sprite));
+                UnityEngine.Object.DestroyImmediate(sprite);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(texture); }
         }
     }
 }

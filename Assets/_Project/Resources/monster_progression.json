@@ -1,1 +1,29 @@
-{"FormatVersion":1,"MaximumLevel":5,"ProgressionMana":[2,3,4,5],"AcquisitionRefundNumerator":1,"AcquisitionRefundDenominator":1,"RetirementRefundNumerator":4,"RetirementRefundDenominator":5}
+{"FormatVersion":6,"MaximumLevel":20,"ProgressionMana":[2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20],"AcquisitionRefundNumerator":1,"AcquisitionRefundDenominator":1,"RetirementRefundNumerator":4,"RetirementRefundDenominator":5,"ReturnFeeNumerator":1,"ReturnFeeDenominator":4,
+  "Classes":[
+    {"Id":"combat.profile.monster.goblin_archer","Kind":"placement.option.monster.goblin","Through":"","Mana":12,"TargetClassOrder":["adventurer.class.mage","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.goblin_spearman","Kind":"placement.option.monster.goblin","Through":"","Mana":12,"TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.goblin_rogue","Kind":"placement.option.monster.goblin","Through":"","Mana":12,"TargetClassOrder":["adventurer.class.mage","adventurer.class.cleric","adventurer.class.ranger","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.goblin_shaman","Kind":"placement.option.monster.goblin","Through":"","Mana":18,"TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.skeleton_warrior","Kind":"placement.option.monster.skeleton","Through":"","Mana":15,"TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.skeleton_archer","Kind":"placement.option.monster.skeleton","Through":"","Mana":12,"TargetClassOrder":["adventurer.class.mage","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.zombie_ravager","Kind":"combat.profile.monster.zombie","Through":"","Mana":18,"TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.zombie_bulwark","Kind":"combat.profile.monster.zombie","Through":"","Mana":20,"TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]},
+    {"Id":"combat.profile.monster.crossbowman","Kind":"placement.option.monster.goblin","Through":"combat.profile.monster.goblin_archer","Mana":24,"TargetClassOrder":["adventurer.class.mage","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.rogue","adventurer.class.warrior"]},
+    {"Id":"combat.profile.monster.boneguard","Kind":"placement.option.monster.skeleton","Through":"combat.profile.monster.skeleton_warrior","Mana":25,"TargetClassOrder":["adventurer.class.warrior","adventurer.class.rogue","adventurer.class.ranger","adventurer.class.cleric","adventurer.class.mage"]}
+  ],
+  "SharedFocusKinds":["placement.option.monster.goblin"],
+  "Achievements":[
+    {"Id":"achievement.goblin_archer.damaging_hits","Profile":"combat.profile.monster.goblin_archer","Counts":"damaging_hits","Opens":"combat.profile.monster.crossbowman","Needed":30},
+    {"Id":"achievement.skeleton_warrior.damage_survived","Profile":"combat.profile.monster.skeleton_warrior","Counts":"damage_survived","Opens":"combat.profile.monster.boneguard","Needed":80}
+  ],
+  "Abilities":[
+    {"Id":"ability.shaman_support","Profile":"combat.profile.monster.goblin_shaman","Use":"friend","LastingRounds":3,"WaitingRounds":0,"PowerPercent":25,"ProtectionPercent":0,"HealthPercent":0,"ManaPercent":25},
+    {"Id":"ability.precision_shot","Profile":"combat.profile.monster.crossbowman","Use":"attack","LastingRounds":0,"WaitingRounds":-1,"PowerPercent":75,"ProtectionPercent":0,"HealthPercent":0,"ManaPercent":0},
+    {"Id":"ability.shield_brace","Profile":"combat.profile.monster.boneguard","Use":"shield","LastingRounds":3,"WaitingRounds":-1,"PowerPercent":0,"ProtectionPercent":40,"HealthPercent":50,"ManaPercent":15}
+  ],
+  "Visitors":{"RuleSourceId":"run.visitors.recruitment.v1","MaximumLevel":20,"RarityPercent":90,"TopLevelLocalPercent":15,"DiscoveryLevel":3,"ChallengeTolerance":3,"RiskTolerance":5,
+    "ChallengeWeight":60,"RewardWeight":40,"ShallowWeight":20,"TargetWeight":50,"DeepestWeight":30,
+    "ReachReports":10,"MaximumReports":1000,"MaximumThings":154,"CertaintyPerMille":[750,875,1000],"ChangedPercent":50,
+    "AdvancedClassLevels":2,"TrapLevels":1,"MaximumTrapLevels":3,"MaximumReward":20,"MissingLevels":3,"MissingCertaintyPercent":55,
+    "LevelsPerBand":5,"SpreadPerBand":[2,3,4,4],
+    "EliteUnknownPerMille":10,"EliteFamousPerMille":100,"EliteHealthPercent":25,"ElitePowerPercent":25,"ExpectedPercent":60}}

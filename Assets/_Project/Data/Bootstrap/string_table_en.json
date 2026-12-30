@@ -53,7 +53,7 @@
     {"key":"combat.monsterology.invalid_state","text":"This monster action is unavailable for the current selection."},
     {"key":"combat.monsterology.level_cap","text":"This monster is at the current level cap."},
     {"key":"combat.monsterology.revival_rounding","text":"This upgrade is available after the monster recovers enough to revive."},
-    {"key":"combat.monsterology.captured_obligation","text":"An ongoing expedition can still damage this monster. Try again after its outcome is saved."},
+    {"key":"combat.monsterology.captured_obligation","text":"A party is on this floor or on its way to it. Try again when it has left the floor or turned back."},
     {"key":"ui.dungeon.monster.stats","text":"Max HP {0} · Power {1:0.0} · Physical defense {2:0.0} · Magic defense {3:0.0}\nInitiative {4:0.0} · Range {5}"},
     {"key":"ui.dungeon.monster.lower_level","text":"Lower Level"},
     {"key":"ui.dungeon.monster.raise_level","text":"Raise Level"},
@@ -62,6 +62,9 @@
     {"key":"ui.dungeon.monster.next_level","text":"Advance to Level {0} for {1:0.##} mana"},
     {"key":"ui.dungeon.monster.wallet_quote","text":"Draft refund {0:0.##} · Wallet after edits {1:0.##} · Protected reserve {2:0.##}"},
     {"key":"ui.dungeon.monster.advance","text":"Advance"},
+    {"key":"ui.dungeon.monster.advance_levels","text":"+{0} levels · {1} mana"},
+    {"key":"ui.dungeon.monster.raise_levels","text":"+{0}"},
+    {"key":"ui.dungeon.monster.level_limit","text":"Level {0} is the highest for now. Higher levels need the research {1}, {2} mana."},
     {"key":"ui.dungeon.monster.replace","text":"Replace"},
     {"key":"ui.dungeon.monster.replace_hint","text":"Choose a new monster. Confirming replacement drafts permanent retirement of the current defender and recruitment of a new individual."},
     {"key":"ui.dungeon.monster.replacement_refund","text":"Retiring the current defender returns up to {0:0.##} mana from verified payments."},
@@ -74,8 +77,60 @@
     {"key":"ui.dungeon.monster.purchase_review","text":"Purchase this monster advancement?"},
     {"key":"ui.dungeon.monster.confirm_advancement","text":"Purchase advancement"},
     {"key":"ui.dungeon.monster.purchase_wallet","text":"Wallet after purchase {0:0.##} · Protected reserve {1:0.##}"},
-    {"key":"ui.dungeon.monster.finish_edit","text":"Save or discard your construction draft before purchasing an advancement."},
+    {"key":"ui.dungeon.monster.finish_edit","text":"Save or discard your construction draft before you buy a level or a class."},
     {"key":"ui.dungeon.monster.quote_changed","text":"The cost or protected reserve changed. Review the advancement again."},
+    {"key":"combat.profile.monster.goblin_archer.display_name","text":"Goblin Archer"},
+    {"key":"combat.profile.monster.goblin_archer.role","text":"Shoots from afar, past its friends, but does not survive much. Aims at Mages and Rangers first."},
+    {"key":"ui.research.goblin_archer.description","text":"A Goblin can become a Goblin Archer. Shoots from afar, past its friends, but does not survive much. Aims at Mages and Rangers first."},
+    {"key":"combat.profile.monster.goblin_spearman.display_name","text":"Goblin Spearman"},
+    {"key":"combat.profile.monster.goblin_spearman.role","text":"Hits harder than a plain Goblin, with the same health."},
+    {"key":"ui.research.goblin_spearman.description","text":"A Goblin can become a Goblin Spearman. Hits harder than a plain Goblin, with the same health."},
+    {"key":"combat.profile.monster.goblin_rogue.display_name","text":"Goblin Rogue"},
+    {"key":"combat.profile.monster.goblin_rogue.role","text":"Acts before almost everybody and goes for Mages and Clerics first. Does not survive much."},
+    {"key":"ui.research.goblin_rogue.description","text":"A Goblin can become a Goblin Rogue. Acts before almost everybody and goes for Mages and Clerics first. Does not survive much."},
+    {"key":"combat.profile.monster.goblin_shaman.display_name","text":"Goblin Shaman"},
+    {"key":"combat.profile.monster.goblin_shaman.role","text":"Casts from afar. First it makes the hits of each friend 25 percent harder for a few rounds, then it attacks. When its help wears off, it helps again."},
+    {"key":"ui.research.goblin_shaman.description","text":"A Goblin can become a Goblin Shaman. Casts from afar. First it makes the hits of each friend 25 percent harder for a few rounds, then it attacks. When its help wears off, it helps again."},
+    {"key":"combat.profile.monster.skeleton_warrior.display_name","text":"Skeleton Warrior"},
+    {"key":"combat.profile.monster.skeleton_warrior.role","text":"More health and better armor than a plain Skeleton, but weaker hits."},
+    {"key":"ui.research.skeleton_warrior.description","text":"A Skeleton can become a Skeleton Warrior. More health and better armor than a plain Skeleton, but weaker hits."},
+    {"key":"combat.profile.monster.skeleton_archer.display_name","text":"Skeleton Archer"},
+    {"key":"combat.profile.monster.skeleton_archer.role","text":"Shoots from afar, past its friends. Aims at Mages and Rangers first."},
+    {"key":"ui.research.skeleton_archer.description","text":"A Skeleton can become a Skeleton Archer. Shoots from afar, past its friends. Aims at Mages and Rangers first."},
+    {"key":"combat.profile.monster.zombie_ravager.display_name","text":"Zombie Ravager"},
+    {"key":"combat.profile.monster.zombie_ravager.role","text":"Hits much harder than a plain Zombie, with less health."},
+    {"key":"ui.research.zombie_ravager.description","text":"A Zombie can become a Zombie Ravager. Hits much harder than a plain Zombie, with less health."},
+    {"key":"combat.profile.monster.zombie_bulwark.display_name","text":"Zombie Bulwark"},
+    {"key":"combat.profile.monster.zombie_bulwark.role","text":"A wall: more health and better armor than a plain Zombie, but weaker hits."},
+    {"key":"ui.research.zombie_bulwark.description","text":"A Zombie can become a Zombie Bulwark. A wall: more health and better armor than a plain Zombie, but weaker hits."},
+    {"key":"ui.research.class_unlocked","text":"Every {1} can now become a {0}. Tap a {1} on the map and choose the class in its panel."},
+    {"key":"ability.shaman_support.name","text":"Shaman Support"},
+    {"key":"ability.precision_shot.name","text":"Precision Shot"},
+    {"key":"ability.shield_brace.name","text":"Shield Brace"},
+    {"key":"combat.profile.monster.crossbowman.display_name","text":"Goblin Crossbowman"},
+    {"key":"combat.profile.monster.crossbowman.role","text":"Shoots from afar, past its friends, and hits harder than an Archer. Once in a fight it makes a Precision Shot with 75 percent more power. Aims at Mages and Rangers first."},
+    {"key":"ui.research.crossbowman.description","text":"A Goblin can become a Goblin Crossbowman. Shoots from afar, past its friends, and hits harder than an Archer. Once in a fight it makes a Precision Shot with 75 percent more power. Aims at Mages and Rangers first."},
+    {"key":"combat.profile.monster.boneguard.display_name","text":"Boneguard"},
+    {"key":"combat.profile.monster.boneguard.role","text":"A better wall than a Skeleton Warrior. Once in a fight, when half its health or less is left, it raises its shield instead of attacking. Hits on it are then 40 percent weaker for a few rounds."},
+    {"key":"ui.research.boneguard.description","text":"A Skeleton can become a Boneguard. A better wall than a Skeleton Warrior. Once in a fight, when half its health or less is left, it raises its shield instead of attacking. Hits on it are then 40 percent weaker for a few rounds."},
+    {"key":"achievement.goblin_archer.damaging_hits.progress","text":"Hits by your Goblin Archers that do damage: {0} of {1}."},
+    {"key":"achievement.skeleton_warrior.damage_survived.progress","text":"Damage that your Skeleton Warriors survived: {0} of {1}."},
+    {"key":"ui.dungeon.monster.visit_none","text":"No fight recorded yet"},
+    {"key":"ui.dungeon.monster.visit","text":"Latest visit: {0}. {1} attacks, {2} damage dealt, {3} received, {4} prevented."},
+    {"key":"ui.dungeon.monster.visit_fell","text":"Latest visit: {0}. No attack: it was defeated first. {1} damage received, {2} prevented."},
+    {"key":"ui.dungeon.monster.visit_no_reach","text":"Latest visit: {0}. No attack: nobody was in its reach. {1} damage received, {2} prevented."},
+    {"key":"ui.dungeon.monster.visit_ability","text":"Ability used: {0}."},
+    {"key":"ui.dungeon.monster.visit_ability_damage","text":"Ability used: {0}. Extra damage from it: {1}."},
+    {"key":"ui.dungeon.monster.no_class","text":"No class yet. This monster can become:"},
+    {"key":"ui.dungeon.monster.has_class","text":"Class: {0}. This monster can change to:"},
+    {"key":"ui.dungeon.monster.take_class","text":"{0} · {1} mana"},
+    {"key":"ui.dungeon.monster.return_class","text":"Back to {0} · {1} mana"},
+    {"key":"ui.dungeon.monster.class_parts","text":"The price has two parts: {0} for {1} mana and {2} for {3} mana. Both classes then belong to this monster."},
+    {"key":"ui.dungeon.monster.class_review","text":"Change the class of this monster?"},
+    {"key":"ui.dungeon.monster.class_change","text":"{0} becomes {1} for {2} mana."},
+    {"key":"ui.dungeon.monster.class_keeps","text":"It keeps its place, its level and its share of health. Classes that you paid for before stay its own."},
+    {"key":"ui.dungeon.monster.confirm_class","text":"Change class"},
+    {"key":"ui.dungeon.monster.class_changed","text":"The monster has its new class."},
     {"key":"ui.dungeon.monster.retire_drafted","text":"Permanent retirement added to the draft. Use Save Changes to apply it."},
     {"key":"ui.research.blueprint_heading","text":"Blueprint Research"},
     {"key":"ui.research.blueprint_unavailable","text":"No Blueprint Research projects are available."},
@@ -89,12 +144,42 @@
     {"key":"ui.research.corridor_trap_capacity_ii.description","text":"Place up to three traps on a corridor with at least five connected tiles."},
     {"key":"ui.research.zombie.name","text":"Zombie"},
     {"key":"ui.research.zombie.description","text":"Unlock the Zombie for your rooms. It has a lot of health, and it takes less damage when it is badly hurt."},
+    {"key":"ui.research.monster_level_i.name","text":"Monster Levels I"},
+    {"key":"ui.research.monster_level_i.description","text":"Monsters can reach Level 10, and you can hire them at every level up to it. You can also raise a monster by 5 levels at once."},
+    {"key":"ui.research.monster_level_ii.name","text":"Monster Levels II"},
+    {"key":"ui.research.monster_level_ii.description","text":"Monsters can reach Level 15, and you can hire them at every level up to it."},
+    {"key":"ui.research.monster_level_iii.name","text":"Monster Levels III"},
+    {"key":"ui.research.monster_level_iii.description","text":"Monsters can reach Level 20, and you can hire them at every level up to it. You can also raise a monster by 10 levels at once."},
+    {"key":"ui.research.improved_recovery.name","text":"Improved Recovery"},
+    {"key":"ui.research.improved_recovery.description","text":"Monsters that survive a visit heal to full health again, not only partly. This uses only mana that is not held back."},
+    {"key":"ui.research.recovery_efficiency_i.name","text":"Recovery Efficiency I"},
+    {"key":"ui.research.recovery_efficiency_i.description","text":"Healing monsters costs 5 percent less mana."},
+    {"key":"ui.research.recovery_efficiency_ii.name","text":"Recovery Efficiency II"},
+    {"key":"ui.research.recovery_efficiency_ii.description","text":"Healing monsters costs 10 percent less mana in all."},
+    {"key":"ui.research.recovery_efficiency_iii.name","text":"Recovery Efficiency III"},
+    {"key":"ui.research.recovery_efficiency_iii.description","text":"Healing monsters costs 15 percent less mana in all."},
+    {"key":"ui.research.trap_repair_efficiency_i.name","text":"Trap Repair Efficiency I"},
+    {"key":"ui.research.trap_repair_efficiency_i.description","text":"Repairing traps costs 5 percent less mana."},
+    {"key":"ui.research.trap_repair_efficiency_ii.name","text":"Trap Repair Efficiency II"},
+    {"key":"ui.research.trap_repair_efficiency_ii.description","text":"Repairing traps costs 10 percent less mana in all."},
+    {"key":"ui.research.trap_repair_efficiency_iii.name","text":"Trap Repair Efficiency III"},
+    {"key":"ui.research.trap_repair_efficiency_iii.description","text":"Repairing traps costs 15 percent less mana in all."},
     {"key":"monster.family.goblinoid.name","text":"Goblinoids"},
     {"key":"monster.family.undead.name","text":"Undead"},
     {"key":"ui.research.family_met","text":"Needs the monster family {0}. You have it."},
     {"key":"ui.research.family_missing","text":"Needs the monster family {0}. You do not have it yet."},
     {"key":"ui.native.preview.refill_mana","text":"Refill mana (test)"},
     {"key":"ui.native.preview.mana_refilled","text":"Your mana store is full again. This button exists only in previews."},
+    {"key":"ui.native.preview.reports","text":"Known dungeon (test)"},
+    {"key":"ui.native.preview.reports_changed","text":"What adventurers say has changed. It counts for the next party. This button exists only in previews."},
+    {"key":"ui.native.told.nobody","text":"What adventurers say: nobody has come back to tell of your dungeon yet."},
+    {"key":"ui.native.told.title","text":"What adventurers say:"},
+    {"key":"ui.native.told.strongest","text":"strongest monster {0}, level {1} ({2}% certain)."},
+    {"key":"ui.native.told.no_monster","text":"no monster seen."},
+    {"key":"ui.native.told.things","text":"Traps: {0}. Loot value: {1}."},
+    {"key":"ui.native.told.missing","text":"A party with a member of level {0} never came back."},
+    {"key":"ui.native.told.expected","text":"Expected visitors: mostly levels {0} to {1}."},
+    {"key":"ui.native.told.expected_one","text":"Expected visitors: mostly level {0}."},
     {"key":"ui.native.preview.figure_size","text":"Picture size {0}% (test)"},
     {"key":"ui.research.no_prerequisite","text":"No other research is needed."},
     {"key":"ui.player_research.blocked.first_room","text":"Build your first room before you start research."},
@@ -102,9 +187,11 @@
     {"key":"ui.dungeon.fine.locked_item","text":"{0} · locked"},
     {"key":"ui.dungeon.fine.needs_research","text":"Needs research: {0} ({1} mana)."},
     {"key":"fine.placement.research_needed","text":"This monster must be researched first."},
+    {"key":"fine.placement.level_research_needed","text":"Monsters cannot reach this level yet. It needs research first."},
     {"key":"ui.research.project_prerequisite","text":"Requires claiming {0}."},
     {"key":"ui.research.project_prerequisite_met","text":"Prerequisite claimed. {0}."},
     {"key":"ui.research.capacity_claimed","text":"You can place up to {0} traps per corridor where space allows."},
+    {"key":"ui.research.level_claimed","text":"Your monsters can now reach Level {0}."},
     {"key":"ui.research.prerequisite_met","text":"Prerequisite met. An adventurer run has finished."},
     {"key":"ui.research.start_cost","text":"Start cost {0:G} mana"},
     {"key":"ui.research.paid_cost","text":"Start payment {0:G} mana"},
@@ -3128,7 +3215,7 @@
     },
     {
       "key": "ui.player_research.available",
-      "text": "Adventurer Activity Analysis is available."
+      "text": "Available."
     },
     {
       "key": "ui.player_research.in_progress_format",
@@ -3136,15 +3223,15 @@
     },
     {
       "key": "ui.player_research.ready_to_claim",
-      "text": "Adventurer Activity Analysis is ready to claim."
+      "text": "Ready to claim."
     },
     {
       "key": "ui.player_research.completed",
-      "text": "Adventurer Activity Analysis complete."
+      "text": "Complete."
     },
     {
       "key": "ui.player_research.blocked.prerequisite",
-      "text": "Complete a valid adventurer run to make Activity Analysis available."
+      "text": "Complete a valid adventurer run to make this research available."
     },
     {
       "key": "ui.player_research.blocked.slot_occupied",
@@ -3152,31 +3239,31 @@
     },
     {
       "key": "ui.player_research.blocked.unavailable",
-      "text": "Activity Analysis is currently unavailable."
+      "text": "This research is currently unavailable."
     },
     {
       "key": "ui.player_research.blocked.not_ready",
-      "text": "Activity Analysis is not ready to claim."
+      "text": "This research is not ready to claim."
     },
     {
       "key": "ui.player_research.already_active",
-      "text": "Activity Analysis is already in progress."
+      "text": "This research is already in progress."
     },
     {
       "key": "ui.player_research.start_succeeded",
-      "text": "Adventurer Activity Analysis started."
+      "text": "Research started."
     },
     {
       "key": "ui.player_research.claim_succeeded",
-      "text": "Adventurer Activity Analysis completed."
+      "text": "Research completed."
     },
     {
       "key": "ui.player_research.action.start",
-      "text": "Start Activity Analysis"
+      "text": "Start Research"
     },
     {
       "key": "ui.player_research.action.claim",
-      "text": "Claim Activity Analysis"
+      "text": "Claim Research"
     },
     {
       "key": "ui.mvp_primary_next_action.research.start",
@@ -3192,11 +3279,11 @@
     },
     {
       "key": "ui.player_research.blocked.invalid_state",
-      "text": "Research state needs attention before Activity Analysis can continue."
+      "text": "This research needs attention before it can continue."
     },
     {
       "key": "ui.player_research.blocked.claim_authority",
-      "text": "Activity Analysis is complete, but local claim authority is unavailable."
+      "text": "This research is complete, but local claim authority is unavailable."
     },
     {
       "key": "ui.mvp_primary_next_action.research.blocked",
