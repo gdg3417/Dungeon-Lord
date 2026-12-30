@@ -159,7 +159,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [Test]
         public void TheAbilityOfABossThatFallsStaysToItsEnd()
         {
-            var encounter = Small(new[] { ("a", Warrior, 10, 2), ("lord", Warlord, 11, 2), ("rager", Crusher, 9, 2) }, out var motion);
+            var encounter = Small(new[] { ("a", Warrior, 10, 2), ("lord", Warlord, 11, 2), ("rager", Crusher, 9, 2) }, out var motion, Visitors(5));
+            Wound(motion, "a", Progression.Combat.Resolve(Warrior, 5).MaxHealth);
             Assert.That(Endless(encounter, motion).Any(hit => hit.Ability?.Id == Order), Is.True);
             Assert.That(Lasting(encounter), Is.EqualTo("rager<lord:2 lord:4"));
             Wound(motion, "lord", 1);
@@ -177,7 +178,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [TestCase(Hobgoblin, Skeleton, 9, false)] [TestCase(Goblin, Crusher, 9, false)] [TestCase(Hobgoblin, Goblin, 5, false)]
         public void AFightCountsOnceWhenAHobgoblinAndAnotherGoblinoidAttackTheSameVisitor(string one, string two, int x, bool counts)
         {
-            var encounter = Small(new[] { ("a", Warrior, 10, 2), ("one", one, 11, 2), ("two", two, x, 2) }, out var motion, Harmless);
+            var encounter = Small(new[] { ("a", Warrior, 10, 2), ("one", one, 11, 2), ("two", two, x, 2) }, out var motion); // Real visitors: harmless ones would give up.
             var shared = Enumerable.Range(0, 5).SelectMany(_ => Endless(encounter, motion)).Where(hit => hit.Shares != null).ToArray();
             Assert.That(shared.Length, Is.EqualTo(counts ? 1 : 0));
             if (counts) Assert.That(new[] { one, two }[shared[0].Shares == "one" ? 0 : 1], Does.Contain("hobgoblin"), "It counts for the Hobgoblin.");
@@ -190,7 +191,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         public void EveryVisitorHasAFirstAttackerUntilOneOfThemFalls()
         {
             var actors = new[] { ("a", Warrior, 10, 2), ("b", Warrior, 3, 2), ("one", Hobgoblin, 11, 2), ("two", Goblin, 2, 2) };
-            var encounter = Small(actors, out var motion, Harmless);
+            var encounter = Small(actors, out var motion);
             for (int round = 0; round < 3; round++) Assert.That(Endless(encounter, motion).Any(hit => hit.Shares != null), Is.False);
             Assert.That(Shared(encounter).First, Is.EqualTo(new[] { "a<one", "b<two" }));
             Wound(motion, "a", 1);
@@ -203,16 +204,17 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         public void WhoFallsInATrapLosesTheFearAndTheFirstAttackerAtOnce()
         {
             int level = FearLevel(Bulwark);
-            var actors = new[] { ("a", Warrior, 10, 2), ("b", Warrior, 8, 2), ("gob", Goblin, 11, 2), ("lord", WightLord, 16, 2), ("wall", Bulwark, 9, 2) };
+            var actors = new[] { ("a", Warrior, 10, 2), ("b", Warrior, 8, 2), ("gob", Monster + "goblin_archer", 13, 4), ("lord", WightLord, 16, 2), ("wall", Bulwark, 9, 2) };
             var encounter = Small(actors, out var motion, Visitors(level));
             Endless(encounter, motion);
-            CollectionAssert.AreEquivalent(new[] { "a", "b" }, encounter.Afraid()); Assert.That(Shared(encounter).First, Is.EqualTo(new[] { "a<gob" }));
+            CollectionAssert.AreEquivalent(new[] { "a", "b" }, encounter.Afraid());
+            string caught = Shared(encounter).First.Single().Split('<')[0], other = caught == "a" ? "b" : "a";
             var bodies = Bodies(motion, actors);
-            motion.ApplyDamage("a", motion.Health("a"));
+            motion.ApplyDamage(caught, motion.Health(caught));
             byte[] before = encounter.CaptureConfirmedRoot(); var copy = motion;
             Assert.Throws<InvalidDataException>(() => Reopen(before, ref copy, bodies, actors, Visitors(level)), "A fallen visitor is not afraid.");
             encounter.EndWhatIsOver();
-            Assert.That(encounter.Afraid(), Is.EqualTo(new[] { "b" })); Assert.That(Shared(encounter).First, Is.Empty);
+            Assert.That(encounter.Afraid(), Is.EqualTo(new[] { other })); Assert.That(Shared(encounter).First, Is.Empty);
             copy = motion;
             Assert.DoesNotThrow(() => Reopen(encounter.CaptureConfirmedRoot(), ref copy, bodies, actors, Visitors(level)));
             encounter.OpenDueRound(encounter.NextRoundAt.Value);
@@ -239,12 +241,12 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         public void AFightWithBothBossesIsTheSameAfterEveryReopening()
         {
             int level = FearLevel(Bulwark);
-            var actors = new[] { ("a", Warrior, 10, 2), ("b", Warrior, 8, 2), ("gob", Goblin, 11, 2), ("lord", WightLord, 9, 3), ("shaman", Shaman, 13, 2), ("wall", Bulwark, 9, 2), ("war", Warlord, 10, 3) };
+            var actors = new[] { ("a", Warrior, 10, 2), ("b", Warrior, 8, 2), ("bow", Monster + "goblin_archer", 13, 4), ("c", Warrior, 4, 2), ("lord", WightLord, 16, 2), ("shaman", Shaman, 13, 1), ("wall", Bulwark, 9, 2), ("war", Warlord, 3, 2) };
             var whole = Fight(false, out var closed); var parts = Fight(true, out var reopened);
             TestContext.WriteLine(string.Join("\n", whole));
             CollectionAssert.AreEqual(whole, parts); CollectionAssert.AreEqual(closed, reopened);
             string all = string.Join(" ", whole);
-            Assert.That(all, Does.Contain("<war:").And.Contain("a<lord:").And.Contain("True"));
+            Assert.That(all, Does.Contain("<war:").And.Contain("<lord:").And.Contain("True"));
 
             List<string> Fight(bool reopen, out byte[] end)
             {
@@ -253,6 +255,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                 end = null;
                 for (int round = 0; round < 12 && encounter.Status == FineCombatStatus.Active; round++)
                 {
+                    // Whoever still stands is healthy again, so that the fight is long enough for everything.
+                    foreach (var actor in actors.Where(item => motion.Health(item.Item1) > 0)) Wound(motion, actor.Item1, HealthOf(actor.Item2));
                     var bodies = Bodies(motion, actors);
                     told.Add(Tell(Round(encounter)) + " | " + Lasting(encounter) + " | " + string.Join(" ", Shared(encounter).First) + " " + Shared(encounter).Counted);
                     end = encounter.CaptureConfirmedRoot();

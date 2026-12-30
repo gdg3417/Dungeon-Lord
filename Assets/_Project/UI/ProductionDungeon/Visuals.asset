@@ -225,6 +225,20 @@ MonoBehaviour:
     Size: 1
     FootX: 0.5
     Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.hobgoblin_warlord
+    Sprite: {fileID: 21300000, guid: bfd5bf569121c524687c8b8ae061b039, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.447
+    Padding: 24
+  - CategoryId: placement.category.monster
+    OptionId: combat.profile.monster.wight_lord
+    Sprite: {fileID: 21300000, guid: 24a6cfe3b8a38bc4ea42cae65369560f, type: 3}
+    Triggered: {fileID: 0}
+    Size: 1
+    FootX: 0.549
+    Padding: 24
   - CategoryId: placement.category.trap
     OptionId: placement.option.trap.spike
     Sprite: {fileID: 21300000, guid: 3b64f86754ceb2044a55741559456dcb, type: 3}

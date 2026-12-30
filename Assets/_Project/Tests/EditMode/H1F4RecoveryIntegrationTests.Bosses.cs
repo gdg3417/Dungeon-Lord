@@ -24,12 +24,12 @@ namespace DungeonBuilder.M0.Tests.EditMode
             basic = FirstRoom(bench);
             var build = new Builder(bench);
             build.Cut("entrance", basic); build.Cut(basic, "exit");
-            build.Move(basic, 8, 8);
+            build.Move(basic, 7, 5);
             build.Move(build.Fixed(FixedSpatialStructureKind.CompletionTerminal), 10, 0);
             build.Move(build.Fixed(FixedSpatialStructureKind.Entrance), 0, 0);
             chamber = build.Place(Chamber, 0, 3);
             build.Connect("entrance", chamber, basic);
-            build.ExitBehind(basic, 9, 5);
+            build.ExitBehind(basic, 8, 10);
             Build(bench, build.Steps);
             Spend(bench, 1000);
             return bench;
@@ -45,6 +45,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var build = new Builder(bench);
             build.Remove(chamber);
+            build.Move(build.Fixed(FixedSpatialStructureKind.Entrance), 8, 1);
             build.Connect("entrance", basic);
             return build.Steps;
         }
@@ -52,7 +53,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
         {
             var build = new Builder(bench);
             build.Cut("entrance", basic);
-            chamber = build.Place(Chamber, 0, 4);
+            build.Move(build.Fixed(FixedSpatialStructureKind.Entrance), 0, 0);
+            chamber = build.Place(Chamber, 0, 3);
             build.Connect("entrance", chamber, basic);
             return build.Steps;
         }
@@ -91,7 +93,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             // Moved inside its room, not into the other one. In storage it is always right, and it comes out only into a Large Chamber.
             Change(bench, Shift(bench, floor, hired, 6, 26));
-            var over = Shift(bench, floor, hired, 9, 9); over.Moves[0].Destination.RoomInstanceId = basic;
+            var over = Store(bench, floor, hired); over.Redeployments = Back(bench, floor, hired, basic, 9, 9).Redeployments;
             Change(bench, Store(bench, floor, outside));
             Assert.That(RefusedHere(over), Is.EqualTo(MonsterProgressionRules.BossRoom));
             Change(bench, Store(bench, floor, hired));
@@ -168,7 +170,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             buy.PurchaseLevels = new[] { 5, 5, 5, 0 };
             Spend(bench, 5000);
             Change(bench, buy);
-            Change(bench, BuyItems(bench, floor, Purchase(chamber, MonsterCategory, SentinelId, 12, 16)));
+            Change(bench, BuyItems(bench, floor, Purchase(chamber, MonsterCategory, Skeleton, 12, 16)));
+            Change(bench, TakeClass(bench, floor, At(bench, floor, 12, 16), Skeleton, 1, null, SentinelId));
             string warlord = At(bench, floor, 12, 12), wight = At(bench, floor, 9, 16);
             Spend(bench, 1000);
             var saved = PlayAVisitReopenedAfterEveryRound(bench, out int rounds);

@@ -552,7 +552,11 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     { writer.Write(friend); writer.Write(id); writer.Write(source); writer.Write(last); }
                     writer.Write(waiting?.Length ?? 0);
                     foreach (var (id, first) in waiting ?? Array.Empty<(string, int)>()) { writer.Write(id); writer.Write(first); }
-                    writer.Write(0); writer.Write(false); // No first attacker, and not counted.
+                    // Who attacked first stays as it is: that has tests of its own.
+                    var (attackers, counted) = Shared(encounter);
+                    writer.Write(attackers.Length);
+                    foreach (string first in attackers) foreach (string name in first.Split('<')) writer.Write(name);
+                    writer.Write(counted);
                 })).ToArray();
             }
         }
