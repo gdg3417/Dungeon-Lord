@@ -136,8 +136,18 @@ Review 6 of PR #293 asked for no code change. The owner put these points later (
 | --- | --- |
 | E2: a test in which the save fails exactly while early research prepares the dungeon | Step 2 |
 | E3: a test that measures the empty border of every picture in its pixels | Step 2, before the new monster pictures come |
-| E4: run the speed check once with the new drawing | With the next preview, when the PC is free |
+| E4: run the speed check once with the new drawing | Done with preview 2a. Again as F4, see below |
 | E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | The next clean-up |
+
+## The open points of Review 7
+
+The [review](native-root-format/PR_294_Review_7_Classes_Levels_Visitors_2026-12-30.md) approved PR #294 at `40b6c7a4`, once F2 was explained. No code change was needed. F2 is explained in the [packet](native-root-format/Review-7-Packet-2026-12-30.md): the hand-made dungeon of a measurement was wrong, not the game. These points stay open:
+
+| Point | Where |
+| --- | --- |
+| F1: `ThingsNow` holds only open floors. A party that returns from a floor that was closed in the meantime erases the reports of that floor. Things that still stand on a closed floor must stay known. With a test | Architecture, when it opens the second floor, together with the saved depth of a party |
+| F3: one test that saves and reopens a complete dungeon in every round of a fight with a Shaman and a Boneguard, compared with a twin that never stops | Step 4 |
+| F4: run the speed check once, because it was last measured before levels, visitors and reports | With the next preview, when the PC is free |
 
 ## Approved texts that differ, and which one counts
 
