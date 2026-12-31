@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import qualification_supervisor as q
 import qualification_windows as win
+from qualification_reconciliation import SUPERVISOR_FILES
 
 SELF = str(Path(__file__).resolve())
 
@@ -412,6 +413,32 @@ class SupervisorTests(unittest.TestCase):
             change(changed)
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 q.validate_plan(changed)
+
+    def test_new_records_leave_out_the_removed_planned_stop_and_are_a_complete_set(self):
+        campaign = q.create(self.root, plan(self.root), 'focused')
+        pinned = {Path(p).name for p in q.read(campaign / 'campaign.json')['supervisor_tools']}
+        self.assertNotIn('qualification_planned_stop.py', pinned)
+        self.assertEqual(SUPERVISOR_FILES, pinned)
+
+    def test_status_still_accepts_an_old_record_that_lists_the_removed_planned_stop(self):
+        campaign = q.create(self.root, plan(self.root), 'focused')
+        self.assertEqual(q.run(campaign)['status'], 'PASSED')
+        old = campaign / 'old-tools/qualification_planned_stop.py'  # The old record names the file of its own checkout.
+        old.parent.mkdir()
+        old.write_text('# as it was')
+        state = q.read(campaign / 'campaign.json')
+        state['supervisor_tools'][str(old)] = q.digest(old)
+        q.atomic(campaign / 'campaign.json', state)
+        self.assertEqual(q.status(campaign)['status'], 'PASSED')
+        old.write_text('# changed')
+        self.assertEqual(q.status(campaign)['status'], 'INCOMPLETE')
+
+    def test_a_plan_with_a_planned_stop_is_refused_and_never_run_as_an_ordinary_stage(self):
+        value = plan(self.root)
+        value['stages'][0]['planned_stop'] = dict(cut='canonical-post-replace', nonce='a' * 32)
+        with self.assertRaisesRegex(ValueError, 'no longer supported'):
+            q.create(self.root, value, 'focused')
+        self.assertFalse((self.root / 'TestResults/qualification-supervisor').exists())
 
     def test_qualification_selection_requires_gates_and_final_preservation(self):
         value = plan(self.root)

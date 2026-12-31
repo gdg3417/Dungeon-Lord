@@ -56,10 +56,15 @@ completion, recorded artifact file sets and hashes on the preflight, assessed
 stage and applicable final preservation stage, the prepared four-root map and
 its exact restoration. The recorded toolchain includes the supervisor
 modules and the planned tool pins and selected executable hashes. The
-supervisor identity is one complete chain of exactly one of these four sets,
-all in one folder, each with a SHA256 digest: the four original modules
-(`qualification_supervisor.py`, `qualification_inputs.py`,
-`qualification_windows.py`, `qualification_planned_stop.py`); those four plus
+supervisor identity is one complete chain of exactly one of these five sets,
+all in one folder, each with a SHA256 digest. Today's set is
+`qualification_supervisor.py`, `qualification_inputs.py`,
+`qualification_windows.py`, `qualification_tiers.py`, `storage_budget.py` and
+`storage_windows.py`. Campaigns from before 2026-12-31 also list
+`qualification_planned_stop.py`, which was removed then, and have one of four
+older sets: the four original modules (`qualification_supervisor.py`,
+`qualification_inputs.py`, `qualification_windows.py`,
+`qualification_planned_stop.py`); those four plus
 `qualification_tiers.py`; those four plus the storage pair
 (`storage_budget.py`, `storage_windows.py`); or those four plus
 `qualification_tiers.py` and the storage pair. A partial chain is rejected.

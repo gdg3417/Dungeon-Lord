@@ -139,7 +139,7 @@ Review 6 of PR #293 asked for no code change. The owner put these points later (
 | E2: a test in which the save fails exactly while early research prepares the dungeon | Step 2 |
 | E3: a test that measures the empty border of every picture in its pixels | Step 2, before the new monster pictures come |
 | E4: run the speed check once with the new drawing | Done with preview 2a. Again as F4, see below |
-| E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | The next clean-up |
+| E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | Done on 2026-12-31, see [below](#the-open-points-of-review-8) |
 
 ## The open points of Review 7
 
@@ -160,7 +160,7 @@ Review 8 answered yes for PR #295 at `9c85fe1f`, and the owner merged it on 2026
 | F1, from Review 7: the reports of a floor that was closed in the meantime | Architecture, as written above |
 | R1: say why two test runs have no result | Done, in the [packet](native-root-format/Review-8-Packet-2026-12-30.md#tests) |
 | R2: a pause right after another one can be missed, and then the time away is not credited | The phone version, in the [list for later versions](native-root-format/Requirement-Checklist.md#step-14-the-last-tests-2026-12-27) |
-| E6, from Review 6: `qualification_planned_stop.py` | The clean-up after milestone 3 |
+| E6, from Review 6: `qualification_planned_stop.py` | Done on 2026-12-31. The tool is removed, and old test records that name it stay valid |
 
 ## Approved texts that differ, and which one counts
 
