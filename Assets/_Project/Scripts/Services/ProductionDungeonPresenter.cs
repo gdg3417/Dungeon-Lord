@@ -88,7 +88,7 @@ namespace DungeonBuilder.M0
             string.IsNullOrWhiteSpace(capturedNameOrTitle) ? Format(text,culture,"ui.dungeon.replay.party_row",className,currentHealth,maximumHealth) :
                 Format(text,culture,"ui.dungeon.replay.party_named_row",capturedNameOrTitle,className,currentHealth,maximumHealth);
         public static DungeonHudPresentation Hud(SaveData save, RunSimulationConfig configuration,
-            double manaPerHour, Func<string, string> text, IFormatProvider culture, MonsterRecoveryRules recoveryRules = null)
+            double manaPerHour, Func<string, string> text, IFormatProvider culture, MonsterRecoveryRules recoveryRules = null, double capacity = double.NaN)
         {
             double wallet = save?.structureRuntime?.ManaReserve ?? double.NaN;
             string amount = double.IsFinite(wallet) ? PlayerManaPresentationFormatter.FormatLiveBalance(wallet,
@@ -98,7 +98,8 @@ namespace DungeonBuilder.M0
             string usable = double.IsFinite(wallet) ? PlayerManaPresentationFormatter.FormatLiveBalance(Math.Max(0, wallet - reserve), manaPerHour, culture) : text("ui.dungeon.unavailable");
             var tier = CurrentHeatTierResolver.Resolve(configuration, save?.structureRuntime?.Heat ?? double.NaN);
             return new DungeonHudPresentation {
-                TotalMana = Format(text, culture, "ui.dungeon.hud.total", amount),
+                TotalMana = double.IsFinite(capacity) ? Format(text, culture, "ui.dungeon.hud.total_of", amount, PlayerManaPresentationFormatter.FormatDiscreteAmount(capacity, culture))
+                    : Format(text, culture, "ui.dungeon.hud.total", amount),
                 UsableMana = Format(text, culture, "ui.dungeon.hud.usable", usable),
                 Reserve = Format(text, culture, "combat.c2.reserve", reserve) + (wallet < reserve ? "\n" + text(MonsterRecoveryRules.Insufficient) : string.Empty),
                 ManaPerHour = Format(text, culture, "ui.dungeon.hud.rate", double.IsFinite(manaPerHour)

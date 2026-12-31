@@ -57,7 +57,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // first floor, the large chamber on the second, and long corridors with every trap slot researched. It has no
             // content yet, and test prices of one mana so that storage can be filled to the record cap.
             // `single` stops after the first floor and its bare room, with the mana to build the second floor in play.
-            internal static OccupiedRootBench Build(bool adverse = false, bool single = false, byte[] manifest = null, params string[] learned)
+            // `fresh` starts without any finished research, as the real game does.
+            internal static OccupiedRootBench Build(bool adverse = false, bool single = false, byte[] manifest = null, bool fresh = false, params string[] learned)
             {
                 if (Application.platform != RuntimePlatform.WindowsEditor) Assert.Ignore("gd66.test.windows_only");
                 var b = new OccupiedRootBench();
@@ -78,7 +79,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     out b.Acquisition), Is.True);
                 var initial = new SaveData { completedResearch = new CompletedResearchState { ProjectIds = adverse
                     ? new[] { "ac_100", "research.project.corridor_trap_capacity_i", "research.project.corridor_trap_capacity_ii", "research.project.m7_a2_scaffold" }
-                    : new[] { "ac_100" }.Concat(learned).ToArray() } };
+                    : (fresh ? Array.Empty<string>() : new[] { "ac_100" }).Concat(learned).ToArray() } };
                 string directory = System.IO.Path.Combine(Application.persistentDataPath, "fine-bench-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
                 b.Path = System.IO.Path.GetFullPath(System.IO.Path.Combine(directory, "save.json"));

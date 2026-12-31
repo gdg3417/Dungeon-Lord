@@ -3368,7 +3368,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 .Select(visit => visit.Floor), StringComparer.Ordinal);
             double before = state.Runtime.structureRuntime.ManaReserve;
             var credit = ActiveManaRules.ApplyAuthorizedCredit(state.Runtime, outcome, inputs.Configuration, inputs.Passive,
-                inputs.Economy, (double)ActualCombatMana.Deaths(party, rules),
+                inputs.Economy.At(state.Runtime.completedResearch), (double)ActualCombatMana.Deaths(party, rules),
                 (double)expedition.AdventurerSpill, (double)expedition.MonsterSpill);
             LivingDungeonOutcomeConsequences.ApplyAuthorized(state.Runtime, owned, expedition.Snapshot, outcome,
                 inputs.Configuration, validationContext.Production, validationContext.Limits,

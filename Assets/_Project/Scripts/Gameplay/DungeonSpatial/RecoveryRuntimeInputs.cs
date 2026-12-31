@@ -94,6 +94,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 ResearchProjects.Projects.Any(project => progressionRules.IsClass(project.UnlocksOptionId) &&
                     progressionRules.Through(project.UnlocksOptionId) is string lower && ResearchProjects.Missing(lower, null).Id != project.PrerequisiteProjectId)))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);
+            // Every Core level after the first has its research, which needs the one before it.
+            if (ResearchProjects != null && Economy.CoreLevels.Skip(1).Any(level => !ResearchProjects.TryProject(level.CoreResearchId, out var project) ||
+                level.CoreLevel > 2 && project.PrerequisiteProjectId != Economy.CoreLevels[level.CoreLevel - 2].CoreResearchId))
+                throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             if (TrapRestoration != null && ResearchProjects == null) throw new ArgumentException(RecoveryEpisode.ContextMismatch);
             // Derived process-local mutation guards, never digest inputs or save
             // authority. Identity continues to bind the exact validated bytes.

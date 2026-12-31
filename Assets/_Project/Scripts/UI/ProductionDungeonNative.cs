@@ -234,6 +234,12 @@ namespace DungeonBuilder.M0
                 if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
             };
             tools.Add(refill);
+            var finish = new Button { name = "finishPreviewResearch", text = Text("ui.native.preview.finish_research") };
+            finish.clicked += () =>
+            {
+                if (CanActNative && !NeedsFirstRoom) Begin(root.FinishPreviewResearch(), "ui.native.preview.research_finished", finish.name, finish.name);
+            };
+            tools.Add(finish);
             var known = new Button { name = "previewReports", text = Text("ui.native.preview.reports") };
             known.clicked += () =>
             {

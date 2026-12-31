@@ -279,12 +279,30 @@ namespace DungeonBuilder.M0
         /// <summary>More mana for a play test (owner decision 2026-12-28). It is saved like every other action.</summary>
         internal FineLiveDungeon.PlayerAction RefillPreviewMana()
         {
-            double mana = Math.Min(NativePreviewSettings.Load(nativePreviewJson).RefillMana, _passiveManaService.ManaCapacity);
             return Native.Live.Request(FineNativeBootstrap.PlayerActionKind.Research, research: runtime =>
             {
-                runtime.structureRuntime.ManaReserve = Math.Max(runtime.structureRuntime.ManaReserve, mana);
+                runtime.structureRuntime.ManaReserve = Math.Max(runtime.structureRuntime.ManaReserve, _passiveManaService.ManaCapacity(runtime));
                 return new PlayerResearchActionResult { Succeeded = true, StateChanged = true };
             });
+        }
+
+        /// <summary>Finishes all running research for a play test, the way that time away does (owner decision 2026-12-31). The player
+        /// still claims it.</summary>
+        internal FineLiveDungeon.PlayerAction FinishPreviewResearch()
+        {
+            var inputs = recoveryRuntimeInputs;
+            return Native.Live.Request(FineNativeBootstrap.PlayerActionKind.Research, research: runtime => FinishPreviewResearch(runtime, inputs));
+        }
+
+        internal static PlayerResearchActionResult FinishPreviewResearch(SaveData runtime, RecoveryRuntimeInputs inputs)
+        {
+            var running = new[] { runtime.researchProgress, runtime.researchBlueprint?.Progress }.Where(item => item?.CompletionPending == false).ToArray();
+            if (running.Length == 0) return new PlayerResearchActionResult { FeedbackLocalizationKey = "ui.native.preview.no_research" };
+            foreach (var progress in running)
+                if (DetachedCanonicalWriteAuthority.SettleResearchAbsence(progress, inputs, runtime.livingDungeon.Scheduler.ClosedThrough,
+                        (long)inputs.Bootstrap.tickSeconds * inputs.TwoFloor.UnitsPerSecond, long.MaxValue) is string reason)
+                    return new PlayerResearchActionResult { FeedbackLocalizationKey = reason };
+            return new PlayerResearchActionResult { Succeeded = true, StateChanged = true };
         }
 
         /// <summary>For a play test: everybody knows the dungeon as it is now, or nobody does.</summary>

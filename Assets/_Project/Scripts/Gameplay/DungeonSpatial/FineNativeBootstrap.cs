@@ -406,12 +406,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 }
                 _ = new FineFloorProjection(candidate.Floors.Single(item => item.FloorIndex == 1), context.Production.Catalog,
                     new SpatialValidationWorkloadLimits(context.Limits.Spatial.MaximumMaterializedTiles), Array.Empty<FineCell>());
+                var economy = context.RecoveryInputs.Economy.At(runtime.completedResearch);
                 var price = StructuralEconomyService.PreviewFinalContentDraft(baseline, candidate, Starter.Investment,
-                    Array.Empty<string>(), runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy, null,
+                    Array.Empty<string>(), runtime.structureRuntime.ManaReserve, economy, null,
                     explicitRetirements: Array.Empty<string>());
                 price.RequiredReserveBefore = MonsterContinuity.RequiredReserve(baseline, context.MonsterRecovery, Coordinator.NativeContinuity);
                 price.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, context.MonsterRecovery, Coordinator.NativeContinuity);
-                StructuralEconomyService.RefreshBalance(price, runtime.structureRuntime.ManaReserve, context.RecoveryInputs.Economy);
+                StructuralEconomyService.RefreshBalance(price, runtime.structureRuntime.ManaReserve, economy);
                 if (!price.IsAffordable) throw new InvalidDataException(price.Reason) { Data = { [CostKey] = price.Cost } };
                 var serialized = CanonicalSpatialSaveSerializer.SerializeMembers(candidate, context.Limits);
                 if (!serialized.IsValid) throw new InvalidDataException(Invalid);

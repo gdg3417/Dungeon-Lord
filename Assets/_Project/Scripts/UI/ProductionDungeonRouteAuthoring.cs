@@ -819,7 +819,7 @@ namespace DungeonBuilder.M0
                 value = Format("ui.dungeon.route.floor_space", routePreview.UsedFloorSpace, routePreview.FloorCapacity);
                 if (quote != null)
                 {
-                    root.SaveService.RefreshDraftPreviewBalance(quote, root.Save.structureRuntime.ManaReserve);
+                    root.SaveService.RefreshDraftPreviewBalance(quote, root.Save);
                     value += "   " + Format("ui.dungeon.route.compact_cost",
                         StructuralEconomyPresenter.FormatTransactionAmount(quote.Cost - quote.CreditedRefund),
                         PlayerManaPresentationFormatter.FormatDiscreteAmount(

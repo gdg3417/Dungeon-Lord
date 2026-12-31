@@ -183,7 +183,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (StructuralEconomyService.IsStructural(request))
             {
                 var priced = StructuralEconomyService.Prepare(owned.State, mutation.State, owned.Investment,
-                    currentRuntime.structureRuntime?.ManaReserve ?? double.NaN, economy,
+                    currentRuntime.structureRuntime?.ManaReserve ?? double.NaN, economy?.At(currentRuntime.completedResearch),
                     StructuralEconomyService.Operation(request), StructuralEconomyService.Target(request), economyModifiers);
                 if (!priced.IsAffordable) return Failure(priced.Reason);
                 investment = priced.Investment;
@@ -429,7 +429,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 var outcome = execution.TakeOutcome();
                 var reconciled = LivingDungeonForegroundReconciliation.Apply(execution, outcome, owned.MonsterContinuity,
                     owned.State, context.MonsterRecovery);
-                inputs.ActiveMana.Stage(candidate, outcome, configuration, inputs.Passive, inputs.Economy, execution);
+                inputs.ActiveMana.Stage(candidate, outcome, configuration, inputs.Passive, inputs.Economy.At(candidate.completedResearch), execution);
                 LivingDungeonOutcomeConsequences.Apply(candidate, owned, execution, outcome, configuration, production, limits.Canonical);
                 candidate.runHistory.NextRunSequence = checked(sequence + 1);
                 candidate.monsterContinuity = reconciled;
@@ -458,7 +458,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 !StructuralEconomySnapshot.Nonnegative(currentRuntime.structureRuntime.ManaReserve))
                 return Failure(DetachedCanonicalSpatialMutation.ValidationFailedReason);
             double mana = fillToCapacity
-                ? Math.Max(currentRuntime.structureRuntime.ManaReserve, economy.ManaCapacity) : 0;
+                ? Math.Max(currentRuntime.structureRuntime.ManaReserve, economy.At(currentRuntime.completedResearch).ManaCapacity) : 0;
             var snapshot = DetachedRecognizedSaveStateSnapshot.CaptureWithMana(currentRuntime, mana, limits);
             if (!snapshot.IsSuccess) return Failure(snapshot.Reason);
             return PrepareAndPersist(activePath, fileSystem, session,
@@ -476,7 +476,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 currentRuntime.lastSavedUtcUnix != sourceSavedUtcUnix ||
                 observedCurrentUtcUnix < sourceSavedUtcUnix ||
                 !StructuralEconomySnapshot.Nonnegative(resultingMana) ||
-                resultingMana > economy.ManaCapacity)
+                resultingMana > Math.Max(currentRuntime.structureRuntime.ManaReserve,
+                    economy.At(currentRuntime.completedResearch).ManaCapacity))
                 return Failure(DetachedCanonicalSpatialMutation.ValidationFailedReason);
 
             DetachedCompleteSaveValidationResult owned = ValidateSession(session);

@@ -160,7 +160,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         [TestCase(-1d)]
-        [TestCase(1000.01d)]
         [TestCase(double.NaN)]
         public void InvalidWalletFailsWithoutMutation(double wallet)
         {

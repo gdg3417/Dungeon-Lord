@@ -358,7 +358,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                                     string expectedMana = actualRules?.Identity ?? bound?.ActiveMana?.Reference;
                                     if (bound?.ActiveMana == null || expectedMana != e.Snapshot.ActiveManaRuleReference)
                                         throw new InvalidOperationException(ActiveManaRules.Invalid);
-                                    earned = bound.ActiveMana.Stage(runtime, outcome, configuration, bound.Passive, bound.Economy, e);
+                                    earned = bound.ActiveMana.Stage(runtime, outcome, configuration, bound.Passive, bound.Economy.At(runtime.completedResearch), e);
                                 }
                                 LivingDungeonOutcomeConsequences.Apply(runtime, owned, e, outcome, configuration, production, limits.Canonical);
                                 runtime.monsterContinuity = reconciled;

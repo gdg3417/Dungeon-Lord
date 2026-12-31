@@ -114,7 +114,7 @@ namespace DungeonBuilder.M0.Economy
                 EffectiveOfflineEfficiency = effectiveOfflineEfficiency,
                 WalletBefore = wallet,
                 WalletAfter = wallet,
-                Capacity = canonicalOnline.ManaCapacity
+                Capacity = canonicalOnline.ManaCapacity(save)
             };
 
             if (observedCurrentUtcUnix <= 0 || observedCurrentUtcUnix > UnixTimePoint.MaximumSeconds)
@@ -126,7 +126,7 @@ namespace DungeonBuilder.M0.Economy
             result.ObservedElapsedSeconds = observedCurrentUtcUnix - sourceTimestamp;
             if (result.ObservedElapsedSeconds == 0)
                 return Reject(result, OfflinePassiveManaReason.ZeroElapsedInterval);
-            if (!FiniteNonnegative(wallet) || wallet > result.Capacity ||
+            if (!FiniteNonnegative(wallet) ||
                 !FiniteNonnegative(effectiveOfflineEfficiency))
                 return result;
 
@@ -155,7 +155,8 @@ namespace DungeonBuilder.M0.Economy
 
             double candidateWallet = wallet + result.CalculatedPreCapacityAward;
             result.CapacityLimited = candidateWallet > result.Capacity;
-            result.WalletAfter = Math.Min(result.Capacity, candidateWallet);
+            // A purse that is over its limit earns nothing and loses nothing.
+            result.WalletAfter = Math.Max(wallet, Math.Min(result.Capacity, candidateWallet));
             result.ActualAwardedMana = result.WalletAfter - wallet;
             result.PersistenceRequired = true;
             result.Reason = result.ActualAwardedMana > 0d
@@ -177,13 +178,13 @@ namespace DungeonBuilder.M0.Economy
                 Reason = OfflinePassiveManaReason.CanonicalStateOrConfigurationInvalid,
                 SourceSavedUtcUnix = save?.lastSavedUtcUnix ?? 0,
                 ObservedElapsedSeconds = eligible100ns / UnixTimePoint.UnitsPerSecond,
-                WalletBefore = wallet, WalletAfter = wallet, Capacity = canonicalOnline.ManaCapacity,
+                WalletBefore = wallet, WalletAfter = wallet, Capacity = canonicalOnline.ManaCapacity(save),
                 ConfiguredBaseOfflineEfficiency = configuration.BaseOfflineEfficiency,
                 EffectiveOfflineEfficiency = configuration.BaseOfflineEfficiency };
             if (eligible100ns < 0 || eligible100ns >
                 new UnixTimePoint(UnixTimePoint.MaximumSeconds, 9999999).Elapsed100nsSince(new UnixTimePoint(1, 0)) ||
                 legacyWholeSeconds && eligible100ns % UnixTimePoint.UnitsPerSecond != 0 ||
-                !FiniteNonnegative(wallet) || wallet > result.Capacity) return result;
+                !FiniteNonnegative(wallet)) return result;
             double elapsed = eligible100ns / UnixTimePoint.UnitsPerSecond;
             if (!legacyWholeSeconds) elapsed += (double)(eligible100ns % UnixTimePoint.UnitsPerSecond) / UnixTimePoint.UnitsPerSecond;
             return Calculate(result, canonicalOnline.ResolveRate(save, heatConfiguration), elapsed);

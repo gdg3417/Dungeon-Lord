@@ -81,12 +81,13 @@ namespace DungeonBuilder.M0
                 ResearchProjectCatalog.BlueprintSlotId);
             ui.Q<Label>("blueprintResearchStatus").text = hasBlueprint ? string.Empty : Text("ui.research.blueprint_unavailable");
             ui.Q<Label>("researchProject").text = Text(selected?.NameKey ?? "ui.research.starter.name");
-            ui.Q<Label>("researchDescription").text = selected == null ? string.Empty : Text(selected.DescriptionKey);
+            ui.Q<Label>("researchDescription").text = selected == null ? string.Empty : CoreLevelOf(selected) is { } core
+                ? Format(selected.DescriptionKey, core.ManaCapacity, core.CoreManaPerMinute) : Text(selected.DescriptionKey);
             bool completedRun = authority?.HasCompletedRun ?? RunHistoryState.HasCompletedAdventurerRun(root.Save.runHistory);
             string prerequisite = selected?.RequiresCompletedRun != false ?
                 Text(completedRun ? "ui.research.prerequisite_met" : "ui.player_research.blocked.prerequisite") : Text("ui.research.no_prerequisite");
             if (selected != null && catalog.TryProject(selected.PrerequisiteProjectId, out var prerequisiteProject))
-                prerequisite = Format(selected.MeetsPrerequisites(root.Save) ? "ui.research.project_prerequisite_met" :
+                prerequisite = Format(ResearchProjectCatalog.Claimed(root.Save.completedResearch, prerequisiteProject.Id) ? "ui.research.project_prerequisite_met" :
                     "ui.research.project_prerequisite", Text(prerequisiteProject.NameKey));
             if (selected?.AnyOfCount > 0)
                 prerequisite = Format(selected.AnyOfCount == selected.AnyOfProjectIds.Count ? "ui.research.needs_all" : "ui.research.needs_any", selected.AnyOfCount,
@@ -96,6 +97,10 @@ namespace DungeonBuilder.M0
                 prerequisite = Format(selected.FamilyOpen ? "ui.research.family_met" : "ui.research.family_missing",
                     Text(selected.RequiredFamily + ".name")) + "\n" + prerequisite;
             if (selected?.Goal is (string goal, int needed)) prerequisite += "\n" + Format(goal + ".progress", selected.GoalCount(root.Save), needed);
+            if (selected?.BuiltFloor > 0)
+                prerequisite += "\n" + Format(selected.HasFloors(root.Save) ? "ui.research.floor_built_met" : "ui.research.floor_built_missing", selected.BuiltFloor);
+            if (selected?.OpenFloor > 0)
+                prerequisite += "\n" + Format(selected.HasFloors(root.Save) ? "ui.research.floor_open_met" : "ui.research.floor_open_missing", selected.OpenFloor);
             ui.Q<Label>("researchPrerequisite").text = prerequisite;
             bool started = state.State == PlayerResearchState.InProgress || state.State == PlayerResearchState.ReadyToClaim ||
                 authority?.State == PlayerResearchAuthorityState.ClaimBlocked;
@@ -121,13 +126,20 @@ namespace DungeonBuilder.M0
                     status += "\n" + Format("ui.research.capacity_claimed", catalog.MaximumCorridorTrapSlots(root.Save.completedResearch));
                 else if (selected?.MonsterLevelLimit > 0)
                     status += "\n" + Format("ui.research.level_claimed", catalog.MonsterLevelLimit(root.Save.completedResearch));
+                else if (selected != null && CoreLevelOf(selected) != null)
+                {
+                    var now = root.SaveService.EconomyOf(root.Save);
+                    status += "\n" + Format("ui.research.core_claimed", now.CoreLevel, now.ManaCapacity, now.CoreManaPerMinute);
+                }
+                else if (selected?.Id == FloorConstructionResearchAuthority.ResearchId || selected?.Id == BasicBranchingResearchAuthority.ResearchId)
+                    status += "\n" + Text(selected.NameKey.Replace(".name", ".claimed"));
                 else if (selected?.UnlocksOptionId.Length > 0)
                     status += "\n" + (MonsterProgression?.IsClass(selected.UnlocksOptionId) == true
                         ? Format(MonsterProgression.IsForm(selected.UnlocksOptionId) ? "ui.research.form_unlocked" : "ui.research.class_unlocked",
                             ContentName(selected.UnlocksOptionId), ContentName(MonsterProgression.IsForm(selected.UnlocksOptionId) ? MonsterProgression.KindOf(selected.UnlocksOptionId) :
                                 MonsterProgression.FormOf(selected.UnlocksOptionId) ?? MonsterProgression.KindOf(selected.UnlocksOptionId)))
                         : Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId)));
-                else
+                else if (selected?.RequiresCompletedRun != false)
                 {
                     var unlock = root.ResolveMvpPlayerLoopSummary();
                     if (unlock.HasResearchUnlock) status += "\n" + Text(unlock.ResearchUnlockSummaryKey);
@@ -146,6 +158,10 @@ namespace DungeonBuilder.M0
             ui.Q<Button>("researchClaim").style.display = state.CanClaimLocalMvp ? DisplayStyle.Flex : DisplayStyle.None;
             PresentResearchCountdown();
         }
+
+        // The Core level that a project grants, or null.
+        private Economy.StructuralEconomySnapshot CoreLevelOf(ResearchProjectCatalog.Project project) =>
+            root.SaveService.EconomyOf(null)?.CoreLevels.FirstOrDefault(level => level.CoreResearchId == project.Id);
 
         private bool PresentResearchCatalog(VisualElement list, ResearchProjectCatalog catalog, string slot)
         {

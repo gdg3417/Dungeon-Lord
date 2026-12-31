@@ -1815,7 +1815,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "\",\"timingRuleReference\":\"" + reference +
                 "\",\"requiresCompletedRun\":true,\"prerequisiteProjectId\":\"\",\"anyOfProjectIds\":[],\"anyOfCount\":0,\"corridorTrapCapacityTier\":0,\"monsterLevelLimit\":0,\"monsterLevelStep\":0," +
                 "\"requiredFamily\":\"\",\"unlocksOptionId\":\"\"," +
-                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\",\"healsFully\":false,\"healingDiscountPercent\":0,\"trapRepairDiscountPercent\":0}";
+                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\",\"healsFully\":false,\"healingDiscountPercent\":0,\"trapRepairDiscountPercent\":0,\"builtFloor\":0,\"openFloor\":0}";
             string catalog = File.ReadAllText("Assets/_Project/Resources/research_projects.json");
             catalog = catalog.Insert(catalog.LastIndexOf(']'), row);
             byte[][] archive = Directory.GetFiles(Path.GetDirectoryName(ResearchRulePath), "*.json")
@@ -2122,7 +2122,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 fixture.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
             var rate = passive.ResolveRate(h.Current, h.Inputs.Configuration);
             Assert.That(rate.RuleResolved, Is.True);
-            double credited = Math.Min(passive.ManaCapacity, originalMana + rate.ManaPerHour / 3600 * passive.TickSeconds);
+            double credited = Math.Min(passive.ManaCapacity(h.Current), originalMana + rate.ManaPerHour / 3600 * passive.TickSeconds);
             Assert.That(session.Wallet, Is.EqualTo(credited).Within(0.000000001));
             Assert.That(session.ClosedThrough, Is.EqualTo(10000));
             Assert.That(h.Current.totalTicks, Is.EqualTo(originalTicks));
@@ -6194,7 +6194,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(2)).Replace("\"ManaCapacity\": 1000", "\"ManaCapacity\": 2000"));
                 Assert.That(StructuralEconomySnapshot.TryParse(bytes, h.F.Production.Catalog, h.F.Profile.Canonical, out economy), Is.True);
             } else {
-                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(1)).Replace("\"ManaPerCoreLevelPerMinute\": 2", "\"ManaPerCoreLevelPerMinute\": 3"));
+                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(1)).Replace("\"ManaPerActiveFloorPerMinute\": 1", "\"ManaPerActiveFloorPerMinute\": 2"));
                 passive = PassiveOnlineManaConfigurationSnapshot.Load(bytes, h.F.Profile.Canonical).Value;
             }
             var online = new CanonicalPassiveManaService(passive, economy, new FormulaEngine(), h.F.Profile.Canonical.Spatial, bound.Bootstrap.tickSeconds);

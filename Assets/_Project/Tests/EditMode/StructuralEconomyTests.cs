@@ -69,7 +69,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         [TestCase("duplicate")][TestCase("missing")][TestCase("negative")][TestCase("nan")][TestCase("infinity")]
         [TestCase("movement")][TestCase("replacement")][TestCase("refund")][TestCase("refund_negative")]
-        [TestCase("capacity")][TestCase("duration")][TestCase("corridor_missing")]
+        [TestCase("capacity")][TestCase("core_missing")][TestCase("core_first_research")][TestCase("core_no_research")][TestCase("core_twice")][TestCase("core_holds_less")][TestCase("core_earns_less")][TestCase("core_income")][TestCase("duration")][TestCase("corridor_missing")]
         public void InvalidConfig_FailsClosed(string scenario)
         {
             var f = R1(); var c = Config();
@@ -85,7 +85,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 case "replacement": c.ReplacementFactor = double.NaN; break;
                 case "refund": c.RefundPercentage = 1.01; break;
                 case "refund_negative": c.RefundPercentage = -1; break;
-                case "capacity": c.ManaCapacity = 0; break;
+                case "capacity": c.CoreLevels[0].ManaCapacity = 0; break;
+                case "core_missing": c.CoreLevels = Array.Empty<CoreLevelRow>(); break;
+                case "core_first_research": c.CoreLevels[0].ResearchId = "x"; break;
+                case "core_no_research": c.CoreLevels[1].ResearchId = ""; break;
+                case "core_twice": c.CoreLevels[2].ResearchId = c.CoreLevels[1].ResearchId; break;
+                case "core_holds_less": c.CoreLevels[2].ManaCapacity = 1; break;
+                case "core_earns_less": c.CoreLevels[1].ManaPerMinute = 1; break;
+                case "core_income": c.CoreLevels[1].ManaPerMinute = double.NaN; break;
                 case "duration": c.UndoSeconds = 0; break;
             }
             Assert.That(StructuralEconomySnapshot.TryCreate(c, f.Production.Catalog, out _), Is.False);
@@ -679,7 +686,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase(0, 321)][TestCase(17, 321)][TestCase(444, 444)]
         public void QaWalletFillUsesInjectedValidatedCapacityAndPreservesOverCap(double initial, double expected)
         {
-            var f = QaNative(initial,c=>c.ManaCapacity=321);
+            var f = QaNative(initial,c=>c.CoreLevels[0].ManaCapacity=321);
             var service = Service(f, () => 0); byte[] before = f.Session.GetCurrentBytes();
             var result = service.SetQaMana(f.Runtime, true);
             Assert.That(result.IsSuccess, Is.True, result.Reason);
