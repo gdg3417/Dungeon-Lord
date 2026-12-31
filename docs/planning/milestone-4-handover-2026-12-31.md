@@ -36,7 +36,6 @@ It must cover:
 
 | Point | When |
 | --- | --- |
-| **Three old copies of the game** (`Old-Real-Game-0e772ef9`, `Old-Real-Game-d098aa6e` and `Real-Game-929d3ca8`, about 420 MB). The owner allowed to delete them, by exact path. They are still there, because on 2026-12-31 Windows showed only a start of the preview, not of the new real game. Delete them after the owner has started "Play Dungeon Lord" once, and write it down | First thing |
 | Limit of 64 hallway tiles, 165 things and the lists, counted again for the approved floor sizes | Step 2, before floor 3 |
 | New save format: first two floors and unchanged play, fully tested, with room for columns, rocks and floor reports | Step 2 |
 | A floor is fixed when a party sets out for it. Say what this means for a party that waits for an occupied floor | Step 2 |
