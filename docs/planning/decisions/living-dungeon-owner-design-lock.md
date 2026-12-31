@@ -4,6 +4,16 @@
 
 Apply the [exact chronological successor](workshops-1-10-living-dungeon-and-ui.md#exact-logical-time-and-handoff), [vacancy and protected mixed recovery](workshops-1-10-living-dungeon-and-ui.md#vacancy-and-mixed-recovery) and [causal Heat](workshops-1-10-living-dungeon-and-ui.md#mana-and-heat-at-terminal-settlement) where earlier text leaves them unresolved. Retain both M6-FU0 stages and H1 provenance. Existing foreground qualification proves only its recorded bounds.
 
+### 2026-12-31 A floor is fixed when a party sets out for it
+
+Owner decision ([decision log](gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression), point 2). It amends points 6, 8 and 9 below **from step 2 of milestone 4 on**. Until it is built, they describe the game unchanged.
+
+- A party fixes the layout and the contents of a floor at the moment it sets out for that floor, and no longer the whole dungeon at its entry.
+- A saved change counts for every party that has not set out for that floor yet, also for parties that are already in the dungeon. It never changes a floor that a party is on, has left or has set out for.
+- If the next floor is closed when a party would set out, the party leaves the dungeon normally.
+- The rules of the game, the members of the party and its chosen depth stay fixed from its entry.
+- Point 15 (the mana that a party captures at its entry) does not change.
+
 | Field | Decision |
 | --- | --- |
 | Status | **Owner-approved design lock; implementation deferred** |

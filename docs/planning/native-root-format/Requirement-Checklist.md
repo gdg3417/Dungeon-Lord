@@ -218,7 +218,7 @@ Source: [the design](Timed-Save-Design-2026-12-22.md) and its [independent check
 | F12: adventurers freeze during an action save | Code review | Accepted for now (owner, 2026-12-27). On the list for five floors and phones | | |
 | F14: repeated checks in each save | Code review | Before the five-floor work | | |
 | Compact explored cells, sized for about 100 floors with about one party each | Owner, 2026-12-22 | Next save format version (P2) | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
-| Lock each floor when a party reaches it, instead of the whole dungeon at entry | Owner, 2026-12-22 | **Open question.** Decided with the five-floor design; amends Phase 7 Decisions 57 and 63 | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
+| Lock each floor when a party reaches it, instead of the whole dungeon at entry | Owner, 2026-12-22 | **Decided on 2026-12-31:** a floor is fixed when a party sets out for it. Built in step 2 of [milestone 4](../milestone-4-architecture-plan-2026-12-31.md). Before that: open question, decided with the five-floor design; amends Phase 7 Decisions 57 and 63 | [Review fixes](Code-Review-Fixes-2026-12-22.md), section 5 | |
 
 **Defects found while building it, all fixed here**
 - A bought second floor without any room made every complete save, and every edit of the first floor, refuse. Older than timed saves. Fixed in `FineNativeRoomContent.Validate`; covered by the building case of the interval test.
@@ -347,7 +347,7 @@ One related refusal of another kind, a sharing violation (Windows error 32), hap
 | Tests of C10: closing and reopening a floor with a party inside, and with a party on its way down | Step 9 |
 | Test of C10: the upgrade of a dead monster on the next floor is refused | Step 7, again in step 8 |
 | C11: wrong numbers and statements in the design | Done in version 2 |
-| **C12, open:** one lock for the whole dungeon or one for each floor. Decided in the design for five floors, not in PR 2 | Five-floor design |
+| **C12, decided on 2026-12-31:** one floor at a time, fixed when the party sets out for it | Step 2 of [milestone 4](../milestone-4-architecture-plan-2026-12-31.md) |
 | Point 8: no private copies of shared knowledge after an exchange. Point 9: no map after a retreat has started. Both with the three rules of section 4 of the review (design 5.4 and 5.5) | Step 8 |
 | Explored areas in the compact form (owner decision D2, option A) | Step 8 |
 | **Upgrading a monster on the empty floor 2 while a party is on floor 1** is refused with `combat.monsterology.captured_obligation`. I checked it: before step 8 the dungeon would not stop, but the party would meet a stronger monster than at its entry. That breaks D1, and the current game refuses it. So the rule of C3 moves to step 7 | Step 7 |
