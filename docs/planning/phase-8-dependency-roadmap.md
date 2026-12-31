@@ -70,7 +70,7 @@ The earlier missing design and initial numerical inputs are resolved by the owne
 
 ## Milestone 3 successor acceptance
 
-**2026-12-28.** The owner approved the [plan of milestone 3](milestone-3-monsterology-plan-2026-12-28.md). It orders the work below into four playable steps with one change of the save format. The balance of mana is not part of it.
+**2026-12-28.** The owner approved the [plan of milestone 3](milestone-3-monsterology-plan-2026-12-28.md). It orders the work below into four playable steps with one change of the save format. **All four steps are merged since 2026-12-31** (PR #293, #294 and #295). The balance of mana is not part of it.
 
 PR #285 qualifies the spatial successor with currently enabled production profiles, actual levels, current traps and reusable loot. Shield Brace, Precision Shot, Shaman Support, Rallying Order and Dread Presence retain their authored identities and acceptance gates in the subsequent playable combat and progression expansion. Use the [owner scope decision](decisions/gameplay-decision-log.md#pr-285-owner-amendment-to-dl-game-030-and-dl-game-042) when evaluating advanced-action coverage in this PR.
 

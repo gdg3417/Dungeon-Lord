@@ -1,5 +1,7 @@
 # Review 8: milestone 3, step 4 (stronger forms and two bosses)
 
+**Result: yes, at `9c85fe1f`.** The owner merged PR #295 on 2026-12-31 as `929d3ca8`. F3 and F4 of Review 7 are closed. The [open points](../milestone-3-monsterology-plan-2026-12-28.md#the-open-points-of-review-8) stand in the plan. The text below is the packet as the reviewer got it, except for the paragraph marked R1.
+
 For one independent reviewer. This is the third and last pull request of milestone 3. The review decides whether the owner may mark it ready and merge it.
 
 **Before you start, please confirm that you run at High effort, and say where you read it.** The class of work is High-Risk, because the save format changes.
@@ -113,6 +115,8 @@ A party grows by 1,200 bytes for the new entries, and by 1,080 bytes that the te
 All 17 groups together: **5,809 passed, 3 skipped as planned, 0 failed.** All 17 ran on `f37bd39a` first. There one screen test failed and led to `5fc302a8`, see below. After that the three groups that can reach the changed line ran again. The other 14 were not repeated, because none of them runs the controller of the screen with a dungeon.
 
 **Nothing is missing.** Unity itself lists 2,386 tests in EditMode and 3,429 in PlayMode (`1231-000041-inventory-final`), 5,815 together. 5,809 passed. Three are skipped as planned: two that must not run on Windows and one that needs a Windows program of its own. Three long plays run only in EditMode. The tool also names six cases as "has not run", as in Review 7. They ran. Unity numbers cases with equal text in its list ("GeneratedTestCase2"), but not in its results.
+
+**Two runs without a result (R1 of Review 8).** `1230-170423-E-rest-4c` was stopped by the author because the owner asked for a pause to install Git, and `1230-193657-E-screens-4c` stopped itself because somebody used the PC again. Both groups ran again from the start and are in the table above.
 
 **Earlier wide runs**
 
