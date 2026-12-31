@@ -46,6 +46,7 @@ Please answer each question with yes, yes with corrections (list them, and say i
 | `7817f2bc` | Five corrected tests | The tests |
 | `69ccff92` | Bosses in every room | **All code** |
 | `5fc302a8` | The mark of a selected item | `ProductionDungeonController.cs`, four lines |
+
 The other commits change documents only. 60 text files changed, without documents, pictures and `.meta` files: 2,166 lines more and 249 less.
 
 ## Reading order
