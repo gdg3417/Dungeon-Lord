@@ -13,13 +13,14 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const string Executable = "run.executable.actual-level-combat.v1";
         internal const string Invalid = "combat.actual_level.invalid_configuration";
         internal const int MaximumSupportedLevel = 20;
-        private const string AuthoredRulesSha256 = "cdde9936ebdbe2e4dc837fa292fab5fd76112f82aec539e35bb90285a980d7a0";
+        private const string AuthoredRulesSha256 = "69a04eeadab3d7a8f60ff321bf6ad76c0871087d49bf372e4e939121f68b940e";
         private const string Workbook = "9dde2302cd18300bcad619e8ddc568bbed09d223bce0301f836f7ce814953311";
         private static readonly string[] Attributes = { "STR", "DEX", "CON", "INT", "WIS", "CHA" };
         private static readonly string[] Subtypes = { "Slashing", "Piercing", "Bludgeoning", "Arcane", "Fire", "Ice",
             "Water", "Earth", "Lightning", "Radiant", "Necrotic" };
         // What an enabled profile can do.
-        private static readonly string[] Abilities = { "Basic attack", "Precision Shot", "Shaman Support", "Shield Brace" };
+        private static readonly string[] Abilities = { "Basic attack", "Precision Shot", "Shaman Support", "Shield Brace",
+            "Rallying Order", "Dread Presence" };
 
         [Serializable] private sealed class Data
         {
@@ -138,7 +139,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal TypedAttack ResolveSpatialAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target,
             int remaining, int incomingTacticalPercent, int outgoingPercent = 0, int protectionPercent = 0)
         {
-            if (remaining <= 0 || incomingTacticalPercent < 100 || outgoingPercent < 0 || protectionPercent < 0)
+            if (remaining <= 0 || incomingTacticalPercent < 100 || outgoingPercent <= -100 || protectionPercent < 0)
                 throw new ArgumentOutOfRangeException(nameof(incomingTacticalPercent));
             return ResolveAttack(actor, targetProfile, target, remaining, (incomingTacticalPercent - 100) / 100m, outgoingPercent, protectionPercent / 100m);
         }
@@ -146,7 +147,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         private TypedAttack ResolveAttack(ActualCombatStats actor, string targetProfile, ActualCombatStats target,
             int remaining, decimal tacticalPenalty, int outgoingPercent = 0, decimal shield = 0m)
         {
-            // Help makes the attack itself stronger, to a tenth, before any defense (DL-GAME-039 to 041).
+            // Help makes the attack itself stronger and fear makes it weaker, to a tenth, before any defense (DL-GAME-039 to 041).
             int power = outgoingPercent == 0 ? actor.Attack : Round(actor.Attack * (100 + outgoingPercent) / 100m, 1);
             int subtype = Array.IndexOf(Subtypes, actor.Subtype);
             int defense = actor.Category == "Physical" ? target.PhysicalDefense : target.MagicalDefense;
@@ -155,7 +156,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             reduction = Math.Max(-weakness, Math.Min((decimal)data.SubtypeCap, reduction));
             // A badly hurt monster with resilience takes less damage. Its health before the attack decides.
             // A raised shield protects as well.
-            decimal protection = shield + (IsWounded(targetProfile, target, remaining) ? (decimal)profiles[targetProfile].WoundedMitigation : 0m);
+            decimal resilience = IsWounded(targetProfile, target, remaining) ? (decimal)profiles[targetProfile].WoundedMitigation : 0m;
+            decimal protection = shield + resilience;
             // Apply the eligible terrain disadvantage once with other incoming
             // tactical modifiers, then use the existing combined cap and HP rounding.
             decimal Applied(decimal more) => Math.Max(-weakness, Math.Min((decimal)data.CombinedCap, reduction - tacticalPenalty + more));
@@ -163,7 +165,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             int damage = Damage(protection);
             // What the protection alone has saved, in health that would really have been lost (AP5.03).
             int prevented = protection == 0m ? 0 : Math.Max(0, Damage(0m) - damage);
-            return new TypedAttack(actor.Action, actor.Subtype, actor.Category, actor.Level, power, defense, reduction, Applied(protection), damage, prevented);
+            // And of that what only the resilience has saved, with everything else unchanged (D185, DL-GAME-040).
+            int endured = resilience == 0m ? 0 : Math.Max(0, Damage(shield) - damage);
+            return new TypedAttack(actor.Action, actor.Subtype, actor.Category, actor.Level, power, defense, reduction, Applied(protection), damage, prevented, endured);
         }
 
         internal bool IsWounded(string profile, ActualCombatStats stats, int health) =>
@@ -211,13 +215,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
     internal sealed class TypedAttack
     {
         internal readonly string Action, Subtype, Category;
-        internal readonly int Level, Power, Defense, Damage, Prevented;
+        internal readonly int Level, Power, Defense, Damage, Prevented, Endured;
         internal readonly decimal SubtypeReduction, AppliedReduction;
         internal TypedAttack(string action, string subtype, string category, int level, int power, int defense, decimal reduction,
-            decimal applied, int damage, int prevented = 0)
+            decimal applied, int damage, int prevented = 0, int endured = 0)
         {
             Action = action; Subtype = subtype; Category = category; Level = level; Power = power; Defense = defense;
-            SubtypeReduction = reduction; AppliedReduction = applied; Damage = damage; Prevented = prevented;
+            SubtypeReduction = reduction; AppliedReduction = applied; Damage = damage; Prevented = prevented; Endured = endured;
         }
     }
 }

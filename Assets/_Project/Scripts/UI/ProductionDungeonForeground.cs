@@ -180,7 +180,7 @@ namespace DungeonBuilder.M0
                 // A room that the player looks at closely always shows its pictures, also when it is the whole floor.
                 world.PresentScale(worldCamera.pixelHeight / (2 * worldCamera.orthographicSize), presentationPolicy.Text(textSize) / presentationPolicy.DefaultText * physical,
                     Time.unscaledTime, root.Save.trapApparatus, interactionFocus.HasValue ? float.PositiveInfinity : viewport.FitSize / viewport.Size, physical);
-                world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules);
+                world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules, fineRoomEditor?.DraftedMonsters);
             }
             world?.PresentFineForeground(fineView);
             if (fine) world?.PresentSights(root.Native?.Live.Latest.Sights, hide, Text);

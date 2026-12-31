@@ -86,7 +86,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         /// product the higher level.</summary>
         internal (DungeonThing Thing, int Danger, int Certainty)? Strongest(string floor, IReadOnlyDictionary<string, DungeonThing> now, MonsterProgressionRules rules) =>
             Things.Where(item => item.Thing.Level > 0 && item.Thing.Floor == floor).Select(item => (item.Thing,
-                    Danger: Math.Min(rules.MaximumLevel, item.Thing.Level + (rules.IsAdvanced(item.Thing.Kind) ? rules.Visitors.Values.AdvancedClassLevels : 0)),
+                    Danger: Math.Min(rules.MaximumLevel, item.Thing.Level + rules.DangerLevels(item.Thing.Kind)),
                     Certainty: rules.Visitors.Certainty(item.Confirmed, IsChanged(item.Thing, now))))
                 .OrderByDescending(item => item.Danger * item.Certainty).ThenByDescending(item => item.Danger).ThenBy(item => item.Thing.Id, StringComparer.Ordinal)
                 .Select(item => ((DungeonThing, int, int)?)item).FirstOrDefault();

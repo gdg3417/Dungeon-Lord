@@ -33,7 +33,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             public int ChallengeWeight, RewardWeight, ShallowWeight, TargetWeight, DeepestWeight;
             public int ReachReports, MaximumReports, MaximumThings;
             public int[] CertaintyPerMille;
-            public int ChangedPercent, AdvancedClassLevels, TrapLevels, MaximumTrapLevels, MaximumReward, MissingLevels, MissingCertaintyPercent;
+            public int ChangedPercent, AdvancedClassLevels, BossLevels, TrapLevels, MaximumTrapLevels, MaximumReward, MissingLevels, MissingCertaintyPercent;
             public int LevelsPerBand;
             public int[] SpreadPerBand;
             public int EliteUnknownPerMille, EliteFamousPerMille, EliteHealthPercent, ElitePowerPercent, ExpectedPercent;
@@ -43,7 +43,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         internal const int Certain = 100000;
         internal static readonly string[] Fields = { "RuleSourceId", "MaximumLevel", "RarityPercent", "TopLevelLocalPercent", "DiscoveryLevel",
             "ChallengeTolerance", "RiskTolerance", "ChallengeWeight", "RewardWeight", "ShallowWeight", "TargetWeight", "DeepestWeight", "ReachReports",
-            "MaximumReports", "MaximumThings", "CertaintyPerMille", "ChangedPercent", "AdvancedClassLevels", "TrapLevels", "MaximumTrapLevels",
+            "MaximumReports", "MaximumThings", "CertaintyPerMille", "ChangedPercent", "AdvancedClassLevels", "BossLevels", "TrapLevels", "MaximumTrapLevels",
             "MaximumReward", "MissingLevels", "MissingCertaintyPercent", "LevelsPerBand", "SpreadPerBand", "EliteUnknownPerMille",
             "EliteFamousPerMille", "EliteHealthPercent", "ElitePowerPercent", "ExpectedPercent" };
         internal readonly Policy Values;
@@ -60,7 +60,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 policy.ReachReports < 1 || !Within(policy.MaximumReports, 1, 1000000) || !Within(policy.MaximumThings, 1, 1024) ||
                 policy.CertaintyPerMille == null || !Within(policy.CertaintyPerMille.Length, 1, 10) ||
                 policy.CertaintyPerMille.Where((value, i) => !Within(value, 1, 1000) || i > 0 && value <= policy.CertaintyPerMille[i - 1]).Any() ||
-                !Within(policy.ChangedPercent, 1, 100) || !Within(policy.AdvancedClassLevels, 0, 20) || !Within(policy.TrapLevels, 0, 20) ||
+                !Within(policy.ChangedPercent, 1, 100) || !Within(policy.AdvancedClassLevels, 0, 20) || !Within(policy.BossLevels, 0, 20) || !Within(policy.TrapLevels, 0, 20) ||
                 !Within(policy.MaximumTrapLevels, 0, 20) || !Within(policy.MaximumReward, 1, 1000) || !Within(policy.MissingLevels, 0, 20) ||
                 !Within(policy.MissingCertaintyPercent, 1, 100) || policy.LevelsPerBand < 1 || policy.SpreadPerBand == null ||
                 policy.SpreadPerBand.Length * policy.LevelsPerBand < policy.MaximumLevel || policy.SpreadPerBand.Any(value => !Within(value, 0, 20)) ||

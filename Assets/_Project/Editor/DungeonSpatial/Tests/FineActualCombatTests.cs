@@ -341,7 +341,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         private const string Monster = "combat.profile.monster.";
         private static readonly MonsterProgressionRules Progression = MonsterProgressionRules.Load();
 
-        // Reach is written twice, as tiles in the combat rules and as quarter feet for the body. Goblins shoot from three feet.
+        // Reach is written twice, as tiles in the combat rules and as quarter feet for the body. Goblins shoot from three feet. Their forms are taller.
         [Test]
         public void EveryMonsterReachesAsFarAsItsRulesSay()
         {
@@ -349,10 +349,10 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             {
                 var stats = Progression.Combat.Resolve(id, 1);
                 var bound = Bind("one", id, 1);
-                Assert.That(bound.Attack.ReachQuarterFeet, Is.EqualTo(stats.Adjacent ? 6 : stats.Range * 20), id);
+                Assert.That(bound.Attack.ReachQuarterFeet, Is.EqualTo(stats.Adjacent || id == WightLord ? 6 : stats.Range * 20), id); // All stronger forms strike beside them.
                 Assert.That(bound.Attack.Delivery, Is.EqualTo(stats.Action == "Melee" ? FineDeliveryKind.Melee :
                     stats.Action == "Ranged" ? FineDeliveryKind.Projectile : FineDeliveryKind.Manifested), id);
-                bool goblin = bound.Tactics.FocusGroup != null;
+                bool goblin = bound.Tactics.FocusGroup != null && Progression.FormOf(id) == null;
                 Assert.That((bound.Height, bound.Attack.SourceHeightQuarterFeet), Is.EqualTo(goblin ? (14, 12) : (24, 18)), id);
             }
         }
@@ -368,6 +368,8 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
         [TestCase("zombie_bulwark", "warrior rogue ranger cleric mage")]
         [TestCase("crossbowman", "mage ranger cleric rogue warrior")]
         [TestCase("boneguard", "warrior rogue ranger cleric mage")]
+        [TestCase("hobgoblin_warlord", "warrior rogue ranger cleric mage")]
+        [TestCase("wight_lord", "warrior rogue ranger cleric mage")]
         public void EveryClassChoosesItsOwnTargets(string name, string order)
         {
             var left = order.Split(' ');
@@ -550,6 +552,11 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
                     { writer.Write(friend); writer.Write(id); writer.Write(source); writer.Write(last); }
                     writer.Write(waiting?.Length ?? 0);
                     foreach (var (id, first) in waiting ?? Array.Empty<(string, int)>()) { writer.Write(id); writer.Write(first); }
+                    // Who attacked first stays as it is: that has tests of its own.
+                    var (attackers, counted) = Shared(encounter);
+                    writer.Write(attackers.Length);
+                    foreach (string first in attackers) foreach (string name in first.Split('<')) writer.Write(name);
+                    writer.Write(counted);
                 })).ToArray();
             }
         }
@@ -571,7 +578,7 @@ namespace DungeonBuilder.M0.Editor.DungeonSpatial
             for (int left = reader.ReadInt32(); left > 0; left--)
             {
                 string friend = reader.ReadString();
-                Assert.That(reader.ReadString(), Is.EqualTo(Support).Or.EqualTo(Brace));
+                CollectionAssert.Contains(new[] { Support, Brace, Order, Dread }, reader.ReadString());
                 found.Add(friend + "<" + reader.ReadString() + ":" + reader.ReadInt32());
             }
             for (int left = reader.ReadInt32(); left > 0; left--) found.Add(reader.ReadString() + ":" + reader.ReadInt32());

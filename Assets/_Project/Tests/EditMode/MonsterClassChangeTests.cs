@@ -29,7 +29,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
         [TestCase("goblin_archer", 12, 3)] [TestCase("goblin_spearman", 12, 3)] [TestCase("goblin_rogue", 12, 3)] [TestCase("goblin_shaman", 18, 5)]
         [TestCase("skeleton_warrior", 15, 4)] [TestCase("skeleton_archer", 12, 3)] [TestCase("zombie_ravager", 18, 5)] [TestCase("zombie_bulwark", 20, 5)]
-        [TestCase("crossbowman", 24, 6)] [TestCase("boneguard", 25, 7)]
+        [TestCase("crossbowman", 24, 6)] [TestCase("boneguard", 25, 7)] [TestCase("hobgoblin_tactician", 22, 6)] [TestCase("bugbear_crusher", 24, 6)]
+        [TestCase("wight_sentinel", 25, 7)] [TestCase("wight_reaper", 25, 7)]
         public void EveryClassHasItsApprovedPriceAndReturnFee(string name, int price, int fee)
         {
             string profile = "combat.profile.monster." + name;
@@ -77,8 +78,128 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Take(back, kind, upper, out fee);
             Assert.That(fee, Is.EqualTo(upperFee));
             // An advanced class without its first one was never paid properly.
-            Assert.That(Rules.ValidPayments(kind, direct.Investment.Profiles), Is.True);
-            Assert.That(Rules.ValidPayments(kind, new[] { new ProfilePayment(upper, second) }), Is.False);
+            Assert.That(Rules.ValidPayments(kind, direct.Investment.Profiles, upper), Is.True);
+            Assert.That(Rules.ValidPayments(kind, new[] { new ProfilePayment(upper, second) }, upper), Is.False);
+        }
+
+        const string Profile = "combat.profile.monster.";
+        static string Id(string name) => name == null ? null : name.Contains(".") ? name : Profile + name;
+
+        // A form costs its price once, whether the monster grows into it or is hired in it, and it starts without a class.
+        [TestCase(Goblin, "hobgoblin", 35, 55)] [TestCase(Goblin, "bugbear", 40, 60)] [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight", 55, 80)]
+        [TestCase(MvpDungeonPlacementIds.ZombieOptionId, "ghoul", 45, 80)]
+        public void AFormCostsTheSameWhateverTheWay(string kind, string name, int price, int total)
+        {
+            string form = Id(name);
+            var prices = UnityEngine.JsonUtility.FromJson<DungeonBuilder.M0.Economy.ContentAcquisitionEconomyConfiguration>(File.ReadAllText("Assets/_Project/Resources/content_acquisition_economy.json"));
+            double basic = prices.Prices.Single(item => item.OptionId == kind).Mana;
+            Assert.That(basic + price, Is.EqualTo(total));
+            Assert.That((Rules.IsForm(form), Rules.FormOf(form), Rules.KindOf(form), Rules.IsKind(form), Rules.IsAdvanced(form)), Is.EqualTo((true, form, kind, false, true)));
+            for (int level = 1; level <= Rules.MaximumLevel; level++)
+            {
+                var hired = Rules.Recruit("m.0", kind, level, basic, form);
+                var grown = Take(Rules.Recruit("m.0", kind, level, basic), kind, form, out double charge);
+                Assert.That(charge, Is.EqualTo(price));
+                foreach (var monster in new[] { hired, grown })
+                {
+                    Assert.That((monster.ActiveProfile, monster.Level, monster.Health), Is.EqualTo((form, level, Maximum(form, level))));
+                    Assert.That(monster.Investment.Profiles.Select(paid => (paid.Id, paid.Mana)), Is.EqualTo(new[] { (form, (double)price) }));
+                    Assert.That(Rules.ValidPayments(kind, monster.Investment.Profiles, form), Is.True);
+                }
+                double levels = level == 1 ? 0 : Rules.ProgressionMana(1, level);
+                Assert.That(Rules.RetirementRefund(hired.Investment), Is.EqualTo(basic + (double)(.8m * (decimal)(price + levels))).Within(1e-9));
+                Assert.That(Rules.RetirementRefund(grown.Investment), Is.EqualTo(Rules.RetirementRefund(hired.Investment)));
+            }
+        }
+
+        // A boss costs both of its parts, hired or grown into from anywhere on its way, and what is paid already counts.
+        [TestCase(Goblin, "hobgoblin_warlord", "hobgoblin", "hobgoblin_tactician", 35, 110, 165)]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_lord", "wight", "wight_reaper", 55, 115, 195)]
+        public void ABossCostsBothPartsWhateverTheWay(string kind, string name, string before, string beside, int first, int second, int total)
+        {
+            string boss = Id(name); before = Id(before); beside = Id(beside);
+            var prices = UnityEngine.JsonUtility.FromJson<DungeonBuilder.M0.Economy.ContentAcquisitionEconomyConfiguration>(File.ReadAllText("Assets/_Project/Resources/content_acquisition_economy.json"));
+            double basic = prices.Prices.Single(item => item.OptionId == kind).Mana;
+            Assert.That(basic + first + second, Is.EqualTo(total));
+            Assert.That((Rules.IsForm(boss), Rules.Through(boss), Rules.IsAdvanced(boss)), Is.EqualTo((true, before, true)));
+            var parts = new[] { (before, (double)first), (boss, (double)second) };
+            for (int level = 1; level <= Rules.MaximumLevel; level++)
+            {
+                var plain = Rules.Recruit("m.0", kind, level, basic); var hired = Rules.Recruit("m.0", kind, level, basic, boss);
+                var direct = Take(plain, kind, boss, out double both);
+                var steps = Take(Take(plain, kind, before, out double one), kind, boss, out double two);
+                Assert.That((both, one, two), Is.EqualTo(((double)(first + second), (double)first, (double)second)));
+                foreach (var monster in new[] { hired, direct, steps })
+                {
+                    Assert.That((monster.ActiveProfile, monster.Level, monster.Health), Is.EqualTo((boss, level, Maximum(boss, level))));
+                    Assert.That(monster.Investment.Profiles.Select(paid => (paid.Id, paid.Mana)), Is.EquivalentTo(parts));
+                    Assert.That(Rules.RetirementRefund(monster.Investment), Is.EqualTo(Rules.RetirementRefund(plain.Investment) + (double)(.8m * (first + second))).Within(1e-9));
+                }
+            }
+            var after = Take(Take(Rules.Recruit("m.0", kind, 1, basic), kind, beside, out _), kind, boss, out double last);
+            Assert.That(last, Is.EqualTo(second), "From a class of the form only the boss is missing.");
+            Assert.That(after.Investment.Profiles.Count, Is.EqualTo(3));
+            Assert.That(Rules.ValidPayments(kind, new[] { new ProfilePayment(boss, second) }, boss), Is.False, "Without the form before it.");
+        }
+
+        // What each of them can become, in the order of the panel. A form leads forward only.
+        [TestCase(Goblin, null, "goblin_archer goblin_spearman goblin_rogue goblin_shaman crossbowman hobgoblin bugbear hobgoblin_tactician bugbear_crusher hobgoblin_warlord")]
+        [TestCase(Goblin, "crossbowman", "goblin_archer goblin_spearman goblin_rogue goblin_shaman hobgoblin bugbear hobgoblin_tactician bugbear_crusher hobgoblin_warlord")]
+        [TestCase(Goblin, "hobgoblin", "hobgoblin_tactician hobgoblin_warlord")] [TestCase(Goblin, "hobgoblin_tactician", "hobgoblin_warlord")] [TestCase(Goblin, "hobgoblin_warlord", "")]
+        [TestCase(Goblin, "bugbear", "bugbear_crusher")] [TestCase(Goblin, "bugbear_crusher", "")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, null, "skeleton_warrior skeleton_archer boneguard wight wight_sentinel wight_reaper wight_lord")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "boneguard", "skeleton_warrior skeleton_archer wight wight_sentinel wight_reaper wight_lord")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight", "wight_sentinel wight_reaper wight_lord")]
+        [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_sentinel", "wight_reaper wight_lord")] [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_reaper", "wight_sentinel wight_lord")] [TestCase(MvpDungeonPlacementIds.SkeletonOptionId, "wight_lord", "")]
+        [TestCase(MvpDungeonPlacementIds.ZombieOptionId, null, "zombie_ravager zombie_bulwark ghoul")] [TestCase(MvpDungeonPlacementIds.ZombieOptionId, "ghoul", "")]
+        public void AFormLeadsForwardOnly(string kind, string now, string next)
+        {
+            var plain = Rules.Recruit("m.0", kind, 3, 10);
+            var monster = now == null ? plain : Take(plain, kind, Id(now), out _);
+            var expected = next.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(Id).ToArray();
+            Assert.That(Rules.ClassesOf(kind).Where(profile => Rules.CanBecome(kind, monster.ActiveProfile, profile)), Is.EqualTo(expected));
+            foreach (string profile in Rules.Combat.EnabledMonsterIds)
+            {
+                string reason = Rules.TryChangeClass(monster, kind, profile, Recovery, out var changed, out double charge);
+                Assert.That(reason == null, Is.EqualTo(expected.Contains(profile)), profile);
+                if (reason != null) { Assert.That((changed, charge), Is.EqualTo(((MonsterContinuityRecord)null, 0d))); continue; }
+                Assert.That(Rules.ValidPayments(kind, changed.Investment.Profiles, changed.ActiveProfile), Is.True, profile);
+                Assert.That(changed.Investment.Profiles.Sum(paid => paid.Mana), Is.EqualTo(monster.Investment.Profiles.Sum(paid => paid.Mana) +
+                    (MonsterProgressionRules.IsPaid(monster, profile) ? 0 : charge)), profile);
+            }
+        }
+
+        // An Archer that becomes a Hobgoblin keeps its old class as paid, and gets its part of it back when it leaves.
+        [Test]
+        public void OldClassesRestAndASkippedStepIsPaid()
+        {
+            var archer = Take(Rules.Recruit("m.0", Goblin, 4, 10), Goblin, Archer, out _);
+            var tactician = Take(archer, Goblin, Id("hobgoblin_tactician"), out double charge);
+            Assert.That(charge, Is.EqualTo(35 + 22));
+            Assert.That(tactician.Investment.Profiles.Select(paid => paid.Id), Is.EqualTo(new[] { Archer, Id("hobgoblin"), Id("hobgoblin_tactician") }));
+            Assert.That(Rules.RetirementRefund(tactician.Investment), Is.EqualTo(Rules.RetirementRefund(Rules.Recruit("m.0", Goblin, 4, 10).Investment) + (double)(.8m * (12 + 35 + 22))).Within(1e-9));
+            var reaper = Take(Take(Rules.Recruit("m.1", MvpDungeonPlacementIds.SkeletonOptionId, 1, 10), MvpDungeonPlacementIds.SkeletonOptionId, Id("wight_sentinel"), out charge),
+                MvpDungeonPlacementIds.SkeletonOptionId, Id("wight_reaper"), out double second);
+            Assert.That((charge, second), Is.EqualTo((55 + 25d, 25d)));
+            Take(reaper, MvpDungeonPlacementIds.SkeletonOptionId, Id("wight_sentinel"), out charge);
+            Assert.That(charge, Is.EqualTo(7), "Only the fee.");
+        }
+
+        // What no player can have reached is refused when a dungeon is opened.
+        [Test]
+        public void PaymentsThatNoWayLeadsToAreRefused()
+        {
+            bool Valid(string kind, string active, params string[] paid) =>
+                Rules.ValidPayments(kind, paid.Select(name => new ProfilePayment(Id(name), Rules.ClassMana(Id(name)))).ToArray(), Id(active));
+            const string bones = MvpDungeonPlacementIds.SkeletonOptionId;
+            Assert.That(Valid(Goblin, "hobgoblin", "goblin_archer", "hobgoblin"), Is.True);
+            Assert.That(Valid(bones, "wight_reaper", "wight", "wight_reaper", "wight_sentinel"), Is.True);
+            Assert.That(Valid(Goblin, "hobgoblin", "bugbear", "hobgoblin"), Is.False, "Two forms side by side.");
+            Assert.That(Valid(Goblin, "hobgoblin_tactician", "hobgoblin_tactician"), Is.False, "A class without its form.");
+            Assert.That(Valid(Goblin, "goblin_archer", "goblin_archer", "hobgoblin"), Is.False, "Back to an old class.");
+            Assert.That(Valid(Goblin, null, "hobgoblin"), Is.False, "Back to the plain kind.");
+            Assert.That(Valid(Goblin, "hobgoblin"), Is.False, "Never paid.");
+            Assert.That(Valid(bones, "hobgoblin", "hobgoblin"), Is.False, "Of another kind.");
         }
 
         // With one health left a class with less health would round to nothing. Who lives stays alive.
@@ -99,8 +220,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 Assert.That(Rules.TryChangeClass(monster, kind, profile, Recovery, out var changed, out double charge), Is.Not.Null, profile);
                 Assert.That(changed, Is.Null); Assert.That(charge, Is.Zero);
             }
-            // Of another kind, back to the plain form, nothing, one that comes later, and the one it has.
-            foreach (string profile in new[] { "combat.profile.monster.skeleton_archer", Goblin, null, "", "combat.profile.monster.bugbear" }) Refused(plain, Goblin, profile);
+            // Of another kind, back to the plain form, nothing, one that nobody knows, and the one it has.
+            foreach (string profile in new[] { "combat.profile.monster.skeleton_archer", Goblin, null, "", "combat.profile.monster.nobody" }) Refused(plain, Goblin, profile);
             Refused(Take(plain, Goblin, Archer, out _), Goblin, Archer);
             Refused(null, Goblin, Archer);
         }
@@ -112,7 +233,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int largest = 0, checkedMonsters = 0;
             foreach (string kind in Kinds)
             foreach (string first in Rules.ClassesOf(kind))
-            foreach (string second in Rules.ClassesOf(kind).Where(other => other != first))
+            foreach (string second in Rules.ClassesOf(kind).Where(other => Rules.CanBecome(kind, first, other) && Rules.CanBecome(kind, other, first)))
             for (int level = 1; level <= Rules.MaximumLevel; level++)
             for (int health = 1; health <= Maximum(first, level); health++)
             {

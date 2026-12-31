@@ -346,7 +346,7 @@
       "SourceRow": 18,
       "Id": "combat.profile.monster.bugbear",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         17,
         8,
@@ -397,7 +397,7 @@
       "SourceRow": 19,
       "Id": "combat.profile.monster.bugbear_crusher",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         18,
         7,
@@ -499,7 +499,7 @@
       "SourceRow": 31,
       "Id": "combat.profile.monster.ghoul",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         16,
         14,
@@ -754,7 +754,7 @@
       "SourceRow": 16,
       "Id": "combat.profile.monster.hobgoblin",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         15,
         9,
@@ -805,7 +805,7 @@
       "SourceRow": 17,
       "Id": "combat.profile.monster.hobgoblin_tactician",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         14,
         12,
@@ -856,7 +856,7 @@
       "SourceRow": 20,
       "Id": "combat.profile.monster.hobgoblin_warlord",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         19,
         12,
@@ -1009,7 +1009,7 @@
       "SourceRow": 28,
       "Id": "combat.profile.monster.wight",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         13,
         10,
@@ -1060,7 +1060,7 @@
       "SourceRow": 32,
       "Id": "combat.profile.monster.wight_lord",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         16,
         11,
@@ -1111,7 +1111,7 @@
       "SourceRow": 30,
       "Id": "combat.profile.monster.wight_reaper",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         17,
         12,
@@ -1162,7 +1162,7 @@
       "SourceRow": 29,
       "Id": "combat.profile.monster.wight_sentinel",
       "Monster": true,
-      "Enabled": false,
+      "Enabled": true,
       "Start": [
         13,
         8,

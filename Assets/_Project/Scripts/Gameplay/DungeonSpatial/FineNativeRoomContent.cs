@@ -144,36 +144,40 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 var purchase = intent.Purchases[index];
                 var floor = candidate.Floors.Single(value => value.FloorInstanceId == intent.FloorInstanceId);
-                if (!pricing.TryPrice(purchase.CategoryId, purchase.OptionId, out double paid) ||
-                    purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId &&
-                    !inputs.Progression.IsKind(purchase.OptionId))
+                bool monster = purchase.CategoryId == MvpDungeonPlacementIds.MonsterCategoryId;
+                // A monster can be hired in a form. It stands in the room as its kind, and only the monster itself knows its form.
+                string form = monster && inputs.Progression.IsForm(purchase.OptionId) ? purchase.OptionId : null;
+                string option = form == null ? purchase.OptionId : inputs.Progression.KindOf(form);
+                if (!pricing.TryPrice(purchase.CategoryId, option, out double paid) || monster && !inputs.Progression.IsKind(option))
                     throw new InvalidDataException(Invalid);
-                if (inputs.ResearchProjects.Missing(purchase.OptionId, runtime.completedResearch) != null)
+                if (inputs.ResearchProjects.Missing(option, runtime.completedResearch) != null ||
+                    inputs.ResearchProjects.Missing(form, runtime.completedResearch) != null)
                     throw new InvalidDataException(ResearchNeededReason);
                 long sequence = floor.RoomContents.NextSequence;
                 string assignmentId;
                 if (purchase.Location.Segment >= 0)
                 {
                     var destination = ResolveDestination(purchase.Location);
-                    Require(CorridorContentMutationService.Acquire(candidate, workingCorridor, purchase.CategoryId, purchase.OptionId,
+                    Require(CorridorContentMutationService.Acquire(candidate, workingCorridor, purchase.CategoryId, option,
                         intent.FloorInstanceId, destination.Key, destination.Tile, context.Production, permission));
                     assignmentId = workingCorridor.Assignments.Single(item => item.FloorInstanceId == floor.FloorInstanceId &&
                         item.Sequence == sequence).AssignmentId;
                 }
                 else
                 {
-                    ApplyMutation(DetachedCanonicalMutationRequest.Place(purchase.CategoryId, purchase.OptionId,
+                    ApplyMutation(DetachedCanonicalMutationRequest.Place(purchase.CategoryId, option,
                         purchase.Location.RoomInstanceId, intent.FloorInstanceId, DisplayTile(purchase.Location)));
                     assignmentId = candidate.Floors.Single(value => value.FloorInstanceId == floor.FloorInstanceId)
                         .RoomContents.Assignments.Single(value => value.Sequence == sequence).AssignmentId;
                 }
                 placements.Add(assignmentId, new Placement(assignmentId, intent.FloorInstanceId, purchase.Location, paid));
-                if (roster?.PurchaseLevels.Length > 0 && roster.PurchaseLevels[index] > 0)
+                int level = roster?.PurchaseLevels.Length > 0 ? roster.PurchaseLevels[index] : form != null ? inputs.Monsters.InitialLevel : 0;
+                if (level > 0)
                 {
-                    RequireLevel(roster.PurchaseLevels[index]);
+                    RequireLevel(level);
                     monsterChanges.Add(new MonsterDraftIntent { Operation = MonsterDraftOperation.Recruit, FloorId = intent.FloorInstanceId,
-                        RoomId = purchase.Location.RoomInstanceId, NewOptionId = purchase.OptionId, AcquiredId = assignmentId,
-                        TargetLevel = roster.PurchaseLevels[index], Position = DisplayTile(purchase.Location) });
+                        RoomId = purchase.Location.RoomInstanceId, NewOptionId = option, NewProfile = form, AcquiredId = assignmentId,
+                        TargetLevel = level, Position = DisplayTile(purchase.Location) });
                 }
             }
             // Beyond the highest level of all, the rules of the levels refuse it themselves.

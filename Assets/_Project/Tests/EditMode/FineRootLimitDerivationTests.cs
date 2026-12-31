@@ -32,7 +32,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             "corridor=spatial.corridor.straight_stone length=1-6 width=1 content=0/1/1 slotTiles=2 slots=1 tiers=2\n" +
             "fixed=spatial.fixed.completion_terminal size=2x2\n" +
             "fixed=spatial.fixed.entrance_hall size=3x2\n" +
-            "monsterLevel=20 classes=goblin:5,skeleton:3,zombie:2 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
+            "monsterLevel=20 classes=goblin:10,skeleton:7,zombie:3 longestOption=43 longestCategory=28 stored=ReturnToPlayerCustody:9\n" +
             "nativeCommands=FineReposition,FineStarter,FineRoomContent,FineFloorLayout,FineBuilding\n";
 
         // Measured on the fullest native saves, storage and visit results excluded.
@@ -106,7 +106,14 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int Text(Action<ContractJsonWriter> write) { var writer = new ContractJsonWriter(serial); write(writer); return writer.Finish().Length; }
             const string monsters = MvpDungeonPlacementIds.MonsterCategoryId, traps = MvpDungeonPlacementIds.TrapCategoryId, loot = MvpDungeonPlacementIds.LootNodeCategoryId;
             Assert.That(progression.MaximumLevel, Is.LessThanOrEqualTo(FinalLevel), Changed);
-            Assert.That(progression.Combat.EnabledMonsterIds.Where(progression.IsKind).Max(kind => progression.ClassesOf(kind).Count()), Is.LessThanOrEqualTo(FinalProfiles), Changed);
+            // One monster can pay for the classes without a form, and then for one way through the forms with their classes.
+            int Payable(string kind)
+            {
+                var all = progression.ClassesOf(kind).ToArray();
+                return all.Count(id => progression.FormOf(id) == null) + all.Where(progression.IsForm).Select(form => all.Count(id =>
+                    progression.FormOf(id) is string own && progression.Way(form).Contains(own))).DefaultIfEmpty(0).Max();
+            }
+            Assert.That(progression.Combat.EnabledMonsterIds.Where(progression.IsKind).Max(Payable), Is.LessThanOrEqualTo(FinalProfiles), Changed);
             MonsterContinuityState Monsters(int count) => new MonsterContinuityState(Enumerable.Range(0, count).Select(i =>
                 LargestMonster(room + ".content.monster." + i.ToString("0000", System.Globalization.CultureInfo.InvariantCulture))).ToArray(), true, true, LargestAchievements());
             int One(Func<int, MonsterContinuityState> of) => Text(w => MonsterContinuity.Write(w, of(2))) - Text(w => MonsterContinuity.Write(w, of(1)));
@@ -147,7 +154,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // What outlasts a round of the fight: for each monster on the floor the help of a friend, its own shield, and one waiting time or mark.
             string longest = MonsterProfiles().OrderByDescending(id => id.Length).First();
             int lasting = 2 * (2 * monsterName + 1 + longest.Length + 4) + monsterName + 4, fighterRun = RunSimulationService.RunId(int.MaxValue).Length + 1;
-            long largest = map + (long)items * met + (long)ActiveOnOneFloor * (lasting + 3 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
+            // Both of them name the monster and its giver, and the waiting time names it once more: five names with the run in front. In a room with a
+            // boss nobody has more than two of them, because a shield is only for Skeletons and the order of the Warlord only for Goblinoids.
+            // For each visitor: the fear of a Wight Lord, and the monster that attacked first. The mark that the fight has counted is one more byte.
+            int feared = name + 1 + longest.Length + monsterName + fighterRun + 4, firstAttacker = name + monsterName + fighterRun;
+            int visitors = members * (feared + firstAttacker) + 4 + 1;
+            TestContext.WriteLine($"FIGHT feared={members * feared} first={members * firstAttacker + 5} together={visitors} names={2 * fighterRun * ActiveOnOneFloor}");
+            long largest = map + (long)items * met + visitors + (long)ActiveOnOneFloor * (lasting + 5 * fighterRun) + (long)floorsHere * ActiveOnOneFloor * address + walking +
                 2L * (ExpeditionMotionBytes + ExpeditionOtherBytes);
 
             // The level of each member and whether it is elite, and that again for everybody in the fight.

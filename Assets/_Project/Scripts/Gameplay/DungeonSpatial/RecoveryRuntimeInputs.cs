@@ -90,7 +90,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !MvpDungeonPlacements.MvpDungeonPlacementIds.IsAllowedOption(project.UnlocksOptionId)) ||
                 actualRules.EnabledMonsterIds.Where(progressionRules.IsClass).Any(profile => ResearchProjects.Missing(profile, null) == null) ||
                 ResearchProjects.FinalMonsterLevel > progressionRules.MaximumLevel ||
-                // Who has researched an advanced class has the class before it, too.
+                // Who has researched an advanced class or the class of a form has what comes before it, too.
                 ResearchProjects.Projects.Any(project => progressionRules.IsClass(project.UnlocksOptionId) &&
                     progressionRules.Through(project.UnlocksOptionId) is string lower && ResearchProjects.Missing(lower, null).Id != project.PrerequisiteProjectId)))
                 throw new ArgumentException(RecoveryEpisode.ContextMismatch);

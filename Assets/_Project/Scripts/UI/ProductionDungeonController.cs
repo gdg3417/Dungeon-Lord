@@ -512,7 +512,10 @@ namespace DungeonBuilder.M0
                 // An overview follows newly published geometry, including the first room.
                 // Deliberate pan/zoom/focus remains retained.
                 RebuildFloor(autoFit);
+                // The same mark as after a tap: beneath the item, not around its whole tile.
+                string fineItem = IsNative ? selected?.AssignmentId ?? selectedFineCorridorAssignment : null;
                 if(selectedRoomId!=null) world.SelectRoomFootprint(selectedRoomId);
+                else if(fineItem!=null) world.SelectFineContentFootprint(fineItem);
                 else if(selected!=null) world.SelectContent(selected);
                 else if(selectedEdgeId!=null) world.SelectCorridorFootprint(selectedEdgeId);
             }
@@ -614,7 +617,7 @@ namespace DungeonBuilder.M0
                     validation.Capacity.RemainingFloorSpaceCapacity);
             }
             world.SetEdit(IsEditing || fineRoomEditor != null);
-            world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules);
+            world.PresentLiveMonsterHealth(root.Save.monsterContinuity, recoveryPresentationRules, fineRoomEditor?.DraftedMonsters);
             PresentConstruction();
             PresentComposition();
             PresentFloorManagement();

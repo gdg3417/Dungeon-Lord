@@ -244,13 +244,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }
             catch { return false; }
         }
-        // A monster has only classes of its own kind that were paid, and uses one of them or none.
+        // A monster has only forms and classes of its own kind that were paid, and uses one of them or none.
         private static bool ProfilesValid(MonsterContinuityState value, MonsterContinuityRecord record, string kind, MonsterRecoveryRules rules)
         {
             var paid = record.Investment?.Profiles ?? Array.Empty<ProfilePayment>();
             if (!value.HasProfiles) return paid.Count == 0 && record.ActiveProfile == null && record.LatestVisit == null;
-            return rules.Progression.ValidPayments(kind, paid) &&
-                (record.ActiveProfile == null || paid.Any(profile => profile.Id == record.ActiveProfile));
+            return rules.Progression.ValidPayments(kind, paid, record.ActiveProfile);
         }
 
         internal static bool IdentitiesValid(MonsterContinuityState value, DetachedCanonicalSpatialSaveState spatial)

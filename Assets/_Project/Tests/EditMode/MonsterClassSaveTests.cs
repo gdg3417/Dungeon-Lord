@@ -129,7 +129,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(progression.RetirementRefund(advanced.Investment), Is.EqualTo((double)(10 + .8m * 38)));
         }
 
-        // The size, the speed and the height belong to the kind. A class that differs would stand in the wrong place.
+        // The size and the speed belong to the kind. One that differs would stand in the wrong place. Only a form can be taller.
         [Test]
         public void EveryClassHasTheBodyOfItsKind()
         {
@@ -138,9 +138,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "Assets/_Project/Data/Production/DungeonSpatial/FineGeometry/fine_geometry_content.json"), "\\s", "");
             string Body(string id) => System.Text.RegularExpressions.Regex.Match(rows,
                 "\"Id\":\"" + System.Text.RegularExpressions.Regex.Escape(id) + "\",\"Kind\":\"Actor\",\"ProfileId\":\"\",\"Values\":\\[([0-9,]+)\\]").Groups[1].Value;
+            string Size(string id) => string.Join(",", Body(id).Split(',').Take(3));
             foreach (string kind in progression.Combat.EnabledMonsterIds.Where(progression.IsKind))
             foreach (string profile in progression.ClassesOf(kind))
-            { Assert.That(Body(kind), Is.Not.Empty); Assert.That(Body(profile), Is.EqualTo(Body(kind)), profile); }
+            { Assert.That(Body(kind), Is.Not.Empty); Assert.That(Body(profile), Is.EqualTo(progression.FormOf(profile) == null ? Body(kind) : Size(kind) + ",24,18"), profile); }
         }
     }
 }

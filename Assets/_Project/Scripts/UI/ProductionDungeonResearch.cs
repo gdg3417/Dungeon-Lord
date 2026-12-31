@@ -88,6 +88,10 @@ namespace DungeonBuilder.M0
             if (selected != null && catalog.TryProject(selected.PrerequisiteProjectId, out var prerequisiteProject))
                 prerequisite = Format(selected.MeetsPrerequisites(root.Save) ? "ui.research.project_prerequisite_met" :
                     "ui.research.project_prerequisite", Text(prerequisiteProject.NameKey));
+            if (selected?.AnyOfCount > 0)
+                prerequisite = Format(selected.AnyOfCount == selected.AnyOfProjectIds.Count ? "ui.research.needs_all" : "ui.research.needs_any", selected.AnyOfCount,
+                    string.Join(", ", selected.AnyOfProjectIds.Select(id => catalog.TryProject(id, out var one) ? Text(one.NameKey) : id)),
+                    selected.AnyOfProjectIds.Count(id => ResearchProjectCatalog.Claimed(root.Save.completedResearch, id)));
             if (selected?.RequiredFamily.Length > 0)
                 prerequisite = Format(selected.FamilyOpen ? "ui.research.family_met" : "ui.research.family_missing",
                     Text(selected.RequiredFamily + ".name")) + "\n" + prerequisite;
@@ -119,7 +123,9 @@ namespace DungeonBuilder.M0
                     status += "\n" + Format("ui.research.level_claimed", catalog.MonsterLevelLimit(root.Save.completedResearch));
                 else if (selected?.UnlocksOptionId.Length > 0)
                     status += "\n" + (MonsterProgression?.IsClass(selected.UnlocksOptionId) == true
-                        ? Format("ui.research.class_unlocked", ContentName(selected.UnlocksOptionId), ContentName(MonsterProgression.KindOf(selected.UnlocksOptionId)))
+                        ? Format(MonsterProgression.IsForm(selected.UnlocksOptionId) ? "ui.research.form_unlocked" : "ui.research.class_unlocked",
+                            ContentName(selected.UnlocksOptionId), ContentName(MonsterProgression.IsForm(selected.UnlocksOptionId) ? MonsterProgression.KindOf(selected.UnlocksOptionId) :
+                                MonsterProgression.FormOf(selected.UnlocksOptionId) ?? MonsterProgression.KindOf(selected.UnlocksOptionId)))
                         : Format("ui.research.monster_unlocked", ContentName(selected.UnlocksOptionId)));
                 else
                 {

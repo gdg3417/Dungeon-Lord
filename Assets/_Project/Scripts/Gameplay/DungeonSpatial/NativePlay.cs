@@ -398,11 +398,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     runtime.structureRuntime.ManaReserve, HeldBack(runtime), levels);
         }
 
-        /// <summary>A class for a monster, bought outside the editor. Null when the monster is not there or has it already.</summary>
+        /// <summary>A class for a monster, bought outside the editor. Null when the monster is not there or cannot become it.</summary>
         internal FineRoomEditor.Affordability? AffordClass(SaveData runtime, string assignment, string profile)
         {
             var monster = runtime.monsterContinuity?.Records.SingleOrDefault(record => record.AssignmentId == assignment);
-            return monster == null || monster.ActiveProfile == profile ? (FineRoomEditor.Affordability?)null :
+            return monster == null || !context.MonsterRecovery.Progression.CanBecome(MonsterContinuity.Owned(runtime.validatedCanonicalSpatialState)
+                .Single(item => item.Id == assignment).Option, monster.ActiveProfile, profile) ? (FineRoomEditor.Affordability?)null :
                 FineRoomEditor.AffordClass(context.MonsterRecovery, runtime.validatedCanonicalSpatialState, monster, profile,
                     runtime.structureRuntime.ManaReserve, HeldBack(runtime));
         }
