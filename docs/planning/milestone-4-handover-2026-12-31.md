@@ -21,7 +21,7 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
-**State on 2026-12-31:** the [design of step 1](step-1-core-and-second-floor-design-2026-12-31.md) is written and waits for the owner's approval.
+**State on 2026-12-31:** the [design of step 1](step-1-core-and-second-floor-design-2026-12-31.md) is approved with three corrections, and step 1 is being built.
 
 **Write the design of step 1. Build nothing before the owner approves it.** It is a short document like the [design of step 4 of milestone 3](step-4-forms-and-bosses-design-2026-12-30.md): what the player gets, every value with its source, open values with a recommendation, what is saved, the previews, and the tests.
 
@@ -43,6 +43,7 @@ It must cover:
 | A floor is fixed when a party sets out for it. Say what this means for a party that waits for an occupied floor | Step 2 |
 | Speed and memory with five full floors against the ten approved limits, and the pause after building of at most half a second (F12, F14) | Step 2 |
 | "Change when free": a proposal, if a monster on a busy floor never becomes free | Before pull request B is finished |
+| Side branches still use the old danger value 3, which ignores monster levels. Propose whether they should use the reports too | Design of step 4 |
 | Pictures for column, low rock and water are missing. The game can draw plain shapes | Step 3 |
 | Save folders and test pictures that wait for the owner (parts 7, 8, 10 and 11 of the clean-up list of 2026-12-31) | Only when the owner asks |
 | R2 of Review 8 (a pause right after another one) and a game update that must open old saves | [Lists for later versions](native-root-format/Requirement-Checklist.md) |

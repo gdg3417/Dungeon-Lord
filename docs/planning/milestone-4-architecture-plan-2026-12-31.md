@@ -127,6 +127,7 @@ Newer decisions of 2026-12-10 replace the first plan here ([text](decisions/work
 - A new dungeon asks for the first family: Goblinoid or Undead. The choice gives **the permission** for its basic monster for free. The monster itself costs its normal price.
 - Until Core 4 the other family stays hidden. From Core 4 the player sees its name and conditions. From Core 6 it can be researched and then belongs to the player for good.
 - This replaces the data setting that opens both families today. The owner decided that on 2026-12-28. Until step 4 both stay open.
+- **Open point for the design:** side branches still use the old danger value 3, which ignores monster levels. The design of step 4 proposes whether they should use the reports too (owner, 2026-12-31).
 - **Reports for each floor:** visits, deaths, retreats, loot carried out and why parties went on or left. The report always says on how many visits it rests, and says so when nothing is known. It invents nothing about older visits.
 
 ## What stays out

@@ -1,6 +1,6 @@
 # Step 1 of milestone 4: the Core and the second floor, the design
 
-**State on 2026-12-31: waiting for the owner's approval. Nothing is built or tested.** Section 4 lists five open values, each with a recommendation.
+**State on 2026-12-31: the owner approved this design and Y1 to Y5 as recommended, with three corrections.** They are in this text: more mana than fits is no reason to refuse a save (section 5), a floor 2 that kills every party (sections 3 and 7), and side branches as an open point for step 4 (Y3). Step 1 is being built.
 
 - **Belongs to:** [the plan of milestone 4](milestone-4-architecture-plan-2026-12-31.md), pull request A.
 - **Base:** `2e93411e`, on `main` at `929d3ca8`.
@@ -110,17 +110,31 @@ What this gives, calculated on paper with the approved weights. The party wants 
 
 This table only explains the rule. It is not measured in the game and tunes nothing.
 
+### When floor 2 kills every party
+
+Nobody returns from floor 2, so nobody tells about it. This is what follows from the approved rules:
+
+- **Floor 2 stays unknown.** To the next party it does not sound dangerous, only uncertain. So parties keep going down.
+- **The warning stays on the first floor.** Outside, one knows only that a party went in and is missing. As soon as a later party has ended too, floor 1 sounds like the highest level of the missing party plus 3, with 55 percent certainty.
+- **The warning changes who comes.** Floor 1 is on the way to floor 2, so its warning counts for both. Weak visitors stay away more often, stronger ones come more often.
+- **The warning ends** when a party returns, also one that only saw floor 1. If the next party is lost again, a new warning follows.
+- **It ends for good with the first survivor of floor 2.** Fleeing is enough. The survivor tells what the party met there, and from then on parties compare it with their own level.
+
+So this is a circle that only a survivor of floor 2 can break. The rules do not promise when that happens. A test counts it (section 7).
+
 ### What visitors know about a closed floor (F1 of Review 7)
 
 Today a report forgets things of a floor that was closed in the meantime, because the game compares only with open floors. From now on it compares with **all built floors**. A thing is forgotten only when it is really gone. What changed while the floor was closed counts half, as approved in W4. A closed floor still attracts nobody.
 
 ## 4. Values that no approved text covers
 
-| | Question | Recommendation | Why |
+Approved by the owner on 2026-12-31 as starting values.
+
+| | Question | Approved | Why |
 | --- | --- | --- | --- |
 | Y1 | Which level does a party compare with the danger of the next floor? | **The average level of the members who are still alive** | One strong member should not lead weak ones to their death. Fallen members already lower the condition of the party |
 | Y2 | From how many levels above the party does a floor count as fully dangerous? | **5 levels,** rising evenly from 0 | The same 5 is approved for choosing who comes. So coming and going deeper follow one rule |
-| Y3 | Does the choice for a side branch also use the reports? | **Not in step 1.** It keeps today's rule | The reports know the floor of a thing, but not its branch. It is no dead end: an unknown branch can still be entered |
+| Y3 | Does the choice for a side branch also use the reports? | **Not in step 1.** It keeps today's rule | The reports know the floor of a thing, but not its branch. It is no dead end: an unknown branch can still be entered. **Open point for the design of step 4:** side branches still use the old danger value 3, which ignores monster levels. That design proposes whether they should use the reports too |
 | Y4 | What does the new test button finish? | **Every running research,** also one in the Blueprint slot. You still claim by hand | You test the real claim. A second button would not help |
 | Y5 | What does preview 1 start with, and what does the mana button fill? | **A real new dungeon: 300 mana and no finished research. The mana button fills up to the limit of the Core** | You play the real way to floor 2. With today's 1,000 mana you could not see the bigger store |
 
@@ -133,7 +147,9 @@ New for each party inside:
 1. **Its goal and the floor of that goal.** The goal can no longer be calculated again later, because it depends on reports that change.
 2. **What it heard about each deeper floor when it came in:** danger, reward, and how sure each is. The plan names only the depth. This second part is needed, because the approved rule uses the reports from the arrival and the game stores only the newest ones.
 
-**The game refuses a save** with an unknown goal, a goal floor that does not fit the goal, a danger or reward outside 0 to 20, a certainty outside 0 to 1, a value without a certainty or the other way round, or a wrong number of floors. It also refuses more mana than fits at the Core level.
+**The game refuses a save** with an unknown goal, a goal floor that does not fit the goal, a danger or reward outside 0 to 20, a certainty outside 0 to 1, a value without a certainty or the other way round, or a wrong number of floors.
+
+**More mana than fits at the Core level is no reason to refuse a save.** The dungeon opens and earns nothing until the mana is below the limit, as today after an absence. Nothing above the limit is taken away. The same holds while playing: income, visits and refunds add nothing, and buying works as always.
 
 **Size of the fullest possible save,** calculated by hand from the lengths of the entries:
 
@@ -168,6 +184,8 @@ After it: one independent review, before the merge.
 - **Level and goal:** the shares of the goals for each level. The same visit always gives the same party. One, two and five floors in the calculation.
 - **Going deeper:** no reports, only loot reported, equal level, 1 to 6 levels above, a member that falls, reports that change while a party is inside.
 - **Who reaches which floor:** counts parties of different levels on both floors, with an unknown, an equal and a much stronger floor 2. It fails only if nobody can reach a floor. It tunes nothing.
+- **How long floor 2 stays unknown:** a dungeon whose reports change from visit to visit, as in the game. It counts how many visits pass until the first survivor of floor 2 reports, once for a strong and once for a very strong floor 2. It reports the numbers and tunes nothing.
+- **More mana than fits:** such a dungeon opens, earns nothing online, away, from visits and from refunds, loses nothing, can buy, and earns again below the limit.
 - **F1:** close floor 2 while a party that was there is still inside. The party returns, the floor opens again, and the reports are still there. Also with a thing that was sold and one that was changed in the meantime.
 - **Save:** every refusal of section 5, the fullest save, closing and reopening at every point of a visit compared with a twin that never stops, and a real dungeon of format 6 as test data.
 - **Preview button:** finishes both slots, survives closing and reopening, and does not exist in the real game.
@@ -203,7 +221,7 @@ After it: one independent review, before the merge.
 
 `ManaSystem` and `StructureSimulation` are older places with their own numbers. Whether they still run in the real game is checked first while building. A test then searches the code, so that no place keeps its own limit.
 
-## 11. What the owner decides
+## 11. What the owner decided on 2026-12-31
 
-1. Y1 to Y5 in section 4.
-2. Whether step 1 may be built with this design.
+1. Y1 to Y5 in section 4, as recommended.
+2. Step 1 may be built with this design and the three corrections named at the top.

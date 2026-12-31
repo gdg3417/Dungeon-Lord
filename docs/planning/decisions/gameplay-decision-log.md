@@ -304,6 +304,13 @@ Made clear by the owner:
 
 The approved numbers of floors, permits, Core and research (DL-GAME-031, A5) stay as starting values. Balance stays its own milestone.
 
+**The [design of step 1](../step-1-core-and-second-floor-design-2026-12-31.md) was approved on the same day,** with Y1 to Y5 as recommended:
+
+- Y1: a party compares the average level of its living members with the danger of the next floor. Y2: a floor counts as fully dangerous from 5 levels above. Y3: side branches keep today's rule in step 1. Y4: the test button finishes every running research, and the player still claims. Y5: preview 1 starts with 300 mana and no research, and the mana button fills up to the limit of the Core.
+- Correction 1: more mana than the Core level allows is no reason to refuse a save. The dungeon opens and earns nothing until it is below the limit.
+- Correction 2: the case in which floor 2 kills every party is described, and a test counts the visits until the first survivor of floor 2 reports. It tunes nothing.
+- Correction 3: side branches still use the old danger value 3, which ignores monster levels. The design of step 4 proposes whether they should use the reports too.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
