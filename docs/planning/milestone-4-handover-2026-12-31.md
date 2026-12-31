@@ -21,6 +21,8 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
+**State on 2026-12-31:** the [design of step 1](step-1-core-and-second-floor-design-2026-12-31.md) is written and waits for the owner's approval.
+
 **Write the design of step 1. Build nothing before the owner approves it.** It is a short document like the [design of step 4 of milestone 3](step-4-forms-and-bosses-design-2026-12-30.md): what the player gets, every value with its source, open values with a recommendation, what is saved, the previews, and the tests.
 
 It must cover:
