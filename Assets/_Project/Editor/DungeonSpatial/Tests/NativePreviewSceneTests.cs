@@ -1509,7 +1509,12 @@ namespace DungeonBuilder.M0.Tests
             Assert.That(Goblin().ActiveProfile, Is.EqualTo(archer));
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(before - 12).Within(5));
             Assert.That(Picture(), Is.EqualTo(archer), "The map shows the class at once.");
-            // It is still selected: the mark lies beneath it, so all four pictures can be compared.
+            // It is still selected: the mark lies beneath it, so all four pictures can be compared. Also when the floor is drawn again meanwhile.
+            typeof(ProductionDungeonController).GetField("presentedNativeLayout", Any).SetValue(controller, null);
+            typeof(ProductionDungeonController).GetMethod("CanonicalPublished", Any).Invoke(controller, new object[] { Root.Save });
+            Assert.That(Field("presentedNativeLayout"), Is.Not.Null, "The floor was drawn again.");
+            var marks = controller.World.GetComponentsInChildren<Renderer>().Where(item => item.enabled).Select(item => item.name).ToArray();
+            Assert.That(marks, Does.Contain("FinePlacementPreview").And.Not.Contain("Selection"));
             EverySymbolAndPictureIsItsOwn();
             EveryPictureFits();
             Assert.That(Ui.Q<Label>("monsterStats").text, Is.Not.Empty.And.Not.Contain("ui."));
