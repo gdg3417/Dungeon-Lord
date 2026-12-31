@@ -15,11 +15,13 @@ from qualification_supervisor import signature
 
 RUNNER = r"C:\Tools\python.exe"
 UNITY = r"C:\Tools\Unity.exe"
+# The first three are historical forms. They still name the planned stop, which was removed with E6.
 SUPERVISOR = {rf"C:\Tools\{name}.py": "c" * 64 for name in (
     "qualification_supervisor", "qualification_inputs", "qualification_windows", "qualification_planned_stop")}
 SUPERVISOR_WITH_TIERS = {**SUPERVISOR, r"C:\Tools\qualification_tiers.py": "c" * 64}
 SUPERVISOR_WITH_STORAGE = {**SUPERVISOR_WITH_TIERS, **{rf"C:\Tools\{name}.py": "c" * 64
                                                       for name in ("storage_budget", "storage_windows")}}
+SUPERVISOR_TODAY = {k: v for k, v in SUPERVISOR_WITH_STORAGE.items() if "planned_stop" not in k}
 CASE_NAMES = {"a": "Fixture.Case(1)", "b": "Fixture.Case(2)", "skip": "Fixture.WindowsOnly"}
 REVIEW = dict(reviewer="Fixture reviewer", reference="Disposable contract", rationale="Exact fixture evidence")
 
@@ -429,6 +431,22 @@ class ReconciliationTests(unittest.TestCase):
         self.mutate_record(run, lambda _, campaign: campaign.update(supervisor_tools=half))
         with self.assertRaisesRegex(ValueError, "supervisor toolchain identity"):
             self.assess(run)
+
+    def test_records_with_and_without_the_removed_planned_stop_are_complete(self):
+        for chain in (SUPERVISOR, SUPERVISOR_WITH_TIERS, SUPERVISOR_WITH_STORAGE, SUPERVISOR_TODAY):
+            with self.subTest(files=len(chain)):
+                run = self.all_pass()
+                for entry in (run, self.manifest["discovery"]):
+                    self.mutate_record(entry, lambda _, campaign: campaign.update(supervisor_tools=chain))
+                self.assertEqual("COMPLETE_CANDIDATE_COVERAGE", self.assess(run)["status"])
+        # Without the planned stop only today's full set counts. The older, shorter sets had it always.
+        for missing in SUPERVISOR_TODAY:
+            with self.subTest(missing=missing):
+                run = self.all_pass()
+                partial = {k: v for k, v in SUPERVISOR_TODAY.items() if k != missing}
+                self.mutate_record(run, lambda _, campaign: campaign.update(supervisor_tools=partial))
+                with self.assertRaisesRegex(ValueError, "supervisor toolchain identity"):
+                    self.assess(run)
 
     def pin_supervisor_module(self, entry, digest):
         """List a supervisor module in the plan's own tool pins as well, with the given digest."""

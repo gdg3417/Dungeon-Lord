@@ -86,17 +86,9 @@ build outputs. Build/native source identity and semantic pass assertions remain
 the existing build/native report authorities' responsibility; their commands must
 return nonzero on failure and retain those reports as artifacts.
 
-The H2 PR 1 adapter supports one qualification report with `planned_stop`.
-It pins the `canonical-post-replace` rendezvous and a unique 128-bit nonce. The
-supervisor verifies the marker, actual executable and creation identity, live
-membership in its held job, isolated save path and exact active/rollback hashes
-before stopping that job. It records the observed nonzero OS exits and empty job,
-then captures the original save directory before the adapter can reopen a clone.
-The report's terminal evidence is the planned-stop receipt in place of the
-ordinary child exit record. The campaign still requires two ordinary Bootstrap
-reopens and final preservation. A normal exit is a failed interruption, and a
-wrong or missing marker cannot trigger it. Ordinary cancellation/timeout and
-uncertain recovery keep their established meanings.
+The planned stop of the paused H2 work was removed on 2026-12-31 (E6). A plan
+that still names `planned_stop` is refused. Records from before the removal
+stay valid and readable, see [reconciliation](qualification-reconciliation.md).
 
 For example, a selection might explicitly name:
 
@@ -778,9 +770,7 @@ can verify an empty job while the supervisor owns its handle. Read-only
 `status` checks recorded identities and evidence. After a supervisor crash,
 these authorities cannot in general prove absence of all descendants, and there
 is no recovery command that revalidates and releases an abandoned reservation
-with a receipt. Such releases remain exceptional. The [planned-stop adapter](../../Tools/Presentation/qualification_planned_stop.py)
-is a separate exact owned-job test operation with its own capture and receipt.
-It supplies no abandoned-job recovery authority. This policy adds no executable
+with a receipt. Such releases remain exceptional. This policy adds no executable
 recovery path or automatic cleanup.
 
 ### Detached continuation limits
@@ -829,8 +819,7 @@ The `fixture` plan purpose is restricted to this exact disposable test helper; i
 cannot be used to bypass production preflight gates with arbitrary commands.
 
 When executable supervisor, input or preflight contracts change, run the applicable
-focused tests on Windows, including planned-stop coverage when that authority is
-affected. Exercise newly authorized recovery against disposable projects with
+focused tests on Windows. Exercise newly authorized recovery against disposable projects with
 positive and negative preservation, identity, lease and quiescence cases.
 The existing core suites are:
 

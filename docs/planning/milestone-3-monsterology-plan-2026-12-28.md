@@ -4,6 +4,8 @@ Approved by the owner on 2026-12-28 with four decisions and five corrections. Th
 
 Base: `main` at `3dcde6a4dae017d24ba2a397177a0cf6c97a5e8c`, after PR #292.
 
+**Finished on 2026-12-31.** All four steps are merged: pull request A is [#293](https://github.com/gdg3417/Dungeon-Lord/pull/293), B is [#294](https://github.com/gdg3417/Dungeon-Lord/pull/294) and C is [#295](https://github.com/gdg3417/Dungeon-Lord/pull/295), merged as `929d3ca8`. The points that stay open stand [below](#the-open-points-of-review-8).
+
 ## The four playable steps
 
 | Step | What the player gets | Save format | Pull request |
@@ -137,7 +139,7 @@ Review 6 of PR #293 asked for no code change. The owner put these points later (
 | E2: a test in which the save fails exactly while early research prepares the dungeon | Step 2 |
 | E3: a test that measures the empty border of every picture in its pixels | Step 2, before the new monster pictures come |
 | E4: run the speed check once with the new drawing | Done with preview 2a. Again as F4, see below |
-| E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | The next clean-up |
+| E6: `Tools/Presentation/qualification_planned_stop.py` still needs the deleted H2 tool | Done on 2026-12-31, see [below](#the-open-points-of-review-8) |
 
 ## The open points of Review 7
 
@@ -146,8 +148,19 @@ The [review](native-root-format/PR_294_Review_7_Classes_Levels_Visitors_2026-12-
 | Point | Where |
 | --- | --- |
 | F1: `ThingsNow` holds only open floors. A party that returns from a floor that was closed in the meantime erases the reports of that floor. Things that still stand on a closed floor must stay known. With a test | Architecture, when it opens the second floor, together with the saved depth of a party |
-| F3: one test that saves and reopens a complete dungeon in every round of a fight with a Shaman and a Boneguard, compared with a twin that never stops | Step 4 |
-| F4: run the speed check once, because it was last measured before levels, visitors and reports | With the next preview, when the PC is free |
+| F3: one test that saves and reopens a complete dungeon in every round of a fight with a Shaman and a Boneguard, compared with a twin that never stops | **Closed** by Review 8. Built in step 4, also with both bosses |
+| F4: run the speed check once, because it was last measured before levels, visitors and reports | **Closed** by Review 8. All ten limits were met with preview 4a |
+
+## The open points of Review 8
+
+Review 8 answered yes for PR #295 at `9c85fe1f`, and the owner merged it on 2026-12-31 as `929d3ca8`. F3 and F4 are closed. These points stay open:
+
+| Point | Where |
+| --- | --- |
+| F1, from Review 7: the reports of a floor that was closed in the meantime | Architecture, as written above |
+| R1: say why two test runs have no result | Done, in the [packet](native-root-format/Review-8-Packet-2026-12-30.md#tests) |
+| R2: a pause right after another one can be missed, and then the time away is not credited | The phone version, in the [list for later versions](native-root-format/Requirement-Checklist.md#step-14-the-last-tests-2026-12-27) |
+| E6, from Review 6: `qualification_planned_stop.py` | Done on 2026-12-31. The tool is removed, and old test records that name it stay valid |
 
 ## Approved texts that differ, and which one counts
 

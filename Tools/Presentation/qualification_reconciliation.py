@@ -15,16 +15,17 @@ import xml.etree.ElementTree as ET
 from qualification_inputs import INPUT_ROOTS, no_redirect
 from qualification_supervisor import inside, signature, sorted_file_names
 
-SUPERVISOR_FILES = {
-    "qualification_supervisor.py", "qualification_inputs.py",
-    "qualification_windows.py", "qualification_planned_stop.py",
-}
-# Campaigns created after the two-tier policy also pin the tier helper. Historical campaigns keep the
-# four-file chain; both identities are complete, and neither may be partial.
-# Campaigns created after the storage retention decision (#287) also pin its two storage helpers.
+TIER_FILE = {"qualification_tiers.py"}
 STORAGE_FILES = {"storage_budget.py", "storage_windows.py"}
-SUPERVISOR_CHAINS = (SUPERVISOR_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"},
-                     SUPERVISOR_FILES | STORAGE_FILES, SUPERVISOR_FILES | {"qualification_tiers.py"} | STORAGE_FILES)
+# What a campaign pins today.
+SUPERVISOR_FILES = {
+    "qualification_supervisor.py", "qualification_inputs.py", "qualification_windows.py",
+} | TIER_FILE | STORAGE_FILES
+# Campaigns created before the planned stop was removed (E6, 2026-12-31) also pin its file. They exist in four
+# complete forms: the original four files, joined later by the tier helper and by the two storage helpers (#287).
+HISTORICAL_FILES = (SUPERVISOR_FILES - TIER_FILE - STORAGE_FILES) | {"qualification_planned_stop.py"}
+SUPERVISOR_CHAINS = (SUPERVISOR_FILES, HISTORICAL_FILES, HISTORICAL_FILES | TIER_FILE,
+                     HISTORICAL_FILES | STORAGE_FILES, HISTORICAL_FILES | TIER_FILE | STORAGE_FILES)
 TIER_SELECTIONS = {"regular": "!Soak", "soak": "Soak"}
 EMPTY_TEST_COUNTS = dict.fromkeys(("discovered", "passed", "failed", "skipped"))
 
