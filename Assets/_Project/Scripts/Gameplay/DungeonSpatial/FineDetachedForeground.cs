@@ -458,6 +458,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             // The class or kind that a monster had when this party came in.
             internal string ProfileOf(Defender defender) => Admitted.Find(defender.Assignment).ProfileOf(defender.Option);
             internal Visit Floor => Floors[FloorOrdinal];
+            // Why it came, and what it had heard of each deeper floor when it came in, the second floor first. Both depend on reports
+            // that change, so the save keeps them.
+            internal VisitorGoal Goal;
+            internal int GoalFloor;
+            internal FloorTalk[] Heard = Array.Empty<FloorTalk>();
             internal TransientDepthObjective DepthObjective;
             internal bool WaitingForVacancy, LandingBlocked;
             internal TerminalReceipt CompletedRun;
@@ -1076,6 +1081,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(party.AdventurerSpill); writer.Write(party.MonsterSpill);
             writer.Write(party.DepthObjective.Mode); writer.Write(party.DepthObjective.RuleSourceId);
             writer.Write(party.DepthObjective.PullStrength); writer.Write(party.DepthObjective.TargetFloorIndex);
+            writer.Write((int)party.Goal); writer.Write(party.GoalFloor); WriteHeard(writer, party.Heard);
             Projection(party.Motion?.CanonicalProjection()); Projection(party.Combat?.CanonicalProjection());
             writer.Write(party.Withdrawal != null);
             party.Withdrawal?.WriteCanonicalProjection(writer);
@@ -1689,7 +1695,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             byte[] admissionContinuity = native ? ContinuityBytes(met) : null;
             string runId = RunSimulationService.RunId(nextSequence);
             var comers = RunPartyGenerator.Create(config.PhaseFiveB, runId);
-            var (levels, elite) = inputs.Progression.Visitors.Choose(runId, comers.Members.Count, Talk(state), state.Reports.Returned);
+            var talk = Talk(state);
+            var (levels, elite, goal, goalFloor) = inputs.Progression.Visitors.Choose(runId, comers.Members.Count, talk, state.Reports.Returned);
             var roster = ActualAdmittedRoster.FromSelection(comers, levels, elite);
             var admission = new ActualCombatAdmission(rules, roster, snapshot.Floors.Select(floor => floor.EntranceSocket));
             admission.Validate(snapshot);
@@ -1736,7 +1743,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 Sequence = nextSequence, Identity = identity, AdmittedAt = origin, ActiveAt = origin, Motion = motion, Roster = roster,
                 Snapshot = snapshot, AdmissionRuntime = admissionRuntime, AdmissionContinuity = admissionContinuity,
                 AdmissionPlacements = native ? placements : null, Floors = floors, Admitted = met,
-                DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId)
+                Goal = goal, GoalFloor = goalFloor, Heard = talk.Skip(1).ToArray(), DepthObjective = ObjectiveOf(goal, goalFloor)
             };
             state.Expeditions.Add(nextSequence, expedition);
             state.Runtime.runHistory.NextRunSequence = checked(nextSequence + 1);
@@ -3301,6 +3308,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             }).Where(receipt => receipt != null).ToArray();
         }
 
+        // What is known of a floor stands in the reports. The older record of it stays empty.
+        private static readonly HashSet<string> NoFloorKnowledge = new HashSet<string>();
+
+        private TransientDepthObjective ObjectiveOf(VisitorGoal goal, int floor) =>
+            TransientDepthObjective.Of(goal, floor, inputs.Configuration.PhaseSix, inputs.Progression.Visitors.Values.RuleSourceId);
+
         private void ResolveCompletion(State state, Expedition expedition, FineForegroundClock.Cut cut)
         {
             int run = expedition.Sequence;
@@ -3322,7 +3335,10 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     visits[floor].Floor, next < visits.Length ? visits[next].Floor : null,
                     expedition.Rewards.Sum(reward => reward.TotalGeneratedWorldValue),
                     expedition.DepthObjective.Pull(floor, next < visits.Length, visits.Length - 1),
-                    FloorTransitionPerceptionResolver.Resolve(expedition.Snapshot, next, party));
+                    next < visits.Length ? FloorTransitionPerceptionResolver.Resolve(expedition.Heard[next - 1],
+                        party.Members.Where(member => member.IsActive).Average(member => (double)expedition.Roster.Members[member.MemberOrdinal].Level),
+                        inputs.Progression.Visitors.Values.RiskTolerance, party.IntelligenceInterpretationFactor, inputs.Configuration.PhaseSix)
+                        : FloorTransitionPerception.Unknown(inputs.Configuration.PhaseSix));
                 if (expedition.LandingBlocked)
                 {
                     // There is no room for this party on the next floor, so it goes home with what it has.
@@ -3361,18 +3377,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var outcome = engine.ComposeFineTerminal(expedition.Snapshot, party, run, outside, carried, expedition.Rewards, expedition.RetreatRequired, expedition.CombatStalled,
                 RoomReceipts(expedition, party), expedition.Transitions.ToArray(), BranchReceipts(expedition, party),
                 expedition.DepthObjective, deliberateExit, completedRoute);
-            var learnable = new HashSet<string>(visits.Where((visit, ordinal) =>
-                expedition.Transitions.Any(evidence => evidence.CurrentFloorInstanceId == visit.Floor) &&
-                Enumerable.Range(0, visit.Route.RequiredRooms.Length).All(index =>
-                    expedition.Rooms.TryGetValue((ordinal, index), out var room) && room.Clear))
-                .Select(visit => visit.Floor), StringComparer.Ordinal);
             double before = state.Runtime.structureRuntime.ManaReserve;
             var credit = ActiveManaRules.ApplyAuthorizedCredit(state.Runtime, outcome, inputs.Configuration, inputs.Passive,
                 inputs.Economy.At(state.Runtime.completedResearch), (double)ActualCombatMana.Deaths(party, rules),
                 (double)expedition.AdventurerSpill, (double)expedition.MonsterSpill);
             LivingDungeonOutcomeConsequences.ApplyAuthorized(state.Runtime, owned, expedition.Snapshot, outcome,
                 inputs.Configuration, validationContext.Production, validationContext.Limits,
-                SettlementKnowledge.AtPredecessor(state.Runtime), learnable);
+                SettlementKnowledge.AtPredecessor(state.Runtime), NoFloorKnowledge);
             if (state.Runtime.structureRuntime.ManaReserve != before)
                 state.FundingRevision = checked(state.FundingRevision + 1);
             LeaveMonsters(state, expedition, cut.At);
@@ -3392,6 +3403,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             expedition.Floors = null;
             expedition.Admitted = null;
             expedition.Roster = null;
+            expedition.Heard = Array.Empty<FloorTalk>();
             expedition.TrapResults = Array.Empty<RunTrapResult>();
             expedition.Fallen = Array.Empty<FineMotion.ActorDefinition>();
             expedition.Transitions.Clear();

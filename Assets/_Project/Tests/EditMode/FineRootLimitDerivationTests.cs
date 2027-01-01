@@ -165,6 +165,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             // The level of each member and whether it is elite, and that again for everybody in the fight.
             largest += 5 * members + members + ActiveOnOneFloor;
+            // Its goal and the floor of it, and how each deeper floor sounded: danger, reward, and how sure each of them is.
+            largest += 4 + 4 + 4 + (floorsHere - 1) * (4 + 4 + 8 + 8);
 
             // What adventurers tell: every thing that the two largest floors can hold, with the longest names.
             var talk = progression.Visitors.Values;

@@ -60,6 +60,98 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(shares.Take(7).Sum(), Is.Zero, "Nobody of these levels dares to go through the first floor.");
         }
 
+        // Level and goal belong together (DL-GAME-037): 20 percent for the first floor, 50 for the targets, all equally, and 30 for the deepest.
+        [Test]
+        public void TheGoalFitsTheLevel()
+        {
+            CollectionAssert.AreEqual(new[] { (VisitorGoal.FirstFloor, 0, .2), (VisitorGoal.DeepestFloor, 0, .3) }, Visitors.Goals(1), "One floor has no target.");
+            CollectionAssert.AreEqual(new[] { (VisitorGoal.FirstFloor, 0, .2), (VisitorGoal.TargetFloor, 1, .5), (VisitorGoal.DeepestFloor, 1, .3) }, Visitors.Goals(2));
+            CollectionAssert.AreEqual(new[] { (VisitorGoal.FirstFloor, 0, .2), (VisitorGoal.TargetFloor, 1, .125), (VisitorGoal.TargetFloor, 2, .125),
+                (VisitorGoal.TargetFloor, 3, .125), (VisitorGoal.TargetFloor, 4, .125), (VisitorGoal.DeepestFloor, 4, .3) }, Visitors.Goals(5));
+            var one = new[] { new FloorTalk(4, .75, 6, 1) };
+            var two = new[] { new FloorTalk(2, 1, 4, 1), new FloorTalk(15, 1, 10, 1) };
+            var five = Enumerable.Range(1, 5).Select(i => new FloorTalk(i * 3, 1, 4, 1)).ToArray();
+            foreach (var floors in new[] { one, two, five })
+            {
+                var goals = Visitors.Goals(floors.Length); var levels = Visitors.Shares(floors, 50);
+                Assert.That(levels.Sum(), Is.EqualTo(1).Within(1e-12));
+                double Of((VisitorGoal Goal, int Floor, double Prior) goal, int level) => Visitors.Weight(level, floors[goal.Floor],
+                    floors.Take(goal.Floor).Select(item => item.Danger * item.DangerCertainty).DefaultIfEmpty(0).Max(), Visitors.Reach(50), goal.Prior);
+                double all = goals.Sum(goal => Enumerable.Range(1, 20).Sum(level => Of(goal, level)));
+                for (int level = 1; level <= 20; level++)
+                {
+                    if (levels[level - 1] == 0) continue;
+                    var shares = Visitors.GoalShares(level, floors, 50);
+                    Assert.That(shares.Sum(), Is.EqualTo(1).Within(1e-12));
+                    for (int i = 0; i < goals.Count; i++)
+                        Assert.That(shares[i] * levels[level - 1], Is.EqualTo(Of(goals[i], level) / all).Within(1e-12), $"{floors.Length} floors, level {level}, goal {i}");
+                }
+            }
+            // A weak first floor and a strong second one: the strong come for the second, the weak for the first.
+            Assert.That(Visitors.GoalShares(3, two, 50)[0], Is.EqualTo(1).Within(1e-12)); Assert.That(Visitors.GoalShares(15, two, 50)[0], Is.LessThan(.15));
+            int deep = 0, strong = 0;
+            for (int run = 1; run <= 4000; run++)
+            {
+                var (levels, _, goal, floor) = Visitors.Choose("origin/run-" + run, 1, two, 50);
+                Assert.That(floor, Is.EqualTo(goal == VisitorGoal.FirstFloor ? 0 : 1));
+                if (levels[0] < 10) { if (levels[0] <= 10) Assert.That(goal, Is.EqualTo(VisitorGoal.FirstFloor), "level " + levels[0]); continue; }
+                strong++; if (floor == 1) deep++;
+            }
+            double expected = Enumerable.Range(10, 11).Sum(level => Visitors.Shares(two, 50)[level - 1] * (1 - Visitors.GoalShares(level, two, 50)[0])) /
+                Enumerable.Range(10, 11).Sum(level => Visitors.Shares(two, 50)[level - 1]);
+            Assert.That(deep / (double)strong, Is.EqualTo(expected).Within(.05));
+        }
+
+        // The danger of the next floor counts against the level of the party: nothing up to its own level, everything from five above.
+        [Test]
+        public void APartyComparesTheNextFloorWithItsOwnLevel()
+        {
+            var config = PhaseSixA4Tests.Config();
+            var six = config.PhaseSix;
+            FloorTransitionPerception See(FloorTalk heard, double level = 6) => FloorTransitionPerceptionResolver.Resolve(heard, level, Visitors.Values.RiskTolerance, 1, six);
+            foreach (var (danger, share) in new[] { (1, 0d), (6, 0d), (7, .2), (8, .4), (9, .6), (10, .8), (11, 1d), (12, 1d), (20, 1d) })
+                foreach (double sure in new[] { .375, .75, 1 })
+                {
+                    var seen = See(new FloorTalk(danger, sure, 6, 1));
+                    Assert.That(seen.DangerShare, Is.EqualTo(share).Within(1e-12), "How sure it is does not change the danger.");
+                    Assert.That((seen.DangerKnown, seen.RewardKnown, seen.RewardScore), Is.EqualTo((true, true, 6d)));
+                    Assert.That(seen.Uncertainty, Is.EqualTo((1 - sure) / 2).Within(1e-12));
+                }
+            Assert.That(See(new FloorTalk(8, 1, 6, 1), 6.5).DangerShare, Is.EqualTo(.3).Within(1e-12), "The average of the living.");
+            var unknown = See(default);
+            Assert.That((unknown.DangerKnown, unknown.RewardKnown, unknown.Uncertainty), Is.EqualTo((false, false, six.UnknownInformationUncertainty)));
+            var loot = See(new FloorTalk(0, 0, 6, 1));
+            Assert.That((loot.DangerKnown, loot.RewardKnown, loot.Uncertainty), Is.EqualTo((false, true, six.UnknownInformationUncertainty / 2)));
+
+            // The table of the design: how many healthy parties with a wish for floor 2 go down.
+            var share_ = new List<double>();
+            foreach (var heard in new[] { default, new FloorTalk(6, 1, 6, 1), new FloorTalk(9, 1, 6, 1), new FloorTalk(10, 1, 6, 1), new FloorTalk(11, 1, 6, 1) })
+            {
+                int down = 0;
+                for (int run = 1; run <= 1000; run++)
+                {
+                    var party = RunPartyGenerator.Create(config.PhaseFiveB, "run-" + run);
+                    var seen = FloorTransitionPerceptionResolver.Resolve(heard, 6, Visitors.Values.RiskTolerance, party.IntelligenceInterpretationFactor, six);
+                    var wish = TransientDepthObjective.Of(VisitorGoal.TargetFloor, 1, six, Visitors.Values.RuleSourceId);
+                    if (FloorTransitionDecision.Resolve(six, party, First, Second, 4, wish.Pull(0, true, 1), seen).Descend) down++;
+                }
+                share_.Add(down / 1000d);
+            }
+            TestContext.WriteLine("GO DOWN unknown, equal, 3, 4, 5 above: " + string.Join(" ", share_));
+            Assert.That(share_.Skip(1), Is.Ordered.Descending); Assert.That(share_.Last(), Is.GreaterThan(0), "No floor becomes unreachable through its reports alone.");
+        }
+
+        // Which wish pulls how strongly, and where to.
+        [Test]
+        public void TheWishPullsAsInPhaseSix()
+        {
+            var six = PhaseSixA4Tests.Config().PhaseSix;
+            double Pull(VisitorGoal goal, int floor, int from, int open) => TransientDepthObjective.Of(goal, floor, six, "rule").Pull(from, from + 1 < open, open - 1);
+            Assert.That(Pull(VisitorGoal.FirstFloor, 0, 0, 2), Is.Zero);
+            Assert.That((Pull(VisitorGoal.TargetFloor, 1, 0, 2), Pull(VisitorGoal.TargetFloor, 1, 1, 5), Pull(VisitorGoal.TargetFloor, 3, 1, 5)), Is.EqualTo((.75, 0d, .75)));
+            Assert.That((Pull(VisitorGoal.DeepestFloor, 1, 0, 2), Pull(VisitorGoal.DeepestFloor, 1, 1, 2)), Is.EqualTo((.5, 0d)));
+        }
+
         [Test]
         public void SomebodyAlwaysComes()
         {
@@ -79,13 +171,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
             for (int run = 1; run <= 4000; run++)
             {
                 string id = "origin/run-" + run; int members = 1 + run % 5;
-                var (levels, elite) = Visitors.Choose(id, members, famous, 1000);
+                var (levels, elite, goal, floor) = Visitors.Choose(id, members, famous, 1000);
                 var again = Visitors.Choose(id, members, famous, 1000);
-                CollectionAssert.AreEqual(levels, again.Levels); CollectionAssert.AreEqual(elite, again.Elite);
+                CollectionAssert.AreEqual(levels, again.Levels); CollectionAssert.AreEqual(elite, again.Elite); Assert.That((again.Goal, again.Floor), Is.EqualTo((goal, floor)));
                 Assert.That(Visitors.MayBeTogether(levels), Is.True, string.Join(",", levels));
                 Assert.That(elite.Count(value => value), Is.LessThanOrEqualTo(1));
                 elites += elite.Count(value => value); seen.UnionWith(levels);
-                var (few, star) = Visitors.Choose(id, members, unknown, 0);
+                var (few, star, _, _) = Visitors.Choose(id, members, unknown, 0);
                 Assert.That(Visitors.MayBeTogether(few), Is.True, string.Join(",", few)); unknownElites += star.Count(value => value);
             }
             Assert.That(seen.Max(), Is.EqualTo(20));

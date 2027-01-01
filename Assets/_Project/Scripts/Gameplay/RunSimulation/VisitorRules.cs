@@ -21,6 +21,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         { Danger = danger; DangerCertainty = dangerCertainty; Reward = reward; RewardCertainty = rewardCertainty; }
     }
 
+    /// <summary>Why a party comes (DL-GAME-037): the first floor, one floor further down, or as deep as it can.</summary>
+    internal enum VisitorGoal { FirstFloor, TargetFloor, DeepestFloor }
+
     /// <summary>Which visitors come: the approved recruitment workbook v0.1 (DL-GAME-037) and the values W1 to W8 of the owner
     /// (2026-12-29). Everything is chosen from the fixed number of a visit, never from the random numbers of a fight.</summary>
     internal sealed class VisitorRules
@@ -102,19 +105,40 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return Rarity(level) * (local + (1 - local) * reach * suitable) * prior * suitable;
         }
 
-        /// <summary>How likely each level is, level 1 first. Together they are 1. The floors are the open ones, the first one first.</summary>
-        internal double[] Shares(IReadOnlyList<FloorTalk> floors, int reports)
+        /// <summary>The goals that a party can have with so many open floors. Every floor below the first is a target, all equally often.
+        /// With one open floor there is none.</summary>
+        internal IReadOnlyList<(VisitorGoal Goal, int Floor, double Prior)> Goals(int openFloors) =>
+            new[] { (VisitorGoal.FirstFloor, 0, Values.ShallowWeight / 100d) }
+                .Concat(Enumerable.Range(1, openFloors - 1).Select(floor => (VisitorGoal.TargetFloor, floor, Values.TargetWeight / 100d / (openFloors - 1))))
+                .Append((VisitorGoal.DeepestFloor, openFloors - 1, Values.DeepestWeight / 100d)).ToArray();
+
+        // How much each goal counts for each level: the goals in their order, and for each one level 1 first.
+        private double[][] Weights(IReadOnlyList<FloorTalk> floors, int reports)
         {
             if (floors.Count == 0) throw new ArgumentException(MonsterProgressionRules.Invalid);
             double reach = Reach(reports);
-            var weights = new double[MaximumLevel];
-            foreach (var (floor, prior) in new[] { (0, Values.ShallowWeight), (Math.Min(1, floors.Count - 1), Values.TargetWeight),
-                (floors.Count - 1, Values.DeepestWeight) })
+            return Goals(floors.Count).Select(goal =>
             {
                 // The way to a floor leads through all floors before it.
-                double approach = floors.Take(floor).Select(item => item.Danger * item.DangerCertainty).DefaultIfEmpty(0).Max();
-                for (int level = 1; level <= MaximumLevel; level++) weights[level - 1] += Weight(level, floors[floor], approach, reach, prior / 100d);
-            }
+                double approach = floors.Take(goal.Floor).Select(item => item.Danger * item.DangerCertainty).DefaultIfEmpty(0).Max();
+                return Enumerable.Range(1, MaximumLevel).Select(level => Weight(level, floors[goal.Floor], approach, reach, goal.Prior)).ToArray();
+            }).ToArray();
+        }
+
+        /// <summary>How likely each goal is for a visitor of this level, in the order of <see cref="Goals"/>. Together they are 1.</summary>
+        internal double[] GoalShares(int level, IReadOnlyList<FloorTalk> floors, int reports)
+        {
+            var weights = Weights(floors, reports).Select(goal => goal[level - 1]).ToArray();
+            double total = weights.Sum();
+            if (!(total > 0)) throw new InvalidOperationException(MonsterProgressionRules.Invalid);
+            return weights.Select(weight => weight / total).ToArray();
+        }
+
+        /// <summary>How likely each level is, level 1 first. Together they are 1. The floors are the open ones, the first one first.</summary>
+        internal double[] Shares(IReadOnlyList<FloorTalk> floors, int reports)
+        {
+            var goals = Weights(floors, reports);
+            var weights = Enumerable.Range(0, MaximumLevel).Select(level => goals.Sum(goal => goal[level])).ToArray();
             double total = weights.Sum();
             // No danger sounds higher than the highest level, so somebody always comes.
             if (!(total > 0)) throw new InvalidOperationException(MonsterProgressionRules.Invalid);
@@ -157,8 +181,9 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return weights.Select(weight => weight / total).ToArray();
         }
 
-        /// <summary>The levels of a party, and who is elite. The same visit to the same dungeon always gives the same.</summary>
-        internal (int[] Levels, bool[] Elite) Choose(string runId, int members, IReadOnlyList<FloorTalk> floors, int reports)
+        /// <summary>The levels of a party, who is elite, and why it comes. First the level of one member is chosen, then the goal that
+        /// such a visitor has. The same visit to the same dungeon always gives the same.</summary>
+        internal (int[] Levels, bool[] Elite, VisitorGoal Goal, int Floor) Choose(string runId, int members, IReadOnlyList<FloorTalk> floors, int reports)
         {
             uint Word(string purpose, int ordinal) => RunPartyGenerator.IdentityWord(Values.RuleSourceId, runId, purpose, ordinal);
             int level = 1 + RunPartyGenerator.Select(Shares(floors, reports), Word("level", 0));
@@ -168,7 +193,8 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             var levels = Enumerable.Range(0, members).Select(i => i == chosen ? level : 1 + RunPartyGenerator.Select(others, Word("companion", i))).ToArray();
             double elite = (Values.EliteUnknownPerMille + (Values.EliteFamousPerMille - Values.EliteUnknownPerMille) * reach) / 1000;
             int star = Word("elite", 0) / 4294967296d < elite ? (int)(Word("elite.member", 0) % (uint)members) : -1;
-            return (levels, Enumerable.Range(0, members).Select(i => i == star).ToArray());
+            var goal = Goals(floors.Count)[RunPartyGenerator.Select(GoalShares(level, floors, reports), Word("goal", 0))];
+            return (levels, Enumerable.Range(0, members).Select(i => i == star).ToArray(), goal.Goal, goal.Floor);
         }
     }
 }

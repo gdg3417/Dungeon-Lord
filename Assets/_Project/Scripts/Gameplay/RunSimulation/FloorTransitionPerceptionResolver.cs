@@ -21,6 +21,18 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return Resolve(record, floor.KnowledgeFingerprint, party.IntelligenceInterpretationFactor, config);
         }
 
+        /// <summary>What a party of the native dungeon thinks of the next floor (owner decisions 2026-12-31, Y1 and Y2): the danger that
+        /// it heard of when it came in, against its own level. How sure the reports are changes only the uncertainty.</summary>
+        internal static FloorTransitionPerception Resolve(FloorTalk heard, double partyLevel, int tolerance,
+            double intelligenceInterpretationFactor, PhaseSixRunConfig config)
+        {
+            if (heard.DangerCertainty <= 0 && heard.RewardCertainty <= 0) return FloorTransitionPerception.Unknown(config);
+            double Unsure(double certainty) => certainty <= 0 ? config.UnknownInformationUncertainty :
+                1 - Math.Max(0, Math.Min(1, certainty * intelligenceInterpretationFactor));
+            return new FloorTransitionPerception(heard, heard.DangerCertainty <= 0 ? 0 : Math.Max(0, Math.Min(1, (heard.Danger - partyLevel) / tolerance)),
+                (Unsure(heard.RewardCertainty) + Unsure(heard.DangerCertainty)) / 2);
+        }
+
         public static FloorTransitionPerception Resolve(FloorKnowledgeRecord record, string fingerprint,
             double intelligenceInterpretationFactor, PhaseSixRunConfig config)
         {

@@ -48,6 +48,13 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             return Mode == "target_depth" && currentFloorIndex < TargetFloorIndex &&
                 TargetFloorIndex <= deepestActiveFloorIndex ? PullStrength : 0;
         }
+        /// <summary>The goal with which a party of the native dungeon came. The strength of the wish is that of Phase 6.</summary>
+        internal static TransientDepthObjective Of(VisitorGoal goal, int floor, PhaseSixRunConfig c, string rule)
+        {
+            string mode = goal == VisitorGoal.FirstFloor ? "shallow" : goal == VisitorGoal.TargetFloor ? "target_depth" : "deepest_reasonable";
+            return new TransientDepthObjective(new DepthObjectiveWeight { Mode = mode, TargetFloorIndex = floor,
+                PullStrength = c.Objectives.Single(item => item.Mode == mode).PullStrength }, rule);
+        }
         public static TransientDepthObjective Select(PhaseSixRunConfig c, string runId)
         {
             if (!PhaseSixRunConfigValidation.IsValid(c)) throw new ArgumentException(PhaseSixRunConfigValidation.Invalid);
@@ -72,6 +79,10 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
         public double RewardScore { get; }
         public double DangerScore { get; }
         public double Uncertainty { get; }
+        /// <summary>How dangerous the floor sounds for this party, from 0 to 1. Null: the score against the fixed value of Phase 6.</summary>
+        internal double? DangerShare { get; }
+        internal FloorTransitionPerception(FloorTalk heard, double dangerShare, double uncertainty)
+            : this(heard.RewardCertainty > 0, heard.Reward, heard.DangerCertainty > 0, heard.Danger, uncertainty) { DangerShare = dangerShare; }
         public FloorTransitionPerception(bool rewardKnown, double reward, bool dangerKnown, double danger, double uncertainty)
         { RewardKnown = rewardKnown; RewardScore = reward; DangerKnown = dangerKnown; DangerScore = danger; Uncertainty = uncertainty; }
         public static FloorTransitionPerception Unknown(PhaseSixRunConfig c) => new FloorTransitionPerception(false, 0, false, 0, c.UnknownInformationUncertainty);
@@ -116,7 +127,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
                 Uncertainty = perception.Uncertainty };
             if (nextFloor == null) return e;
             double reward = perception.RewardKnown ? Clamp(perception.RewardScore / c.RewardReference) : 0;
-            double danger = perception.DangerKnown ? Clamp(perception.DangerScore / c.DangerReference) : 0;
+            double danger = perception.DangerKnown ? Clamp(perception.DangerShare ?? perception.DangerScore / c.DangerReference) : 0;
             double uncertainty = perception.Uncertainty;
             double health = party.Members.Where(m => m.IsActive).Average(m => (double)m.CurrentHealth / m.MaxHealth);
             double condition = c.ConditionHealthWeight * health + c.SurvivorFractionWeight * party.ActiveCount / party.Members.Count;

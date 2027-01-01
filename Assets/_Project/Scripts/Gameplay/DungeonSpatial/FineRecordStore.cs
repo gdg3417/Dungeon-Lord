@@ -56,11 +56,11 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal const string OtherRules = "fine.store.other_rules";
     }
 
-    /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 5 since visitors have levels and tell of the dungeon: decimal
+    /// <summary>The eleven record kinds of revision 2, 4.4, and the manifest, all kind version 7 since a party keeps its goal and what it had heard: decimal
     /// numbers in text have the form of SaveNumber.</summary>
     internal static class FineRecordKind
     {
-        internal const ushort Version = 6;
+        internal const ushort Version = 7;
         internal const string Manifest = "fine.root.occupied.v4";
         internal const string Template = "fine.record.template";
         internal const string Primary = "fine.record.primary";

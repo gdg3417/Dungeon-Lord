@@ -60,7 +60,7 @@
   {
    "Mode": "EditMode",
    "Name": "native-3",
-   "Minutes": 13,
+   "Minutes": 14,
    "Tests": [
     "H1FineAFightWithAShamanAndABoneguardIsTheSameWhenItIsReopenedAfterEveryRound",
     "H1FineAFormIsHiredDirectlyOrGrownIntoForTheSamePrice",
@@ -72,13 +72,17 @@
     "H1FineDamageIsChargedToTheMonsterWhereverItIs",
     "H1FineTheFullestFloorFitsWhatTheLimitsCount",
     "H1FineTheLargestVisitResultFitsItsRecord",
-    "PhaseEightTwoFloorEconomyComparesTheSameResearchedRoute"
+    "PhaseEightTwoFloorEconomyComparesTheSameResearchedRoute",
+    "H1FineANewDungeonReachesTheSecondFloorAndTheHighestCore",
+    "H1FineMoreManaThanTheCoreHoldsIsKept",
+    "H1FineClosingTheSecondFloorKeepsTheCore",
+    "H1FineItIsCountedHowLongADeadlySecondFloorStaysUnknown"
    ]
   },
   {
    "Mode": "EditMode",
    "Name": "native-4",
-   "Minutes": 13,
+   "Minutes": 14,
    "Tests": [
     "FineDetachedForegroundAdmitsAndSettlesTwoRealExpeditions",
     "FineDetachedForegroundCollectsReusableNodeAtActualArrivalWithoutTraps",
@@ -94,7 +98,10 @@
     "H1FineTheScreenSaysWhyNobodyComes",
     "H1FineTimedSavesEveryTwoFiveOrTenSecondsGiveTheSameDungeon",
     "OverlappingForegroundCaptureUsesLiveApparatusAfterVacancy",
-    "PhaseEightStarterEconomyMeasuresAcceptedForegroundSettlements"
+    "PhaseEightStarterEconomyMeasuresAcceptedForegroundSettlements",
+    "H1FineSomebodyReachesTheSecondFloorWhateverIsToldOfIt",
+    "H1FineAPartyDecidesByWhatItHeardWhenItCame",
+    "H1FineWhatIsToldOfAClosedFloorStaysKnown"
    ]
   },
   {
@@ -308,7 +315,7 @@
   {
    "Mode": "PlayMode",
    "Name": "native-3",
-   "Minutes": 13,
+   "Minutes": 14,
    "Tests": [
     "H1FineAFightWithAShamanAndABoneguardIsTheSameWhenItIsReopenedAfterEveryRound",
     "H1FineAFormIsHiredDirectlyOrGrownIntoForTheSamePrice",
@@ -344,13 +351,17 @@
     "ProductionAuthorityCannotReachTheInactiveNativeSuccessor",
     "ResidualRollbackNeverCommitsFailedGrantOrForegroundStall",
     "SharedResearchServiceRetainsBoundContextAndTheMetadataTimeBoundary",
-    "WriterRejectsConfigurationOrLootOutsideItsValidatedConsumedBundle"
+    "WriterRejectsConfigurationOrLootOutsideItsValidatedConsumedBundle",
+    "H1FineANewDungeonReachesTheSecondFloorAndTheHighestCore",
+    "H1FineMoreManaThanTheCoreHoldsIsKept",
+    "H1FineClosingTheSecondFloorKeepsTheCore",
+    "H1FineItIsCountedHowLongADeadlySecondFloorStaysUnknown"
    ]
   },
   {
    "Mode": "PlayMode",
    "Name": "native-4",
-   "Minutes": 13,
+   "Minutes": 14,
    "Tests": [
     "CorridorCapacityUsesSequentialClaimsAndPhysicalLength",
     "DormantOrdinaryRetryOrCommittedCandidateProofClosesOnlyTheZeroPrefix",
@@ -391,7 +402,10 @@
     "SchemaNineteenPaidResearchUpgradesWithoutRepinningOrCreditingAbsence",
     "UncertainPredecessorProofDiscardsAttemptedReceiptAndRetryReportsOnce",
     "UnsupportedRuntimeProfileCannotBeBoundUnderProductionContextIdentity",
-    "WorkshopForegroundRoomTrapFollowsTheRouteAndItsRenderedPositions"
+    "WorkshopForegroundRoomTrapFollowsTheRouteAndItsRenderedPositions",
+    "H1FineSomebodyReachesTheSecondFloorWhateverIsToldOfIt",
+    "H1FineAPartyDecidesByWhatItHeardWhenItCame",
+    "H1FineWhatIsToldOfAClosedFloorStaysKnown"
    ]
   },
   {

@@ -2664,8 +2664,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.success"));
             Assert.That(session.CompletedRun.Success, Is.True);
             CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
-            var learned = session.FloorKnowledge.Records.Single();
-            Assert.That(learned.LastConfirmedRunId, Is.EqualTo(session.CompletedRun.RunId));
+            Assert.That(session.Reports.Returned, Is.EqualTo(1));
+            Assert.That(session.FloorKnowledge.Records, Is.Empty, "What is known stands in the reports.");
             if (withLoot)
             {
                 Assert.That(session.CompletedRun.GeneratedLoot, Is.Positive);
@@ -2893,9 +2893,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(firstReceipt.Rooms.Count(room => room.Floor == 1 && room.Cleared), Is.EqualTo(2));
             Assert.That(firstReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
             Assert.That(secondReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
-            var learned = session.FloorKnowledge.Records.Single(r => r.FloorInstanceId == floor2.FloorInstanceId);
-            Assert.That(learned.LastConfirmedRunId, Is.EqualTo(firstReceipt.RunId),
-                "The second expedition's stale capture must not erase or reconfirm the first report.");
+            Assert.That(session.Reports.Returned, Is.EqualTo(2));
+            Assert.That(session.Reports.Things.Select(item => item.Thing.Floor), Does.Contain(floor2.FloorInstanceId));
+            Assert.That(session.FloorKnowledge.Records, Is.Empty, "What is known stands in the reports.");
             Assert.That(firstReceipt.Mana.AdventurerSpillMana + firstReceipt.Mana.MonsterSpillMana, Is.Positive);
             Assert.That(secondReceipt.Mana.AdventurerSpillMana + secondReceipt.Mana.MonsterSpillMana, Is.Positive,
                 "The authenticated destination condition must include the defender restored before incoming occupation.");
@@ -2920,13 +2920,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     {
                         var tx = privateTransaction.GetValue(session);
                         var working = tx.GetType().GetField("Working", fields).GetValue(tx);
-                        var runtime = (SaveData)working.GetType().GetField("Runtime", fields).GetValue(working);
-                        if (runtime.sharedFloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId))
+                        var reports = (DungeonReports)working.GetType().GetField("Reports", fields).GetValue(working);
+                        if (reports.Things.Any(item => item.Thing.Floor == floor2.FloorInstanceId))
                         {
-                            Assert.That(session.FloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId), Is.False);
+                            Assert.That(session.Reports.Returned, Is.Zero);
                             Assert.That(session.TerminalFor(first), Is.Null);
                             session.Abandon(token);
-                            Assert.That(session.FloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId), Is.False);
+                            Assert.That(session.Reports.Returned, Is.Zero);
                             interruptedKnowledge = true;
                             token = session.Begin();
                             while (!session.Advance(token, 3)) { }

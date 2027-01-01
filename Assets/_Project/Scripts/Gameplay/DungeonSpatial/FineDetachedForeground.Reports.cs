@@ -18,13 +18,23 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal int StrongestLevel, StrongestCertainty; // In percent.
         }
 
-        // Everything that stands on an open floor now.
-        private Dictionary<string, DungeonThing> ThingsNow(State state)
+        // Everything that stands on a floor now, open or closed. What is told of a closed floor stays known.
+        private Dictionary<string, DungeonThing> ThingsNow(State state) =>
+            openFloors.SelectMany(floor => ThingsOn(floor, state.Continuity)).Concat(ThingsOnClosedFloors(state)).ToDictionary(thing => thing.Id, StringComparer.Ordinal);
+
+        // A closed floor has no plan to play on, so its things come from the layout.
+        private IEnumerable<DungeonThing> ThingsOnClosedFloors(State state)
         {
-            var things = new Dictionary<string, DungeonThing>(StringComparer.Ordinal);
-            foreach (var floor in openFloors)
-                foreach (var thing in ThingsOn(floor, state.Continuity)) things.Add(thing.Id, thing);
-            return things;
+            var floors = state.Runtime.validatedCanonicalSpatialState?.Floors ?? Array.Empty<SavedSpatialFloor>();
+            foreach (var floor in floors.Where(item => openFloors.All(open => open.Floor != item.FloorInstanceId)))
+            {
+                foreach (var item in floor.RoomContents.Assignments)
+                    if (item.CategoryId != MvpDungeonPlacementIds.MonsterCategoryId) yield return new DungeonThing(item.AssignmentId, floor.FloorInstanceId, item.OptionId, 0);
+                    else if (state.Continuity.Find(item.AssignmentId) is MonsterContinuityRecord monster)
+                        yield return new DungeonThing(item.AssignmentId, floor.FloorInstanceId, monster.ProfileOf(item.OptionId), monster.Level);
+                foreach (var item in (state.Runtime.corridorContent?.Assignments ?? Array.Empty<CorridorContentAssignment>()).Where(item => item.FloorInstanceId == floor.FloorInstanceId))
+                    yield return new DungeonThing(item.AssignmentId, floor.FloorInstanceId, item.OptionId, 0);
+            }
         }
 
         private static IEnumerable<DungeonThing> ThingsOn(Visit floor, MonsterContinuityState monsters) =>
@@ -81,7 +91,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (owner != null || returned < 0 || returned > values.MaximumReports || !ProcessedThrough.Equals(AcceptedThrough)) throw new InvalidOperationException(Invalid);
             var next = confirmed.Fork();
             next.Reports = returned == 0 ? new DungeonReports(Array.Empty<(DungeonThing, int)>(), 0, 0, next.Reports.LostVisit, next.Reports.LostLevel) :
-                new DungeonReports(ThingsNow(next).Values.OrderBy(thing => thing.Id, StringComparer.Ordinal).Take(values.MaximumThings)
+                new DungeonReports(openFloors.SelectMany(floor => ThingsOn(floor, next.Continuity)).OrderBy(thing => thing.Id, StringComparer.Ordinal).Take(values.MaximumThings)
                     .Select(thing => (thing, Math.Min(returned, values.CertaintyPerMille.Length))), returned, 0, next.Reports.LostVisit, next.Reports.LostLevel);
             confirmed = next;
         }

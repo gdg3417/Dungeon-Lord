@@ -482,6 +482,28 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             return floor;
         }
 
+        private static void WriteHeard(BinaryWriter writer, FloorTalk[] heard)
+        {
+            writer.Write(heard.Length);
+            foreach (var talk in heard)
+            { writer.Write(talk.Danger); writer.Write(talk.Reward); writer.Write(talk.DangerCertainty); writer.Write(talk.RewardCertainty); }
+        }
+
+        private FloorTalk[] ReadHeard(BinaryReader reader, int deeperFloors)
+        {
+            if (reader.ReadInt32() != deeperFloors) throw new InvalidDataException(RootInvalid);
+            // A value and how sure it is always come together.
+            bool Fits(int value, double certainty, int most) => value >= 0 && value <= most && certainty >= 0 && certainty <= 1 && value > 0 == certainty > 0;
+            return Enumerable.Range(0, deeperFloors).Select(_ =>
+            {
+                int danger = reader.ReadInt32(), reward = reader.ReadInt32();
+                double dangerCertainty = reader.ReadDouble(), rewardCertainty = reader.ReadDouble();
+                if (!Fits(danger, dangerCertainty, inputs.Progression.MaximumLevel) || !Fits(reward, rewardCertainty, inputs.Progression.Visitors.Values.MaximumReward))
+                    throw new InvalidDataException(RootInvalid);
+                return new FloorTalk(danger, dangerCertainty, reward, rewardCertainty);
+            }).ToArray();
+        }
+
         private void WriteRootExpedition(BinaryWriter writer, Expedition party)
         {
             bool live = party.Snapshot != null;
@@ -502,7 +524,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             writer.Write(party.RetreatProgress.HasValue); writer.Write((int)(party.RetreatProgress ?? 0));
             writer.Write(party.AdventurerSpill); writer.Write(party.MonsterSpill);
 
-            // Admission capture. The snapshot and the depth objective regenerate from it.
+            writer.Write((int)party.Goal); writer.Write(party.GoalFloor);
+            // Admission capture. The snapshot regenerates from it.
             writer.Write(live);
             // Who the members are follows from the number of the visit. Their levels came from reports that have changed since.
             writer.Write(party.Roster != null);
@@ -513,6 +536,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             {
                 RunCheckpointCodec.Blob(writer, party.AdmissionContinuity);
                 WriteAddresses(writer, party.AdmissionPlacements);
+                WriteHeard(writer, party.Heard);
             }
 
             // Motion: the exact committed projection and the authored bodies.
@@ -755,7 +779,13 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
             string runId = RunSimulationService.RunId(party.Sequence);
             var config = inputs.Configuration;
-            party.DepthObjective = TransientDepthObjective.Select(config.PhaseSix, runId);
+            int goal = reader.ReadInt32();
+            party.GoalFloor = reader.ReadInt32();
+            party.Goal = (VisitorGoal)goal;
+            if (!Enum.IsDefined(typeof(VisitorGoal), goal) || party.GoalFloor < 0 || party.GoalFloor >= NativeFloorCapacity ||
+                party.Goal == VisitorGoal.FirstFloor && party.GoalFloor != 0 || party.Goal == VisitorGoal.TargetFloor && party.GoalFloor == 0)
+                throw new InvalidDataException(RootInvalid);
+            party.DepthObjective = ObjectiveOf(party.Goal, party.GoalFloor);
             bool live = RunCheckpointCodec.Flag(reader), hasRoster = RunCheckpointCodec.Flag(reader);
             if (hasRoster)
             {
@@ -784,7 +814,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 party.Admitted = condition;
                 string key = PlanKey(before, party.AdmissionPlacements);
                 if (!plans.TryGetValue(key, out party.Floors)) plans.Add(key, party.Floors = CompileVisits(party.Snapshot, before, party.AdmissionPlacements));
-                if (party.FloorOrdinal >= party.Floors.Length || !IsFirst(party.Floors, opened)) throw new InvalidDataException(RootInvalid);
+                party.Heard = ReadHeard(reader, party.Floors.Length - 1);
+                if (party.FloorOrdinal >= party.Floors.Length || !IsFirst(party.Floors, opened) || party.GoalFloor >= party.Floors.Length ||
+                    party.Goal == VisitorGoal.DeepestFloor && party.GoalFloor != party.Floors.Length - 1) throw new InvalidDataException(RootInvalid);
             }
 
             // A finished party has no plan and no map. Its sections are there and empty.
