@@ -262,7 +262,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(record.Investment.BaseMana, Is.EqualTo(20));
             CollectionAssert.AreEqual(new[] { 2d, 3d, 4d, 5d }, record.Investment.MarginalMana);
             var malformed = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(paid.GetPersistedBytes()).Replace(
-                "\"VerifiedBaseMana\":20,", "\"VerifiedBaseMana\":1001,"));
+                "\"VerifiedBaseMana\":20,", "\"VerifiedBaseMana\":2201,")); // More than the highest Core holds.
             Assert.That(malformed.SequenceEqual(paid.GetPersistedBytes()), Is.False);
             Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(malformed, ResearchContext(f, authored)).IsValid, Is.False);
             Assert.That(service.CommitDungeonDraft(live, draft, purchase).IsSuccess, Is.False);
@@ -6191,7 +6191,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var h = new Harness(); h.Start(); h.Accept(100); var bound = h.F.Context.RecoveryInputs;
             var passive = bound.Passive; var economy = bound.Economy;
             if (wrongCapacity) {
-                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(2)).Replace("\"ManaCapacity\": 1000", "\"ManaCapacity\": 2000"));
+                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(2)).Replace("\"ManaCapacity\": 1000", "\"ManaCapacity\": 1200"));
                 Assert.That(StructuralEconomySnapshot.TryParse(bytes, h.F.Production.Catalog, h.F.Profile.Canonical, out economy), Is.True);
             } else {
                 var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(1)).Replace("\"ManaPerActiveFloorPerMinute\": 1", "\"ManaPerActiveFloorPerMinute\": 2"));
