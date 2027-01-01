@@ -225,3 +225,18 @@ After it: one independent review, before the merge.
 
 1. Y1 to Y5 in section 4, as recommended.
 2. Step 1 may be built with this design and the three corrections named at the top.
+
+## 12. What turned out while building
+
+- **The older way of playing** (`RunSimulationService.Execution`, `LivingDungeonForeground`) still reads the danger value 9 and draws the goal on its own. Many tests of Phase 6 check exactly that. It stays as it is. The dungeon that the player plays uses only the new rules.
+- **The goal is a wish, not a command.** That is the approved calculation of Phase 6. A party that came for the first floor can still go down, mostly when floor 2 is unknown.
+- **Floor 2 counts as built** for Core 3 as soon as it is bought. It does not have to be open.
+- **The mana display** now shows the limit as well.
+- **The old list of finished test research** is gone from the preview. Tests that need research set it themselves.
+
+**How long a deadly floor 2 stays unknown.** One dungeon of each kind, two Goblins on floor 2, and the reports change from visit to visit. These are single counts, not averages, and they tune nothing.
+
+| Goblins on floor 2 | First survivor tells after | Went down | Did not return |
+| --- | ---: | ---: | ---: |
+| Strong: level 10 | visit 2 | 2 | 1 |
+| Very strong: level 20 | visit 7 | 6 | 5 |
