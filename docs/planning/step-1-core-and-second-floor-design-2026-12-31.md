@@ -233,6 +233,8 @@ After it: one independent review, before the merge.
 - **Floor 2 counts as built** for Core 3 as soon as it is bought. It does not have to be open.
 - **The mana display** now shows the limit as well.
 - **The old list of finished test research** is gone from the preview. Tests that need research set it themselves.
+- **The button "Finish research (test)"** is hidden while you build. With four test buttons, a second row covered a part of the map there.
+- **All research uses one place,** so only one project can run at a time. The button finishes that one.
 
 **How long a deadly floor 2 stays unknown.** One dungeon of each kind, two Goblins on floor 2, and the reports change from visit to visit. These are single counts, not averages, and they tune nothing.
 

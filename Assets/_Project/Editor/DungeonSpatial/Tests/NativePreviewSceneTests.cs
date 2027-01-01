@@ -1486,20 +1486,20 @@ namespace DungeonBuilder.M0.Tests
                 .Single(item => item.text.StartsWith(key + " \u00B7", StringComparison.Ordinal));
             IEnumerator Study(string name)
             {
-                Click(Project(name));
+                if (Project(name).enabledSelf) Click(Project(name)); // The one that is shown already has no working button.
                 yield return Until(() => Shown("researchStart"), "the offer to start " + name);
                 Click("researchStart");
                 yield return Until(() => Field("waitingForResearch") == null, "the start of " + name);
             }
             IEnumerator Claim(string name, string id)
             {
-                Click(Project(name));
+                if (Project(name).enabledSelf) Click(Project(name)); // The one that is shown already has no working button.
                 yield return Until(() => Shown("researchClaim"), "the finished " + name);
                 Click("researchClaim");
                 yield return Until(() => Field("waitingForResearch") == null, "the claim of " + name);
                 Assert.That(Root.Save.completedResearch.ProjectIds, Does.Contain(id));
             }
-            const string analysis = "research.project.m7_a2_scaffold", zombie = "research.project.zombie", core = "research.project.core_2";
+            const string analysis = "research.project.m7_a2_scaffold", core = "research.project.core_2";
             yield return Boot();
             Assert.That(Root.Save.completedResearch?.ProjectIds ?? Array.Empty<string>(), Is.Empty, "As a new dungeon.");
             Click("finishPreviewResearch");
@@ -1507,6 +1507,7 @@ namespace DungeonBuilder.M0.Tests
             yield return BuildFirstRoom();
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.InRange(1, 301), "The real starting mana.");
             yield return Edit();
+            yield return Place("monstersCategory", MvpDungeonPlacementIds.GoblinOptionId, 0, 0); // Without a monster nobody comes.
             yield return Place("lootCategory", CheapLoot, 5, 5);
             yield return SaveDraft();
             yield return FinishedVisit();
@@ -1519,29 +1520,33 @@ namespace DungeonBuilder.M0.Tests
 
             Click("openResearch");
             yield return Study(Message("ui.research.starter.name"));
-            yield return Study(Name(MvpDungeonPlacementIds.ZombieOptionId));
-            Assert.That(Root.Save.researchProgress.CompletionPending || Root.Save.researchBlueprint.Progress.CompletionPending, Is.False);
+            Assert.That(Root.Save.researchProgress.CompletionPending, Is.False);
+            Click("researchDungeon"); // The buttons for tests stand over the map.
             Click("finishPreviewResearch");
             yield return Settled("the research");
             Assert.That(Shown(), Does.Contain(Message("ui.native.preview.research_finished")));
-            Assert.That(Root.Save.researchProgress.CompletionPending && Root.Save.researchBlueprint.Progress.CompletionPending, Is.True, "Both at once.");
+            Assert.That(Root.Save.researchProgress.CompletionPending, Is.True);
             Assert.That(Root.Save.completedResearch?.ProjectIds ?? Array.Empty<string>(), Is.Empty, "Nothing is claimed for the player.");
 
             yield return Boot(1);
             Assert.That(Root.Save.researchProgress.ProjectId, Is.EqualTo(analysis));
-            Assert.That(Root.Save.researchProgress.CompletionPending && Root.Save.researchBlueprint.Progress.CompletionPending, Is.True, "It is saved.");
+            Assert.That(Root.Save.researchProgress.CompletionPending, Is.True, "It is saved.");
             Click("openResearch");
             yield return Claim(Message("ui.research.starter.name"), analysis);
-            yield return Claim(Name(MvpDungeonPlacementIds.ZombieOptionId), zombie);
+            Click("researchDungeon"); // The buttons for tests stand over the map.
             Click("refillPreviewMana");
             yield return Settled("the mana again");
+            Click("openResearch");
             yield return Study(Message("ui.research.core_2.name"));
             Assert.That(Root.ManaCapacityForPresentation, Is.EqualTo(1000));
+            Click("researchDungeon"); // The buttons for tests stand over the map.
             Click("finishPreviewResearch");
             yield return Settled("the Core");
             Assert.That(Root.ManaCapacityForPresentation, Is.EqualTo(1000), "Only the claim counts.");
+            Click("openResearch");
             yield return Claim(Message("ui.research.core_2.name"), core);
             Assert.That(Root.ManaCapacityForPresentation, Is.EqualTo(1500));
+            Click("researchDungeon"); // The buttons for tests stand over the map.
             Click("refillPreviewMana");
             yield return Settled("the larger store");
             Assert.That(Root.Save.structureRuntime.ManaReserve, Is.EqualTo(1500));
