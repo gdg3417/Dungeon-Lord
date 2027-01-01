@@ -524,7 +524,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [Test, Timeout(600000)]
         public void H1FineHistoryAndFinishedExpeditionsAreStoredOnceAndTheCanonicalTextIsPinned()
         {
-            const string engine = "6000.3.2f1", pinned = "4f600a89560391fefdcfa6bb8de36f80d01f36120138a814cacf2e51d5bf9ae8";
+            const string engine = "6000.3.2f1", pinned = "2b4dc084376775b12bc6ca8026674cb98fdfd31c63a15cc63af3bb25d5b80dd3";
             // Pinned again in activation PR 2, step 7: the reports of finished visits now hold the values that were empty before
             // (losses L5 to L7, L14 and L15). No field of the save was added, removed or renamed. And in step 8: monsters walk,
             // and an untouched trap does not prevent success, so these visits end with other numbers. No field of this text was added, removed or renamed for it.
@@ -537,6 +537,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // And in part 4 of that step: the latest visit of a monster is filled in. It is the only difference, LatestVisit [] became
             // [3,1,1,8,0,0,0,0]. No field was added, removed or renamed.
             // And in step 3 of milestone 3: visitors have different levels. With only level 1 and no elites the old text came back exactly.
+            // And in step 1 of milestone 4: what visitors know of a floor stands only in the reports. The old and the new text were compared:
+            // the only difference is sharedFloorKnowledge.Records, two records became []. No field was added, removed or renamed.
             var bench = OccupiedRootBench.Build();
             for (int step = 0; step < 49; step++) { bench.Admit(); bench.Observe(1); }
 
