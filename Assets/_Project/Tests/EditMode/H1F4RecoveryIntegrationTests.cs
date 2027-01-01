@@ -3063,8 +3063,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
             Assert.That(session.CompletedRun.Transitions.Single().Descend, Is.False);
             Assert.That(session.FloorFor(run), Is.Null);
-            Assert.That(session.FloorKnowledge.Records.Select(record => record.FloorInstanceId),
-                Is.EqualTo(new[] { floor.FloorInstanceId }));
+            Assert.That(session.FloorKnowledge.Records, Is.Empty, "What is known stands in the reports.");
             if (bypassTrap) Assert.That(session.Ready(trap.AssignmentId), Is.True);
             Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
