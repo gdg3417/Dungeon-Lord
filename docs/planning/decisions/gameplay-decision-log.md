@@ -313,6 +313,14 @@ The approved numbers of floors, permits, Core and research (DL-GAME-031, A5) sta
 
 **2027-01-01, the owner's trial of preview 1** (built from `7bac16a3`): "I tried preview 1 and it passes. I have no changes." The owner had it recorded as a preview trial, not as formal UAT and not as an approval to merge. No code of the game changes after it unless the independent review asks for it.
 
+**2027-01-01, after Review 9.** The result is yes, and the owner merged PR #297 as `9c521c9a`.
+
+- The owner counts the trial of preview 1 as the UAT for this step. This replaces the record above.
+- The check of payments in a save stays as it is, with the limit of the highest Core.
+- The old, empty list of floor knowledge stays in the save until the new format of step 2. Older code that the dungeon of the player does not use stays until a clean-up of its own.
+- At the start of step 2: the dungeon's own Core level in `RunSimulationService.Branches.cs`, line 27, and tests for visits, refunds and time away at a full store of Core 2 and 3, and for a party member who falls before the next floor.
+- The design of step 2 starts only after the owner has opened the new real game.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

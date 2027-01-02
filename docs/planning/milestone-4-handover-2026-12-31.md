@@ -4,16 +4,16 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## State
 
-- **Milestone 3 is finished.** Pull requests #293, #294, #295 and #296 are merged. `main` stands at `59fbdb7b`.
-- **Milestone 4 is planned and approved. Step 1 is built** (the Core and the second floor). Read the [plan](milestone-4-architecture-plan-2026-12-31.md) and the [decisions](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
-- **Pull request A** is [#297](https://github.com/gdg3417/Dungeon-Lord/pull/297), a draft. It holds the plan and step 1. What turned out while building stands in section 12 of the [design](step-1-core-and-second-floor-design-2026-12-31.md#12-what-turned-out-while-building).
-- The real game (the end of milestone 3) and preview 1 of step 1 are installed on the owner's PC, each with its own desktop shortcut.
+- **Milestone 3 is finished.** Pull requests #293, #294, #295 and #296 are merged.
+- **Milestone 4 is planned and approved. Step 1 is finished** (the Core and the second floor). Read the [plan](milestone-4-architecture-plan-2026-12-31.md) and the [decisions](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
+- **Pull request A** is [#297](https://github.com/gdg3417/Dungeon-Lord/pull/297). [Review 9](native-root-format/Review-9-Packet-2027-01-01.md) said yes, and the owner merged it on 2027-01-01. `main` stands at `9c521c9a`. The owner counts the trial of preview 1 as the UAT for this step. What turned out while building stands in section 12 of the [design](step-1-core-and-second-floor-design-2026-12-31.md#12-what-turned-out-while-building).
+- The real game and preview 1 of step 1 are on the owner's PC, each with its own desktop shortcut. The real game is built again from `9c521c9a`. The version from before is kept until the owner has started the new one.
 
 ## Branch and folders
 
 | What | Where |
 | --- | --- |
-| Branch | `claude/architecture-core-and-second-floor` |
+| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. So far only documents. The design of step 2 goes there as well |
 | Work folder (git worktree) | `%USERPROFILE%\ClaudeCode-Worktrees\monster-classes`. The name is old, the branch in it is the new one |
 | Test results and records | `%USERPROFILE%\ClaudeCode-Evidence`. New results go to `PR-architecture` |
 | Work scripts | `%USERPROFILE%\ClaudeCode-Evidence\Milestone-4-Tools`, with a `README.md`. They are not in the repository |
@@ -21,12 +21,10 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
-**State on 2027-01-01:** step 1 is built and tested. The owner tried preview 1: it passes, without changes. That was a preview trial, not formal UAT and not an approval to merge. The [packet for Review 9](native-root-format/Review-9-Packet-2027-01-01.md) is ready. **No code of the game changes from now on unless the review asks for it.** What comes next, in this order:
+**State on 2027-01-01:** step 1 is finished and merged. What comes next, in this order:
 
-1. The one independent review of pull request A.
-2. Correct what it finds.
-3. The owner marks the pull request ready and merges it. After that, build the real game.
-4. Write the design of step 2. Build nothing before the owner approves it.
+1. The owner opens the new real game. **Do not start the design of step 2 before that.**
+2. Write the design of step 2. Build nothing before the owner approves it. It begins with what is [left over from step 1](milestone-4-architecture-plan-2026-12-31.md#step-2-floors-3-to-5).
 
 ### The task for the design of step 1 (done)
 
@@ -45,6 +43,9 @@ It must cover:
 
 | Point | When |
 | --- | --- |
+| The dungeon's own Core level in `RunSimulationService.Branches.cs`, line 27. Tests for visits, refunds and time away at a full store of Core 2 and 3, and for a party member who falls before the next floor | At the start of step 2 |
+| The old list of floor knowledge, which is empty now, leaves the save | Step 2, with the new save format |
+| Older code that the dungeon of the player does not use (departures 3 and 4 of Review 9) | A clean-up of its own |
 | Limit of 64 hallway tiles, 165 things and the lists, counted again for the approved floor sizes | Step 2, before floor 3 |
 | New save format: first two floors and unchanged play, fully tested, with room for columns, rocks and floor reports | Step 2 |
 | A floor is fixed when a party sets out for it. Say what this means for a party that waits for an occupied floor | Step 2 |

@@ -1,5 +1,14 @@
 # Review 9: milestone 4, pull request A (the Core and the second floor)
 
+**Result: yes.** The owner merged PR #297 on 2027-01-01 as `9c521c9a`, and counts the trial of preview 1 as the UAT for this step. The text below is the packet as the reviewer got it, except for this part.
+
+| Open question of the author | Answer |
+| --- | --- |
+| A. The check of payments in a save | It stays as it is. [Section 10 of the design](../step-1-core-and-second-floor-design-2026-12-31.md#10-for-building-every-place-that-touches-mana) says so now |
+| B. The gaps in the tests | None had to be closed before the merge. Gaps 2 and 3 are closed at the [start of step 2](../milestone-4-architecture-plan-2026-12-31.md#step-2-floors-3-to-5) |
+| C. The old, empty list of floor knowledge | Yes, it may stay in the save until the new format of step 2 |
+| D. The older code that the dungeon of the player does not use | Yes, it may stay. It goes in a clean-up of its own |
+
 For one independent reviewer. This is the only review of pull request A. It helps the owner decide whether to mark it ready and merge it.
 
 **Before you start, please confirm that you run at High effort, and say where you read it.** The class of work is High-Risk, because the save format changes, and with it the one place that decides how much mana fits.
