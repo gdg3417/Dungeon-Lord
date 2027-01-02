@@ -1,6 +1,6 @@
 # Milestone 4: Architecture and five-floor progression, the approved plan
 
-Approved by the owner on 2026-12-31, with all eight recommendations and six additions. The additions are already part of this text. The binding short form is in the [decision log](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression). **Step 1 is finished:** merged on 2027-01-01 as `9c521c9a` (PR #297), after Review 9. The [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) waits for the owner's approval.
+Approved by the owner on 2026-12-31, with all eight recommendations and six additions. The additions are already part of this text. The binding short form is in the [decision log](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression). **Step 1 is finished:** merged on 2027-01-01 as `9c521c9a` (PR #297), after Review 9. The [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) was approved on 2027-01-02. Its save format waits for the check by the reviewer and for the owner's yes.
 
 Base: `main` at `929d3ca8`, after PR #295.
 

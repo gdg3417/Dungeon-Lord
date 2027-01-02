@@ -7,13 +7,13 @@ For the next chat. It says where the work stands, which rules count and what com
 - **Milestone 3 is finished.** Pull requests #293, #294, #295 and #296 are merged.
 - **Milestone 4 is planned and approved. Step 1 is finished** (the Core and the second floor). Read the [plan](milestone-4-architecture-plan-2026-12-31.md) and the [decisions](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
 - **Pull request A** is [#297](https://github.com/gdg3417/Dungeon-Lord/pull/297). [Review 9](native-root-format/Review-9-Packet-2027-01-01.md) said yes, and the owner merged it on 2027-01-01. `main` stands at `9c521c9a`. The owner counts the trial of preview 1 as the UAT for this step. What turned out while building stands in section 12 of the [design](step-1-core-and-second-floor-design-2026-12-31.md#12-what-turned-out-while-building).
-- The real game and preview 1 of step 1 are on the owner's PC, each with its own desktop shortcut. The real game is built again from `9c521c9a`. The owner opened it on 2027-01-02. The version from before is kept until the owner agrees to delete it.
+- The real game and preview 1 of step 1 are on the owner's PC, each with its own desktop shortcut. The real game is built again from `9c521c9a`. The owner opened it on 2027-01-02. The version from before was deleted on the same day, after the owner's yes.
 
 ## Branch and folders
 
 | What | Where |
 | --- | --- |
-| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. So far only documents, among them the design of step 2. No pull request yet |
+| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. Pull request B, a draft |
 | Work folder (git worktree) | `%USERPROFILE%\ClaudeCode-Worktrees\monster-classes`. The name is old, the branch in it is the new one |
 | Test results and records | `%USERPROFILE%\ClaudeCode-Evidence`. New results go to `PR-architecture` |
 | Work scripts | `%USERPROFILE%\ClaudeCode-Evidence\Milestone-4-Tools`, with a `README.md`. They are not in the repository |
@@ -21,12 +21,11 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
-**State on 2027-01-02:** step 1 is finished and merged, and the owner has opened the new real game. The [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) is written. What comes next, in this order:
+**State on 2027-01-02:** step 1 is finished and merged, and the owner has opened the new real game. The owner approved the [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) with Z1 to Z3 as recommended and five additions (section 14 of the design). What comes next, in this order:
 
-1. The owner decides Z1 to Z3 in section 4 and approves the design. **Build nothing before that.**
-2. Part 0 of the design: what is left over from step 1.
-3. The packet for the check of the save format, with every entry and the exact limits. An independent reviewer checks it **before the format is built.**
-4. Parts 1 to 3 of the design, in this order, with previews 2a and 2b.
+1. Part 0 of the design: what is left over from step 1, and a real dungeon of today's save format as test data.
+2. The packet for the check of the save format, with every entry and the exact limits. **The new format is not built before the reviewer has checked it and the owner has said yes.**
+3. Parts 1 to 3 of the design, in this order, with previews 2a and 2b. Memory is measured as soon as a test can build five full floors.
 
 ### The task for the design of step 1 (done)
 
@@ -50,7 +49,7 @@ It must cover:
 | Older code that the dungeon of the player does not use (departures 3 and 4 of Review 9) | A clean-up of its own |
 | Limit of 64 hallway tiles, 165 things and the lists, counted again for the approved floor sizes | Step 2, before floor 3 |
 | New save format: first two floors and unchanged play, fully tested, with room for columns, rocks and floor reports | Step 2 |
-| A floor is fixed when a party sets out for it. Say what this means for a party that waits for an occupied floor | Step 2 |
+| A floor is fixed when a party sets out for it. What this means for a waiting party is decided (section 5 of the design) | Step 2 |
 | Speed and memory with five full floors against the ten approved limits, and the pause after building of at most half a second (F12, F14) | Step 2 |
 | "Change when free": a proposal, if a monster on a busy floor never becomes free | Before pull request B is finished |
 | Side branches still use the old danger value 3, which ignores monster levels. Propose whether they should use the reports too | Design of step 4 |
