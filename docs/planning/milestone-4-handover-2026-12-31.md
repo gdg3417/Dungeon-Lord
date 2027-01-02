@@ -21,10 +21,10 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
-**State on 2027-01-01:** step 1 is built and tested, and the owner tries preview 1. What comes next, in this order:
+**State on 2027-01-01:** step 1 is built and tested. The owner tried preview 1: it passes, without changes. That was a preview trial, not formal UAT and not an approval to merge. The [packet for Review 9](native-root-format/Review-9-Packet-2027-01-01.md) is ready. **No code of the game changes from now on unless the review asks for it.** What comes next, in this order:
 
-1. Correct what the owner finds in preview 1.
-2. Prepare the packet for the one independent review of pull request A (exact commits, changes, questions, test results), and correct what it finds.
+1. The one independent review of pull request A.
+2. Correct what it finds.
 3. The owner marks the pull request ready and merges it. After that, build the real game.
 4. Write the design of step 2. Build nothing before the owner approves it.
 

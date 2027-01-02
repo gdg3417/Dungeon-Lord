@@ -311,6 +311,8 @@ The approved numbers of floors, permits, Core and research (DL-GAME-031, A5) sta
 - Correction 2: the case in which floor 2 kills every party is described, and a test counts the visits until the first survivor of floor 2 reports. It tunes nothing.
 - Correction 3: side branches still use the old danger value 3, which ignores monster levels. The design of step 4 proposes whether they should use the reports too.
 
+**2027-01-01, the owner's trial of preview 1** (built from `7bac16a3`): "I tried preview 1 and it passes. I have no changes." The owner had it recorded as a preview trial, not as formal UAT and not as an approval to merge. No code of the game changes after it unless the independent review asks for it.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

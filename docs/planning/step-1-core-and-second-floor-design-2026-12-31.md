@@ -243,4 +243,6 @@ After it: one independent review, before the merge.
 | Strong: level 10 | visit 2 | 2 | 1 |
 | Very strong: level 20 | visit 7 | 6 | 5 |
 
-**Tests on 2027-01-01.** All 17 groups have passed: 2,406 tests in EditMode and 3,448 in PlayMode, with three skipped on purpose because they need another setup. The list from Unity shows that none is missing. No dead end was found. The first start of preview 1 with an empty save folder was tested in the Unity Editor, not in the finished program.
+**Tests on 2027-01-01.** Unity lists 5,854 tests. 5,848 passed in their last run, 3 are skipped on purpose because they need another setup, and 3 long plays run only in EditMode. None is missing, and no dead end was found. Runs, commits, departures from this design and gaps in the tests stand in the [packet for Review 9](native-root-format/Review-9-Packet-2027-01-01.md).
+
+**The owner's trial of preview 1 on 2027-01-01:** it passes, without changes. This is a preview trial, not formal UAT and not an approval to merge.
