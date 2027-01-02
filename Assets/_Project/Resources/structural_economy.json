@@ -10,6 +10,10 @@
     "MovementFactor": 0.1,
     "ReplacementFactor": 0.1,
     "RefundPercentage": 0.75,
-    "ManaCapacity": 1000,
+    "CoreLevels": [
+        { "ResearchId": "", "ManaCapacity": 1000, "ManaPerMinute": 2 },
+        { "ResearchId": "research.project.core_2", "ManaCapacity": 1500, "ManaPerMinute": 4 },
+        { "ResearchId": "research.project.core_3", "ManaCapacity": 2200, "ManaPerMinute": 6 }
+    ],
     "UndoSeconds": 30
 }

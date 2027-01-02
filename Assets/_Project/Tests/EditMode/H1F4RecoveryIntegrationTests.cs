@@ -262,7 +262,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(record.Investment.BaseMana, Is.EqualTo(20));
             CollectionAssert.AreEqual(new[] { 2d, 3d, 4d, 5d }, record.Investment.MarginalMana);
             var malformed = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(paid.GetPersistedBytes()).Replace(
-                "\"VerifiedBaseMana\":20,", "\"VerifiedBaseMana\":1001,"));
+                "\"VerifiedBaseMana\":20,", "\"VerifiedBaseMana\":2201,")); // More than the highest Core holds.
             Assert.That(malformed.SequenceEqual(paid.GetPersistedBytes()), Is.False);
             Assert.That(DetachedCompleteSaveContract.ParseValidateAndRoundTrip(malformed, ResearchContext(f, authored)).IsValid, Is.False);
             Assert.That(service.CommitDungeonDraft(live, draft, purchase).IsSuccess, Is.False);
@@ -1815,7 +1815,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 "\",\"timingRuleReference\":\"" + reference +
                 "\",\"requiresCompletedRun\":true,\"prerequisiteProjectId\":\"\",\"anyOfProjectIds\":[],\"anyOfCount\":0,\"corridorTrapCapacityTier\":0,\"monsterLevelLimit\":0,\"monsterLevelStep\":0," +
                 "\"requiredFamily\":\"\",\"unlocksOptionId\":\"\"," +
-                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\",\"healsFully\":false,\"healingDiscountPercent\":0,\"trapRepairDiscountPercent\":0}";
+                "\"nameKey\":\"test.blueprint.name\",\"descriptionKey\":\"test.blueprint.description\",\"healsFully\":false,\"healingDiscountPercent\":0,\"trapRepairDiscountPercent\":0,\"builtFloor\":0,\"openFloor\":0}";
             string catalog = File.ReadAllText("Assets/_Project/Resources/research_projects.json");
             catalog = catalog.Insert(catalog.LastIndexOf(']'), row);
             byte[][] archive = Directory.GetFiles(Path.GetDirectoryName(ResearchRulePath), "*.json")
@@ -2122,7 +2122,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 fixture.Profile.Canonical.Spatial, h.Inputs.Bootstrap.tickSeconds);
             var rate = passive.ResolveRate(h.Current, h.Inputs.Configuration);
             Assert.That(rate.RuleResolved, Is.True);
-            double credited = Math.Min(passive.ManaCapacity, originalMana + rate.ManaPerHour / 3600 * passive.TickSeconds);
+            double credited = Math.Min(passive.ManaCapacity(h.Current), originalMana + rate.ManaPerHour / 3600 * passive.TickSeconds);
             Assert.That(session.Wallet, Is.EqualTo(credited).Within(0.000000001));
             Assert.That(session.ClosedThrough, Is.EqualTo(10000));
             Assert.That(h.Current.totalTicks, Is.EqualTo(originalTicks));
@@ -2664,8 +2664,8 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(session.CompletedRun.Reason, Is.EqualTo("run.reason.success"));
             Assert.That(session.CompletedRun.Success, Is.True);
             CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
-            var learned = session.FloorKnowledge.Records.Single();
-            Assert.That(learned.LastConfirmedRunId, Is.EqualTo(session.CompletedRun.RunId));
+            Assert.That(session.Reports.Returned, Is.EqualTo(1));
+            Assert.That(session.FloorKnowledge.Records, Is.Empty, "What is known stands in the reports.");
             if (withLoot)
             {
                 Assert.That(session.CompletedRun.GeneratedLoot, Is.Positive);
@@ -2893,9 +2893,9 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(firstReceipt.Rooms.Count(room => room.Floor == 1 && room.Cleared), Is.EqualTo(2));
             Assert.That(firstReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
             Assert.That(secondReceipt.Transitions, Does.Contain((floor1.FloorInstanceId, floor2.FloorInstanceId, true)));
-            var learned = session.FloorKnowledge.Records.Single(r => r.FloorInstanceId == floor2.FloorInstanceId);
-            Assert.That(learned.LastConfirmedRunId, Is.EqualTo(firstReceipt.RunId),
-                "The second expedition's stale capture must not erase or reconfirm the first report.");
+            Assert.That(session.Reports.Returned, Is.EqualTo(2));
+            Assert.That(session.Reports.Things.Select(item => item.Thing.Floor), Does.Contain(floor2.FloorInstanceId));
+            Assert.That(session.FloorKnowledge.Records, Is.Empty, "What is known stands in the reports.");
             Assert.That(firstReceipt.Mana.AdventurerSpillMana + firstReceipt.Mana.MonsterSpillMana, Is.Positive);
             Assert.That(secondReceipt.Mana.AdventurerSpillMana + secondReceipt.Mana.MonsterSpillMana, Is.Positive,
                 "The authenticated destination condition must include the defender restored before incoming occupation.");
@@ -2920,13 +2920,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     {
                         var tx = privateTransaction.GetValue(session);
                         var working = tx.GetType().GetField("Working", fields).GetValue(tx);
-                        var runtime = (SaveData)working.GetType().GetField("Runtime", fields).GetValue(working);
-                        if (runtime.sharedFloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId))
+                        var reports = (DungeonReports)working.GetType().GetField("Reports", fields).GetValue(working);
+                        if (reports.Things.Any(item => item.Thing.Floor == floor2.FloorInstanceId))
                         {
-                            Assert.That(session.FloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId), Is.False);
+                            Assert.That(session.Reports.Returned, Is.Zero);
                             Assert.That(session.TerminalFor(first), Is.Null);
                             session.Abandon(token);
-                            Assert.That(session.FloorKnowledge.Records.Any(record => record.FloorInstanceId == floor2.FloorInstanceId), Is.False);
+                            Assert.That(session.Reports.Returned, Is.Zero);
                             interruptedKnowledge = true;
                             token = session.Begin();
                             while (!session.Advance(token, 3)) { }
@@ -3063,8 +3063,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             CollectionAssert.AreEqual(new[] { (0, 0, true) }, session.CompletedRun.Rooms);
             Assert.That(session.CompletedRun.Transitions.Single().Descend, Is.False);
             Assert.That(session.FloorFor(run), Is.Null);
-            Assert.That(session.FloorKnowledge.Records.Select(record => record.FloorInstanceId),
-                Is.EqualTo(new[] { floor.FloorInstanceId }));
+            Assert.That(session.FloorKnowledge.Records, Is.Empty, "What is known stands in the reports.");
             if (bypassTrap) Assert.That(session.Ready(trap.AssignmentId), Is.True);
             Assert.That(session.VerifyReference(7, out _, out _, out _), Is.True);
             CollectionAssert.AreEqual(root, h.Service.CanonicalSession.GetCurrentBytes());
@@ -6191,10 +6190,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             var h = new Harness(); h.Start(); h.Accept(100); var bound = h.F.Context.RecoveryInputs;
             var passive = bound.Passive; var economy = bound.Economy;
             if (wrongCapacity) {
-                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(2)).Replace("\"ManaCapacity\": 1000", "\"ManaCapacity\": 2000"));
+                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(2)).Replace("\"ManaCapacity\": 1000", "\"ManaCapacity\": 1200"));
                 Assert.That(StructuralEconomySnapshot.TryParse(bytes, h.F.Production.Catalog, h.F.Profile.Canonical, out economy), Is.True);
             } else {
-                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(1)).Replace("\"ManaPerCoreLevelPerMinute\": 2", "\"ManaPerCoreLevelPerMinute\": 3"));
+                var bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bound.Identity.GetInput(1)).Replace("\"ManaPerActiveFloorPerMinute\": 1", "\"ManaPerActiveFloorPerMinute\": 2"));
                 passive = PassiveOnlineManaConfigurationSnapshot.Load(bytes, h.F.Profile.Canonical).Value;
             }
             var online = new CanonicalPassiveManaService(passive, economy, new FormulaEngine(), h.F.Profile.Canonical.Spatial, bound.Bootstrap.tickSeconds);

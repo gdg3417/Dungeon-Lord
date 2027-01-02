@@ -241,7 +241,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             if (!MonsterContinuity.Valid(result.MonsterContinuity, result.State, context.MonsterRecovery, limits.Spatial.MaximumRecords)) return Failure();
             if (result.MonsterContinuity.HasInvestment && (context.RecoveryInputs?.Economy == null ||
                 result.MonsterContinuity.Records.Any(record =>
-                    !record.Investment.PaymentsWithin(context.RecoveryInputs.Economy.ManaCapacity)))) return Failure();
+                    !record.Investment.PaymentsWithin(context.RecoveryInputs.Economy.FinalManaCapacity)))) return Failure();
             bool fine = schemaVersion == CanonicalSaveSchemaVersions.FineGeometryIntroduction;
             if (fine && StructuralInvestment.NativeFloorPrefixRefusal(result.Investment, result.State) != null) return Failure();
             if (!DetachedCanonicalProductionSemanticValidation.Validate(result.State, context.Production,

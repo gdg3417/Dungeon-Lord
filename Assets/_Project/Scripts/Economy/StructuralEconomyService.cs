@@ -152,7 +152,8 @@ namespace DungeonBuilder.M0.Economy
             // The approved fractional refund need not survive an inverse double subtraction.
             // Apply the net change once to the canonical wallet's existing representation.
             double final = balance + (preview.Refund - preview.Cost);
-            preview.ResultingMana = Math.Min(config.ManaCapacity, final);
+            // What the wallet holds over its limit is never taken away.
+            preview.ResultingMana = Math.Min(Math.Max(config.ManaCapacity, balance - preview.Cost), final);
             preview.CreditedRefund = Math.Min(preview.Refund, Math.Max(0, config.ManaCapacity - (balance - preview.Cost)));
             preview.Reason = !StructuralEconomySnapshot.Nonnegative(preview.ResultingMana)
                 ? final < 0 ? InsufficientReason : InvalidReason : null;

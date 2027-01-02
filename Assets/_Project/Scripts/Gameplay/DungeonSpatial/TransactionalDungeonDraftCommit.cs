@@ -23,6 +23,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             Func<SavedSpatialFloor, FloorRouteEdge, CorridorContentAssignment, bool> rebuilt, out DungeonDraftFinalState result)
         {
             result = null;
+            economy = economy?.At(completed);
             var limits = draftContext.SpatialLimits;
             var final = draft.ReadModel;
             if (!DetachedCanonicalProductionSemanticValidation.Validate(final, draftContext.Production, draftContext.Configuration,

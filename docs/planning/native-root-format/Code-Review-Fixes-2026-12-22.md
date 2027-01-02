@@ -114,6 +114,8 @@ Sizes level off after about six minutes, when the history of ten runs is full. T
 
 **Compact explored cells (P2, owner decision).** The next format version stores the cells and places that a party remembers compactly, for example as one bit per cell. With the measured parts, the worst case of a record falls to roughly 75,000 bytes. **Size that design for about 100 floors with about one party on each floor**, so for about 100 live parties in one save. The present limits and the closure limit assume two.
 
+**Decided on 2026-12-31:** a floor is fixed for a party when the party sets out for it. It is built in step 2 of [milestone 4](../milestone-4-architecture-plan-2026-12-31.md). The text below is from before.
+
 **Open question: what a party locks when it enters.** To be decided with the five-floor design. The current behavior does not change until then.
 
 - **Today:** a party is bound to the whole dungeon as it was when the party entered. Its record therefore holds the condition of every monster in the dungeon, which grows with floors times parties.

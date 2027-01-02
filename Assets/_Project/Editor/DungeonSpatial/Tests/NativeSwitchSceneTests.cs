@@ -49,7 +49,7 @@ namespace DungeonBuilder.M0.Tests
         // What starts, replaces or ends the native dungeon. That would end this test. Everything else is called below.
         private static bool OfTheNativeDungeon(MethodInfo method) => method.DeclaringType == typeof(GameRoot) &&
             (method.Name.Contains("Native") || method.Name.Contains("PlayerResearch") ||
-                new[] { "OnApplicationPause", "OnApplicationFocus", "OnEnable", "OnDisable", "RefillPreviewMana", "ChangePreviewReports" }.Contains(method.Name));
+                new[] { "OnApplicationPause", "OnApplicationFocus", "OnEnable", "OnDisable", "RefillPreviewMana", "FinishPreviewResearch", "ChangePreviewReports" }.Contains(method.Name));
         private static readonly string[] NativeWays = { "StartNewNativeDungeon", "TryDeleteSaveFromDevPanel", "UseNativeCopy", "RetryNativePlay", "ReopenNativePlay",
             "OpenNativePlay", "ShowOpenedNativePlay", "StartNativePlay", "FailNativeStart", "CloseNativePlay", "CloseAndPlayAhead", "EndNativeUnsaved", "NativeMayEnd", "QuitNativePlay",
             "ApplyApplicationQuit", "OnApplicationQuit", "OnDestroy", "Awake", "Start", "InitializeServicesAndData", "RequestNativePlayForTests" };

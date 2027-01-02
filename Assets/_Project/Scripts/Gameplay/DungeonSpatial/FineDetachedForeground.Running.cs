@@ -86,8 +86,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var runtime = next.Runtime;
             var grant = new Economy.CanonicalOfflinePassiveManaService(inputs.Passive, passive)
                 .ResolveRecoveryDuration(runtime, inputs.Configuration, elapsed100ns, false);
-            // A purse that is over its limit earns nothing, and that is no reason to refuse the dungeon.
-            if (!grant.CalculationAccepted && !(grant.WalletBefore > grant.Capacity)) throw new InvalidOperationException("fine.foreground.absence_refused");
+            if (!grant.CalculationAccepted) throw new InvalidOperationException("fine.foreground.absence_refused");
             var research = new[] { runtime.researchProgress, runtime.researchBlueprint?.Progress };
             bool[] pending = research.Select(item => item?.CompletionPending == true).ToArray();
             foreach (var progress in research)

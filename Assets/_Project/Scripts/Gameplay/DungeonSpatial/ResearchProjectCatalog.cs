@@ -44,7 +44,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         private static readonly string[] ProjectFields =
             { "projectId", "slotId", "timingRuleReference", "requiresCompletedRun", "prerequisiteProjectId", "anyOfProjectIds", "anyOfCount",
                 "corridorTrapCapacityTier", "monsterLevelLimit", "monsterLevelStep", "requiredFamily", "unlocksOptionId", "nameKey", "descriptionKey",
-                "healsFully", "healingDiscountPercent", "trapRepairDiscountPercent" };
+                "healsFully", "healingDiscountPercent", "trapRepairDiscountPercent", "builtFloor", "openFloor" };
 
         private readonly Dictionary<string, Project> byId = new Dictionary<string, Project>(StringComparer.Ordinal);
         private readonly List<Project> capacityTiers = new List<Project>();
@@ -82,12 +82,16 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             /// <summary>How much cheaper healing and trap repair are in all once the project is claimed, or zero.</summary>
             internal int HealingDiscountPercent { get; }
             internal int TrapDiscountPercent { get; }
+            /// <summary>The floor that has to be built before the project can start, open or closed. Or zero.</summary>
+            internal int BuiltFloor { get; }
+            /// <summary>The floor that has to be built and open before the project can start. Or zero.</summary>
+            internal int OpenFloor { get; }
             internal string NameKey { get; }
             internal string DescriptionKey { get; }
 
             internal Project(ResearchTimingRule timing, bool requiresCompletedRun, string prerequisite, string[] anyOf, int anyOfCount,
                 int capacityTier, int levelLimit, int levelStep, (string, int)? goal, string family, bool familyOpen, string unlocks, string nameKey, string descriptionKey,
-                bool healsFully, int healingDiscount, int trapDiscount)
+                bool healsFully, int healingDiscount, int trapDiscount, int builtFloor, int openFloor)
             {
                 Timing = timing;
                 RequiresCompletedRun = requiresCompletedRun;
@@ -96,6 +100,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 MonsterLevelLimit = levelLimit; MonsterLevelStep = levelStep; Goal = goal;
                 RequiredFamily = family; FamilyOpen = familyOpen; UnlocksOptionId = unlocks;
                 HealsFully = healsFully; HealingDiscountPercent = healingDiscount; TrapDiscountPercent = trapDiscount;
+                BuiltFloor = builtFloor; OpenFloor = openFloor;
                 NameKey = nameKey;
                 DescriptionKey = descriptionKey;
             }
@@ -103,7 +108,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             internal int GoalCount(SaveData save) =>
                 save?.monsterContinuity?.Achievements?.SingleOrDefault(item => item.Id == Goal?.Id).Count ?? 0;
 
-            internal bool MeetsPrerequisites(SaveData save) => save != null && FamilyOpen && (Goal == null || GoalCount(save) >= Goal.Value.Needed) &&
+            internal bool HasFloors(SaveData save) =>
+                (BuiltFloor == 0 || save?.spatialFloors?.Any(floor => floor?.FloorIndex == BuiltFloor - 1) == true) &&
+                (OpenFloor == 0 || save?.spatialFloors?.Any(floor => floor?.FloorIndex == OpenFloor - 1 &&
+                    floor.ActivationState == FloorActivationState.Active) == true);
+
+            internal bool MeetsPrerequisites(SaveData save) => save != null && FamilyOpen && HasFloors(save) && (Goal == null || GoalCount(save) >= Goal.Value.Needed) &&
                 (!RequiresCompletedRun || RunHistoryState.HasCompletedAdventurerRun(save.runHistory)) &&
                 (PrerequisiteProjectId.Length == 0 || Claimed(save.completedResearch, PrerequisiteProjectId)) &&
                 AnyOfProjectIds.Count(id => Claimed(save.completedResearch, id)) >= AnyOfCount;
@@ -116,7 +126,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             var issues = new SpatialIssueCollector(limits.MaximumDiagnostics);
             if (!ContractJson.TryParse(source, limits, issues, out var root, allowWhitespace: true) ||
                 !ContractJson.ValidateShape(root, CatalogFields, issues) ||
-                !RecoveryEpisode.TryInteger(root.Fields[0].Value, out long format) || format != 3 ||
+                !RecoveryEpisode.TryInteger(root.Fields[0].Value, out long format) || format != 4 ||
                 !TryPositiveInt(root.Fields[1].Value, out tilesPerPotentialSlot) ||
                 !TryPositiveInt(root.Fields[2].Value, out initialSlots) ||
                 !TryPositiveInt(root.Fields[3].Value, out initialLevel) ||
@@ -149,7 +159,8 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                     !Nonempty(row, 12, out string name) || !Nonempty(row, 13, out string description) ||
                     row.Fields[14].Value.Kind != ContractJsonKind.Boolean ||
                     !ContractJson.Int(row.Fields[15].Value, out int healing) || !ContractJson.Int(row.Fields[16].Value, out int repair) ||
-                    healing < 0 || healing >= 100 || repair < 0 || repair >= 100)
+                    healing < 0 || healing >= 100 || repair < 0 || repair >= 100 ||
+                    !ContractJson.Int(row.Fields[17].Value, out int built) || !ContractJson.Int(row.Fields[18].Value, out int opened) || built < 0 || opened < 0)
                     throw new ArgumentException(Invalid);
 
                 // Different projects that stand before this one, and a number of them that can be reached.
@@ -178,7 +189,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
 
                 var project = new Project(rule, requiresRun, prerequisite, anyOf, anyOfCount, (int)tier, levelLimit, levelStep, goal,
                     family, family.Length == 0 || families.Contains(family), unlocks, name, description,
-                    row.Fields[14].Value.Text == "true", healing, repair);
+                    row.Fields[14].Value.Text == "true", healing, repair, built, opened);
                 byId.Add(id, project);
                 projects.Add(project);
                 if (tier > 0)

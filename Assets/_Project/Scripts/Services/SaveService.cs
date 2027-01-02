@@ -20,6 +20,8 @@ namespace DungeonBuilder.M0
         private RoomContentSpatialOccupancySnapshot _roomContentOccupancy;
         private StructuralContentRemovalPolicySnapshot _removalPolicy;
         private StructuralEconomySnapshot _economy;
+        // Every price and limit is read at the Core level of the dungeon it is for.
+        internal StructuralEconomySnapshot EconomyOf(SaveData save) => _economy?.At(save?.completedResearch);
         private ContentAcquisitionEconomySnapshot _acquisition;
         private BasicBranchingResearchSnapshot _branchingResearch;
         private FloorConstructionProfileSnapshot _floorConstructionProfiles;
@@ -118,7 +120,7 @@ namespace DungeonBuilder.M0
             var owned = _canonicalSession == null ? null : DetachedCompleteSaveContract.ParseValidateAndRoundTrip(
                 _canonicalSession.GetCurrentBytes(), _validationContext);
             return ProtectReservePreview(StructuralEconomyService.Preview(spatial, owned?.State, owned?.Investment,
-                current?.structureRuntime?.ManaReserve ?? double.NaN, _economy, _economyModifiers), owned?.State,
+                current?.structureRuntime?.ManaReserve ?? double.NaN, EconomyOf(current), _economyModifiers), current, owned?.State,
                 spatial?.DetachedCandidate, owned?.MonsterContinuity);
         }
         public DetachedCanonicalWriteResult UndoStructuralRenovation(SaveData current)
@@ -159,8 +161,8 @@ namespace DungeonBuilder.M0
         public bool TryContentAcquisitionCost(string categoryId, string optionId, out double cost)
         { cost = double.NaN; return _acquisition != null && _acquisition.TryPrice(categoryId, optionId, out cost); }
 
-        public void RefreshDraftPreviewBalance(StructuralEconomyPreview preview, double balance)
-            => StructuralEconomyService.RefreshBalance(preview, balance, _economy);
+        public void RefreshDraftPreviewBalance(StructuralEconomyPreview preview, SaveData current)
+            => StructuralEconomyService.RefreshBalance(preview, current.structureRuntime.ManaReserve, EconomyOf(current));
 
         public StructuralEconomyPreview PreviewDungeonDraft(SaveData current, TransactionalDungeonDraft draft,
             DetachedCanonicalSpatialSaveState proposed = null)
@@ -199,14 +201,14 @@ namespace DungeonBuilder.M0
             }
             var result = StructuralEconomyService.PreviewFinalContentDraft(owned.State, candidate, owned.Investment,
                 draft.FinalEconomicMovementTargets(candidate, prospective), current?.structureRuntime?.ManaReserve ?? double.NaN,
-                _economy, _acquisition, _economyModifiers,
+                EconomyOf(current), _acquisition, _economyModifiers,
                 draft.HasRouteRenovation || prospective != null ? draft.EconomicRetirements(prospective) : null,
                 draft.TrapRetirements().Concat(corridorRetirements).ToArray(), owned.TrapApparatus,
                 owned.CorridorContent, corridor);
             var monsters = draft.MonsterIntents();
             if (prospectiveMonster != null) monsters = monsters.Append(prospectiveMonster);
             MonsterDraftEconomy.AdjustQuote(result, owned, candidate, monsters, _validationContext, _acquisition,
-                _economy, current?.structureRuntime?.ManaReserve ?? double.NaN, out var condition);
+                EconomyOf(current), current?.structureRuntime?.ManaReserve ?? double.NaN, out var condition);
             result.Monsters = condition;
             return result;
         }
@@ -1017,18 +1019,18 @@ namespace DungeonBuilder.M0
                     _canonicalSession.GetCurrentBytes(), _validationContext));
             preview.Economy = StructuralEconomyService.Preview(preview, owned?.State,
                 owned?.Investment, current?.structureRuntime?.ManaReserve ?? double.NaN,
-                _economy, _economyModifiers);
-            ProtectReservePreview(preview.Economy, owned?.State, preview.DetachedCandidate, owned?.MonsterContinuity);
+                EconomyOf(current), _economyModifiers);
+            ProtectReservePreview(preview.Economy, current, owned?.State, preview.DetachedCandidate, owned?.MonsterContinuity);
             return preview;
         }
 
-        private StructuralEconomyPreview ProtectReservePreview(StructuralEconomyPreview preview,
+        private StructuralEconomyPreview ProtectReservePreview(StructuralEconomyPreview preview, SaveData current,
             DetachedCanonicalSpatialSaveState before, DetachedCanonicalSpatialSaveState after, MonsterContinuityState monsters)
         {
             if (preview == null || before == null || after == null) return preview;
             preview.RequiredReserveBefore = MonsterContinuity.RequiredReserve(before, _validationContext.MonsterRecovery, monsters);
             preview.RequiredReserveAfter = MonsterContinuity.RequiredReserve(after, _validationContext.MonsterRecovery, monsters);
-            StructuralEconomyService.RefreshBalance(preview, preview.CurrentMana, _economy);
+            StructuralEconomyService.RefreshBalance(preview, preview.CurrentMana, EconomyOf(current));
             return preview;
         }
 

@@ -103,7 +103,7 @@ The owner approved the [timed-save design](../native-root-format/Timed-Save-Desi
 7. **Public-release blocker, beside the split of the save by floor.** A game update or balance change must not stop existing saves from opening. Today it would, because a native save opens only with exactly the same rules hash.
 8. **The old saving at every event is removed in activation PR 1**, with its history replay, its root threshold and its tests. The owner approved lowering the inactive-path guard only for deleted code, and pinning every way to start the running dungeon. [The removal record](../native-root-format/Removed-Per-Event-Saving-2026-12-22.md) maps every removed test.
 9. **Expedition record limit.** 320 KiB instead of 136 KiB, because one party in a full dungeon could outgrow it and block every save. The next save format version stores explored cells compactly, sized for about 100 floors with about one party on each floor.
-10. **Open, to be decided with the five-floor design.** Lock each floor for a party when it reaches that floor, instead of the whole dungeon when it enters. Today each party saves the condition of every monster in the dungeon, which grows with floors times parties. This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) and needs rules for changing, closing or removing a floor ahead of a party, for its target floor, and for replay. The current behavior does not change. [Details](../native-root-format/Code-Review-Fixes-2026-12-22.md#5-for-the-next-save-format-version-and-the-five-floor-design).
+10. **Decided on 2026-12-31**, see [milestone 4](#2026-12-31-milestone-4-architecture-and-five-floor-progression), point 2. The text of 2026-12-22 was: open, to be decided with the five-floor design. Lock each floor for a party when it reaches that floor, instead of the whole dungeon when it enters. Today each party saves the condition of every monster in the dungeon, which grows with floors times parties. This would amend [Phase 7 Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) and needs rules for changing, closing or removing a floor ahead of a party, for its target floor, and for replay. The current behavior does not change. [Details](../native-root-format/Code-Review-Fixes-2026-12-22.md#5-for-the-next-save-format-version-and-the-five-floor-design).
 
 ## 2026-12-22 Scope of the two native activation PRs
 
@@ -277,6 +277,41 @@ Decided by the owner after the test of preview 4b. It replaces "only into a Larg
 1. **Hobgoblin Warlord and Wight Lord may stand in every room.** They follow the same placement rules as all other monsters: hiring, moving, storage and evolving.
 2. This is what D34 and D176 say. "Large Chamber only" was a proposal in the balance workbook.
 3. The save format does not change.
+
+## 2026-12-31 Milestone 4: Architecture and five-floor progression
+
+The owner approved the [plan](../milestone-4-architecture-plan-2026-12-31.md) with these decisions. They replace earlier texts where they differ.
+
+1. **Order.** Four steps in three pull requests: A with step 1 (Core and second floor), B with step 2 (floors 3 to 5), C with steps 3 (new surroundings) and 4 (families and floor reports).
+2. **A floor is fixed for a party from the moment the party sets out for it.** Until then it may be changed, also its monsters. If it is closed by then, the party leaves the dungeon normally. This amends [Decisions 57 and 63](../phase-7a0-graphical-dungeon-editor-design-lock.md#decision-57---editing-while-runs-are-active) of Phase 7, the [glossary of invariants](../../../Docs/Cross_Spec_Glossary_of_Invariants_UPDATED.md) and the [Living Dungeon lock](living-dungeon-owner-design-lock.md). It counts from step 2 on. Until it is built, a party keeps the whole dungeon as it was at its entry.
+3. **Reports decide whether a party goes deeper.** The reports of earlier visitors are compared with the level of the party. A floor without reports counts as unknown, not as too dangerous. A test counts how many parties of different levels reach each floor.
+4. **The Intermediate Chamber** (5 x 5 tiles) comes as a trial in preview 3: 3 monsters, 3 traps, 3 loot, 150 mana, allowed by Architecture Fundamentals. The owner may drop it after the preview.
+5. **Water slows some more than others.** Adventurer classes and monster forms may differ, only in walking. The numbers come in the design of step 3. The others keep 1.5. This settles the open condition of A2.C2.
+6. **Starting values without an earlier text:** column 15 mana, low rock 5 mana, 75 percent back when sold. Each of the two environment projects 50 mana and 8 minutes. Second family 500 mana and 60 minutes.
+7. **"Change when free" is still not built.** If a monster on a busy floor still never becomes free after point 2, the owner gets a proposal before pull request B is finished.
+8. **The pause after building** is at most half a second with five full floors on the reference PC. If that cannot be reached without risk, the possible number is reported before pull request B is finished.
+
+Added by the owner for step 2:
+
+- The limit of 64 hallway tiles for all floors together grows before floor 3.
+- Speed and memory are checked with five full floors against the ten approved limits.
+- The new save format is calculated with room for steps 3 and 4 (columns, rocks, floor reports). It first runs with two floors and unchanged play, fully tested, before floors 3 to 5 are switched on.
+
+Made clear by the owner:
+
+- The first family gives the permission for its basic monster for free, not a free monster.
+- The first Core research also needs Adventurer Activity Analysis.
+
+The approved numbers of floors, permits, Core and research (DL-GAME-031, A5) stay as starting values. Balance stays its own milestone.
+
+**The [design of step 1](../step-1-core-and-second-floor-design-2026-12-31.md) was approved on the same day,** with Y1 to Y5 as recommended:
+
+- Y1: a party compares the average level of its living members with the danger of the next floor. Y2: a floor counts as fully dangerous from 5 levels above. Y3: side branches keep today's rule in step 1. Y4: the test button finishes every running research, and the player still claims. Y5: preview 1 starts with 300 mana and no research, and the mana button fills up to the limit of the Core.
+- Correction 1: more mana than the Core level allows is no reason to refuse a save. The dungeon opens and earns nothing until it is below the limit.
+- Correction 2: the case in which floor 2 kills every party is described, and a test counts the visits until the first survivor of floor 2 reports. It tunes nothing.
+- Correction 3: side branches still use the old danger value 3, which ignores monster levels. The design of step 4 proposes whether they should use the reports too.
+
+**2027-01-01, the owner's trial of preview 1** (built from `7bac16a3`): "I tried preview 1 and it passes. I have no changes." The owner had it recorded as a preview trial, not as formal UAT and not as an approval to merge. No code of the game changes after it unless the independent review asks for it.
 
 ## Active milestone dispositions (2026-11-27)
 

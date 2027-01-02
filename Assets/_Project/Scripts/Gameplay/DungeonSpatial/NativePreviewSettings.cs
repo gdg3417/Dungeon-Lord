@@ -60,7 +60,6 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             public int SchemaVersion;
             public string ProductName, SaveFileName;
             public string[] UnlockedResearch;
-            public double RefillMana;
             public float[] FigureScales;
             public int KnownReports;
             public SpeedCheckSettings SpeedCheck;
@@ -73,11 +72,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
         internal PictureCheckSettings PictureCheck { get; private set; }
         internal string ProductName { get; private set; }
         internal string SaveFileName { get; private set; }
-        /// <summary>The research that a new dungeon has from the start: permits that no project grants yet, and projects whose result
+        /// <summary>The research that a new dungeon has from the start: projects and permits whose result
         /// is to be tried without waiting. For tests only: a release build does not contain the code that uses it.</summary>
         internal string[] UnlockedResearch { get; private set; }
-        /// <summary>How full the button for more mana makes the store. For play tests only, like the permits above.</summary>
-        internal double RefillMana { get; private set; }
         /// <summary>The sizes of the pictures on the map that can be tried. 1 fills the space exactly and comes first. For play tests
         /// only as well.</summary>
         internal float[] FigureScales { get; private set; }
@@ -94,13 +91,12 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 record.UnlockedResearch == null || record.UnlockedResearch.Distinct().Count() != record.UnlockedResearch.Length ||
                 record.UnlockedResearch.Any(id => id != FloorConstructionResearchAuthority.ResearchId && id != BasicBranchingResearchAuthority.ResearchId &&
                     id?.StartsWith("research.project.", StringComparison.Ordinal) != true) ||
-                !(record.RefillMana > 0 && record.RefillMana <= double.MaxValue) ||
                 record.FigureScales == null || record.FigureScales.Length == 0 || record.FigureScales[0] != 1 || record.FigureScales.Any(value => !(value >= 1 && value <= 2)) || record.KnownReports < 1 ||
                 record.SpeedCheck?.IsValid != true || record.SpeedCheck.SaveFileName == record.SaveFileName ||
                 record.CrashCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName }.Contains(record.CrashCheck.SaveFileName) ||
                 record.PictureCheck?.IsValid != true || new[] { record.SaveFileName, record.SpeedCheck.SaveFileName, record.CrashCheck.SaveFileName }.Contains(record.PictureCheck.SaveFileName)) return null;
             return new NativePreviewSettings { ProductName = record.ProductName, SaveFileName = record.SaveFileName,
-                UnlockedResearch = record.UnlockedResearch, RefillMana = record.RefillMana, FigureScales = record.FigureScales, KnownReports = record.KnownReports, SpeedCheck = record.SpeedCheck,
+                UnlockedResearch = record.UnlockedResearch, FigureScales = record.FigureScales, KnownReports = record.KnownReports, SpeedCheck = record.SpeedCheck,
                 CrashCheck = record.CrashCheck, PictureCheck = record.PictureCheck };
         }
 

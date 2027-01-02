@@ -19,7 +19,7 @@ namespace DungeonBuilder.M0.Economy
         public bool RuleResolved;
         public PassiveManaResolutionError Error;
         public string RuleSourceId = string.Empty;
-        public int MvpBaselineCoreLevel;
+        public int CoreLevel;
         public int ActiveFloorCount;
         public string HeatTierId = string.Empty;
         public double CoreContributionManaPerHour;
@@ -111,7 +111,8 @@ namespace DungeonBuilder.M0.Economy
             this.tickSeconds = tickSeconds;
         }
 
-        public double ManaCapacity => structuralEconomy.ManaCapacity;
+        /// <summary>How much mana the Core of this dungeon holds.</summary>
+        public double ManaCapacity(SaveData save) => structuralEconomy.At(save?.completedResearch).ManaCapacity;
         public int TickSeconds => tickSeconds;
         internal bool MatchesRecoveryInputs(RecoveryRuntimeInputs inputs) => inputs != null &&
             ReferenceEquals(configuration, inputs.Passive) && ReferenceEquals(structuralEconomy, inputs.Economy) &&
@@ -119,11 +120,12 @@ namespace DungeonBuilder.M0.Economy
 
         public PassiveManaRateSummary ResolveRate(SaveData save, RunSimulationConfig heatConfiguration)
         {
+            var core = structuralEconomy.At(save?.completedResearch);
             var result = new PassiveManaRateSummary
             {
                 Error = PassiveManaResolutionError.ConfigurationUnavailable,
                 RuleSourceId = configuration.RuleSourceId,
-                MvpBaselineCoreLevel = configuration.MvpBaselineCoreLevel,
+                CoreLevel = core.CoreLevel,
                 SoftCapEnabled = configuration.SoftCapEnabled
             };
 
@@ -145,8 +147,7 @@ namespace DungeonBuilder.M0.Economy
 
             result.HeatTierId = heat.TierId;
             result.HeatEfficiencyMultiplier = heatMultiplier;
-            result.CoreContributionManaPerHour = configuration.MvpBaselineCoreLevel *
-                configuration.ManaPerCoreLevelPerMinute * MinutesPerHour;
+            result.CoreContributionManaPerHour = core.CoreManaPerMinute * MinutesPerHour;
             result.ActiveFloorContributionManaPerHour = activeFloors *
                 configuration.ManaPerActiveFloorPerMinute * MinutesPerHour;
             result.BaseManaPerHour = result.CoreContributionManaPerHour +
@@ -197,8 +198,7 @@ namespace DungeonBuilder.M0.Economy
         {
             PassiveManaRateSummary rate = ResolveRate(save, heatConfiguration);
             double previousMana = save?.structureRuntime?.ManaReserve ?? double.NaN;
-            if (!rate.RuleResolved || !FiniteNonnegative(previousMana) ||
-                previousMana > structuralEconomy.ManaCapacity)
+            if (!rate.RuleResolved || !FiniteNonnegative(previousMana))
             {
                 if (rate.RuleResolved)
                 {
@@ -219,12 +219,14 @@ namespace DungeonBuilder.M0.Economy
                     previousMana, false, false);
             }
 
-            double newMana = Math.Min(structuralEconomy.ManaCapacity, rawMana);
+            // A purse that is over its limit earns nothing and loses nothing.
+            double capacity = ManaCapacity(save);
+            double newMana = Math.Max(previousMana, Math.Min(capacity, rawMana));
             double awardedMana = newMana - previousMana;
             save.structureRuntime.ManaReserve = newMana;
             return new PassiveManaTickResult(rate, tickIndex, previousMana, potentialMana,
-                awardedMana, newMana, rawMana > structuralEconomy.ManaCapacity,
-                newMana >= structuralEconomy.ManaCapacity);
+                awardedMana, newMana, rawMana > capacity,
+                newMana >= capacity);
         }
 
         private static bool FiniteNonnegative(double value) =>

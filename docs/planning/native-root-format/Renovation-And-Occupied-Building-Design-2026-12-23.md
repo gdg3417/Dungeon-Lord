@@ -94,7 +94,7 @@ Rules as today: the worst case of each record is at most half of its limit, the 
 
 `primary-floor` = 154 items of 341 bytes, up to 36 active items on one floor of 282 bytes, and 8 KiB for the floor itself. An empty floor with three rooms measured 5,540 bytes.
 
-- **64 tile limit** (`MaximumCanonicalMaterializedTiles`): it is a limit for one footprint, and for the sum of all corridor tiles of all floors together. With a required route in one line, one side branch for each floor and corridors of 1 to 6 tiles, the most is 20 tiles on floor 1 and 25 on floor 2, together 45. **It stays 64.** It must grow before a third floor.
+- **64 tile limit** (`MaximumCanonicalMaterializedTiles`): it is a limit for one footprint, and for the sum of all corridor tiles of all floors together. With a required route in one line, one side branch for each floor and corridors of 1 to 6 tiles, the most is 20 tiles on floor 1 and 25 on floor 2, together 45. **It stays 64.** It must grow before a third floor (confirmed by the owner on 2026-12-31 for step 2 of milestone 4).
 - **165 spatial records:** enough. The most rooms that fit are 3 on floor 1 and 4 on floor 2. Such a dungeon has about 46 records of structure and about 51 active items, so about 68 stay free for stored items. **It stays 165.**
 - `FineRootLimitDerivationTests` pins all of these inputs. Step 8 changes it first, so that it fails until the new numbers are in.
 
@@ -202,6 +202,8 @@ This part was read in the code, not tried.
 - **Point for the reviewer:** the fingerprint works with tiles. Moving an item by a few cells inside one tile keeps the old knowledge. That is so today. I propose no change.
 
 ### 4.7 Open for five floors: lock the whole dungeon or each floor (C12)
+
+**Decided on 2026-12-31:** a floor is fixed for a party when the party sets out for it. It is built in step 2 of [milestone 4](../milestone-4-architecture-plan-2026-12-31.md). The text below is from before.
 
 This design fixes a party's plan for every floor at entry. That follows D1 and Decisions 57 and 63 and is right for two floors. Whether a party should lock each floor only when it arrives there stays **open for the five-floor design** ([Code-Review-Fixes](Code-Review-Fixes-2026-12-22.md), section 5). For many floors this decides more about the size than the maps do. Step 8 does not block it, because one more root version is needed before public release anyway.
 

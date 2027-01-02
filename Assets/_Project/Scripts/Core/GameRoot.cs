@@ -191,6 +191,8 @@ namespace DungeonBuilder.M0
         }
         public double PassiveManaPerHourForPresentation => _passiveManaService?
             .ResolveRate(Save, RunSimulationConfig)?.ManaPerHour ?? double.NaN;
+        /// <summary>How much mana the Core holds now.</summary>
+        public double ManaCapacityForPresentation => _passiveManaService?.ManaCapacity(Save) ?? double.NaN;
 
         public MvpPlayerLoopSummary ResolveMvpPlayerLoopSummary()
         {
@@ -2499,7 +2501,7 @@ namespace DungeonBuilder.M0
                 Content?.Strings?.language);
             PassiveManaLine = PassiveManaPresenter.Build(summary,
                 Save?.structureRuntime?.ManaReserve ?? double.NaN,
-                _passiveManaService != null ? _passiveManaService.ManaCapacity : double.NaN,
+                _passiveManaService?.ManaCapacity(Save) ?? double.NaN,
                 formatProvider, localize);
         }
 
@@ -2511,7 +2513,7 @@ namespace DungeonBuilder.M0
             if (Save?.timeProvenance?.Mode == TimeProvenance.PreciseMode) {
                 OfflinePassiveManaLine = OfflinePassiveManaPresenter.BuildRecovery(
                     SaveService?.RecoveryReport, Save.structureRuntime.ManaReserve,
-                    _passiveManaService != null ? _passiveManaService.ManaCapacity : double.NaN,
+                    _passiveManaService?.ManaCapacity(Save) ?? double.NaN,
                     PassiveManaPresenter.ResolveFormatProvider(Content?.Strings?.language), localize);
                 return;
             }

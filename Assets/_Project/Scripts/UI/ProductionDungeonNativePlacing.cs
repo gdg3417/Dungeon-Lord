@@ -162,7 +162,7 @@ namespace DungeonBuilder.M0
         {
             var price = automaticQuote;
             if (automaticRoom?.IsValid != true || price == null) return;
-            root.SaveService.RefreshDraftPreviewBalance(price, root.Save.structureRuntime.ManaReserve);
+            root.SaveService.RefreshDraftPreviewBalance(price, root.Save);
             information.text += "\n" + StructuralEconomyPresenter.Present(price, Text, root.PassiveManaPerHourForPresentation);
             summary.text += (summary.text.Length == 0 ? string.Empty : "\n") + Format("ui.dungeon.construction.proposed_quote",
                 StructuralEconomyPresenter.FormatTransactionAmount(price.Cost), StructuralEconomyPresenter.FormatTransactionAmount(price.ResultingMana));

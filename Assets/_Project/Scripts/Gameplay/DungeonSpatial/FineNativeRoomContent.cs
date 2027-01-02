@@ -209,8 +209,9 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
                 context.Limits.Spatial, permission)) throw new InvalidDataException(Invalid);
             var footprints = new Dictionary<string, IReadOnlyList<FineCell>>(StringComparer.Ordinal);
             Validate(candidate, workingCorridor, permission, placements, context, footprints);
+            var economy = inputs.Economy.At(runtime.completedResearch);
             var quote = StructuralEconomyService.PreviewFinalContentDraft(before, candidate, investment,
-                Array.Empty<string>(), runtime.structureRuntime.ManaReserve, inputs.Economy, pricing,
+                Array.Empty<string>(), runtime.structureRuntime.ManaReserve, economy, pricing,
                 trapRetirements: trapRetirements.Count == 0 ? null : trapRetirements.ToArray(), apparatus: apparatus,
                 existingCorridor: corridors, finalCorridor: workingCorridor);
             if (!quote.IsAffordable && quote.Reason != StructuralEconomyService.InsufficientReason) throw new InvalidDataException(quote.Reason);
@@ -231,7 +232,7 @@ namespace DungeonBuilder.M0.Gameplay.DungeonSpatial
             quote.UsesNetSettlement |= retirement > 0;
             quote.RequiredReserveBefore = MonsterContinuity.RequiredReserve(before, inputs.Monsters, monsters);
             quote.RequiredReserveAfter = MonsterContinuity.RequiredReserve(candidate, inputs.Monsters, continuity);
-            StructuralEconomyService.RefreshBalance(quote, runtime.structureRuntime.ManaReserve, inputs.Economy);
+            StructuralEconomyService.RefreshBalance(quote, runtime.structureRuntime.ManaReserve, economy);
             if (!quote.IsAffordable) throw new InvalidDataException(quote.Reason);
             return new Effect(candidate, quote, workingCorridor, apparatus.Reconcile(candidate, workingCorridor, quote.TrapPayments),
                 continuity, Canonical(placements.Values), footprints);

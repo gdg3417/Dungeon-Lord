@@ -1,5 +1,5 @@
 {
-  "formatVersion": 3,
+  "formatVersion": 4,
   "tilesPerPotentialTrapSlot": 2,
   "initialTrapSlots": 1,
   "initialMonsterLevel": 5,
@@ -22,7 +22,114 @@
       "descriptionKey": "ui.research.starter.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
+    },
+    {
+      "projectId": "research.project.core_2",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.core_2.v1.d8e6560bb0524d582fe8c0d43765204cfab307044b32b07ff970a82d32d363ab",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.m7_a2_scaffold",
+      "anyOfProjectIds": [],
+      "anyOfCount": 0,
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.core_2.name",
+      "descriptionKey": "ui.research.core_2.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 1,
+      "openFloor": 0
+    },
+    {
+      "projectId": "research.project.core_3",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.core_3.v1.4293afff564b2ffdfcd7019ea24760d63c307ec0fbf261fe290e41ba6b8795c2",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.core_2",
+      "anyOfProjectIds": [],
+      "anyOfCount": 0,
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.core_3.name",
+      "descriptionKey": "ui.research.core_3.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 2,
+      "openFloor": 0
+    },
+    {
+      "projectId": "ac_000",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.architecture_fundamentals.v1.e7442eca004ff6a3b6e31986120ac32df591a032ad474b5c6d5c3d9a15a6be70",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "research.project.m7_a2_scaffold",
+      "anyOfProjectIds": [],
+      "anyOfCount": 0,
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.architecture_fundamentals.name",
+      "descriptionKey": "ui.research.architecture_fundamentals.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
+    },
+    {
+      "projectId": "ac_100",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.floor_2_permit.v1.ea28dc8daecec01352538f078ca6302e3c2feef9a99f3f4609e02f6fc21d8670",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "ac_000",
+      "anyOfProjectIds": [],
+      "anyOfCount": 0,
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.floor_2_permit.name",
+      "descriptionKey": "ui.research.floor_2_permit.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 1
+    },
+    {
+      "projectId": "ac_300",
+      "slotId": "research.slot.primary",
+      "timingRuleReference": "research.timing.basic_branching.v1.734df8132ff3ac5873a0521d1648ba3d09b246b6dfc08c79989556cc87ffccaf",
+      "requiresCompletedRun": false,
+      "prerequisiteProjectId": "ac_000",
+      "anyOfProjectIds": [],
+      "anyOfCount": 0,
+      "corridorTrapCapacityTier": 0,
+      "monsterLevelLimit": 0,
+      "monsterLevelStep": 0,
+      "requiredFamily": "",
+      "unlocksOptionId": "",
+      "nameKey": "ui.research.basic_branching.name",
+      "descriptionKey": "ui.research.basic_branching.description",
+      "healsFully": false,
+      "healingDiscountPercent": 0,
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.corridor_trap_capacity_i",
@@ -41,7 +148,9 @@
       "descriptionKey": "ui.research.corridor_trap_capacity_i.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.corridor_trap_capacity_ii",
@@ -60,7 +169,9 @@
       "descriptionKey": "ui.research.corridor_trap_capacity_ii.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.zombie",
@@ -79,7 +190,9 @@
       "descriptionKey": "ui.research.zombie.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.goblin_archer",
@@ -98,7 +211,9 @@
       "descriptionKey": "ui.research.goblin_archer.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.goblin_spearman",
@@ -117,7 +232,9 @@
       "descriptionKey": "ui.research.goblin_spearman.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.goblin_rogue",
@@ -136,7 +253,9 @@
       "descriptionKey": "ui.research.goblin_rogue.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.goblin_shaman",
@@ -155,7 +274,9 @@
       "descriptionKey": "ui.research.goblin_shaman.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.skeleton_warrior",
@@ -174,7 +295,9 @@
       "descriptionKey": "ui.research.skeleton_warrior.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.skeleton_archer",
@@ -193,7 +316,9 @@
       "descriptionKey": "ui.research.skeleton_archer.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.zombie_ravager",
@@ -212,7 +337,9 @@
       "descriptionKey": "ui.research.zombie_ravager.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.zombie_bulwark",
@@ -231,7 +358,9 @@
       "descriptionKey": "ui.research.zombie_bulwark.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.monster_level_i",
@@ -250,7 +379,9 @@
       "descriptionKey": "ui.research.monster_level_i.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.monster_level_ii",
@@ -269,7 +400,9 @@
       "descriptionKey": "ui.research.monster_level_ii.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.monster_level_iii",
@@ -288,7 +421,9 @@
       "descriptionKey": "ui.research.monster_level_iii.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.crossbowman",
@@ -307,7 +442,9 @@
       "descriptionKey": "ui.research.crossbowman.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.boneguard",
@@ -326,7 +463,9 @@
       "descriptionKey": "ui.research.boneguard.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.hobgoblin",
@@ -345,7 +484,9 @@
       "descriptionKey": "ui.research.hobgoblin.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.hobgoblin_tactician",
@@ -364,7 +505,9 @@
       "descriptionKey": "ui.research.hobgoblin_tactician.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.bugbear",
@@ -383,7 +526,9 @@
       "descriptionKey": "ui.research.bugbear.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.bugbear_crusher",
@@ -402,7 +547,9 @@
       "descriptionKey": "ui.research.bugbear_crusher.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.wight",
@@ -421,7 +568,9 @@
       "descriptionKey": "ui.research.wight.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.wight_sentinel",
@@ -440,7 +589,9 @@
       "descriptionKey": "ui.research.wight_sentinel.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.wight_reaper",
@@ -459,7 +610,9 @@
       "descriptionKey": "ui.research.wight_reaper.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.ghoul",
@@ -478,7 +631,9 @@
       "descriptionKey": "ui.research.ghoul.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.hobgoblin_warlord",
@@ -497,7 +652,9 @@
       "descriptionKey": "ui.research.hobgoblin_warlord.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.wight_lord",
@@ -516,7 +673,9 @@
       "descriptionKey": "ui.research.wight_lord.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.improved_recovery",
@@ -535,7 +694,9 @@
       "descriptionKey": "ui.research.improved_recovery.description",
       "healsFully": true,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.recovery_efficiency_i",
@@ -554,7 +715,9 @@
       "descriptionKey": "ui.research.recovery_efficiency_i.description",
       "healsFully": false,
       "healingDiscountPercent": 5,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.recovery_efficiency_ii",
@@ -573,7 +736,9 @@
       "descriptionKey": "ui.research.recovery_efficiency_ii.description",
       "healsFully": false,
       "healingDiscountPercent": 10,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.recovery_efficiency_iii",
@@ -592,7 +757,9 @@
       "descriptionKey": "ui.research.recovery_efficiency_iii.description",
       "healsFully": false,
       "healingDiscountPercent": 15,
-      "trapRepairDiscountPercent": 0
+      "trapRepairDiscountPercent": 0,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.trap_repair_efficiency_i",
@@ -611,7 +778,9 @@
       "descriptionKey": "ui.research.trap_repair_efficiency_i.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 5
+      "trapRepairDiscountPercent": 5,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.trap_repair_efficiency_ii",
@@ -630,7 +799,9 @@
       "descriptionKey": "ui.research.trap_repair_efficiency_ii.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 10
+      "trapRepairDiscountPercent": 10,
+      "builtFloor": 0,
+      "openFloor": 0
     },
     {
       "projectId": "research.project.trap_repair_efficiency_iii",
@@ -649,7 +820,9 @@
       "descriptionKey": "ui.research.trap_repair_efficiency_iii.description",
       "healsFully": false,
       "healingDiscountPercent": 0,
-      "trapRepairDiscountPercent": 15
+      "trapRepairDiscountPercent": 15,
+      "builtFloor": 0,
+      "openFloor": 0
     }
   ]
 }

@@ -234,6 +234,12 @@ namespace DungeonBuilder.M0
                 if (CanActNative && !NeedsFirstRoom) Begin(root.RefillPreviewMana(), "ui.native.preview.mana_refilled", refill.name, refill.name);
             };
             tools.Add(refill);
+            var finish = new Button { name = "finishPreviewResearch", text = Text("ui.native.preview.finish_research") };
+            finish.clicked += () =>
+            {
+                if (CanActNative && !NeedsFirstRoom) Begin(root.FinishPreviewResearch(), "ui.native.preview.research_finished", finish.name, finish.name);
+            };
+            tools.Add(finish);
             var known = new Button { name = "previewReports", text = Text("ui.native.preview.reports") };
             known.clicked += () =>
             {
@@ -657,6 +663,10 @@ namespace DungeonBuilder.M0
             var ui = document.rootVisualElement;
             foreach (string name in new[] { "undoBuilding", "removeRoom" }) ui.Q(name).style.display = DisplayStyle.None;
             if (!IsNative) return;
+#if UNITY_EDITOR || DUNGEON_LORD_NATIVE_PREVIEW
+            // Nobody needs it while building, and with it the buttons for play tests would cover more of the map.
+            if (ui.Q("finishPreviewResearch") is { } finish) finish.style.display = IsEditing || fineRoomEditor != null ? DisplayStyle.None : DisplayStyle.Flex;
+#endif
             PresentNativeBuilding(ui);
             PresentNativeFloors(ui);
             if (nativeAction != null) ui.Q<Button>("buildFirstRoom").SetEnabled(false);

@@ -637,7 +637,8 @@ namespace DungeonBuilder.M0
             if (!HasCanonicalRuntime()) return;
             lastWallet = root.Save.structureRuntime.ManaReserve; lastHeat = root.Save.structureRuntime.Heat; lastTick = root.Save.totalTicks;
             var ui = document.rootVisualElement;
-            var hud = ProductionDungeonPresenter.Hud(root.Save, root.RunSimulationConfig, root.PassiveManaPerHourForPresentation, Text, Culture, recoveryPresentationRules);
+            var hud = ProductionDungeonPresenter.Hud(root.Save, root.RunSimulationConfig, root.PassiveManaPerHourForPresentation, Text, Culture, recoveryPresentationRules,
+                root.ManaCapacityForPresentation);
             ui.Q<Label>("totalMana").text = hud.TotalMana; ui.Q<Label>("usableMana").text = hud.UsableMana;
             ui.Q<Label>("manaReserve").text = hud.Reserve;
             ui.Q<Label>("manaRate").text = hud.ManaPerHour; ui.Q<Label>("heat").text = hud.Heat;
@@ -666,7 +667,7 @@ namespace DungeonBuilder.M0
         }
         private void PresentEconomy()
         {
-            root.SaveService.RefreshDraftPreviewBalance(economicPreview, root.Save.structureRuntime.ManaReserve);
+            root.SaveService.RefreshDraftPreviewBalance(economicPreview, root.Save);
             var economics = document.rootVisualElement.Q<Label>("economics");
             economics.style.display = IsEditing && economicPreview != null && draft.IsStructurallyValid &&
                 contentCategory == null && !(selected != null && draft.HasContentIntent) ? DisplayStyle.Flex : DisplayStyle.None;

@@ -436,7 +436,7 @@ namespace DungeonBuilder.M0
         private void PresentAcquisitionInformation()
         {
             if (contentIntent?.Operation != DungeonDraftContentOperation.Acquire) return;
-            root.SaveService.RefreshDraftPreviewBalance(contentEconomy, root.Save.structureRuntime.ManaReserve);
+            root.SaveService.RefreshDraftPreviewBalance(contentEconomy, root.Save);
             var info = document.rootVisualElement.Q<Label>("contentPlacementInfo");
             var monster = MonsterPlacementIntent();
             if (monster != null && MonsterProgression.TryGetStats(monster.NewOptionId, monster.TargetLevel, out _))

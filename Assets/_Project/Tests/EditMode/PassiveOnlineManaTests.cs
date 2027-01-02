@@ -50,8 +50,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 PassiveOnlineManaConfigurationSnapshot.Load(ProductionBytes(), fixture.Profile.Canonical);
 
             Assert.That(loaded.IsSuccess, Is.True, loaded.Error.ToString());
-            Assert.That(loaded.Value.MvpBaselineCoreLevel, Is.EqualTo(1));
-            Assert.That(loaded.Value.ManaPerCoreLevelPerMinute, Is.EqualTo(2d));
             Assert.That(loaded.Value.ManaPerActiveFloorPerMinute, Is.EqualTo(1d));
             Assert.That(loaded.Value.BaseOfflineEfficiency, Is.EqualTo(0.15d));
             Assert.That(loaded.Value.TryGetHeatEfficiency(CurrentHeatTierResolver.PeaceTierId,
@@ -72,11 +70,6 @@ namespace DungeonBuilder.M0.Tests.EditMode
         [TestCase("malformed")]
         [TestCase("schema")]
         [TestCase("version")]
-        [TestCase("core_zero")]
-        [TestCase("core_negative")]
-        [TestCase("core_fractional")]
-        [TestCase("coefficient_negative")]
-        [TestCase("coefficient_infinite")]
         [TestCase("floor_nan")]
         [TestCase("offline_missing")]
         [TestCase("offline_zero")]
@@ -105,12 +98,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                     return;
                 case "malformed": json = "{broken"; break;
                 case "schema": json = json.Replace("passive_online_mana\"", "wrong\""); break;
-                case "version": json = json.Replace("\"SchemaVersion\": 2", "\"SchemaVersion\": 3"); break;
-                case "core_zero": json = json.Replace("\"MvpBaselineCoreLevel\": 1", "\"MvpBaselineCoreLevel\": 0"); break;
-                case "core_negative": json = json.Replace("\"MvpBaselineCoreLevel\": 1", "\"MvpBaselineCoreLevel\": -1"); break;
-                case "core_fractional": json = json.Replace("\"MvpBaselineCoreLevel\": 1", "\"MvpBaselineCoreLevel\": 1.5"); break;
-                case "coefficient_negative": json = json.Replace("\"ManaPerCoreLevelPerMinute\": 2", "\"ManaPerCoreLevelPerMinute\": -2"); break;
-                case "coefficient_infinite": json = json.Replace("\"ManaPerCoreLevelPerMinute\": 2", "\"ManaPerCoreLevelPerMinute\": 1e999"); break;
+                case "version": json = json.Replace("\"SchemaVersion\": 3", "\"SchemaVersion\": 2"); break;
                 case "floor_nan": json = json.Replace("\"ManaPerActiveFloorPerMinute\": 1", "\"ManaPerActiveFloorPerMinute\": NaN"); break;
                 case "offline_missing":
                     json = ReplaceFixtureFragment(json,
@@ -208,7 +196,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 fixture.Runtime, fixture.Configuration);
 
             Assert.That(rate.RuleResolved, Is.True, rate.Error.ToString());
-            Assert.That(rate.MvpBaselineCoreLevel, Is.EqualTo(Configuration(fixture).MvpBaselineCoreLevel));
+            Assert.That(rate.CoreLevel, Is.EqualTo(1));
             Assert.That(rate.ActiveFloorCount, Is.EqualTo(fixture.State.Floors.Length));
             Assert.That(rate.CoreContributionManaPerHour, Is.EqualTo(120d));
             Assert.That(rate.ActiveFloorContributionManaPerHour, Is.EqualTo(60d));
@@ -256,6 +244,41 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That(rate.ActiveFloorCount, Is.EqualTo(2));
             Assert.That(rate.ActiveFloorContributionManaPerHour, Is.EqualTo(120d));
             Assert.That(rate.ManaPerHour, Is.EqualTo(240d));
+        }
+
+        // Every Core level, with each Heat, below, at and above what it holds.
+        [Test]
+        public void EveryCoreLevelHoldsAndEarnsWhatTheTableSays()
+        {
+            Fixture fixture = OneFloorFixture();
+            CanonicalPassiveManaService service = Service(fixture);
+            const string two = "research.project.core_2", three = "research.project.core_3";
+            foreach (var (claimed, level, holds, perMinute) in new[] { (new string[0], 1, 1000d, 2d), (new[] { two }, 2, 1500d, 4d), (new[] { two, three }, 3, 2200d, 6d),
+                (new[] { three }, 1, 1000d, 2d) })
+                foreach (var (tier, share) in new[] { (CurrentHeatTierResolver.PeaceTierId, 1d), (CurrentHeatTierResolver.NoticeTierId, .95d), (CurrentHeatTierResolver.ConcernTierId, .85d) })
+                    foreach (double before in new[] { 0, holds - .01, holds, holds + 300 })
+                    {
+                        SaveData save = Runtime(fixture.State, before, HeatFor(fixture.Configuration, tier));
+                        save.completedResearch = new CompletedResearchState { ProjectIds = claimed };
+                        PassiveManaRateSummary rate = service.ResolveRate(save, fixture.Configuration);
+                        Assert.That(rate.RuleResolved, Is.True, rate.Error.ToString());
+                        Assert.That((rate.CoreLevel, service.ManaCapacity(save)), Is.EqualTo((level, holds)));
+                        Assert.That(rate.ManaPerHour, Is.EqualTo((perMinute + 1) * 60 * share).Within(1e-9));
+                        PassiveManaTickResult tick = service.ApplyTick(save, fixture.Configuration, 1);
+                        Assert.That(tick.Applied, Is.True);
+                        Assert.That(save.structureRuntime.ManaReserve, Is.EqualTo(before > holds ? before : Math.Min(holds, before + rate.ManaPerHour / 3600 * service.TickSeconds)).Within(1e-9));
+                    }
+        }
+
+        // The Core table is the only place with a limit for mana (design of step 1, section 10).
+        [Test]
+        public void OnlyTheCoreTableLimitsMana()
+        {
+            var number = new System.Text.RegularExpressions.Regex("(mana\\w*(capacity|cap|limit)\\w*|(max|maximum|cap)\\w*mana\\w*)\"?\\s*[=:]\\s*[0-9]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var found = new[] { "Assets/_Project/Scripts", "Assets/_Project/Resources", "Assets/_Project/Data" }.SelectMany(folder => Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                .Where(path => path.EndsWith(".cs") || path.EndsWith(".json") || path.EndsWith(".asset")).Where(path => number.IsMatch(File.ReadAllText(path)))
+                .Select(path => path.Replace('\\', '/'));
+            CollectionAssert.AreEqual(new[] { "Assets/_Project/Resources/structural_economy.json" }, found);
         }
 
         [Test]
@@ -325,7 +348,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             PassiveManaTickResult result = service.ApplyTick(fixture.Runtime,
                 fixture.Configuration, 1);
 
-            Assert.That(service.ManaCapacity, Is.EqualTo(fixture.Economy.ManaCapacity));
+            Assert.That(service.ManaCapacity(fixture.Runtime), Is.EqualTo(fixture.Economy.ManaCapacity));
             Assert.That(result.NewMana, Is.EqualTo(expected));
             Assert.That(result.ClampedToCapacity, Is.EqualTo(clamped));
             Assert.That(result.StorageFull, Is.EqualTo(full));
@@ -556,7 +579,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
 
             Assert.That(fixture.Runtime.structureRuntime.ManaReserve, Is.EqualTo(1d));
             Assert.That(persisted, Does.Contain("\"schemaVersion\":" + CanonicalSaveSchemaVersions.TrapApparatusIntroduction));
-            Assert.That(persisted, Does.Not.Contain("MvpBaselineCoreLevel"));
+            Assert.That(persisted, Does.Not.Contain("CoreLevel"));
             Assert.That(persisted, Does.Not.Contain("ManaPerHour"));
         }
 

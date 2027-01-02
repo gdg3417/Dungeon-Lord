@@ -247,7 +247,7 @@ namespace DungeonBuilder.M0
                 return;
             }
             var price = constructionEconomy;
-            if (price != null) root.SaveService.RefreshDraftPreviewBalance(price, root.Save.structureRuntime.ManaReserve);
+            if (price != null) root.SaveService.RefreshDraftPreviewBalance(price, root.Save);
             var floor = constructionPreview.DetachedCandidate.Floors.Single(f => f.FloorInstanceId == selectedFloor);
             string roomId = constructionPreview.Consequences.Single(c => c.Kind == StructuralChangeKind.RoomAdded).StableId;
             var node = floor.Layout.Nodes.Single(n => n.RoomInstanceId == roomId);

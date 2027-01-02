@@ -523,6 +523,8 @@ When several floors eventually contain parties, the camera follows only the part
 
 ## Decision 57 - Editing while runs are active
 
+> **Amended by the owner on 2026-12-31** ([decision log](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression), point 2). A floor is fixed for a party from the moment the party sets out for it, no longer the whole dungeon at the start of the visit. Until then the floor may be changed, also its monsters. If it is closed by then, the party leaves the dungeon normally. A floor that a party is on, or has set out for, never changes for this party. **This counts from step 2 of milestone 4 on.** Until it is built, the text below describes the game.
+
 **Approved design lock:** Editing is allowed while runs are active because current runs use their run-start authority/snapshot and committed changes affect subsequent runs only.
 
 Player may:
@@ -584,6 +586,8 @@ The editor may show a compact informational state indicating that an active part
 Leaving Edit Mode restores the appropriate current run presentation if the run is still active.
 
 ## Decision 63 - Committing edits while runs are active
+
+> **Amended by the owner on 2026-12-31** ([decision log](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression), point 2). A floor is fixed for a party from the moment the party sets out for it, no longer the whole dungeon at the start of the visit. Until then the floor may be changed, also its monsters. If it is closed by then, the party leaves the dungeon normally. A floor that a party is on, or has set out for, never changes for this party. **This counts from step 2 of milestone 4 on.** Until it is built, the text below describes the game.
 
 **Approved design lock:** A valid, affordable draft may be committed while one or more runs are active.
 
