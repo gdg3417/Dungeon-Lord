@@ -319,7 +319,7 @@ The approved numbers of floors, permits, Core and research (DL-GAME-031, A5) sta
 - The check of payments in a save stays as it is, with the limit of the highest Core.
 - The old, empty list of floor knowledge stays in the save until the new format of step 2. Older code that the dungeon of the player does not use stays until a clean-up of its own.
 - At the start of step 2: the dungeon's own Core level in `RunSimulationService.Branches.cs`, line 27, and tests for visits, refunds and time away at a full store of Core 2 and 3, and for a party member who falls before the next floor.
-- The design of step 2 starts only after the owner has opened the new real game.
+- The design of step 2 starts only after the owner has opened the new real game. The owner opened it on 2027-01-02.
 
 ## Active milestone dispositions (2026-11-27)
 

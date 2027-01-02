@@ -7,13 +7,13 @@ For the next chat. It says where the work stands, which rules count and what com
 - **Milestone 3 is finished.** Pull requests #293, #294, #295 and #296 are merged.
 - **Milestone 4 is planned and approved. Step 1 is finished** (the Core and the second floor). Read the [plan](milestone-4-architecture-plan-2026-12-31.md) and the [decisions](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
 - **Pull request A** is [#297](https://github.com/gdg3417/Dungeon-Lord/pull/297). [Review 9](native-root-format/Review-9-Packet-2027-01-01.md) said yes, and the owner merged it on 2027-01-01. `main` stands at `9c521c9a`. The owner counts the trial of preview 1 as the UAT for this step. What turned out while building stands in section 12 of the [design](step-1-core-and-second-floor-design-2026-12-31.md#12-what-turned-out-while-building).
-- The real game and preview 1 of step 1 are on the owner's PC, each with its own desktop shortcut. The real game is built again from `9c521c9a`. The version from before is kept until the owner has started the new one.
+- The real game and preview 1 of step 1 are on the owner's PC, each with its own desktop shortcut. The real game is built again from `9c521c9a`. The owner opened it on 2027-01-02. The version from before is kept until the owner agrees to delete it.
 
 ## Branch and folders
 
 | What | Where |
 | --- | --- |
-| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. So far only documents. The design of step 2 goes there as well |
+| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. So far only documents, among them the design of step 2. No pull request yet |
 | Work folder (git worktree) | `%USERPROFILE%\ClaudeCode-Worktrees\monster-classes`. The name is old, the branch in it is the new one |
 | Test results and records | `%USERPROFILE%\ClaudeCode-Evidence`. New results go to `PR-architecture` |
 | Work scripts | `%USERPROFILE%\ClaudeCode-Evidence\Milestone-4-Tools`, with a `README.md`. They are not in the repository |
@@ -21,10 +21,12 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
-**State on 2027-01-01:** step 1 is finished and merged. What comes next, in this order:
+**State on 2027-01-02:** step 1 is finished and merged, and the owner has opened the new real game. The [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) is written. What comes next, in this order:
 
-1. The owner opens the new real game. **Do not start the design of step 2 before that.**
-2. Write the design of step 2. Build nothing before the owner approves it. It begins with what is [left over from step 1](milestone-4-architecture-plan-2026-12-31.md#step-2-floors-3-to-5).
+1. The owner decides Z1 to Z3 in section 4 and approves the design. **Build nothing before that.**
+2. Part 0 of the design: what is left over from step 1.
+3. The packet for the check of the save format, with every entry and the exact limits. An independent reviewer checks it **before the format is built.**
+4. Parts 1 to 3 of the design, in this order, with previews 2a and 2b.
 
 ### The task for the design of step 1 (done)
 
