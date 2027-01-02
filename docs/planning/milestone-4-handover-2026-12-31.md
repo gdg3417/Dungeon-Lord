@@ -5,9 +5,9 @@ For the next chat. It says where the work stands, which rules count and what com
 ## State
 
 - **Milestone 3 is finished.** Pull requests #293, #294, #295 and #296 are merged. `main` stands at `59fbdb7b`.
-- **Milestone 4 is planned and approved, and nothing is built.** Read the [plan](milestone-4-architecture-plan-2026-12-31.md) and the [decisions](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
-- **Pull request A** is [#297](https://github.com/gdg3417/Dungeon-Lord/pull/297), a draft. It holds documents only. Step 1 comes onto the same branch after its design is approved.
-- The real game and the current preview (4c, the end of milestone 3) are installed on the owner's PC, each with its own desktop shortcut.
+- **Milestone 4 is planned and approved. Step 1 is built** (the Core and the second floor). Read the [plan](milestone-4-architecture-plan-2026-12-31.md) and the [decisions](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
+- **Pull request A** is [#297](https://github.com/gdg3417/Dungeon-Lord/pull/297), a draft. It holds the plan and step 1. What turned out while building stands in section 12 of the [design](step-1-core-and-second-floor-design-2026-12-31.md#12-what-turned-out-while-building).
+- The real game (the end of milestone 3) and preview 1 of step 1 are installed on the owner's PC, each with its own desktop shortcut.
 
 ## Branch and folders
 
@@ -21,7 +21,14 @@ For the next chat. It says where the work stands, which rules count and what com
 
 ## The next task
 
-**State on 2026-12-31:** the [design of step 1](step-1-core-and-second-floor-design-2026-12-31.md) is approved with three corrections, and step 1 is being built.
+**State on 2027-01-01:** step 1 is built and tested, and the owner tries preview 1. What comes next, in this order:
+
+1. Correct what the owner finds in preview 1.
+2. Prepare the packet for the one independent review of pull request A (exact commits, changes, questions, test results), and correct what it finds.
+3. The owner marks the pull request ready and merges it. After that, build the real game.
+4. Write the design of step 2. Build nothing before the owner approves it.
+
+### The task for the design of step 1 (done)
 
 **Write the design of step 1. Build nothing before the owner approves it.** It is a short document like the [design of step 4 of milestone 3](step-4-forms-and-bosses-design-2026-12-30.md): what the player gets, every value with its source, open values with a recommendation, what is saved, the previews, and the tests.
 

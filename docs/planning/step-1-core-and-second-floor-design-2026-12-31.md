@@ -1,6 +1,6 @@
 # Step 1 of milestone 4: the Core and the second floor, the design
 
-**State on 2026-12-31: the owner approved this design and Y1 to Y5 as recommended, with three corrections.** They are in this text: more mana than fits is no reason to refuse a save (section 5), a floor 2 that kills every party (sections 3 and 7), and side branches as an open point for step 4 (Y3). Step 1 is being built.
+**State on 2026-12-31: the owner approved this design and Y1 to Y5 as recommended, with three corrections.** They are in this text: more mana than fits is no reason to refuse a save (section 5), a floor 2 that kills every party (sections 3 and 7), and side branches as an open point for step 4 (Y3). Step 1 is built; section 12 says what turned out on the way.
 
 - **Belongs to:** [the plan of milestone 4](milestone-4-architecture-plan-2026-12-31.md), pull request A.
 - **Base:** `2e93411e`, on `main` at `929d3ca8`.
@@ -242,3 +242,5 @@ After it: one independent review, before the merge.
 | --- | ---: | ---: | ---: |
 | Strong: level 10 | visit 2 | 2 | 1 |
 | Very strong: level 20 | visit 7 | 6 | 5 |
+
+**Tests on 2027-01-01.** All 17 groups have passed: 2,406 tests in EditMode and 3,448 in PlayMode, with three skipped on purpose because they need another setup. The list from Unity shows that none is missing. No dead end was found. The first start of preview 1 with an empty save folder was tested in the Unity Editor, not in the finished program.
