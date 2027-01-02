@@ -146,6 +146,21 @@ namespace DungeonBuilder.M0.Tests.EditMode
             int branch = Json(new BranchKnowledgeRecord { FloorInstanceId = floorId, OptionalBranchId = edge, EdgeId = edge, TopologyFingerprint = new string('a', 64),
                 PerceivedIncentive = -0.0012345678901234567, PerceivedDanger = -0.0012345678901234567, Confidence = -0.0012345678901234567, LastConfirmedRunId = "run-2147483647" });
             var bounds = new FineCodecBounds(Parts, production.Codec.StringBytes);
+            // One more thing on a floor in the binary record. Columns and rocks of step 3 are things for rooms (plan of milestone 4).
+            int Binary(int inRooms, int inHalls)
+            {
+                var floor = FloorOf(new Most { Rooms = 1, Tiles = 2 });
+                floor.RoomContents.Assignments = Enumerable.Range(0, inRooms).Select(InRoom).ToArray();
+                var save = new SaveData { validatedCanonicalSpatialState = new DetachedCanonicalSpatialSaveState { Floors = new[] { floor } },
+                    corridorContent = new CorridorContentAuthority { Assignments = Enumerable.Range(0, inHalls).Select(InHall).ToArray() } };
+                save.validatedCanonicalSpatialState.LifecycleAndOwnership.Floors = new[] { new FloorStructuralIdentityLifecycle { FloorInstanceId = floorId } };
+                var w = new FineCodecWriter();
+                FineRuntimeCodec.WriteFloor(w, new FineCodecCapture(bounds), save, floorId);
+                return w.Payload().Length;
+            }
+            int binaryRoom = Binary(2, 0) - Binary(1, 0), binaryHall = Binary(0, 2) - Binary(0, 1);
+            TestContext.WriteLine($"BINARY inRoom={binaryRoom} inHall={binaryHall}");
+            Assert.That(binaryRoom, Is.GreaterThan(100).And.LessThan(inRoom), "Shorter than its text, and really written.");
             var structures = new List<(int Json, int Codec, int Nodes, int Records)>();
             for (int f = 0; f < most.Length; f++)
             {
@@ -161,7 +176,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 runtime.corridorContent = new CorridorContentAuthority { Assignments = Array.Empty<CorridorContentAssignment>() };
                 var writer = new FineCodecWriter();
                 FineRuntimeCodec.WriteFloor(writer, new FineCodecCapture(bounds), runtime, floorId);
-                int codec = writer.Payload().Length + branch + m.Traps * Math.Max(0, inHall - inRoom);
+                int codec = writer.Payload().Length + branch + m.Traps * Math.Max(0, binaryHall - binaryRoom);
                 var count = FineLargestVisit.Count(Encoding.UTF8.GetBytes(SaveJson.Write(FloorOf(m))));
                 structures.Add((json, codec, count.Nodes + 32 + (2 * m.Rooms + 2) * 4, count.Records + 8 + 2 * m.Rooms));
             }
@@ -187,7 +202,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
             // Columns and rocks of step 3 are things without a condition. All parts that a floor does not need could be rocks on this one floor.
             int placed = Math.Max(inRoom, inHall) + placement;
             long PrimaryFloor(int f, int rocks) => 256 + structures[f].Json + (most[f].Monsters + most[f].Traps + most[f].Loot + rocks) * (long)placed + most[f].Monsters * (long)monster + most[f].Traps * (long)trap;
-            long RuntimeFloor(int f, int rocks) => 64 + structures[f].Codec + rocks * (long)inRoom;
+            long RuntimeFloor(int f, int rocks) => 64 + structures[f].Codec + rocks * (long)binaryRoom;
             long Condition(int f) => 256 + most[f].Monsters * (long)(monster + away) + most[f].Traps * (long)trap;
             long PrimaryStorage(int stored) => 256 + stored * (long)(returned + monster + placement);
             long Primary = Derivation.PrimaryFixedBytes + memory + visitJson;
@@ -207,9 +222,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 int lasting = 2 * (2 * monsterName + 1 + profile.Length + 4) + monsterName + 4;
                 long fight = monsters * (long)(lasting + 5 * run + 1) + members * (long)(name + 1 + profile.Length + monsterName + run + 4 + name + monsterName + run) + 5;
                 long measured = 2L * (Derivation.ExpeditionMotionBytes + Derivation.ExpeditionOtherBytes) * Math.Max(MeasuredThings, here) / MeasuredThings;
-                long before = Enumerable.Range(0, f).Sum(g => (most[g].Monsters + most[g].Traps + most[g].Loot) * (long)finished + most[g].Rooms * 32L + 512);
-                // What stands on the floors that it may still reach, for the result: the kinds of things as numbers.
-                long ahead = VisitNames * (VisitNameLength + 5) + 4L * (things + rooms) + Floors.Length * 64;
+                // F2 of Review 10: for the branch of a finished floor also what was known of it at the entry, and the two fingerprints that are compared.
+                long before = Enumerable.Range(0, f).Sum(g => (most[g].Monsters + most[g].Traps + most[g].Loot) * (long)finished + most[g].Rooms * 32L + 512 + branch + 2 * 68);
+                // What stood on the open floors at the entry, for the result: the kinds of things as numbers, room by room in their order.
+                long ahead = VisitNames * (VisitNameLength + 5) + 4L * (things + rooms + rocks) + Floors.Length * 64;
                 return EntryFacts + members * 6 + 12 + 4 * 24 + map + walking + fight + measured + before + ahead + (here + rocks) * (long)address;
             }
 
@@ -227,33 +243,48 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 TestContext.WriteLine($"FLOOR {f + 1} structure={structures[f].Json} primary={PrimaryFloor(f, 0)} runtime={RuntimeFloor(f, 0)} condition={Condition(f)} party={Party(f, 0)}");
 
             // ---- The whole save ---------------------------------------------------------------------
-            // So many floors are full, with a party on each, whose version of the floor differs from the one of now. Every other part is a stored
-            // monster, which needs more than a rock on a floor: that needs its place three times and nothing else.
-            Assert.That(returned + monster + placement + returnedCodec + Math.Max(monster, trap), Is.GreaterThan(placed + 2 * inRoom + address));
+            // F1 of Review 10: the player builds while parties are inside. So the versions that five parties keep count on their own, whatever stands now:
+            // each party has its floor full, and on it every rock that could stand there while the other four floors only exist. Now so many floors
+            // are full, the others have only what nobody can remove and one small room, and every other part is a stored monster.
+            var bare = new Most { Rooms = 1, Tiles = 2 * corridor.MaximumLength, Monsters = 3 };
+            var bareFloor = FloorOf(bare);
+            long bareJson = Json(bareFloor) + lifecycle + branch + 4L * investment;
+            bareFloor.RoomContents.Assignments = Enumerable.Range(0, bare.Monsters).Select(InRoom).ToArray();
+            var bareRuntime = new SaveData { validatedCanonicalSpatialState = new DetachedCanonicalSpatialSaveState { Floors = new[] { bareFloor } },
+                corridorContent = new CorridorContentAuthority { Assignments = Array.Empty<CorridorContentAssignment>() } };
+            bareRuntime.validatedCanonicalSpatialState.LifecycleAndOwnership.Floors = new[] { new FloorStructuralIdentityLifecycle { FloorInstanceId = floorId } };
+            var bareWriter = new FineCodecWriter();
+            FineRuntimeCodec.WriteFloor(bareWriter, new FineCodecCapture(bounds), bareRuntime, floorId);
+            long bareNow = 576 + bareJson + bare.Monsters * (long)(placed + 2 * monster + away) + bareWriter.Payload().Length + branch;
+            int exist = (Floors.Length - 1) * FloorStructure, free = Parts - most.Sum(m => m.Parts);
+            long Versions(Func<int, int> rocks) => Enumerable.Range(0, Floors.Length).Sum(f => Party(f, rocks(f)) + RuntimeFloor(f, rocks(f)) + Condition(f));
+            long versions = Versions(f => Parts - most[f].Parts - exist);
+            TestContext.WriteLine($"VERSIONS withoutRocks={Versions(_ => 0)} with{free}Rocks={Versions(_ => free)} withAllRocks={versions} bareFloor={bareNow}");
             var whole = new List<(int Floors, long Bytes, int Records)>();
             for (int full = 0; full <= Floors.Length; full++)
             {
-                int stored = full == 0 ? smallest : Parts - most.Take(full).Sum(m => m.Parts);
-                int standing = Math.Max(1, full);
-                long floorsNow = Enumerable.Range(0, standing).Sum(f => PrimaryFloor(f, 0) + RuntimeFloor(f, 0) + Condition(f));
-                long parties = Enumerable.Range(0, standing).Sum(f => Party(f, 0) + RuntimeFloor(f, 0) + Condition(f));
-                long sum = 5413 + 8192 + 24576 + Primary + PrimaryStorage(stored) + Runtime(stored) + Continuity(stored) + Visits * (visitJson + 64L + visitCodec) +
-                    floorsNow + parties + (Visits + 1L) * Derivation.FinishedPartyBytes;
-                whole.Add((full, sum, 7 + 2 * Visits + 5 * standing + standing + Visits + 1));
-                TestContext.WriteLine($"SAVE full={full} stored={stored} bytes={sum} twice={2 * sum} floors={floorsNow} parties={parties} visits={Visits * (visitJson + 64L + visitCodec)}");
+                int stored = Parts - most.Take(full).Sum(m => m.Parts) - (Floors.Length - full) * FloorStructure;
+                long floorsNow = Enumerable.Range(0, full).Sum(f => PrimaryFloor(f, 0) + RuntimeFloor(f, 0) + Condition(f)) + (Floors.Length - full) * bareNow;
+                long fixedSum = 5413 + 8192 + 24576 + Primary + PrimaryStorage(stored) + Runtime(stored) + Continuity(stored) + Visits * (visitJson + 64L + visitCodec) +
+                    floorsNow + (Visits + 1L) * Derivation.FinishedPartyBytes;
+                long sum = fixedSum + versions;
+                whole.Add((full, sum, 7 + 2 * Visits + 3 * Floors.Length + 3 * Parties + Visits + 1));
+                TestContext.WriteLine($"SAVE full={full} stored={stored} bytes={sum} part={7798784.0 / sum:0.000} floors={floorsNow} versions={versions} with{free}Rocks={fixedSum + Versions(_ => free)}");
             }
-            long most2 = 2 * whole.Max(item => item.Bytes);
-            TestContext.WriteLine($"CLOSURE twice={most2} limit={Up(most2, 65536)} owner=8000000 records={whole.Max(item => item.Records)}");
+            // Owner decision on Review 10: the limit of the whole save stays, and for it alone one and a half times the largest case is enough.
+            const long Closure = 7798784;
+            long largest = whole.Max(item => item.Bytes);
+            TestContext.WriteLine($"CLOSURE largest={largest} limit={Closure} part={(double)Closure / largest:0.000} records={whole.Max(item => item.Records)}");
 
             // ---- The save document --------------------------------------------------------------------
             var (thingNodes, thingRecords) = Derivation.LargestThing(room, edge, floorId, category, option, wide);
-            long documentBytes = whole.Select(item => item.Floors).Max(full => Primary + PrimaryStorage(full == 0 ? smallest : Parts - most.Take(full).Sum(m => m.Parts)) +
-                Visits * (visitJson + 1L) + Enumerable.Range(0, Math.Max(1, full)).Sum(f => PrimaryFloor(f, 0)) + 8192L * 4 / 3 + 64);
+            long documentBytes = whole.Select(item => item.Floors).Max(full => Primary + PrimaryStorage(Math.Min(smallest, Parts - most.Take(full).Sum(m => m.Parts))) +
+                Visits * (visitJson + 1L) + Enumerable.Range(0, full).Sum(f => PrimaryFloor(f, 0)) + (Floors.Length - full) * bareNow + 8192L * 4 / 3 + 64);
             long documentNodes = Derivation.DocumentNodes + (Visits + 1L) * visitNodes + Parts * (long)thingNodes + structures.Sum(s => s.Nodes);
             long documentRecords = Derivation.DocumentRecords + (Visits + 1L) * visitRecords + Parts * (long)thingRecords + structures.Sum(s => s.Records);
             TestContext.WriteLine($"DOCUMENT bytes={documentBytes} limit={Up(2 * documentBytes, 65536)} nodes={documentNodes} limit={Up(2 * documentNodes, 16384)} records={documentRecords} limit={Up(2 * documentRecords, 16384)}");
 
-            Assert.That(Up(most2, 65536), Is.LessThanOrEqualTo(8000000), "Owner decision 2026-12-25.");
+            Assert.That(3 * largest, Is.LessThanOrEqualTo(2 * Closure), "Owner decision of 2027-01-02 on F1 of Review 10.");
             Assert.That(2 * whole.Max(item => item.Records), Is.LessThan(production.Store.StoreFiles), "The save and the one before it.");
         }
     }

@@ -24,7 +24,7 @@ For the next chat. It says where the work stands, which rules count and what com
 **State on 2027-01-02:** step 1 is finished and merged, and the owner has opened the new real game. The owner approved the [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) with Z1 to Z3 as recommended and five additions (section 14 of the design). What comes next, in this order:
 
 1. Part 0 of the design is done (`27a58ad3`): what was left over from step 1, and a real dungeon of save format 7 as test data.
-2. The [packet for the check of the save format](native-root-format/Review-10-Packet-2027-01-02.md) is written, with every entry and the exact limits. It waits for the reviewer. **The new format is not built before the reviewer has checked it and the owner has said yes.**
+2. The [packet for the check of the save format](native-root-format/Review-10-Packet-2027-01-02.md) passed Review 10 with the corrections F1 to F5, and the owner said yes to building the format. The corrections stand in section 15 of the design.
 3. Parts 1 to 3 of the design, in this order, with previews 2a and 2b. Memory is measured as soon as a test can build five full floors.
 
 ### The task for the design of step 1 (done)

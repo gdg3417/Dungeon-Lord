@@ -1,6 +1,6 @@
 # Step 2 of milestone 4: floors 3 to 5, the design
 
-Written on 2027-01-02. **Approved by the owner on the same day, with Z1 to Z3 as recommended and five additions.** The additions are part of this text and listed in section 14. Part 0 may be built now. **The new save format is not built before the reviewer has checked its packet and the owner has said yes.** It follows the [plan](milestone-4-architecture-plan-2026-12-31.md#step-2-floors-3-to-5) and the [decisions of 2026-12-31](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
+Written on 2027-01-02. **Approved by the owner on the same day, with Z1 to Z3 as recommended and five additions.** The additions are part of this text and listed in section 14. Part 0 is done. **The save format passed its check with five corrections (Review 10), and the owner said yes to building it on the same day.** The corrections are listed in section 15. It follows the [plan](milestone-4-architecture-plan-2026-12-31.md#step-2-floors-3-to-5) and the [decisions of 2026-12-31](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression).
 
 Z1 to Z3 in section 4 were the open values. Everything else follows from approved texts or is technical.
 
@@ -97,6 +97,8 @@ Decided on 2026-12-31: a floor is fixed for a party from the moment the party **
 
 **What stays fixed from the entry on:** the members and their levels, the goal, what the party heard, the captured mana, and the rules of the game.
 
+**What decides a full success (F2 and F3 of Review 10):** the party also remembers the rooms of the floors that were open when it came in. When it sets out for a floor, the facts of that floor replace those from the entry. So a party that clears a rebuilt floor completely still has a full success.
+
 **The result of a visit** tells each floor as the party met it, even if it looks different now. Finished floors therefore keep their facts, but no longer their whole plan.
 
 **Raising a monster or changing its class** is the only thing that is refused there: on a floor where a party is, and on a floor to which a party is crossing. The message "A party is on this floor or on its way to it" stays correct. Form changes follow the same rule, as today.
@@ -134,11 +136,11 @@ The Intermediate Chamber does not raise these numbers.
 
 **Lists with more than 256 entries: yes, as the decision of 2026-12-21 asks me to say.** All things together can be 288, so a list of the whole dungeon would be too long. Split by floor, the longest list on a floor has 101 things. Only the stored things can pass 256: up to 629 in a dungeon with a single room. This list gets a limit of its own.
 
-**The fullest save.** Five full floors with five parties need at most 3,898,615 bytes. The limit is twice as large, 7,798,784 bytes. The owner's upper limit is 8 million, and today's limit is 6.8 million. A test calculates these numbers, and all limits stand in the [packet of Review 10](native-root-format/Review-10-Packet-2027-01-02.md#4-the-limits). My earlier rough estimate of 5.7 million for the limit was too low. If the numbers pass 8 million while building, I stop and report.
+**The fullest save** needs at most 5,104,454 bytes. In it five parties each keep their own full floor, while the player has put everything into storage. The limit is 7,798,784 bytes, 1.52 times as much. The owner decided that one and a half times is enough for the whole save. Every single record keeps at least twice. If the whole save falls below one and a half times while building, I stop and report. A test calculates these numbers, and all limits stand in the [packet of Review 10](native-root-format/Review-10-Packet-2027-01-02.md#4-the-limits).
 
 **The new limits count only for the dungeon that the player plays.** The older way of playing keeps its own.
 
-**Damaged saves** are refused as today, with a fixed reason for each: a thing on two floors or on none, a part that belongs to another floor, a party on a floor that does not exist, a wrong number of floors.
+**Damaged saves** are refused as today, with a fixed reason for each: a thing on two floors or on none, a part that belongs to another floor, a party that stands on a floor that does not exist, a wrong number of floors. Versions that parties keep are checked in the same way.
 
 ## 7. The pause after building
 
@@ -149,7 +151,7 @@ Today it is usually 0.5 seconds and at most 0.9, with two floors (2026-12-27). W
 3. **Do not read old visits again.** They never change after they are saved.
 4. **Do not check the same thing twice** within one save.
 
-Before a save counts, it is still read back and compared. Only parts that were already proved and did not change are left out. Opening the game still checks everything. The dungeon does not run on during the check.
+Before a save counts, it is still read back and compared. Only parts that were already proved and whose freshly written bytes are still the same are left out (F4 of Review 10). Opening the game still checks everything. The dungeon does not run on during the check.
 
 **Measured** with five full floors on the reference PC: the ten approved limits, and half a second for the pause.
 
@@ -222,4 +224,14 @@ The design and Z1 to Z3, as recommended, with five additions:
 4. Z1 also counts for a floor that was built but closed when the party came in (sections 4 and 5).
 5. A real dungeon of today's save format is kept as test data before the format changes (section 2).
 
-**What may be built now:** part 0. Then comes the packet for the save format, with exact limits. The new format waits for the check by the reviewer and for the owner's yes.
+## 15. The corrections of Review 10, 2027-01-02
+
+The [packet](native-root-format/Review-10-Packet-2027-01-02.md#10-the-answer-of-the-review-2027-01-02) has the exact text. In short:
+
+| | What | Part |
+| --- | --- | --- |
+| F1 | Versions that parties keep count on their own in the size of the save. The limit stays, and one and a half times the largest case is enough for the whole save. A test empties all floors while every party keeps its full version | 1, with five floors in 3 |
+| F2 | A party also keeps the rooms of the open floors with their things in order, whether there was a heat crisis, and the fingerprints of finished floors | 1 |
+| F3 | When a party sets out for a floor, the facts of that floor replace those from the entry. With a test | 2 |
+| F4 | A part is unchanged only if its freshly written bytes are the same. In all tests the complete check of today also runs | 1 |
+| F5 | The check for parties on floors looks at where they stand, not at the versions that they keep. Versions are checked for things that are there twice or missing | 1 |

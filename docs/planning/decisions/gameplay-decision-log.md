@@ -335,6 +335,10 @@ The owner added:
 - A real dungeon of today's save format is kept as test data before the format changes.
 - The new save format is not built before the reviewer has checked its packet and the owner has said yes.
 
+**2027-01-02, [Review 10](../native-root-format/Review-10-Packet-2027-01-02.md#10-the-answer-of-the-review-2027-01-02) of the save format:** pass with the corrections F1 to F5. The owner said yes to building the format with them. This is not an approval to merge.
+
+- **The limit of the whole save stays at 7,798,784 bytes.** For the whole save only, at least one and a half times the largest case is enough. Every single record keeps at least twice its largest case. If a count gives less than one and a half times, the work stops and the owner hears it.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.
