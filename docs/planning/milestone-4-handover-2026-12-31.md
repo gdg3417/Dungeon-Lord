@@ -13,7 +13,7 @@ For the next chat. It says where the work stands, which rules count and what com
 
 | What | Where |
 | --- | --- |
-| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. Pull request B, a draft |
+| Branch | `claude/architecture-floors-three-to-five`, from `main` at `9c521c9a`. Pull request B is [#298](https://github.com/gdg3417/Dungeon-Lord/pull/298), a draft |
 | Work folder (git worktree) | `%USERPROFILE%\ClaudeCode-Worktrees\monster-classes`. The name is old, the branch in it is the new one |
 | Test results and records | `%USERPROFILE%\ClaudeCode-Evidence`. New results go to `PR-architecture` |
 | Work scripts | `%USERPROFILE%\ClaudeCode-Evidence\Milestone-4-Tools`, with a `README.md`. They are not in the repository |
@@ -23,8 +23,8 @@ For the next chat. It says where the work stands, which rules count and what com
 
 **State on 2027-01-02:** step 1 is finished and merged, and the owner has opened the new real game. The owner approved the [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) with Z1 to Z3 as recommended and five additions (section 14 of the design). What comes next, in this order:
 
-1. Part 0 of the design: what is left over from step 1, and a real dungeon of today's save format as test data.
-2. The packet for the check of the save format, with every entry and the exact limits. **The new format is not built before the reviewer has checked it and the owner has said yes.**
+1. Part 0 of the design is done (`27a58ad3`): what was left over from step 1, and a real dungeon of save format 7 as test data.
+2. The [packet for the check of the save format](native-root-format/Review-10-Packet-2027-01-02.md) is written, with every entry and the exact limits. It waits for the reviewer. **The new format is not built before the reviewer has checked it and the owner has said yes.**
 3. Parts 1 to 3 of the design, in this order, with previews 2a and 2b. Memory is measured as soon as a test can build five full floors.
 
 ### The task for the design of step 1 (done)
@@ -44,7 +44,6 @@ It must cover:
 
 | Point | When |
 | --- | --- |
-| The dungeon's own Core level in `RunSimulationService.Branches.cs`, line 27. Tests for visits, refunds and time away at a full store of Core 2 and 3, and for a party member who falls before the next floor | At the start of step 2 |
 | The old list of floor knowledge, which is empty now, leaves the save | Step 2, with the new save format |
 | Older code that the dungeon of the player does not use (departures 3 and 4 of Review 9) | A clean-up of its own |
 | Limit of 64 hallway tiles, 165 things and the lists, counted again for the approved floor sizes | Step 2, before floor 3 |

@@ -49,6 +49,8 @@ The approved design behind Phase 8 native activation PR 1, step P1: the canonica
 
 **Review 9 (milestone 4, step 1: the Core and the second floor)?** Start with [Review-9-Packet-2027-01-01.md](Review-9-Packet-2027-01-01.md). Result: yes, merged as `9c521c9a`. What comes at the start of step 2 stands in the [plan](../milestone-4-architecture-plan-2026-12-31.md#step-2-floors-3-to-5).
 
+**Review 10 (milestone 4, step 2: the save format for five floors, before it is built)?** Start with [Review-10-Packet-2027-01-02.md](Review-10-Packet-2027-01-02.md). Result: open.
+
 **The old code:** [Old-Code-Table.md](Old-Code-Table.md) shows what was deleted after the merge, what stays and why.
 
 **Timed saves (approved 2026-12-22):** [Timed-Save-Design-2026-12-22.md](Timed-Save-Design-2026-12-22.md) replaces a save at every event with one complete save every few seconds, and includes the corrections of its [independent check](Timed-Save-Design-Check-2026-12-22.md). For timed saves it supersedes revision 3 sections 3 and 4, revision 2 sections 7.2, 7.4 and 7.5, and the retention threshold. [Timed-Save-Early-Measurement-2026-12-22.md](Timed-Save-Early-Measurement-2026-12-22.md) holds the first measurement with the real screen. [Removed-Per-Event-Saving-2026-12-22.md](Removed-Per-Event-Saving-2026-12-22.md) records what the timed saves replaced and maps every removed test to the one that proves it now. The prototype is published as text ([1](Timed-Save-Prototype.cs.txt), [2](Timed-Save-Prototype-Core.cs.txt)).

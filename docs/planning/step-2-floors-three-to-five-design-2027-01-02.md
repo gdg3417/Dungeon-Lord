@@ -120,7 +120,7 @@ Decided on 2026-12-31: a floor is fixed for a party from the moment the party **
 | 3 | Columns and rocks as owned things with place, direction and price paid. The Intermediate Chamber and the Flooded Basic Room |
 | 4 | For each floor: visits, deaths, retreats, loot carried out, and why parties went on or left |
 
-**What visitors tell** (`MaximumThings`) can hold 154 things today. Five full floors have 288, so it grows to at least 288. It counts in the size of the save.
+**What visitors tell** (`MaximumThings`) can hold 154 things today. Five full floors have 288, so it grows to 320. It counts in the size of the save.
 
 **Counted again for the approved sizes** (the same counting as in the test that derives the limits):
 
@@ -134,7 +134,7 @@ The Intermediate Chamber does not raise these numbers.
 
 **Lists with more than 256 entries: yes, as the decision of 2026-12-21 asks me to say.** All things together can be 288, so a list of the whole dungeon would be too long. Split by floor, the longest list on a floor has 101 things. Only the stored things can pass 256: up to 629 in a dungeon with a single room. This list gets a limit of its own.
 
-**The fullest save.** A rough estimate for five full floors and five parties gives about 2.8 million bytes. Limits twice as large come to about 5.7 million. The owner's upper limit is 8 million, and today's limit is 6.8 million. **This is an estimate, not a proof.** The exact numbers come from the test that derives the limits. They are part of the packet for the check before building. If they pass 8 million, I stop and report.
+**The fullest save.** Five full floors with five parties need at most 3,898,615 bytes. The limit is twice as large, 7,798,784 bytes. The owner's upper limit is 8 million, and today's limit is 6.8 million. A test calculates these numbers, and all limits stand in the [packet of Review 10](native-root-format/Review-10-Packet-2027-01-02.md#4-the-limits). My earlier rough estimate of 5.7 million for the limit was too low. If the numbers pass 8 million while building, I stop and report.
 
 **The new limits count only for the dungeon that the player plays.** The older way of playing keeps its own.
 
