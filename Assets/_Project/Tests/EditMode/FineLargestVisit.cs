@@ -165,7 +165,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // The class with the longest number and the longest text in every place.
-        static object Filled(Type type)
+        internal static object Filled(Type type)
         {
             object made = Activator.CreateInstance(type);
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))

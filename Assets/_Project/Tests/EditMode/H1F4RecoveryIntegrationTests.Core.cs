@@ -3,8 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using DungeonBuilder.M0.Economy;
 using DungeonBuilder.M0.Gameplay.DungeonSpatial;
 using DungeonBuilder.M0.Gameplay.MvpDungeonPlacements;
+using DungeonBuilder.M0.Gameplay.RunSimulation;
 using NUnit.Framework;
 
 namespace DungeonBuilder.M0.Tests.EditMode
@@ -174,6 +176,122 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.That((Holds(bench), Rate()), Is.EqualTo((2200d, 7 * 60d)));
             Assert.That(WalletOf(bench), Is.EqualTo(2100));
             Assert.That(MayStart(bench, CoreThree), Is.True, "Built is enough.");
+        }
+
+        // Each Core level is full at its own limit, and not before: what a visit earns, what comes back for a monster and for a room, and
+        // the time away (owner, 2027-01-01, after review 9).
+        [Test, Timeout(840000)]
+        public void H1FineEveryCoreFillsUpToItsOwnLimit([Values(2, 3)] int level)
+        {
+            string[] claimed = new[] { Analysis, Permit, CoreTwo, CoreThree }.Take(level + 1).ToArray();
+            double limit = level == 2 ? 1500 : 2200;
+            var bench = OccupiedRootBench.Build();
+            string room = FirstRoom(bench);
+            Spend(bench, 900);
+            Change(bench, BuyItems(bench, bench.First, Purchase(room, MonsterCategory, Goblin, 0, 0), Purchase(room, LootCategory, Cache, 16, 16)));
+            Assert.That(bench.Admit(), Is.True); Empty(bench);
+            Learn(bench, claimed);
+            Assert.That(Holds(bench), Is.EqualTo(limit));
+
+            // A visit that ends with this much room left. What it earned is the same kind of number in each case.
+            RunActiveManaReport Visit(double left)
+            {
+                bench.Saves = false;
+                int before = RuntimeNow(bench).runHistory.NextRunSequence;
+                Assert.That(bench.Admit(), Is.True);
+                int run = RunOf(OnlyParty(bench));
+                for (int second = 0; Inside(bench, run); second++)
+                {
+                    Assert.That(second, Is.LessThan(600));
+                    RuntimeNow(bench).structureRuntime.ManaReserve = limit - left;
+                    bench.Observe();
+                    Assert.That(WalletOf(bench), Is.LessThanOrEqualTo(limit));
+                }
+                var report = bench.Dungeon.Core.TerminalFor(run).Mana;
+                Empty(bench); bench.Saves = true; bench.Save();
+                return report;
+            }
+            bool Earned(RunActiveManaReport report) => report.DeathMana + report.DamageMana > 2;
+            int earned = 0;
+            foreach (double left in new[] { 400d, 1d, 0d })
+            {
+                RunActiveManaReport report;
+                int tries = 0;
+                do { report = Visit(left); Assert.That(++tries, Is.LessThan(20), "No visit earned anything."); } while (!Earned(report));
+                double gross = report.DeathMana + report.DamageMana;
+                TestContext.WriteLine($"CORE {level}: {left} left, earned {gross}, credited {report.Credited}, now {report.WalletAfter}");
+                Assert.That(report.Credited, Is.EqualTo(Math.Min(gross, limit - report.WalletBefore)).Within(1e-9));
+                if (left == 1) Assert.That(report.WalletAfter, Is.EqualTo(limit));
+                if (left == 0) Assert.That(report.Credited, Is.Zero);
+                earned++;
+            }
+            Assert.That(earned, Is.EqualTo(3));
+
+            // A monster that is given up.
+            foreach (double left in new[] { 400d, 1d, 0d })
+            {
+                Spend(bench, 900);
+                Change(bench, BuyItems(bench, bench.First, Purchase(room, MonsterCategory, Goblin, 8, 0)));
+                string goblin = At(bench, bench.First, 8, 0);
+                double back = MonsterProgressionRules.Load().RetirementRefund(MonsterOf(bench, goblin).Investment);
+                Assert.That(back, Is.GreaterThan(1));
+                Spend(bench, limit - left);
+                Change(bench, GiveUp(bench, bench.First, goblin, Goblin, 1));
+                Assert.That(WalletOf(bench), Is.EqualTo(limit - left + Math.Min(back, left)).Within(1e-9), "monster " + left);
+            }
+
+            // A room that is removed again.
+            foreach (double left in new[] { 400d, 1d, 0d })
+            {
+                Spend(bench, 900);
+                string added = SecondRoom(bench, out var build);
+                Build(bench, build.Steps);
+                double paid = 900 - WalletOf(bench);
+                build = new Builder(bench);
+                build.Remove(added);
+                build.Move(build.Fixed(FixedSpatialStructureKind.CompletionTerminal), 5, 10);
+                build.Connect(room, "exit");
+                Spend(bench, limit - left);
+                Build(bench, build.Steps);
+                Assert.That(WalletOf(bench), Is.EqualTo(limit - left + Math.Min(Math.Floor(paid * RefundShare), left)).Within(1e-9), "room " + left);
+            }
+
+            // Two hours away, each time two hours after the time before.
+            int hours = 0;
+            foreach (double left in new[] { 1400d, 1d, 0d })
+            {
+                Spend(bench, limit - left);
+                var away = OpenPreview(PreviewSetup(bench, new LiveClock(0) { WallSeconds = bench.Wall.Seconds + 3600 * (hours += 2) }));
+                var changes = away.Live.Latest.Away.Changes;
+                TestContext.WriteLine($"CORE {level}: {left} left, away for {changes.ManaEarned}, now {WalletOf(away)}");
+                Assert.That(changes.ManaCapacity, Is.EqualTo(limit));
+                Assert.That(WalletOf(away), Is.EqualTo(limit - left + changes.ManaEarned).Within(1e-6).And.LessThanOrEqualTo(limit));
+                if (left > 1) Assert.That(changes.ManaEarned, Is.GreaterThan(1)); else Assert.That(WalletOf(away), Is.EqualTo(limit));
+                Assert.That(away.Close(), Is.True, away.Live.Diagnostic);
+                Release(bench.Path); bench.Open();
+            }
+        }
+
+        // The older way of playing settles a visit with the Core of the dungeon too, and not with the first one.
+        [Test]
+        public void TheOlderWayOfPlayingFillsTheCoreOfTheDungeon()
+        {
+            foreach (var (claimed, before, limit) in new[] { (Array.Empty<string>(), 999.9, 1000d), (Array.Empty<string>(), 1100d, 1100d),
+                (new[] { CoreTwo }, 1100d, 1500d), (new[] { CoreTwo }, 1499.9, 1500d), (new[] { CoreTwo, CoreThree }, 1600d, 2200d), (new[] { CoreTwo, CoreThree }, 2199.9, 2200d) })
+            {
+                var h = new Harness(starterRoute: true, activeMana: true);
+                h.Start(); h.Accept(100); h.Accept(100); h.Accept(100);
+                var owned = DetachedCompleteSaveContract.ParseValidateAndRoundTrip(h.Service.CanonicalSession.GetCurrentBytes(), ResearchContext(h.F, h.Inputs));
+                Assert.That(owned.IsValid, Is.True, owned.Reason);
+                h.Current.completedResearch = new CompletedResearchState { ProjectIds = claimed };
+                h.Current.structureRuntime.ManaReserve = before;
+                new RunSimulationService(h.Inputs.Configuration, h.Inputs.Loot).CalculatePhaseFiveBRun(h.Current, owned, h.F.Production,
+                    RunPostureResolver.BalancedId, h.F.Profile.Canonical, h.Inputs);
+                var report = h.Current.runHistory.LatestOutcome.ActiveMana;
+                double gross = report.DeathMana + report.DamageMana;
+                Assert.That(gross, Is.GreaterThan(.1));
+                Assert.That(report.WalletAfter, Is.EqualTo(Math.Min(before + gross, limit)).Within(1e-9), claimed.Length + " " + before);
+            }
         }
     }
 }
