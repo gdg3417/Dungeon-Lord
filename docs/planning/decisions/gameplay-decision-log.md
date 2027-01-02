@@ -313,6 +313,32 @@ The approved numbers of floors, permits, Core and research (DL-GAME-031, A5) sta
 
 **2027-01-01, the owner's trial of preview 1** (built from `7bac16a3`): "I tried preview 1 and it passes. I have no changes." The owner had it recorded as a preview trial, not as formal UAT and not as an approval to merge. No code of the game changes after it unless the independent review asks for it.
 
+**2027-01-01, after Review 9.** The result is yes, and the owner merged PR #297 as `9c521c9a`.
+
+- The owner counts the trial of preview 1 as the UAT for this step. This replaces the record above.
+- The check of payments in a save stays as it is, with the limit of the highest Core.
+- The old, empty list of floor knowledge stays in the save until the new format of step 2. Older code that the dungeon of the player does not use stays until a clean-up of its own.
+- At the start of step 2: the dungeon's own Core level in `RunSimulationService.Branches.cs`, line 27, and tests for visits, refunds and time away at a full store of Core 2 and 3, and for a party member who falls before the next floor.
+- The design of step 2 starts only after the owner has opened the new real game. The owner opened it on 2027-01-02.
+
+**2027-01-02, the [design of step 2](../step-2-floors-three-to-five-design-2027-01-02.md) is approved,** with Z1 to Z3 as recommended:
+
+- **Z1:** a floor that opens while a party is inside counts only from the next party on. This also counts for a floor that was built but closed when the party came in.
+- **Z2:** a dungeon may hold 640 parts: floors, rooms, hallways, contents and stored things together.
+- **Z3:** the previews start shortly before the new part. In 2a only floor 3 is missing, in 2b only floor 5.
+
+The owner added:
+
+- The list of what visitors tell (`MaximumThings`, 154) grows to at least 288 and counts in the size of the save.
+- The player can still build on the floor where a party is, as today. The party keeps its own version of that floor. Only raising a monster or changing its class is refused there.
+- Memory is measured as soon as a test can build five full floors. If any of the ten limits is missed, the owner hears it before pull request B is finished.
+- A real dungeon of today's save format is kept as test data before the format changes.
+- The new save format is not built before the reviewer has checked its packet and the owner has said yes.
+
+**2027-01-02, [Review 10](../native-root-format/Review-10-Packet-2027-01-02.md#10-the-answer-of-the-review-2027-01-02) of the save format:** pass with the corrections F1 to F5. The owner said yes to building the format with them. This is not an approval to merge.
+
+- **The limit of the whole save stays at 7,798,784 bytes.** For the whole save only, at least one and a half times the largest case is enough. Every single record keeps at least twice its largest case. If a count gives less than one and a half times, the work stops and the owner hears it.
+
 ## Active milestone dispositions (2026-11-27)
 
 The preceding adoption and active execution plan govern current sequencing. This section retains the November 27 decision allocation.

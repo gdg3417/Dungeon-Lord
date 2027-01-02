@@ -177,6 +177,75 @@ namespace DungeonBuilder.M0.Tests.EditMode
             Assert.Fail("No party went down.");
         }
 
+        // A member falls on the first floor. The others decide with the average of the living, not with the one of everybody who came
+        // (owner, 2027-01-01, after review 9).
+        [Test, Timeout(840000)]
+        public void H1FineAfterALossThePartyDecidesWithTheAverageOfTheLiving()
+        {
+            var bench = TwoFloors(3);
+            string room = FirstRoom(bench);
+            Spend(bench, 900);
+            Change(bench, BuyItems(bench, bench.First, Purchase(room, MonsterCategory, Goblin, 0, 0), Purchase(room, MonsterCategory, Goblin, 8, 0)));
+            var phase = bench.Inputs.Configuration.PhaseSix;
+            int tolerance = bench.Inputs.Progression.Visitors.Values.RiskTolerance, proved = 0;
+            var current = typeof(FineDetachedForeground).GetMethod("CurrentParty", TimedAny);
+            var skipped = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            for (int visit = 0; visit < 60 && proved < 3; visit++)
+            {
+                void Strength(int level) => ChangeMonsters(bench, monsters => monsters.With(monsters.Records.Select(record => new MonsterContinuityRecord(record.AssignmentId, level,
+                    MaximumHealth(Goblin, level), false, new MonsterInvestment(record.Investment.BaseMana, 1,
+                        Enumerable.Range(1, level - 1).Select(step => bench.Inputs.Progression.ProgressionMana(step, step + 1)))))));
+                // The party heard of weak monsters and meets stronger ones. In turn, so that some visits cost a member, but not all of them.
+                Strength(1);
+                bench.Save();
+                bench.Saves = false; // Why a party left is known until the game is closed.
+                TellEverything(bench, 900);
+                Strength(5 + visit % 12);
+                RuntimeNow(bench).structureRuntime.ManaReserve = 900;
+                Assert.That(bench.Admit(), Is.True);
+                object party = OnlyParty(bench);
+                int run = RunOf(party);
+                var levels = RosterOf(party).Members.Select(member => member.Level).ToArray();
+                // The second floor sounds a little too strong for everybody, so that every level changes the decision.
+                var heard = new FloorTalk((int)Math.Ceiling(levels.Average()) + 2, 1, 0, 0);
+                party.GetType().GetField("Heard", TimedAny).SetValue(party, new[] { heard });
+                // Names, full health and how well it understands reports stay the same for the whole visit.
+                var now = (RunParty)current.Invoke(bench.Dungeon.Core, new[] { party });
+                for (int second = 0; Inside(bench, run); second++) { Assert.That(second, Is.LessThan(600)); bench.Observe(); }
+                var made = bench.Dungeon.Core.TerminalFor(run).Decisions.FirstOrDefault();
+                string Prove()
+                {
+                    if (made == null) return "no decision";
+                    bool[] lives = made.MemberHealth.Select(health => health > 0).ToArray();
+                    if (lives.All(one => one)) return "nobody fell";
+                    if (made.Reason == "run.floor.exit_blocked") return "no room below";
+                    double living = levels.Where((_, member) => lives[member]).Average(), everybody = levels.Average();
+                    if (living == everybody) return "the same average";
+                    double Survive(double level)
+                    {
+                        var seen = FloorTransitionPerceptionResolver.Resolve(heard, level, tolerance, now.IntelligenceInterpretationFactor, phase);
+                        var members = now.Members.OrderBy(member => member.MemberOrdinal).ToArray();
+                        double health = members.Where((_, member) => lives[member]).Average(member => (double)made.MemberHealth[member.MemberOrdinal] / member.MaxHealth);
+                        double condition = phase.ConditionHealthWeight * health + phase.SurvivorFractionWeight * lives.Count(one => one) / lives.Length;
+                        return Math.Max(0, Math.Min(1, condition - phase.SurvivabilityThreatPenalty * (phase.PerceivedDangerWeight * seen.DangerShare.Value + phase.UncertaintyWeight * seen.Uncertainty)));
+                    }
+                    TestContext.WriteLine($"run {run}: levels {string.Join(",", levels)}, left {lives.Count(one => one)}, living {living:F2}, everybody {everybody:F2}, danger {heard.Danger}, " +
+                        $"expected {made.ExpectedSurvivability:F4}, by the living {Survive(living):F4}, by everybody {Survive(everybody):F4}, {made.Reason}");
+                    if (Survive(living) == Survive(everybody)) return "the same answer";
+                    Assert.That(made.ExpectedSurvivability, Is.EqualTo(Survive(living)).Within(1e-12));
+                    Assert.That(made.ExpectedSurvivability, Is.Not.EqualTo(Survive(everybody)).Within(1e-9));
+                    proved++;
+                    return "proved";
+                }
+                string what = Prove();
+                skipped[what] = (skipped.TryGetValue(what, out int count) ? count : 0) + 1;
+                Empty(bench);
+                bench.Saves = true; bench.Save();
+            }
+            TestContext.WriteLine("VISITS " + string.Join(", ", skipped.Select(pair => pair.Key + " " + pair.Value)));
+            Assert.That(proved, Is.EqualTo(3), "Too few parties lost a member and still decided: " + string.Join(", ", skipped.Select(pair => pair.Key + " " + pair.Value)));
+        }
+
         // A goal that does not exist or does not fit, and reports that nobody can have given: never saved, and the save before stays.
         [Test, Timeout(600000)]
         public void H1FineAnImpossibleGoalOrReportIsNeverSaved()

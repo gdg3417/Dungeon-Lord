@@ -38,7 +38,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // Measured on the fullest native saves, storage and visit results excluded.
         // An empty floor with three rooms and full 80 tiles measured 5,540 bytes of structure. Since step 9 players build floors
         // themselves: H1FineTheFullestFloorFitsWhatTheLimitsCount looks for the largest floor and checks it against this number.
-        const int PrimaryFixedBytes = 8 * 1024, PrimaryFloorStructureBytes = 8 * 1024;
+        internal const int PrimaryFixedBytes = 8 * 1024, PrimaryFloorStructureBytes = 8 * 1024;
         // Measured on 2026-12-25 by H1FineTheLargestVisitResultFitsItsRecord, with both floors as full as a player can make them (3 and 4
         // rooms, 40 things). That test fails when one of them becomes too small. The runtime of the whole dungeon had 1,743 bytes, one
         // floor of it 7,565 with 24 things, so 36 things need less than this. The finished researches of the monster classes and forms come
@@ -50,7 +50,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         // room the room, its semantics, a node and an edge. The smallest dungeon that can hold content has one floor with one room. Everything else under the record cap can be stored items.
         // The limits are set once for the whole milestone (design of step 2, 3.3): a monster at level 20, which is step 3, with eight
         // paid classes and forms, which is step 4. The longest name of the fight data stands for each of them.
-        const int FinalLevel = 20, FinalProfiles = 8;
+        internal const int FinalLevel = 20, FinalProfiles = 8;
         const int FloorStructure = 7, RoomStructure = 4, SmallestStructure = FloorStructure + RoomStructure;
         // MEASURED, not calculated, and therefore counted twice below. One party inside, in 773 parties of long automatic play
         // (Code-Review-Fixes-2026-12-22.md, section 3): the largest movement part, and the largest rest of a record (roster,
@@ -223,7 +223,7 @@ namespace DungeonBuilder.M0.Tests.EditMode
         }
 
         // The values and list entries of one thing in the document: its place in a room or in storage, its condition and what was paid.
-        static (int Nodes, int Records) LargestThing(string room, string edge, string floor, string category, string option, SpatialSerializedInputLimits serial)
+        internal static (int Nodes, int Records) LargestThing(string room, string edge, string floor, string category, string option, SpatialSerializedInputLimits serial)
         {
             (int Nodes, int Records) Of(Action<ContractJsonWriter> write)
             {
@@ -243,10 +243,10 @@ namespace DungeonBuilder.M0.Tests.EditMode
             return (parts.Sum(part => part.Nodes), parts.Sum(part => part.Records + 1));
         }
 
-        static string[] MonsterProfiles() => Regex.Matches(File.ReadAllText("Assets/_Project/Resources/actual_level_combat.json"), "\"(combat\\.profile\\.monster\\.[a-z_]+)\"")
+        internal static string[] MonsterProfiles() => Regex.Matches(File.ReadAllText("Assets/_Project/Resources/actual_level_combat.json"), "\"(combat\\.profile\\.monster\\.[a-z_]+)\"")
             .Cast<Match>().Select(m => m.Groups[1].Value).Distinct().ToArray();
 
-        static MonsterContinuityRecord LargestMonster(string id)
+        internal static MonsterContinuityRecord LargestMonster(string id)
         {
             string longest = MonsterProfiles().OrderByDescending(profile => profile.Length).First();
             var paid = Enumerable.Range(0, FinalProfiles).Select(i => new ProfilePayment(longest.Substring(1) + i, 100)).ToArray();
@@ -255,13 +255,13 @@ namespace DungeonBuilder.M0.Tests.EditMode
                 new MonsterVisit(9999999, 999, 9999, 9999, 9999, 999, 9999, NoAttackReason.NobodyInReach));
         }
 
-        static MonsterAchievement[] LargestAchievements() => Enumerable.Range(0, FinalProfiles)
+        internal static MonsterAchievement[] LargestAchievements() => Enumerable.Range(0, FinalProfiles)
             .Select(i => new MonsterAchievement("achievement.skeleton_warrior.damage_survived" + i, 9999)).ToArray();
 
         [Serializable] sealed class PolicyFile { public PolicyRow[] Records = null; }
         [Serializable] sealed class PolicyRow { public string CategoryId = null, OptionId = null; public int Policy = 0; }
 
-        static (string Category, string Option, int Policy)[] JsonPolicies() => UnityEngine.JsonUtility.FromJson<PolicyFile>(
+        internal static (string Category, string Option, int Policy)[] JsonPolicies() => UnityEngine.JsonUtility.FromJson<PolicyFile>(
             File.ReadAllText("Assets/_Project/Data/Production/Save/structural_content_removal_policy.json")).Records.Select(r => (r.CategoryId, r.OptionId, r.Policy)).ToArray();
     }
 }

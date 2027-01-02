@@ -1,6 +1,6 @@
 # Step 1 of milestone 4: the Core and the second floor, the design
 
-**State on 2026-12-31: the owner approved this design and Y1 to Y5 as recommended, with three corrections.** They are in this text: more mana than fits is no reason to refuse a save (section 5), a floor 2 that kills every party (sections 3 and 7), and side branches as an open point for step 4 (Y3). Step 1 is built; section 12 says what turned out on the way.
+**State on 2026-12-31: the owner approved this design and Y1 to Y5 as recommended, with three corrections.** They are in this text: more mana than fits is no reason to refuse a save (section 5), a floor 2 that kills every party (sections 3 and 7), and side branches as an open point for step 4 (Y3). Section 12 says what turned out while building. **Step 1 is finished:** Review 9 said yes, and the owner merged it on 2027-01-01 as `9c521c9a`.
 
 - **Belongs to:** [the plan of milestone 4](milestone-4-architecture-plan-2026-12-31.md), pull request A.
 - **Base:** `2e93411e`, on `main` at `929d3ca8`.
@@ -219,6 +219,8 @@ After it: one independent review, before the merge.
 | **Shows** the limit | `GameRoot`, `ProductionDungeonNative` |
 | **Test button** | `RefillPreviewMana` in `GameRoot.Native` |
 
+**One exception, which stays (owner, 2027-01-01, after Review 9):** the check of payments in a save uses the limit of the highest Core, not of the dungeon's own Core. It refuses nothing healthy. A damaged dungeon at Core 1 with one single payment between 1,000 and 2,200 mana passes it.
+
 `ManaSystem` and `StructureSimulation` are older places with their own numbers. Whether they still run in the real game is checked first while building. A test then searches the code, so that no place keeps its own limit.
 
 ## 11. What the owner decided on 2026-12-31
@@ -245,4 +247,4 @@ After it: one independent review, before the merge.
 
 **Tests on 2027-01-01.** Unity lists 5,854 tests. 5,848 passed in their last run, 3 are skipped on purpose because they need another setup, and 3 long plays run only in EditMode. None is missing, and no dead end was found. Runs, commits, departures from this design and gaps in the tests stand in the [packet for Review 9](native-root-format/Review-9-Packet-2027-01-01.md).
 
-**The owner's trial of preview 1 on 2027-01-01:** it passes, without changes. This is a preview trial, not formal UAT and not an approval to merge.
+**The owner's trial of preview 1 on 2027-01-01:** it passes, without changes. It was first recorded as a preview trial only. After Review 9 the owner counted it as the UAT for this step.

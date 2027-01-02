@@ -1,6 +1,6 @@
 # Milestone 4: Architecture and five-floor progression, the approved plan
 
-Approved by the owner on 2026-12-31, with all eight recommendations and six additions. The additions are already part of this text. The binding short form is in the [decision log](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression). Nothing is built yet. The next task is the design of step 1.
+Approved by the owner on 2026-12-31, with all eight recommendations and six additions. The additions are already part of this text. The binding short form is in the [decision log](decisions/gameplay-decision-log.md#2026-12-31-milestone-4-architecture-and-five-floor-progression). **Step 1 is finished:** merged on 2027-01-01 as `9c521c9a` (PR #297), after Review 9. The [design of step 2](step-2-floors-three-to-five-design-2027-01-02.md) was approved on 2027-01-02. Its save format waits for the check by the reviewer and for the owner's yes.
 
 Base: `main` at `929d3ca8`, after PR #295.
 
@@ -79,6 +79,12 @@ Every open floor adds 1 mana per minute, as today. Closing a floor never takes a
 - **Preview 1:** a new dungeon on one floor, with a button that finishes the running research. It exists only in previews, like the mana button.
 
 ## Step 2: floors 3 to 5
+
+**First of all, left over from step 1** (owner, 2027-01-01, after Review 9):
+
+- `RunSimulationService.Branches.cs`, line 27, uses the dungeon's own Core level.
+- New tests: visits, refunds and time away at a full store of Core 2 and of Core 3.
+- New test: a member of a party falls before the next floor, and the party decides with the average of the others.
 
 Five full floors do not fit into today's save. This step therefore begins below the surface, **in this order**:
 

@@ -24,7 +24,7 @@ namespace DungeonBuilder.M0.Gameplay.RunSimulation
             else sequence = Math.Max(1, candidate.runHistory.NextRunSequence);
             var execution = StartManualSnapshot(sequence, snapshot);
             var outcome = execution.DrainToCompletion(retainPresentationSteps: true);
-            settlementRules?.ActiveMana?.Stage(candidate, outcome, _config, settlementRules.Passive, settlementRules.Economy);
+            settlementRules?.ActiveMana?.Stage(candidate, outcome, _config, settlementRules.Passive, settlementRules.Economy.At(candidate.completedResearch));
             BranchTraversal traversal = execution.Traversal;
             if (outcome.RunHeatApplicationSummary?.RuleResolved == true)
                 candidate.structureRuntime.Heat = outcome.RunHeatApplicationSummary.HeatAfter;
